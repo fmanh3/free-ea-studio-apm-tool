@@ -6,6 +6,10 @@ terraform {
       version = "~> 5.0"
     }
   }
+  backend "gcs" {
+    bucket = "joakim-hansson-lab-tfstate"
+    prefix = "free-apm-tool"
+  }
 }
 
 provider "google" {
@@ -28,7 +32,7 @@ variable "gcp_region" {
 variable "google_client_id" {
   type        = string
   description = "The Google OAuth 2.0 Client ID for SSO. Leave empty to disable Google SSO."
-  default     = ""
+  default     = "625737625145-brcjkifl637ev46iqe8c7g47vt3m4vsa.apps.googleusercontent.com"
 }
 
 variable "allowed_domains" {

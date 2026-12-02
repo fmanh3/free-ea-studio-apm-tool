@@ -649,6 +649,7 @@ const StickyNode = ({ id, selected, data }: NodeProps) => {
 // 16. Group Container Element (Allows visual nesting with lower z-index, dashed border, and resizability!)
 const GroupNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
+  const { setNodes } = useReactFlow();
 
   // Custom transparent tints for groups
   const bgClass = data.tint === "pink" ? "bg-rose-500/10 border-rose-400/60 text-rose-200/90 hover:bg-rose-500/15" 
@@ -688,7 +689,6 @@ const GroupNode = ({ id, selected, data }: NodeProps) => {
         type="text"
         value={data.description || ""}
         onChange={(e) => {
-          const { setNodes } = useReactFlow();
           setNodes((nds) => nds.map(n => n.id === id ? { ...n, data: { ...n.data, description: e.target.value } } : n));
         }}
         className="text-[9px] text-slate-500 bg-transparent border-none outline-none w-full placeholder-slate-700 mt-1"
