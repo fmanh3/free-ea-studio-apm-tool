@@ -48,12 +48,10 @@ jobs:
 
     - name: Terraform Init & Apply
       working-directory: ./terraform
-      env:
-        TF_VAR_google_client_id: ${{ secrets.GOOGLE_CLIENT_ID }}
       run: |
         terraform init
-        if [ -n "$TF_VAR_google_client_id" ]; then
-          terraform apply -auto-approve -var="google_client_id=$TF_VAR_google_client_id"
+        if [ -n "${{ secrets.GOOGLE_CLIENT_ID }}" ]; then
+          terraform apply -auto-approve -var="google_client_id=${{ secrets.GOOGLE_CLIENT_ID }}"
         else
           terraform apply -auto-approve
         fi
