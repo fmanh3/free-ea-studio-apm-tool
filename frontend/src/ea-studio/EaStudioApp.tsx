@@ -22,6 +22,8 @@ import { guideLines, snapMove, type Guide, type Rect } from "./helperLines";
 import { objectTypes, paletteGroups, relationTypes, apmLinkable } from "./architectureModel";
 import { RelationshipEdge } from "./RelationshipEdge";
 import { TraceabilityMatrixModal } from "./TraceabilityMatrixModal";
+import { ApmCompareModal } from "./ApmCompareModal";
+import { ApmChildrenModal, type ApmChildTemplate } from "./ApmChildrenModal";
 
 // ==================== INLINE SVG ICONS ====================
 const Save = () => (
@@ -1502,6 +1504,8 @@ function EaStudioAppContent() {
   const [historyNodeId, setHistoryNodeId] = useState<string | null>(null);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [showMatrixModal, setShowMatrixModal] = useState(false);
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [showChildrenModal, setShowChildrenModal] = useState(false);
   const [activeOverlay, setActiveOverlay] = useState<"standard" | "time" | "security" | "lifecycle">("standard");
 
   // States only used for crafting NEW nodes (spawning fallback)
@@ -2515,6 +2519,82 @@ function EaStudioAppContent() {
     })));
   };
 
+  // APM Compare: Add missing relation to canvas (Issue #16)
+  const handleAddMissingRelation = (sourceId: string, targetId: string, relationType: string) => {
+    const edgeId = `edge-${Date.now()}`;
+    const isCritical = relationType === "dependsOn";
+    const newEdge: any = {
+      id: edgeId,
+      source: sourceId,
+      target: targetId,
+      type: "relationship",
+      markerEnd: { type: MarkerType.ArrowClosed, color: isCritical ? "#f43f5e" : "#a855f7" },
+      style: {
+        strokeWidth: isCritical ? 2.5 : 2,
+        stroke: isCritical ? "#f43f5e" : "#a855f7"
+      },
+      data: {
+        label: isCritical ? "Beroende (APM)" : "",
+        relationType,
+        routing: "orthogonal",
+        waypoints: [],
+        labelPosition: 0.5
+      }
+    };
+    setEdges(eds => addEdge(newEdge, eds));
+    if (yjsEdges) yjsEdges.set(edgeId, sanitizeEdgeForYjs(newEdge));
+  };
+
+  // APM Children: Automatically lay out sub-capabilities or sub-components (Issue #17)
+  const handleImportChildren = (parentNode: Node, children: ApmChildTemplate[]) => {
+    const startY = parentNode.position.y + 130;
+    const newNodes: Node[] = [];
+    const newEdges: Edge[] = [];
+
+    children.forEach((child, index) => {
+      const childId = `node-child-${Date.now()}-${index}`;
+      const col = index % 2;
+      const row = Math.floor(index / 2);
+      const posX = parentNode.position.x + (col * 170) - 80;
+      const posY = startY + (row * 85);
+
+      const node: Node = {
+        id: childId,
+        type: child.kind,
+        position: { x: posX, y: posY },
+        data: {
+          label: child.label,
+          description: child.desc,
+          tint: "default"
+        }
+      };
+      newNodes.push(node);
+      if (yjsNodes) yjsNodes.set(childId, sanitizeNodeForYjs(node));
+
+      // Composition relationship from parent to child
+      const edgeId = `edge-comp-${Date.now()}-${index}`;
+      const compEdge: any = {
+        id: edgeId,
+        source: parentNode.id,
+        target: childId,
+        type: "relationship",
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#a855f7" },
+        style: { strokeWidth: 2, stroke: "#a855f7" },
+        data: {
+          relationType: "composition",
+          routing: "orthogonal",
+          waypoints: [],
+          labelPosition: 0.5
+        }
+      };
+      newEdges.push(compEdge);
+      if (yjsEdges) yjsEdges.set(edgeId, sanitizeEdgeForYjs(compEdge));
+    });
+
+    setNodes(nds => [...nds, ...newNodes]);
+    setEdges(eds => [...eds, ...newEdges]);
+  };
+
   // Drag and Drop from APM Palette onto ReactFlow canvas
   const handleAddApmReference = (apmItem: typeof APM_CATALOG[0]) => {
     const spawnedId = `node-apm-ref-${Date.now()}`;
@@ -3266,6 +3346,15 @@ function EaStudioAppContent() {
               title="Öppna Spårbarhets- och CRUD-matris"
             >
               📊 Matris
+            </button>
+
+            {/* APM Compare Button (Issue #16) */}
+            <button
+              onClick={() => setShowCompareModal(true)}
+              className="bg-slate-800 hover:bg-slate-700 text-purple-300 font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+              title="Jämför flik med APM Sanningsregister"
+            >
+              ⚖️ Jämför APM
             </button>
 
             {/* Visual Overlays Dropdown (Issue #24) */}
@@ -4104,6 +4193,19 @@ function EaStudioAppContent() {
                   </div>
                 )}
 
+                {/* APM Children: Expand Sub-structures (Issue #17) */}
+                {selectedNodeId && selectedNode && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowChildrenModal(true)}
+                      className="w-full bg-purple-950/40 hover:bg-purple-900/50 text-purple-300 border border-purple-500/40 font-bold py-2 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 shadow-sm"
+                    >
+                      🌳 Rita ut delstrukturer / delförmågor
+                    </button>
+                  </div>
+                )}
+
                 {selectedNodeId && selectedNode && (
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-2">Färg-accent (Färgkodning)</label>
@@ -4429,6 +4531,23 @@ function EaStudioAppContent() {
           setSelectedNodeId(nodeId);
           setSelectedEdgeId(null);
         }}
+      />
+
+      {/* APM Truth Comparison Modal (Issue #16) */}
+      <ApmCompareModal
+        isOpen={showCompareModal}
+        onClose={() => setShowCompareModal(false)}
+        nodes={nodes}
+        edges={edges}
+        onAddMissingRelation={handleAddMissingRelation}
+      />
+
+      {/* APM Children: Expand Sub-structures (Issue #17) */}
+      <ApmChildrenModal
+        isOpen={showChildrenModal}
+        onClose={() => setShowChildrenModal(false)}
+        rootNode={selectedNode || null}
+        onImportChildren={handleImportChildren}
       />
 
     </div>
