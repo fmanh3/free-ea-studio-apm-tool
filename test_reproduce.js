@@ -963,6 +963,113 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     await page.screenshot({ path: "screenshot_apm_advanced_features.png" });
     console.log("Saved screenshot: screenshot_apm_advanced_features.png");
 
+    // Step 13: Testing Obsolescence Risk (#25), Crowdsourced Enrichment (#26), and AI Executive Summary (#27)
+    console.log("Step 13: Testing Obsolescence Risk (#25), Crowdsourced Enrichment (#26), and AI Executive Summary (#27)...");
+
+    // 1. Test Obsolescence Risk & Component EOL (Issue #25 & #10)
+    console.log("Navigating to 'Föråldringsrisk (EOL)' tab...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("aside button")).find(b => b.textContent && b.textContent.includes("Föråldringsrisk"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const obsolescenceCheck = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasHeader: text.includes("Teknisk Föråldringsrisk"),
+        hasJava: text.includes("Oracle Java SE"),
+        hasNode: text.includes("Node.js Runtime"),
+        hasEolStatus: text.toUpperCase().includes("PASSERAT EOL")
+      };
+    });
+    console.log("Obsolescence risk check:", obsolescenceCheck);
+
+    if (obsolescenceCheck.hasHeader && obsolescenceCheck.hasJava && obsolescenceCheck.hasEolStatus) {
+      console.log("SUCCESS: Obsolescence Risk tab rendered with EOL component catalog and affected systems!");
+    } else {
+      console.error("FAIL: Expected Obsolescence Risk tab, but got:", obsolescenceCheck);
+    }
+
+    // 2. Test Crowdsourced Enrichment Modal (Issue #26)
+    console.log("Navigating to 'EA Asset Catalog' to test Crowdsourced Enrichment...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("aside button")).find(b => b.textContent && b.textContent.includes("EA Asset Catalog"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    console.log("Opening Crowdsourced Enrichment Modal...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Dela Berikningsformulär"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const enrichModalCheck = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasTitle: text.includes("Berika registerinformation"),
+        hasLink: text.includes("/enrich?sys=")
+      };
+    });
+    console.log("Enrichment modal check:", enrichModalCheck);
+
+    if (enrichModalCheck.hasTitle && enrichModalCheck.hasLink) {
+      console.log("SUCCESS: Crowdsourced Enrichment modal opened with shareable team link!");
+    } else {
+      console.error("FAIL: Expected Crowdsourced Enrichment modal, but got:", enrichModalCheck);
+    }
+
+    // Close enrichment modal
+    await page.evaluate(() => {
+      const closeBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Stäng"));
+      if (closeBtn) closeBtn.click();
+    });
+    await delay(400);
+
+    // 3. Test AI Executive Decision Summary Modal (Issue #27, #12, #13)
+    console.log("Navigating to 'Transitioner & Scenarier' to test AI Executive Summary...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("aside button")).find(b => b.textContent && b.textContent.includes("Transitioner & Scenarier"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    console.log("Opening AI Executive Decision Summary Modal...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("AI-Beslutsunderlag"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const aiSummaryCheck = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasTitle: text.includes("AI-Genererat Beslutsunderlag"),
+        hasMaturity: text.includes("Mognadsgradsanalys") || text.includes("Nivå 1"),
+        hasRoi: text.includes("Finansiell Kalkyl") || text.toUpperCase().includes("BESPARING"),
+        hasAdr: text.includes("ADR-04") || text.includes("Arkitekturbeslut")
+      };
+    });
+    console.log("AI Executive Summary modal check:", aiSummaryCheck);
+
+    if (aiSummaryCheck.hasTitle && aiSummaryCheck.hasMaturity && aiSummaryCheck.hasAdr) {
+      console.log("SUCCESS: AI Executive Summary rendered synthesized decision package with capability maturity and ADR!");
+    } else {
+      console.error("FAIL: Expected AI Executive Summary modal, but got:", aiSummaryCheck);
+    }
+
+    await page.screenshot({ path: "screenshot_final_showcase.png" });
+    console.log("Saved screenshot: screenshot_final_showcase.png");
+
+    // Close summary modal
+    await page.evaluate(() => {
+      const closeBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Stäng"));
+      if (closeBtn) closeBtn.click();
+    });
+    await delay(400);
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {
