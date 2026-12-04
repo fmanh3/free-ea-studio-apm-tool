@@ -674,6 +674,87 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     });
     await delay(400);
 
+    // Step 10: Testing APM Compare (Issue #16) and ApmChildren (Issue #17)
+    console.log("Step 10: Testing APM Compare (Issue #16) and ApmChildren (Issue #17)...");
+
+    // 1. Open APM Compare Modal (Issue #16)
+    console.log("Opening APM Compare Modal...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Jämför APM"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const compareCheck = await page.evaluate(() => {
+      const header = document.querySelector("h2");
+      const hasTitle = header && header.textContent && header.textContent.includes("Jämför ritytan med APM");
+      const text = document.body.innerText;
+      return {
+        hasTitle: !!hasTitle,
+        hasStatus: text.includes("APM Lens är sanningen")
+      };
+    });
+    console.log("APM Compare modal check:", compareCheck);
+
+    if (compareCheck.hasTitle && compareCheck.hasStatus) {
+      console.log("SUCCESS: APM Compare modal opened and compared board truth with APM!");
+    } else {
+      console.error("FAIL: Expected APM Compare modal, but got:", compareCheck);
+    }
+
+    // Close APM Compare modal
+    await page.evaluate(() => {
+      const closeBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Stäng"));
+      if (closeBtn) closeBtn.click();
+    });
+    await delay(400);
+
+    // 2. Select an application node and expand children via ApmChildren (Issue #17)
+    console.log("Testing ApmChildren (Sub-structures expansion)...");
+    const countBeforeChildren = await page.evaluate(() => document.querySelectorAll(".react-flow__node").length);
+    console.log("Node count before expanding children:", countBeforeChildren);
+
+    // Select node on canvas
+    await page.evaluate(() => {
+      const appNode = Array.from(document.querySelectorAll(".react-flow__node")).find(n => n.textContent && n.textContent.includes("Kundportal"));
+      if (appNode) {
+        appNode.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      }
+    });
+    await delay(600);
+
+    // Click 'Rita ut delstrukturer / delförmågor' in inspector
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("aside button")).find(b => b.textContent && b.textContent.includes("delstrukturer"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    // Verify ApmChildren modal opened and commit
+    const childrenModalCheck = await page.evaluate(() => {
+      const header = document.querySelector("h2");
+      const hasTitle = header && header.textContent && header.textContent.includes("delstrukturer");
+      const commitBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Rita ut valda delar"));
+      if (commitBtn) {
+        commitBtn.click();
+      }
+      return { hasTitle: !!hasTitle, clickedCommit: !!commitBtn };
+    });
+    console.log("ApmChildren modal check & commit:", childrenModalCheck);
+    await delay(1000);
+
+    const countAfterChildren = await page.evaluate(() => document.querySelectorAll(".react-flow__node").length);
+    console.log("Node count after expanding children:", countAfterChildren);
+
+    if (countAfterChildren > countBeforeChildren) {
+      console.log(`SUCCESS: ApmChildren expanded ${countAfterChildren - countBeforeChildren} new child nodes and composition edges!`);
+    } else {
+      console.error("FAIL: Expected node count to increase after expanding children, but stayed:", countAfterChildren);
+    }
+
+    await page.screenshot({ path: "screenshot_compare_and_children.png" });
+    console.log("Saved screenshot: screenshot_compare_and_children.png");
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {
