@@ -215,6 +215,80 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
       console.log(`FAIL: Expected ${initialNodes + 2} nodes on canvas, but found: ${nodesCount2}`);
     }
 
+    // Step 4: Testing Collapsible Panels (Issue #7 & #8)
+    console.log("Step 4: Testing Collapsible Panels (Issue #7 & #8)...");
+    
+    // Check initial panel dimensions
+    const dimensionsInitial = await page.evaluate(() => {
+      const asides = Array.from(document.querySelectorAll("aside"));
+      const main = document.querySelector("main");
+      return {
+        leftWidth: asides[0] ? asides[0].getBoundingClientRect().width : 0,
+        rightWidth: asides[1] ? asides[1].getBoundingClientRect().width : 0,
+        mainWidth: main ? main.getBoundingClientRect().width : 0
+      };
+    });
+    console.log("Initial dimensions:", dimensionsInitial);
+
+    // Collapse left sidebar
+    console.log("Collapsing left sidebar...");
+    await page.evaluate(() => {
+      const btn = document.querySelector('button[title*="katalogpanel"]');
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    // Collapse right inspector
+    console.log("Collapsing right inspector...");
+    await page.evaluate(() => {
+      const btn = document.querySelector('button[title*="inspektör"]');
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const dimensionsCollapsed = await page.evaluate(() => {
+      const asides = Array.from(document.querySelectorAll("aside"));
+      const main = document.querySelector("main");
+      return {
+        leftWidth: asides[0] ? asides[0].getBoundingClientRect().width : 0,
+        rightWidth: asides[1] ? asides[1].getBoundingClientRect().width : 0,
+        mainWidth: main ? main.getBoundingClientRect().width : 0
+      };
+    });
+    console.log("Dimensions in Zen Mode (collapsed):", dimensionsCollapsed);
+
+    if (dimensionsCollapsed.leftWidth === 0 && dimensionsCollapsed.rightWidth === 0 && dimensionsCollapsed.mainWidth > dimensionsInitial.mainWidth) {
+      console.log("SUCCESS: Both sidebars collapsed to 0px and canvas expanded to full width!");
+    } else {
+      console.error("FAIL: Sidebars did not collapse as expected:", dimensionsCollapsed);
+    }
+
+    // Capture screenshot of Zen Mode
+    await page.screenshot({ path: "screenshot_zen_mode.png" });
+    console.log("Saved screenshot: screenshot_zen_mode.png");
+
+    // Test Keyboard shortcuts ('b' and 'i')
+    console.log("Testing keyboard shortcuts 'b' and 'i' to reopen sidebars...");
+    await page.keyboard.press("b");
+    await delay(600);
+    await page.keyboard.press("i");
+    await delay(600);
+
+    const dimensionsRestored = await page.evaluate(() => {
+      const asides = Array.from(document.querySelectorAll("aside"));
+      return {
+        leftWidth: asides[0] ? asides[0].getBoundingClientRect().width : 0,
+        rightWidth: asides[1] ? asides[1].getBoundingClientRect().width : 0
+      };
+    });
+    console.log("Dimensions after keyboard toggle ('b' & 'i'):", dimensionsRestored);
+
+    if (dimensionsRestored.leftWidth > 200 && dimensionsRestored.rightWidth > 200) {
+      console.log("SUCCESS: Keyboard shortcuts 'b' and 'i' successfully toggled panels!");
+    } else {
+      console.error("FAIL: Keyboard toggle failed:", dimensionsRestored);
+    }
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {

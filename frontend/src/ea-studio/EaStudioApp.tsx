@@ -48,6 +48,38 @@ const Check = () => (
   </svg>
 );
 
+const PanelLeftClose = () => (
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M9 3v18" />
+    <path d="m14 9-3 3 3 3" />
+  </svg>
+);
+
+const PanelLeftOpen = () => (
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M9 3v18" />
+    <path d="m13 15 3-3-3-3" />
+  </svg>
+);
+
+const PanelRightClose = () => (
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M15 3v18" />
+    <path d="m10 15 3-3-3-3" />
+  </svg>
+);
+
+const PanelRightOpen = () => (
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M15 3v18" />
+    <path d="m11 9-3 3 3 3" />
+  </svg>
+);
+
 // Helper function to resolve relative/dev API paths
 const getApiUrl = (path: string) => {
   const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
@@ -931,6 +963,51 @@ function EaStudioAppContent() {
   // Tab Rename States
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [editingPageName, setEditingPageName] = useState<string>("");
+
+  // Collapsible panels state with localStorage persistence (Issues #7 & #8)
+  const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem("ea_left_sidebar_open");
+    return saved !== null ? saved === "true" : true;
+  });
+  const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem("ea_inspector_open");
+    return saved !== null ? saved === "true" : true;
+  });
+
+  const toggleLeftSidebar = useCallback(() => {
+    setIsLeftSidebarOpen(prev => {
+      const next = !prev;
+      localStorage.setItem("ea_left_sidebar_open", String(next));
+      return next;
+    });
+  }, []);
+
+  const toggleInspector = useCallback(() => {
+    setIsInspectorOpen(prev => {
+      const next = !prev;
+      localStorage.setItem("ea_inspector_open", String(next));
+      return next;
+    });
+  }, []);
+
+  // Keyboard shortcuts ('B' for left sidebar, 'I' for inspector)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (e.key.toLowerCase() === "b" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        toggleLeftSidebar();
+      } else if (e.key.toLowerCase() === "i" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        toggleInspector();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [toggleLeftSidebar, toggleInspector]);
 
   // Left Sidebar Unified Explorer Tab States
   const [leftSidebarTab, setLeftSidebarTab] = useState<"boards" | "apm">("boards");
@@ -2112,29 +2189,40 @@ function EaStudioAppContent() {
     <div className="flex h-full w-full bg-slate-950 text-slate-100 font-sans overflow-hidden">
       
       {/* ==================== LEFT: UNIFIED WORKSPACE EXPLORER (Mergat Mappar/Boards + APM) ==================== */}
-      <aside className="w-80 bg-slate-900 border-r border-slate-800 flex flex-col justify-between overflow-hidden">
+      <aside className={`bg-slate-900 border-r border-slate-800 flex flex-col justify-between overflow-hidden transition-all duration-300 ease-in-out shrink-0 ${
+        isLeftSidebarOpen ? "w-80" : "w-0 border-r-0"
+      }`}>
         
-        {/* Toggle between "Rittavlor (Explorer)" and "APM Katalog-referenser" */}
-        <div className="p-3 border-b border-slate-800 flex gap-1 bg-slate-950">
+        {/* Toggle between "Rittavlor (Explorer)" and "APM Katalog-referenser" + Collapse button */}
+        <div className="p-3 border-b border-slate-800 flex items-center gap-1.5 bg-slate-950">
+          <div className="flex flex-1 gap-1 min-w-0">
+            <button
+              onClick={() => setLeftSidebarTab("boards")}
+              className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border truncate ${
+                leftSidebarTab === "boards"
+                  ? "bg-purple-600 text-white border-purple-500 shadow"
+                  : "bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200"
+              }`}
+            >
+              Rittavlor
+            </button>
+            <button
+              onClick={() => setLeftSidebarTab("apm")}
+              className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border truncate ${
+                leftSidebarTab === "apm"
+                  ? "bg-purple-600 text-white border-purple-500 shadow"
+                  : "bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200"
+              }`}
+            >
+              APM-Faktabas
+            </button>
+          </div>
           <button
-            onClick={() => setLeftSidebarTab("boards")}
-            className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border ${
-              leftSidebarTab === "boards"
-                ? "bg-purple-600 text-white border-purple-500 shadow"
-                : "bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200"
-            }`}
+            onClick={toggleLeftSidebar}
+            title="Dölj katalogpanel (Kortkommando: B)"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-800 shrink-0"
           >
-            Rittavlor (Katalog)
-          </button>
-          <button
-            onClick={() => setLeftSidebarTab("apm")}
-            className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border ${
-              leftSidebarTab === "apm"
-                ? "bg-purple-600 text-white border-purple-500 shadow"
-                : "bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200"
-            }`}
-          >
-            APM-Faktabas
+            <PanelLeftClose />
           </button>
         </div>
 
@@ -2333,8 +2421,19 @@ function EaStudioAppContent() {
       >
         
         {/* ==================== THE CANVAS NAVIGATOR (TABS) ==================== */}
-        <div className="bg-slate-900 border-b border-slate-800 px-4 py-2 flex items-center justify-between z-10 select-none">
-          <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="bg-slate-900 border-b border-slate-800 px-4 py-2 flex items-center justify-between z-10 select-none gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto min-w-0">
+            {!isLeftSidebarOpen && (
+              <button
+                onClick={toggleLeftSidebar}
+                title="Visa katalogpanel (Kortkommando: B)"
+                className="bg-slate-950 hover:bg-slate-800 text-purple-400 hover:text-purple-300 border border-slate-800 hover:border-purple-500/50 px-2.5 py-1.5 rounded-lg transition-all font-bold text-xs flex items-center gap-1.5 mr-1 shrink-0 shadow-sm"
+              >
+                <PanelLeftOpen />
+                <span className="text-[10px] uppercase tracking-wider font-extrabold hidden md:inline">Katalog</span>
+                <kbd className="text-[9px] px-1 bg-slate-900 border border-slate-800 rounded text-slate-500 font-mono">B</kbd>
+              </button>
+            )}
             {pages.map(page => (
               <div
                 key={page.id}
@@ -2424,6 +2523,27 @@ function EaStudioAppContent() {
             <div className="text-[10px] text-slate-500 font-mono tracking-wider">
               Vyer: {pages.length} • Totalt {nodes.length} noder
             </div>
+            {!isInspectorOpen && (
+              <>
+                <span className="text-slate-700">|</span>
+                <button
+                  onClick={toggleInspector}
+                  title="Visa inspektör (Kortkommando: I)"
+                  className={`bg-slate-950 hover:bg-slate-800 text-purple-400 hover:text-purple-300 border px-2.5 py-1.5 rounded-lg transition-all font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-sm ${
+                    selectedNodeId || selectedEdgeId
+                      ? "border-purple-500 ring-2 ring-purple-500/30"
+                      : "border-slate-800 hover:border-purple-500/50"
+                  }`}
+                >
+                  <PanelRightOpen />
+                  <span className="text-[10px] uppercase tracking-wider font-extrabold hidden md:inline">Inspektör</span>
+                  {(selectedNodeId || selectedEdgeId) && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
+                  )}
+                  <kbd className="text-[9px] px-1 bg-slate-900 border border-slate-800 rounded text-slate-500 font-mono">I</kbd>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -2814,16 +2934,29 @@ function EaStudioAppContent() {
       </main>
 
       {/* ==================== RIGHT: INSPECTOR SIDEBAR ==================== */}
-      <aside className="w-80 bg-slate-900 border-l border-slate-800 p-4 flex flex-col justify-between overflow-y-auto">
-        <div className="space-y-4">
+      <aside className={`bg-slate-900 border-l border-slate-800 flex flex-col justify-between overflow-y-auto transition-all duration-300 ease-in-out shrink-0 ${
+        isInspectorOpen ? "w-80 p-4" : "w-0 border-l-0 p-0 overflow-hidden"
+      }`}>
+        <div className="space-y-4 min-w-[288px]">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+            <div>
+              <span className="text-[10px] text-purple-400 font-bold uppercase tracking-wider block">Inspektör</span>
+              <h3 className="text-xs font-extrabold text-white">
+                {selectedEdgeId ? "Kopplingsdetaljer" : selectedFolderId ? "Domänmappdetaljer" : selectedNodeId ? "Elementdetaljer" : "Egenskaper"}
+              </h3>
+            </div>
+            <button
+              onClick={toggleInspector}
+              title="Fäll in inspektör (Kortkommando: I)"
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors border border-slate-800 shrink-0"
+            >
+              <PanelRightClose />
+            </button>
+          </div>
           
           {selectedEdgeId ? (
             <>
-              <div className="border-b border-slate-800 pb-2">
-                <span className="text-[10px] text-purple-400 font-bold uppercase tracking-wider block">Inspektör</span>
-                <h3 className="text-xs font-extrabold text-white">Kopplingsdetaljer</h3>
-                <p className="text-[10px] text-slate-500 mt-1">Du har markerat en pil. Redigera dess etikett, linje-stil, färg och riktning.</p>
-              </div>
+              <p className="text-[10px] text-slate-500">Du har markerat en pil. Redigera dess etikett, linje-stil, färg och riktning.</p>
 
               <div className="space-y-4 text-xs mt-3">
                 {/* Edge Label Input */}
@@ -2978,13 +3111,9 @@ function EaStudioAppContent() {
             </>
           ) : selectedFolderId ? (
             <>
-              <div className="border-b border-slate-800 pb-2">
-                <span className="text-[10px] text-purple-400 font-bold uppercase tracking-wider block">Inspektör</span>
-                <h3 className="text-xs font-extrabold text-white">Domänmappdetaljer</h3>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  Redigera namnet på domänen eller flytta den under en annan domän.
-                </p>
-              </div>
+              <p className="text-[10px] text-slate-500">
+                Redigera namnet på domänen eller flytta den under en annan domän.
+              </p>
 
               <div className="space-y-4 text-xs mt-3">
                 {/* Folder Name Input */}
@@ -3043,17 +3172,11 @@ function EaStudioAppContent() {
             </>
           ) : (
             <>
-              <div className="border-b border-slate-800 pb-2">
-                <span className="text-[10px] text-purple-400 font-bold uppercase tracking-wider block">Inspektör</span>
-                <h3 className="text-xs font-extrabold text-white">
-                  {selectedNodeId ? "Elementdetaljer" : "Skapa nytt element"}
-                </h3>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  {selectedNodeId 
-                    ? "Redigera namn, beskrivning, typ eller färg-accent för det valda elementet på canvasen." 
-                    : "Skriv namn och anteckningar nedan, eller klicka direkt på ikonerna i den flytande verktygslådan för snabb-placering!"}
-                </p>
-              </div>
+              <p className="text-[10px] text-slate-500">
+                {selectedNodeId 
+                  ? "Redigera namn, beskrivning, typ eller färg-accent för det valda elementet på canvasen." 
+                  : "Skriv namn och anteckningar nedan, eller klicka direkt på ikonerna i den flytande verktygslådan för snabb-placering!"}
+              </p>
 
               <form onSubmit={handleAddCustomNode} className="space-y-3.5 text-xs">
                 {selectedNodeId && selectedNode && (
