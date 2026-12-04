@@ -11,12 +11,14 @@ import ReactFlow, {
   MarkerType,
   ReactFlowProvider,
   useReactFlow,
+  useViewport,
   NodeResizer
 } from "reactflow";
 import type { Connection, Edge, Node, NodeProps } from "reactflow";
 import "reactflow/dist/style.css";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
+import { guideLines, snapMove, type Guide, type Rect } from "./helperLines";
 
 // ==================== INLINE SVG ICONS ====================
 const Save = () => (
@@ -128,32 +130,75 @@ const useNodeLabelUpdater = (id: string) => {
   }, [id, setNodes]);
 };
 
+// Reusable standard node resizer with corner and edge handles (Issue #1)
+const StandardNodeResizer = ({ isVisible, minWidth = 140, minHeight = 55 }: { isVisible?: boolean; minWidth?: number; minHeight?: number }) => (
+  <NodeResizer 
+    color="#a855f7" 
+    isVisible={isVisible} 
+    minWidth={minWidth} 
+    minHeight={minHeight} 
+    handleClassName="!w-2 !h-2 !bg-white !border-2 !border-purple-600 !rounded-sm"
+    lineClassName="!border-purple-500/70"
+  />
+);
+
+// Helper lines overlay for smart alignment and magnetic snapping (Issue #2)
+const HelperLinesOverlay = ({ guides }: { guides: Guide[] }) => {
+  const { x, y, zoom } = useViewport();
+  if (!guides || guides.length === 0) return null;
+  return (
+    <svg className="absolute inset-0 w-full h-full pointer-events-none z-50 overflow-visible">
+      {guides.map((g, index) => {
+        const x1 = g.axis === "x" ? g.at * zoom + x : g.from * zoom + x;
+        const y1 = g.axis === "y" ? g.at * zoom + y : g.from * zoom + y;
+        const x2 = g.axis === "x" ? g.at * zoom + x : g.to * zoom + x;
+        const y2 = g.axis === "y" ? g.at * zoom + y : g.to * zoom + y;
+        return (
+          <line
+            key={`${g.axis}-${g.at}-${index}`}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke="#a855f7"
+            strokeWidth="1.5"
+            strokeDasharray="4 4"
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
 // --- PURPLE NODER (Strategisk nivå / Strategy Layer) ---
 
 // 11. Förmåga (Capability Node - Purple with Capability Grid Symbol)
-const CapabilityNode = ({ id, data }: NodeProps) => {
+const CapabilityNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "purple");
   const handleColor = getHandleColor(data.tint, "purple");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Förmåga (Capability)</span>
-        <svg className="w-4 h-4 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <rect x="3" y="3" width="7" height="7" rx="1" />
-          <rect x="14" y="3" width="7" height="7" rx="1" />
-          <rect x="3" y="14" width="7" height="7" rx="1" />
-          <rect x="14" y="14" width="7" height="7" rx="1" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Förmåga (Capability)</span>
+          <svg className="w-4 h-4 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <rect x="14" y="14" width="7" height="7" rx="1" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge förmåga..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
-        placeholder="Namnge förmåga..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -161,28 +206,31 @@ const CapabilityNode = ({ id, data }: NodeProps) => {
 };
 
 // 12. Resurs (Resource Node - Purple with Diamond/Cube Icon)
-const ResourceNode = ({ id, data }: NodeProps) => {
+const ResourceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "purple");
   const handleColor = getHandleColor(data.tint, "purple");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Resurs (Resource)</span>
-        <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l-7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-          <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-          <line x1="12" y1="22.08" x2="12" y2="12" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Resurs (Resource)</span>
+          <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l-7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+            <line x1="12" y1="22.08" x2="12" y2="12" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge resurs..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
-        placeholder="Namnge resurs..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -190,28 +238,31 @@ const ResourceNode = ({ id, data }: NodeProps) => {
 };
 
 // 13. Handlingslinje (Course of Action - Purple with Target Symbol)
-const ActionNode = ({ id, data }: NodeProps) => {
+const ActionNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "purple");
   const handleColor = getHandleColor(data.tint, "purple");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Handlingslinje (Action)</span>
-        <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <circle cx="12" cy="12" r="10" />
-          <circle cx="12" cy="12" r="6" />
-          <circle cx="12" cy="12" r="2" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Handlingslinje (Action)</span>
+          <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <circle cx="12" cy="12" r="10" />
+            <circle cx="12" cy="12" r="6" />
+            <circle cx="12" cy="12" r="2" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge handlingslinje..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
-        placeholder="Namnge handlingslinje..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -219,28 +270,31 @@ const ActionNode = ({ id, data }: NodeProps) => {
 };
 
 // 14. Värdeström (Value Stream Node - Purple Chevron stream shape)
-const ValueStreamNode = ({ id, data }: NodeProps) => {
+const ValueStreamNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "purple");
   const handleColor = getHandleColor(data.tint, "purple");
   return (
-    <div className={`${bg} border-2 rounded-r-2xl rounded-l-md p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-r-2xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Värdeström (Value Stream)</span>
-        <svg className="w-4 h-4 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <polyline points="5 9 11 9 17 9" />
-          <polyline points="9 5 14 12 9 19" />
-          <polyline points="15 5 20 12 15 19" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Värdeström (Value Stream)</span>
+          <svg className="w-4 h-4 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <polyline points="5 9 11 9 17 9" />
+            <polyline points="9 5 14 12 9 19" />
+            <polyline points="15 5 20 12 15 19" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge värdeström..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
-        placeholder="Namnge värdeström..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -248,27 +302,30 @@ const ValueStreamNode = ({ id, data }: NodeProps) => {
 };
 
 // 17. Drivkraft (Driver Node - Purple Compass)
-const DriverNode = ({ id, data }: NodeProps) => {
+const DriverNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "purple");
   const handleColor = getHandleColor(data.tint, "purple");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Drivkraft (Driver)</span>
-        <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <circle cx="12" cy="12" r="10" />
-          <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Drivkraft (Driver)</span>
+          <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <circle cx="12" cy="12" r="10" />
+            <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge drivkraft..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
-        placeholder="Namnge drivkraft..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -276,28 +333,31 @@ const DriverNode = ({ id, data }: NodeProps) => {
 };
 
 // 18. Mål (Goal Node - Purple Target)
-const GoalNode = ({ id, data }: NodeProps) => {
+const GoalNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "purple");
   const handleColor = getHandleColor(data.tint, "purple");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Mål (Goal)</span>
-        <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <circle cx="12" cy="12" r="10" />
-          <circle cx="12" cy="12" r="6" />
-          <circle cx="12" cy="12" r="2" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Mål (Goal)</span>
+          <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <circle cx="12" cy="12" r="10" />
+            <circle cx="12" cy="12" r="6" />
+            <circle cx="12" cy="12" r="2" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge mål..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
-        placeholder="Namnge mål..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -308,27 +368,30 @@ const GoalNode = ({ id, data }: NodeProps) => {
 // --- GULA NODER (Verksamhetsnivå / Business Layer) ---
 
 // 1. Verksamhetsprocess (Process Node - Yellow with rounded corners & chevron symbol)
-const ProcessNode = ({ id, data }: NodeProps) => {
+const ProcessNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "yellow");
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
-    <div className={`${bg} border-2 rounded-xl p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-xl p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Process</span>
-        <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <polyline points="13 17 18 12 13 7" />
-          <polyline points="6 17 11 12 6 7" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Process</span>
+          <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <polyline points="13 17 18 12 13 7" />
+            <polyline points="6 17 11 12 6 7" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
+          placeholder="Namnge process..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
-        placeholder="Namnge process..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -336,27 +399,30 @@ const ProcessNode = ({ id, data }: NodeProps) => {
 };
 
 // 2. Aktör / Roll (Actor Node - Yellow with Actor stick figure)
-const ActorNode = ({ id, data }: NodeProps) => {
+const ActorNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "yellow");
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Aktör / Roll</span>
-        <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <circle cx="12" cy="7" r="4" />
-          <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Aktör / Roll</span>
+          <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <circle cx="12" cy="7" r="4" />
+            <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
+          placeholder="Namnge aktör..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
-        placeholder="Namnge aktör..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -364,14 +430,15 @@ const ActorNode = ({ id, data }: NodeProps) => {
 };
 
 // 3. Verksamhetstjänst (Service Node - Yellow rounded pill)
-const ServiceNode = ({ id, data }: NodeProps) => {
+const ServiceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "yellow");
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
-    <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md min-w-[160px] relative font-sans text-center`}>
+    <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={50} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 justify-center">
         <svg className="w-3.5 h-3.5 text-amber-500 flex-shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
           <circle cx="12" cy="12" r="10" />
           <path d="M8 12h8" />
@@ -390,28 +457,31 @@ const ServiceNode = ({ id, data }: NodeProps) => {
 };
 
 // 4. Verksamhetsgränssnitt / Kanal (Interface Node - Yellow with channel icon)
-const InterfaceNode = ({ id, data }: NodeProps) => {
+const InterfaceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "yellow");
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Gränssnitt (BA)</span>
-        <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <rect x="2" y="3" width="20" height="14" rx="2" />
-          <line x1="8" y1="21" x2="16" y2="21" />
-          <line x1="12" y1="17" x2="12" y2="21" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Gränssnitt (BA)</span>
+          <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <rect x="2" y="3" width="20" height="14" rx="2" />
+            <line x1="8" y1="21" x2="16" y2="21" />
+            <line x1="12" y1="17" x2="12" y2="21" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
+          placeholder="Namnge gränssnitt..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
-        placeholder="Namnge gränssnitt..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -419,27 +489,30 @@ const InterfaceNode = ({ id, data }: NodeProps) => {
 };
 
 // 5. Verksamhetsevent (Event Node - Yellow arrow style)
-const EventNode = ({ id, data }: NodeProps) => {
+const EventNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "yellow");
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
-    <div className={`${bg} border-2 rounded-r-2xl rounded-l-md p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-r-2xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Event</span>
-        <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <circle cx="12" cy="12" r="10" />
-          <polyline points="12 6 12 12 16 14" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Event</span>
+          <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <circle cx="12" cy="12" r="10" />
+            <polyline points="12 6 12 12 16 14" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
+          placeholder="Namnge event..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
-        placeholder="Namnge event..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -447,28 +520,31 @@ const EventNode = ({ id, data }: NodeProps) => {
 };
 
 // 19. Verksamhetsobjekt (Business Object Node - Yellow with Document symbol)
-const BusinessObjectNode = ({ id, data }: NodeProps) => {
+const BusinessObjectNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "yellow");
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Verksamhetsobjekt</span>
-        <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="16" y1="13" x2="8" y2="13" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Verksamhetsobjekt</span>
+          <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="16" y1="13" x2="8" y2="13" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
+          placeholder="Namnge verksamhetsobjekt..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
-        placeholder="Namnge verksamhetsobjekt..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -479,28 +555,31 @@ const BusinessObjectNode = ({ id, data }: NodeProps) => {
 // --- BLÅ NODER (Applikationsnivå / Application Layer) ---
 
 // 6. Applikation (App Node - Blue/Teal with Component symbol)
-const AppNode = ({ id, data }: NodeProps) => {
+const AppNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "blue");
   const handleColor = getHandleColor(data.tint, "blue");
   return (
-    <div className={`${bg} border-2 p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Applikation</span>
-        <svg className="w-4 h-4 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <rect x="5" y="5" width="16" height="14" rx="1" />
-          <rect x="2" y="8" width="6" height="3" rx="0.5" />
-          <rect x="2" y="13" width="6" height="3" rx="0.5" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Applikation</span>
+          <svg className="w-4 h-4 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <rect x="5" y="5" width="16" height="14" rx="1" />
+            <rect x="2" y="8" width="6" height="3" rx="0.5" />
+            <rect x="2" y="13" width="6" height="3" rx="0.5" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-sky-600/60"
+          placeholder="Namnge applikation..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-sky-600/60"
-        placeholder="Namnge applikation..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -508,27 +587,30 @@ const AppNode = ({ id, data }: NodeProps) => {
 };
 
 // 7. Informationsobjekt (Info Node - Blue with Document symbol)
-const InfoNode = ({ id, data }: NodeProps) => {
+const InfoNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "blue");
   const handleColor = getHandleColor(data.tint, "blue");
   return (
-    <div className={`${bg} border-2 p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Information</span>
-        <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Information</span>
+          <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-sky-600/60"
+          placeholder="Namnge information..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-sky-600/60"
-        placeholder="Namnge information..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -539,27 +621,30 @@ const InfoNode = ({ id, data }: NodeProps) => {
 // --- GRÖNA NODER (Teknik/Infrastrukturnivå / Technology Layer) ---
 
 // 8. Tekniknod / Infrastruktur (Tech Node - Green box with Server symbol)
-const TechNode = ({ id, data }: NodeProps) => {
+const TechNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "green");
   const handleColor = getHandleColor(data.tint, "green");
   return (
-    <div className={`${bg} border-2 p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-emerald-600 uppercase tracking-widest font-mono font-black">Tekniknod</span>
-        <svg className="w-3.5 h-3.5 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <rect x="2" y="2" width="20" height="8" rx="2" />
-          <rect x="2" y="14" width="20" height="8" rx="2" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-emerald-600 uppercase tracking-widest font-mono font-black">Tekniknod</span>
+          <svg className="w-3.5 h-3.5 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <rect x="2" y="2" width="20" height="8" rx="2" />
+            <rect x="2" y="14" width="20" height="8" rx="2" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-emerald-600/60"
+          placeholder="Namnge server..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-emerald-600/60"
-        placeholder="Namnge server..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -567,14 +652,15 @@ const TechNode = ({ id, data }: NodeProps) => {
 };
 
 // 9. Infrastrukturtjänst / API (Tech Service Node - Green rounded pill with api symbol)
-const TechServiceNode = ({ id, data }: NodeProps) => {
+const TechServiceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "green");
   const handleColor = getHandleColor(data.tint, "green");
   return (
-    <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md min-w-[160px] relative font-sans text-center`}>
+    <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={50} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 justify-center">
         <svg className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
           <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
         </svg>
@@ -592,28 +678,31 @@ const TechServiceNode = ({ id, data }: NodeProps) => {
 };
 
 // 20. Databas Cylinder (Data Store Node - Blue Cylinder)
-const DataStoreNode = ({ id, data }: NodeProps) => {
+const DataStoreNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
   const bg = getBgClass(data.tint, "blue");
   const handleColor = getHandleColor(data.tint, "blue");
   return (
-    <div className={`${bg} border-2 rounded-lg p-3 shadow-md min-w-[160px] relative font-sans`}>
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
-      <div className="flex justify-between items-start mb-1.5 select-none">
-        <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Databas (Data Store)</span>
-        <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <ellipse cx="12" cy="5" rx="9" ry="3" />
-          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-          <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
-        </svg>
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Databas (Data Store)</span>
+          <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <ellipse cx="12" cy="5" rx="9" ry="3" />
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+            <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-sky-600/60"
+          placeholder="Namnge databas..."
+        />
       </div>
-      <input
-        type="text"
-        value={data.label || ""}
-        onChange={(e) => updateLabel(e.target.value)}
-        className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-sky-600/60"
-        placeholder="Namnge databas..."
-      />
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
       <Handle type="source" position={Position.Bottom} className={handleColor} />
     </div>
@@ -624,19 +713,22 @@ const DataStoreNode = ({ id, data }: NodeProps) => {
 // --- APM KOPPLING ---
 
 // 10. APM Live Reference Node (Purple border indicating read-only live sync from APM Lens)
-const ApmRefNode = ({ data }: NodeProps) => (
-  <div className="bg-slate-900 border-2 border-purple-500 text-slate-100 rounded-xl p-3 shadow-lg shadow-purple-950/20 min-w-[160px] relative font-sans select-none">
+const ApmRefNode = ({ selected, data }: NodeProps) => (
+  <div className="bg-slate-900 border-2 border-purple-500 text-slate-100 rounded-xl p-3 shadow-lg shadow-purple-950/20 w-full h-full min-w-[140px] min-h-[55px] relative font-sans select-none flex flex-col justify-between">
+    <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
     <Handle type="target" position={Position.Top} className="!bg-purple-500" />
-    <div className="flex justify-between items-start mb-1.5">
-      <span className="text-[8px] font-bold text-purple-400 uppercase tracking-widest font-mono flex items-center gap-1">
-        <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
-        APM-Referens
-      </span>
-      <svg className="w-3.5 h-3.5 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-      </svg>
+    <div>
+      <div className="flex justify-between items-start mb-1.5">
+        <span className="text-[8px] font-bold text-purple-400 uppercase tracking-widest font-mono flex items-center gap-1">
+          <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
+          APM-Referens
+        </span>
+        <svg className="w-3.5 h-3.5 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        </svg>
+      </div>
+      <div className="text-xs font-black text-purple-100">{data.label}</div>
     </div>
-    <div className="text-xs font-black text-purple-100">{data.label}</div>
     <div className="mt-2 pt-1.5 border-t border-slate-800 flex justify-between text-[7.5px] text-slate-500 font-mono">
       <span>Tempo: {data.tempo || 1}m</span>
       <span>Krit: {data.criticality || "High"}</span>
@@ -910,7 +1002,7 @@ function EaStudioAppContent() {
         }
         if (c.type === "dimensions" && c.dimensions) {
           const current = yjsNodes.get(c.id);
-          if (current && (current.type === "groupNode" || current.type === "stickyNode")) {
+          if (current) {
             yjsNodes.set(c.id, sanitizeNodeForYjs({
               ...current,
               style: {
@@ -927,6 +1019,56 @@ function EaStudioAppContent() {
       });
     }
   }, [onNodesChange, yjsNodes]);
+
+  // Smart alignment guides state (Issue #2)
+  const [guides, setGuides] = useState<Guide[]>([]);
+
+  const onNodeDrag = useCallback((event: React.MouseEvent, node: Node) => {
+    // If Alt / Option key is pressed, disable snapping
+    if (event.altKey) {
+      setGuides([]);
+      return;
+    }
+
+    const currentNodes = nodesRef.current;
+    const movingBox: Rect = {
+      x: node.position.x,
+      y: node.position.y,
+      width: node.width ?? (node as any).measured?.width ?? Number(node.style?.width ?? 160),
+      height: node.height ?? (node as any).measured?.height ?? Number(node.style?.height ?? 60)
+    };
+
+    const otherRects: Rect[] = currentNodes
+      .filter(n => n.id !== node.id && !n.hidden)
+      .map(n => ({
+        x: n.position.x,
+        y: n.position.y,
+        width: n.width ?? (n as any).measured?.width ?? Number(n.style?.width ?? 160),
+        height: n.height ?? (n as any).measured?.height ?? Number(n.style?.height ?? 60)
+      }));
+
+    if (!otherRects.length) {
+      setGuides([]);
+      return;
+    }
+
+    const lines = guideLines(otherRects);
+    const threshold = 6;
+    const snapped = snapMove(movingBox, lines, threshold, 24);
+    setGuides(snapped.guides);
+
+    if (snapped.guides.length > 0) {
+      setNodes(nds =>
+        nds.map(n =>
+          n.id === node.id ? { ...n, position: { x: snapped.rect.x, y: snapped.rect.y } } : n
+        )
+      );
+    }
+  }, [setNodes]);
+
+  const onNodeDragStop = useCallback(() => {
+    setGuides([]);
+  }, []);
 
   const onEdgesChangeWithSync = useCallback((changes: any) => {
     onEdgesChange(changes);
@@ -1446,13 +1588,15 @@ function EaStudioAppContent() {
     setSelectedNodeId(node.id);
     setSelectedEdgeId(null); // Deselect edge
     setSelectedFolderId(null); // Deselect folder
-  }, []);
+    setNodes(nds => nds.map(n => ({ ...n, selected: n.id === node.id })));
+  }, [setNodes]);
 
   const onEdgeClick = useCallback((_event: React.MouseEvent, edge: Edge) => {
     setSelectedEdgeId(edge.id);
     setSelectedNodeId(null); // Deselect node
     setSelectedFolderId(null); // Deselect folder
-  }, []);
+    setNodes(nds => nds.map(n => n.selected ? { ...n, selected: false } : n));
+  }, [setNodes]);
 
   const handleUpdateActiveFolderName = async (name: string) => {
     if (!selectedFolderId) return;
@@ -1576,7 +1720,10 @@ function EaStudioAppContent() {
   const onPaneClick = useCallback(() => {
     setNodeContextMenu(null);
     setHistoryNodeId(null);
-  }, [setNodeContextMenu, setHistoryNodeId]);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setNodes(nds => nds.map(n => n.selected ? { ...n, selected: false } : n));
+  }, [setNodeContextMenu, setHistoryNodeId, setNodes]);
 
   const handleUpdateNodeZIndex = (nodeId: string, action: "front" | "back" | "forward" | "backward") => {
     const zIndices = nodes.map(n => Number(n.style?.zIndex ?? 0));
@@ -1790,9 +1937,10 @@ function EaStudioAppContent() {
         createdBy: creatorName,
         createdAt: creationTime
       },
+      selected: true,
       style: type === "groupNode" ? { width: 340, height: 220 } : type === "stickyNode" ? { width: 160, height: 160 } : undefined
     };
-    setNodes((nds) => [...nds, spawnedNode]);
+    setNodes((nds) => [...nds.map(n => ({ ...n, selected: false })), spawnedNode]);
     if (yjsNodes) {
       // JIT Self-Healing: Seed any missing local nodes into Yjs
       if (nodesRef.current.length > 0) {
@@ -2743,6 +2891,8 @@ function EaStudioAppContent() {
           edges={edges}
           onNodesChange={onNodesChangeWithSync}
           onEdgesChange={onEdgesChangeWithSync}
+          onNodeDrag={onNodeDrag}
+          onNodeDragStop={onNodeDragStop}
           onConnect={onConnect}
           onNodeClick={onNodeClick}
           onEdgeClick={onEdgeClick}
@@ -2756,6 +2906,7 @@ function EaStudioAppContent() {
         >
           <Background color="#1e293b" gap={15} size={1} />
           <Controls />
+          <HelperLinesOverlay guides={guides} />
           <MiniMap nodeColor={(n) => {
             if (n.type === "apmRefNode") return "#8b5cf6";
             if (n.type?.startsWith("tech") || n.type === "dataStoreNode") return "#10b981";
