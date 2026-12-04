@@ -1,0 +1,46 @@
+{
+  "grid": 24,
+  "groups": [
+    { "id": "motivation", "label": "Syfte och värde", "badge": "SYFTE", "color": "#e3d9ef" },
+    { "id": "strategy", "label": "Strategi och värdeflöde", "badge": "STRAT", "color": "#f5d8bd" },
+    { "id": "business", "label": "Verksamhet", "badge": "BA", "color": "#f3e7b3" },
+    { "id": "application", "label": "Digitalt stöd", "badge": "STÖD", "color": "#c9e5e5" },
+    { "id": "workshop", "label": "Workshop", "badge": "SKISS", "color": "#fef08a" }
+  ],
+  "objects": [
+    { "kind": "stakeholder", "label": "Intressent", "group": "motivation", "icon": "users", "color": "#e3d9ef", "hint": "Vem värdet är till för eller vem som påverkar kraven." },
+    { "kind": "goal", "label": "Mål", "group": "motivation", "icon": "target", "color": "#e3d9ef", "hint": "Ett önskat tillstånd som verksamheten strävar mot." },
+    { "kind": "outcome", "label": "Utfall", "group": "motivation", "icon": "flag", "color": "#e3d9ef", "hint": "Ett konkret resultat som uppstår när målet uppnås." },
+    { "kind": "value", "label": "Värde", "group": "motivation", "icon": "gem", "color": "#e3d9ef", "hint": "Nyttan som mottagaren upplever." },
+    { "kind": "valueStream", "label": "Värdeström", "group": "strategy", "icon": "route", "color": "#f5d8bd", "hint": "Helheten från behov till värdefullt resultat." },
+    { "kind": "valueStage", "label": "Värdesteg", "group": "strategy", "icon": "chevrons", "color": "#f5d8bd", "hint": "Ett steg som för mottagaren närmare ett värdefullt resultat." },
+    { "kind": "capability", "label": "Förmåga", "group": "strategy", "icon": "blocks", "color": "#f5d8bd", "apmLinkable": true, "hint": "Vad verksamheten måste kunna, oberoende av hur arbetet utförs." },
+    { "kind": "resource", "label": "Resurs", "group": "strategy", "icon": "box", "color": "#f5d8bd", "hint": "En tillgång som möjliggör verksamhetens förmågor." },
+    { "kind": "actor", "label": "Aktör", "group": "business", "icon": "building", "color": "#f3e7b3", "hint": "En person, grupp eller organisation som utför arbete." },
+    { "kind": "role", "label": "Roll", "group": "business", "icon": "user", "color": "#f3e7b3", "hint": "Ett ansvar eller uppdrag, inte en viss person." },
+    { "kind": "process", "label": "Process", "group": "business", "icon": "workflow", "color": "#f3e7b3", "apmLinkable": true, "hint": "Hur arbetet utförs för att åstadkomma ett resultat." },
+    { "kind": "event", "label": "Händelse", "group": "business", "icon": "zap", "color": "#f3e7b3", "hint": "Något som inträffar och startar, avslutar eller påverkar ett processflöde, t.ex. Ansökan inkommen." },
+    { "kind": "decision", "label": "Beslutspunkt", "group": "business", "icon": "split", "color": "#f3e7b3", "hint": "En fråga där flödet delar sig. Skriv villkoret på varje utgående Kommer före." },
+    { "kind": "businessService", "label": "Verksamhetstjänst", "group": "business", "icon": "handshake", "color": "#f3e7b3", "hint": "Det verksamheten tillhandahåller en mottagare." },
+    { "kind": "information", "label": "Informationsobjekt", "group": "business", "icon": "file", "color": "#f3e7b3", "apmLinkable": true, "hint": "Information som arbetet använder eller skapar." },
+    { "kind": "application", "label": "Applikation", "group": "application", "icon": "app", "color": "#c9e5e5", "apmLinkable": true, "hint": "Ett system eller en applikation som stödjer verksamheten." },
+    { "kind": "applicationService", "label": "Applikationstjänst", "group": "application", "icon": "plug", "color": "#c9e5e5", "apmLinkable": true, "hint": "En digital funktion som en applikation tillhandahåller." },
+    { "kind": "component", "label": "Komponent", "group": "application", "icon": "puzzle", "color": "#c9e5e5", "apmLinkable": true, "hint": "En återanvändbar teknisk byggsten som applikationer och tjänster bygger på, t.ex. ett ramverk, en runtime eller en plattformstjänst." },
+    { "kind": "swimlane", "label": "Simbana (Swimlane)", "group": "workshop", "icon": "columns", "color": "#cbd5e1", "hint": "Simbana för att strukturera processflöden efter roll eller aktör." }
+  ],
+  "relations": [
+    { "kind": "association", "label": "Relaterar till", "hint": "Ett ospecificerat samband; används också för äldre connectorer.", "sources": [], "targets": [], "self": true },
+    { "kind": "precedes", "label": "Kommer före", "hint": "Från föregående till nästa steg i ett värdeflöde eller processflöde. Anger ordning, inte dataflöde. Från en beslutspunkt är texten villkoret.", "sources": ["valueStream", "valueStage", "process", "event", "decision"], "targets": ["valueStream", "valueStage", "process", "event", "decision"] },
+    { "kind": "supports", "label": "Stödjer", "hint": "Från det som möjliggör till det som får stöd.", "sources": [], "targets": [] },
+    { "kind": "realizes", "label": "Realiserar", "hint": "Från det konkreta genomförandet till det mer övergripande syftet eller tjänsten.", "sources": [], "targets": [] },
+    { "kind": "serves", "label": "Betjänar", "hint": "Från en tjänst till dess mottagare eller användare.", "sources": ["businessService", "applicationService"], "targets": [] },
+    { "kind": "assignedTo", "label": "Ansvarar för", "hint": "Från aktör eller roll till det arbete eller den förmåga som ansvaret gäller.", "sources": ["actor", "role"], "targets": ["process", "businessService", "capability", "valueStage", "valueStream"] },
+    { "kind": "accesses", "label": "Använder information", "hint": "Från arbetet eller det digitala stödet till ett informationsobjekt.", "sources": ["process", "businessService", "application", "applicationService", "component"], "targets": ["information"] },
+    { "kind": "creates", "label": "Skapar", "hint": "Från arbetet eller det digitala stödet till informationen det skapar. Kombinera gärna med Läser och Ändrar på samma par.", "sources": ["process", "businessService", "application", "applicationService", "component"], "targets": ["information"] },
+    { "kind": "reads", "label": "Läser", "hint": "Från arbetet eller det digitala stödet till informationen det läser.", "sources": ["process", "businessService", "application", "applicationService", "component"], "targets": ["information"] },
+    { "kind": "updates", "label": "Ändrar", "hint": "Från arbetet eller det digitala stödet till informationen det ändrar eller avslutar.", "sources": ["process", "businessService", "application", "applicationService", "component"], "targets": ["information"] },
+    { "kind": "composition", "label": "Består av", "hint": "Från helheten till en del. Till skillnad från en visuell gruppering är detta ett modellpåstående.", "sources": [], "targets": [], "self": true },
+    { "kind": "specialization", "label": "Är en typ av", "hint": "Från det specifika till det generella begreppet, t.ex. Omställningskund är en typ av Kund. Båda objekten ska vara av samma typ.", "sources": [], "targets": [] },
+    { "kind": "replaces", "label": "Ersätts av", "hint": "Riktning från det befintliga objektet till dess ersättare. Motivera förändringen i inspektören.", "sources": [], "targets": [] }
+  ]
+}

@@ -187,6 +187,14 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     let initialNodes = await page.evaluate(() => document.querySelectorAll(".react-flow__node").length);
     console.log(`Initial node count on board 'test-automation-5': ${initialNodes}`);
 
+    // Switch to 'SKISS' group in palette to find Group Element
+    console.log("Switching palette to 'SKISS' tab...");
+    await page.evaluate(() => {
+      const b = Array.from(document.querySelectorAll('button')).find(x => x.textContent && x.textContent.includes('SKISS'));
+      if (b) b.click();
+    });
+    await delay(400);
+
     // Click 'Skapa Group Element' to spawn the first node
     console.log("Spawning first group element...");
     const groupButton = await page.$('button[title="Skapa Group Element"]');
@@ -293,7 +301,13 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     console.log("Step 5: Testing Node Resizer (Issue #1) and Smart Alignment Guides (Issue #2)...");
     
     // Spawn an Applikation node
-    console.log("Spawning an Applikation node...");
+    console.log("Switching palette to 'STÖD' tab and spawning an Applikation node...");
+    await page.evaluate(() => {
+      const b = Array.from(document.querySelectorAll('button')).find(x => x.textContent && x.textContent.includes('STÖD'));
+      if (b) b.click();
+    });
+    await delay(400);
+
     const appButton = await page.$('button[title="Skapa Applikation"]');
     if (appButton) {
       await appButton.click();
@@ -326,6 +340,80 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
     await page.screenshot({ path: "screenshot_node_resizer.png" });
     console.log("Saved screenshot: screenshot_node_resizer.png");
+
+    // Step 6: Testing ArchiMate Palette (Issue #6) and Swimlane (Issue #22)
+    console.log("Step 6: Testing ArchiMate Palette (Issue #6) and Swimlane (Issue #22)...");
+
+    // Click on palette chip 'SYFTE'
+    console.log("Clicking palette chip 'SYFTE'...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("SYFTE"));
+      if (btn) btn.click();
+    });
+    await delay(400);
+
+    // Spawn an Intressent node
+    console.log("Spawning an Intressent node from SYFTE...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Intressent"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    // Click on palette chip 'STÖD'
+    console.log("Clicking palette chip 'STÖD'...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("STÖD"));
+      if (btn) btn.click();
+    });
+    await delay(400);
+
+    // Spawn a Komponent node
+    console.log("Spawning a Komponent node from STÖD...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Komponent"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    // Click on palette chip 'SKISS'
+    console.log("Clicking palette chip 'SKISS'...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("SKISS"));
+      if (btn) btn.click();
+    });
+    await delay(400);
+
+    // Spawn a Swimlane
+    console.log("Spawning a Simbana (Swimlane) container...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Simbana"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const paletteVerification = await page.evaluate(() => {
+      const nodes = Array.from(document.querySelectorAll(".react-flow__node"));
+      const hasIntressent = nodes.some(n => n.textContent && n.textContent.includes("Intressent"));
+      const hasKomponent = nodes.some(n => n.textContent && n.textContent.includes("Komponent"));
+      const hasSwimlane = nodes.some(n => n.textContent && n.textContent.includes("Simbana"));
+      return {
+        totalNodes: nodes.length,
+        hasIntressent,
+        hasKomponent,
+        hasSwimlane
+      };
+    });
+    console.log("Palette and Swimlane verification result:", paletteVerification);
+
+    if (paletteVerification.hasIntressent && paletteVerification.hasKomponent && paletteVerification.hasSwimlane) {
+      console.log("SUCCESS: ArchiMate palette and Swimlane rendered nodes correctly!");
+    } else {
+      console.error("FAIL: Expected Intressent, Komponent, and Swimlane on board, but got:", paletteVerification);
+    }
+
+    await page.screenshot({ path: "screenshot_archimate_palette.png" });
+    console.log("Saved screenshot: screenshot_archimate_palette.png");
 
   } catch (err) {
     console.error("Verification sequence failed:", err);
