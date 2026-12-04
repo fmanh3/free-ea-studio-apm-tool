@@ -755,6 +755,106 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     await page.screenshot({ path: "screenshot_compare_and_children.png" });
     console.log("Saved screenshot: screenshot_compare_and_children.png");
 
+    // Step 11: Testing Model Context Protocol (MCP) Server (Issue #9)
+    console.log("Step 11: Testing Model Context Protocol (MCP) Server (Issue #9)...");
+
+    // 1. Test MCP discovery endpoint (GET /api/mcp)
+    const mcpDiscovery = await page.evaluate(async () => {
+      const res = await fetch("http://localhost:8080/api/mcp");
+      return res.json();
+    });
+    console.log("MCP discovery check:", mcpDiscovery);
+
+    if (mcpDiscovery.status === "ok" && mcpDiscovery.toolsCount >= 8) {
+      console.log(`SUCCESS: MCP discovery endpoint returned ${mcpDiscovery.toolsCount} registered tools!`);
+    } else {
+      console.error("FAIL: Expected MCP discovery endpoint with tools, but got:", mcpDiscovery);
+    }
+
+    // 2. Test JSON-RPC 2.0 initialize & tools/list
+    const mcpInit = await page.evaluate(async () => {
+      const res = await fetch("http://localhost:8080/api/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })
+      });
+      return res.json();
+    });
+    console.log("MCP initialize check:", mcpInit);
+
+    if (mcpInit.result?.serverInfo?.name === "free-ea-studio-mcp") {
+      console.log("SUCCESS: MCP JSON-RPC initialize handshaked with free-ea-studio-mcp!");
+    } else {
+      console.error("FAIL: Expected MCP initialize response, but got:", mcpInit);
+    }
+
+    // 3. Test apply_spec via MCP tool call
+    console.log("Executing 'apply_spec' via MCP JSON-RPC call...");
+    const mcpApplySpec = await page.evaluate(async () => {
+      const specPayload = {
+        board: "MCP Autonom Tavla",
+        page: { name: "Målbild Cloud Migration", architectureState: "target", reviewStatus: "draft" },
+        lanes: [{ name: "DevOps Team", roleKind: "role", x: 40, y: 40, width: 800, height: 200 }],
+        nodes: [
+          { key: "ci", kind: "process", name: "CI/CD Pipeline", x: 80, y: 80 },
+          { key: "app", kind: "application", name: "Kundportal", apm: "sys-1", x: 320, y: 80 }
+        ],
+        edges: [{ from: "ci", to: "app", kind: "serves", routing: "orthogonal" }]
+      };
+
+      const res = await fetch("http://localhost:8080/api/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "apply_spec", arguments: specPayload }
+        })
+      });
+      return res.json();
+    });
+    console.log("MCP apply_spec result:", mcpApplySpec);
+
+    let parsedSpecResult = null;
+    try {
+      parsedSpecResult = JSON.parse(mcpApplySpec.result?.content?.[0]?.text || "{}");
+    } catch (e) {
+      // ignore
+    }
+
+    if (parsedSpecResult?.changeId && parsedSpecResult?.nodesCount >= 2) {
+      console.log(`SUCCESS: MCP apply_spec constructed canvas with changeId '${parsedSpecResult.changeId}' (${parsedSpecResult.nodesCount} nodes)!`);
+    } else {
+      console.error("FAIL: Expected valid apply_spec result, but got:", mcpApplySpec);
+    }
+
+    // 4. Test undo via MCP tool call
+    if (parsedSpecResult?.changeId) {
+      console.log("Testing 'undo' via MCP tool call...");
+      const mcpUndo = await page.evaluate(async (changeId) => {
+        const res = await fetch("http://localhost:8080/api/mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 3,
+            method: "tools/call",
+            params: { name: "undo", arguments: { changeId } }
+          })
+        });
+        return res.json();
+      }, parsedSpecResult.changeId);
+      console.log("MCP undo result:", mcpUndo);
+
+      const parsedUndo = JSON.parse(mcpUndo.result?.content?.[0]?.text || "{}");
+      if (parsedUndo.success) {
+        console.log("SUCCESS: MCP successfully reverted the spec change via undo!");
+      } else {
+        console.error("FAIL: Expected successful undo, but got:", mcpUndo);
+      }
+    }
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {

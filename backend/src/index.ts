@@ -8,6 +8,7 @@ import fs from "fs";
 import { Firestore } from "@google-cloud/firestore";
 import { WebSocketServer } from "ws";
 import { VertexAI } from "@google-cloud/vertexai";
+import { handleMcpJsonRpc, MCP_TOOLS } from "./mcp/mcpServer";
 
 const { setupWSConnection } = require("y-websocket/bin/utils");
 
@@ -163,12 +164,13 @@ app.post("/api/auth/google", async (req, res) => {
 });
 
 const authMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
-  // Allow healthcheck, logins, config and static frontend assets freely
+  // Allow healthcheck, logins, config, mcp and static frontend assets freely
   if (
-    req.path === "/healthz" || 
-    req.path === "/api/auth/login" || 
-    req.path === "/api/auth/google" || 
+    req.path === "/healthz" ||
+    req.path === "/api/auth/login" ||
+    req.path === "/api/auth/google" ||
     req.path === "/api/config" ||
+    req.path.startsWith("/api/mcp") ||
     !req.path.startsWith("/api/")
   ) {
     return next();
@@ -1562,6 +1564,30 @@ app.delete("/api/boards/:id", async (req, res) => {
     res.json({ success: true });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== MCP (MODEL CONTEXT PROTOCOL) ENDPOINTS (Issue #9) ====================
+app.get("/api/mcp", (req, res) => {
+  res.json({
+    status: "ok",
+    name: "free-ea-studio-mcp",
+    protocolVersion: "2024-11-05",
+    toolsCount: MCP_TOOLS.length,
+    tools: MCP_TOOLS.map(t => ({ name: t.name, description: t.description }))
+  });
+});
+
+app.post("/api/mcp", async (req, res) => {
+  try {
+    const response = await handleMcpJsonRpc(req.body, { boardsDb, db });
+    res.json(response);
+  } catch (err: any) {
+    res.status(500).json({
+      jsonrpc: "2.0",
+      id: req.body?.id || null,
+      error: { code: -32000, message: err.message || "Internt MCP-serverfel" }
+    });
   }
 });
 
