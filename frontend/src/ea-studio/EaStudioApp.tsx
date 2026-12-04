@@ -19,7 +19,7 @@ import "reactflow/dist/style.css";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { guideLines, snapMove, type Guide, type Rect } from "./helperLines";
-import { objectTypes, paletteGroups, relationTypes } from "./architectureModel";
+import { objectTypes, paletteGroups, relationTypes, apmLinkable } from "./architectureModel";
 import { RelationshipEdge } from "./RelationshipEdge";
 
 // ==================== INLINE SVG ICONS ====================
@@ -172,6 +172,35 @@ const HelperLinesOverlay = ({ guides }: { guides: Guide[] }) => {
   );
 };
 
+// Visual Status Badges: APM vs Skiss (Issue #19)
+const ApmStatusBadge = ({ data, kind }: { data?: any; kind?: string }) => {
+  const isLinkable = apmLinkable(kind || "") || ["appNode", "infoNode", "processNode", "capabilityNode", "application", "component", "process", "capability", "information"].includes(kind || "");
+  if (!isLinkable) return null;
+
+  const isLinked = Boolean(data?.reference || data?.apmId);
+
+  if (isLinked) {
+    return (
+      <span 
+        className="px-1.5 py-0.2 rounded text-[7px] font-extrabold uppercase tracking-wider font-mono bg-purple-950 text-purple-300 border border-purple-500/50 shadow-xs flex items-center gap-1 select-none shrink-0"
+        title="APM-länkad: Detta objekt förvaltas i APM Lens och namnet ägs av registret."
+      >
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+        APM
+      </span>
+    );
+  }
+
+  return (
+    <span 
+      className="px-1.5 py-0.2 rounded text-[7px] font-extrabold uppercase tracking-wider font-mono bg-slate-900/90 text-slate-400 border border-slate-700 select-none shrink-0"
+      title="Skiss: Detta objekt är en lokal hypotes och är ännu inte knutet till registret."
+    >
+      Skiss
+    </span>
+  );
+};
+
 // --- PURPLE NODER (Strategisk nivå / Strategy Layer) ---
 
 // 11. Förmåga (Capability Node - Purple with Capability Grid Symbol)
@@ -184,14 +213,17 @@ const CapabilityNode = ({ id, selected, data }: NodeProps) => {
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
       <div>
-        <div className="flex justify-between items-start mb-1.5 select-none">
-          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Förmåga (Capability)</span>
-          <svg className="w-4 h-4 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <rect x="3" y="3" width="7" height="7" rx="1" />
-            <rect x="14" y="3" width="7" height="7" rx="1" />
-            <rect x="3" y="14" width="7" height="7" rx="1" />
-            <rect x="14" y="14" width="7" height="7" rx="1" />
-          </svg>
+        <div className="flex justify-between items-start mb-1.5 select-none gap-1">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Förmåga</span>
+          <div className="flex items-center gap-1">
+            <ApmStatusBadge data={data} kind="capability" />
+            <svg className="w-4 h-4 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <rect x="3" y="3" width="7" height="7" rx="1" />
+              <rect x="14" y="3" width="7" height="7" rx="1" />
+              <rect x="3" y="14" width="7" height="7" rx="1" />
+              <rect x="14" y="14" width="7" height="7" rx="1" />
+            </svg>
+          </div>
         </div>
         <input
           type="text"
@@ -379,12 +411,15 @@ const ProcessNode = ({ id, selected, data }: NodeProps) => {
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
       <div>
-        <div className="flex justify-between items-start mb-1.5 select-none">
+        <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Process</span>
-          <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <polyline points="13 17 18 12 13 7" />
-            <polyline points="6 17 11 12 6 7" />
-          </svg>
+          <div className="flex items-center gap-1">
+            <ApmStatusBadge data={data} kind="process" />
+            <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <polyline points="13 17 18 12 13 7" />
+              <polyline points="6 17 11 12 6 7" />
+            </svg>
+          </div>
         </div>
         <input
           type="text"
@@ -566,13 +601,16 @@ const AppNode = ({ id, selected, data }: NodeProps) => {
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
       <div>
-        <div className="flex justify-between items-start mb-1.5 select-none">
+        <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Applikation</span>
-          <svg className="w-4 h-4 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="5" y="5" width="16" height="14" rx="1" />
-            <rect x="2" y="8" width="6" height="3" rx="0.5" />
-            <rect x="2" y="13" width="6" height="3" rx="0.5" />
-          </svg>
+          <div className="flex items-center gap-1">
+            <ApmStatusBadge data={data} kind="application" />
+            <svg className="w-4 h-4 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="5" y="5" width="16" height="14" rx="1" />
+              <rect x="2" y="8" width="6" height="3" rx="0.5" />
+              <rect x="2" y="13" width="6" height="3" rx="0.5" />
+            </svg>
+          </div>
         </div>
         <input
           type="text"
@@ -598,12 +636,15 @@ const InfoNode = ({ id, selected, data }: NodeProps) => {
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
       <div>
-        <div className="flex justify-between items-start mb-1.5 select-none">
+        <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Information</span>
-          <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-          </svg>
+          <div className="flex items-center gap-1">
+            <ApmStatusBadge data={data} kind="information" />
+            <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+            </svg>
+          </div>
         </div>
         <input
           type="text"
@@ -1053,14 +1094,17 @@ const ComponentNode = ({ id, selected, data }: NodeProps) => {
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
       <Handle type="target" position={Position.Top} className={handleColor} />
       <div>
-        <div className="flex justify-between items-start mb-1.5 select-none">
+        <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Komponent</span>
-          <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <rect x="3" y="3" width="18" height="18" rx="2" />
-            <path d="M9 3v18" />
-            <path d="M15 9h6" />
-            <path d="M15 15h6" />
-          </svg>
+          <div className="flex items-center gap-1">
+            <ApmStatusBadge data={data} kind="component" />
+            <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <path d="M9 3v18" />
+              <path d="M15 9h6" />
+              <path d="M15 15h6" />
+            </svg>
+          </div>
         </div>
         <input
           type="text"
@@ -1194,6 +1238,8 @@ interface ViewPage {
   name: string;
   nodes: Node[];
   edges: Edge[];
+  architectureState?: "current" | "transition" | "target";
+  reviewStatus?: "draft" | "review" | "reviewed";
 }
 
 const sanitizeNodeForYjs = (n: any) => {
@@ -2376,6 +2422,57 @@ function EaStudioAppContent() {
     setNewNodeType(type);
   };
 
+  // APM Docking handlers (Issue #19)
+  const handleLinkToApm = (apmId: string) => {
+    if (!selectedNodeId) return;
+    const apmItem = APM_CATALOG.find(i => i.id === apmId);
+    if (!apmItem) return;
+
+    setNodes(nds => nds.map(n => {
+      if (n.id === selectedNodeId) {
+        const updated = {
+          ...n,
+          data: {
+            ...n.data,
+            label: apmItem.name,
+            reference: apmItem.id,
+            tempo: apmItem.tempo,
+            criticality: apmItem.criticality,
+            description: apmItem.desc
+          }
+        };
+        if (yjsNodes) yjsNodes.set(n.id, sanitizeNodeForYjs(updated));
+        return updated;
+      }
+      return n;
+    }));
+  };
+
+  const handleUnlinkFromApm = () => {
+    if (!selectedNodeId) return;
+    setNodes(nds => nds.map(n => {
+      if (n.id === selectedNodeId) {
+        const newData = { ...n.data };
+        delete newData.reference;
+        delete newData.tempo;
+        delete newData.criticality;
+        const updated = { ...n, data: newData };
+        if (yjsNodes) yjsNodes.set(n.id, sanitizeNodeForYjs(updated));
+        return updated;
+      }
+      return n;
+    }));
+  };
+
+  // Architecture State and Review Status handlers (Issue #18)
+  const handleUpdatePageArchitectureState = (pageId: string, architectureState: "current" | "transition" | "target") => {
+    setPages(prev => prev.map(p => p.id === pageId ? { ...p, architectureState } : p));
+  };
+
+  const handleUpdatePageReviewStatus = (pageId: string, reviewStatus: "draft" | "review" | "reviewed") => {
+    setPages(prev => prev.map(p => p.id === pageId ? { ...p, reviewStatus } : p));
+  };
+
   // Drag and Drop from APM Palette onto ReactFlow canvas
   const handleAddApmReference = (apmItem: typeof APM_CATALOG[0]) => {
     const spawnedId = `node-apm-ref-${Date.now()}`;
@@ -3010,6 +3107,19 @@ function EaStudioAppContent() {
                     : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
                 }`}
               >
+                {/* Architecture State Badge (Issue #18) */}
+                <span className={`px-1.5 py-0.2 rounded text-[7px] font-mono font-extrabold uppercase tracking-wider border ${
+                  page.architectureState === "current" ? "bg-sky-950 text-sky-400 border-sky-700/60" :
+                  page.architectureState === "transition" ? "bg-amber-950 text-amber-400 border-amber-700/60" :
+                  "bg-emerald-950 text-emerald-400 border-emerald-700/60"
+                }`}>
+                  {page.architectureState === "current" ? "Nuläge" : page.architectureState === "transition" ? "Omställning" : "Målbild"}
+                </span>
+
+                {page.reviewStatus === "reviewed" && (
+                  <span className="text-[9px] text-purple-400" title="Granskad / Fastställd vy (Låst)">🔒</span>
+                )}
+
                 {editingPageId === page.id ? (
                   <input
                     type="text"
@@ -3056,6 +3166,35 @@ function EaStudioAppContent() {
 
           {/* ACTIVE BOARD METADATA HEADER & SAVE CONTROLS */}
           <div className="flex items-center gap-2.5">
+            {/* Active Page Architecture & Review Status Dropdowns (Issue #18) */}
+            <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg p-0.5 select-none">
+              <select
+                value={pages.find(p => p.id === activePageId)?.architectureState || "target"}
+                onChange={e => handleUpdatePageArchitectureState(activePageId, e.target.value as any)}
+                className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-1 px-1.5 rounded hover:bg-slate-800"
+                title="Arkitekturstatus: Nuläge, Omställning eller Målbild"
+              >
+                <option value="target">🎯 Målbild</option>
+                <option value="transition">🔄 Omställning</option>
+                <option value="current">📍 Nuläge</option>
+              </select>
+
+              <span className="text-slate-700">|</span>
+
+              <select
+                value={pages.find(p => p.id === activePageId)?.reviewStatus || "draft"}
+                onChange={e => handleUpdatePageReviewStatus(activePageId, e.target.value as any)}
+                className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-1 px-1.5 rounded hover:bg-slate-800"
+                title="Granskningsstatus: Utkast, Granskning eller Fastställd"
+              >
+                <option value="draft">✏️ Utkast</option>
+                <option value="review">👀 Under granskning</option>
+                <option value="reviewed">🔒 Fastställd (Låst)</option>
+              </select>
+            </div>
+
+            <span className="text-slate-700">|</span>
+
             <span className="text-[10px] font-extrabold font-mono text-purple-400 bg-purple-950/20 px-2.5 py-1.5 rounded-lg border border-purple-500/25 select-text">
               RITBOARD: {activeBoardName}
             </span>
@@ -3112,6 +3251,22 @@ function EaStudioAppContent() {
             )}
           </div>
         </div>
+
+        {/* Fastställd / Låst vy banner (Issue #18) */}
+        {pages.find(p => p.id === activePageId)?.reviewStatus === "reviewed" && (
+          <div className="bg-purple-950/70 border-b border-purple-500/40 px-4 py-1.5 text-[10px] text-purple-200 flex items-center justify-between z-10 font-medium">
+            <span className="flex items-center gap-1.5">
+              <span>🔒</span>
+              <span>Denna vy är <strong>fastställd och granskad</strong>. Innehållet är skrivskyddat för att förhindra oavsiktliga ändringar.</span>
+            </span>
+            <button
+              onClick={() => handleUpdatePageReviewStatus(activePageId, "draft")}
+              className="text-[9px] underline font-bold text-purple-300 hover:text-white"
+            >
+              Lås upp för redigering
+            </button>
+          </div>
+        )}
 
         {/* Canvas Toolbar Controls (Floating Batch-pub, Connection Help) */}
         <div className="absolute top-16 left-4 z-10 flex flex-col gap-2.5 max-w-sm pointer-events-none">
@@ -3226,6 +3381,8 @@ function EaStudioAppContent() {
         <ReactFlow
           nodes={nodes}
           edges={edges}
+          nodesDraggable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
+          nodesConnectable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
           onNodesChange={onNodesChangeWithSync}
           onEdgesChange={onEdgesChangeWithSync}
           onNodeDrag={onNodeDrag}
@@ -3790,6 +3947,56 @@ function EaStudioAppContent() {
               </p>
 
               <form onSubmit={handleAddCustomNode} className="space-y-3.5 text-xs">
+                {/* APM Registerdockning (Issue #19) */}
+                {selectedNodeId && selectedNode && (
+                  <div className="p-3 bg-slate-950/70 rounded-xl border border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase font-extrabold text-purple-400 tracking-wider">APM Registerdockning</span>
+                      <ApmStatusBadge data={selectedNode.data} kind={selectedNode.type} />
+                    </div>
+
+                    {selectedNode.data?.reference ? (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] text-slate-300">
+                          Kopplad till <span className="font-bold text-white">{selectedNode.data.label}</span> i APM-registret.
+                        </div>
+                        <div className="flex gap-2 text-[8px] font-mono text-slate-400">
+                          <span>ID: {selectedNode.data.reference}</span>
+                          {selectedNode.data.tempo && <span>Tempo: {selectedNode.data.tempo}m</span>}
+                          {selectedNode.data.criticality && <span>Krit: {selectedNode.data.criticality}</span>}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleUnlinkFromApm}
+                          className="text-[9px] text-rose-400 hover:text-rose-300 underline font-bold mt-1"
+                        >
+                          Koppla loss från registret (Gör till skiss)
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-[9px] text-slate-500">
+                          Denna nod är en lokal skiss. Knyt den till ett officiellt objekt i APM-registret:
+                        </p>
+                        <select
+                          onChange={e => {
+                            if (e.target.value) handleLinkToApm(e.target.value);
+                          }}
+                          className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-white text-[10px] outline-none focus:border-purple-500 font-medium"
+                          defaultValue=""
+                        >
+                          <option value="" disabled>-- Välj registerobjekt att knyta --</option>
+                          {APM_CATALOG.map(item => (
+                            <option key={item.id} value={item.id}>
+                              {item.name} ({item.type} - {item.criticality})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {selectedNodeId && selectedNode && (
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-2">Färg-accent (Färgkodning)</label>
