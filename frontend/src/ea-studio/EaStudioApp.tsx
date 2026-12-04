@@ -21,6 +21,7 @@ import { WebsocketProvider } from "y-websocket";
 import { guideLines, snapMove, type Guide, type Rect } from "./helperLines";
 import { objectTypes, paletteGroups, relationTypes, apmLinkable } from "./architectureModel";
 import { RelationshipEdge } from "./RelationshipEdge";
+import { TraceabilityMatrixModal } from "./TraceabilityMatrixModal";
 
 // ==================== INLINE SVG ICONS ====================
 const Save = () => (
@@ -92,7 +93,34 @@ const getApiUrl = (path: string) => {
 };
 
 // ==================== UNIVERSAL COLOR CODING HELPERS ====================
-const getBgClass = (tint: string | undefined, defaultTheme: "yellow" | "blue" | "green" | "purple" | "neutral") => {
+const getBgClass = (
+  tint: string | undefined,
+  defaultTheme: "yellow" | "blue" | "green" | "purple" | "neutral",
+  activeOverlay?: string,
+  data?: any
+) => {
+  // If an overlay is active, apply overlay color coding (Issue #24)
+  if (activeOverlay === "time") {
+    const tempo = Number(data?.tempo || 1);
+    if (tempo <= 1) return "bg-emerald-950/70 border-emerald-400 text-emerald-100 ring-2 ring-emerald-500/30"; // Invest
+    if (tempo <= 12) return "bg-amber-950/70 border-amber-400 text-amber-100 ring-2 ring-amber-500/30"; // Tolerate
+    if (tempo <= 24) return "bg-sky-950/70 border-sky-400 text-sky-100 ring-2 ring-sky-500/30"; // Migrate
+    return "bg-rose-950/70 border-rose-400 text-rose-100 ring-2 ring-rose-500/30"; // Eliminate
+  }
+  if (activeOverlay === "security") {
+    const crit = String(data?.criticality || "High").toLowerCase();
+    if (crit === "critical") return "bg-rose-950/70 border-rose-400 text-rose-100 ring-2 ring-rose-500/30"; // Restricted
+    if (crit === "high") return "bg-amber-950/70 border-amber-400 text-amber-100 ring-2 ring-amber-500/30"; // Confidential
+    if (crit === "medium") return "bg-sky-950/70 border-sky-400 text-sky-100 ring-2 ring-sky-500/30"; // Internal
+    return "bg-emerald-950/70 border-emerald-400 text-emerald-100"; // Public
+  }
+  if (activeOverlay === "lifecycle") {
+    const tempo = Number(data?.tempo || 1);
+    if (tempo >= 24) return "bg-rose-950/70 border-rose-400 text-rose-100 ring-2 ring-rose-500/30"; // EOL Risk
+    if (tempo >= 12) return "bg-amber-950/70 border-amber-400 text-amber-100"; // Warning
+    return "bg-emerald-950/70 border-emerald-400 text-emerald-100"; // Stable
+  }
+
   const t = tint || defaultTheme;
   if (t === "pink") return "bg-rose-100 border-rose-400 text-rose-950";
   if (t === "blue") return "bg-sky-100 border-sky-400 text-sky-950";
@@ -206,7 +234,7 @@ const ApmStatusBadge = ({ data, kind }: { data?: any; kind?: string }) => {
 // 11. Förmåga (Capability Node - Purple with Capability Grid Symbol)
 const CapabilityNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -242,7 +270,7 @@ const CapabilityNode = ({ id, selected, data }: NodeProps) => {
 // 12. Resurs (Resource Node - Purple with Diamond/Cube Icon)
 const ResourceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -274,7 +302,7 @@ const ResourceNode = ({ id, selected, data }: NodeProps) => {
 // 13. Handlingslinje (Course of Action - Purple with Target Symbol)
 const ActionNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -306,7 +334,7 @@ const ActionNode = ({ id, selected, data }: NodeProps) => {
 // 14. Värdeström (Value Stream Node - Purple Chevron stream shape)
 const ValueStreamNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-r-2xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -338,7 +366,7 @@ const ValueStreamNode = ({ id, selected, data }: NodeProps) => {
 // 17. Drivkraft (Driver Node - Purple Compass)
 const DriverNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -369,7 +397,7 @@ const DriverNode = ({ id, selected, data }: NodeProps) => {
 // 18. Mål (Goal Node - Purple Target)
 const GoalNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -404,7 +432,7 @@ const GoalNode = ({ id, selected, data }: NodeProps) => {
 // 1. Verksamhetsprocess (Process Node - Yellow with rounded corners & chevron symbol)
 const ProcessNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "yellow");
+  const bg = getBgClass(data.tint, "yellow", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
     <div className={`${bg} border-2 rounded-xl p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -438,7 +466,7 @@ const ProcessNode = ({ id, selected, data }: NodeProps) => {
 // 2. Aktör / Roll (Actor Node - Yellow with Actor stick figure)
 const ActorNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "yellow");
+  const bg = getBgClass(data.tint, "yellow", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -469,7 +497,7 @@ const ActorNode = ({ id, selected, data }: NodeProps) => {
 // 3. Verksamhetstjänst (Service Node - Yellow rounded pill)
 const ServiceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "yellow");
+  const bg = getBgClass(data.tint, "yellow", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
     <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
@@ -496,7 +524,7 @@ const ServiceNode = ({ id, selected, data }: NodeProps) => {
 // 4. Verksamhetsgränssnitt / Kanal (Interface Node - Yellow with channel icon)
 const InterfaceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "yellow");
+  const bg = getBgClass(data.tint, "yellow", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -528,7 +556,7 @@ const InterfaceNode = ({ id, selected, data }: NodeProps) => {
 // 5. Verksamhetsevent (Event Node - Yellow arrow style)
 const EventNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "yellow");
+  const bg = getBgClass(data.tint, "yellow", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
     <div className={`${bg} border-2 rounded-r-2xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -559,7 +587,7 @@ const EventNode = ({ id, selected, data }: NodeProps) => {
 // 19. Verksamhetsobjekt (Business Object Node - Yellow with Document symbol)
 const BusinessObjectNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "yellow");
+  const bg = getBgClass(data.tint, "yellow", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -594,7 +622,7 @@ const BusinessObjectNode = ({ id, selected, data }: NodeProps) => {
 // 6. Applikation (App Node - Blue/Teal with Component symbol)
 const AppNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "blue");
+  const bg = getBgClass(data.tint, "blue", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "blue");
   return (
     <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -629,7 +657,7 @@ const AppNode = ({ id, selected, data }: NodeProps) => {
 // 7. Informationsobjekt (Info Node - Blue with Document symbol)
 const InfoNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "blue");
+  const bg = getBgClass(data.tint, "blue", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "blue");
   return (
     <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -666,7 +694,7 @@ const InfoNode = ({ id, selected, data }: NodeProps) => {
 // 8. Tekniknod / Infrastruktur (Tech Node - Green box with Server symbol)
 const TechNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "green");
+  const bg = getBgClass(data.tint, "green", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "green");
   return (
     <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -697,7 +725,7 @@ const TechNode = ({ id, selected, data }: NodeProps) => {
 // 9. Infrastrukturtjänst / API (Tech Service Node - Green rounded pill with api symbol)
 const TechServiceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "green");
+  const bg = getBgClass(data.tint, "green", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "green");
   return (
     <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
@@ -723,7 +751,7 @@ const TechServiceNode = ({ id, selected, data }: NodeProps) => {
 // 20. Databas Cylinder (Data Store Node - Blue Cylinder)
 const DataStoreNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "blue");
+  const bg = getBgClass(data.tint, "blue", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "blue");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -869,7 +897,7 @@ const GroupNode = ({ id, selected, data }: NodeProps) => {
 // 21. Intressent (Stakeholder - Purple Users Icon)
 const StakeholderNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -902,7 +930,7 @@ const StakeholderNode = ({ id, selected, data }: NodeProps) => {
 // 22. Utfall (Outcome - Purple Flag)
 const OutcomeNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -933,7 +961,7 @@ const OutcomeNode = ({ id, selected, data }: NodeProps) => {
 // 23. Värde (Value - Purple Diamond/Gem)
 const ValueNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -963,7 +991,7 @@ const ValueNode = ({ id, selected, data }: NodeProps) => {
 // 24. Värdesteg (Value Stage - Purple Chevron)
 const ValueStageNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "purple");
+  const bg = getBgClass(data.tint, "purple", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "purple");
   return (
     <div className={`${bg} border-2 rounded-r-xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -994,7 +1022,7 @@ const ValueStageNode = ({ id, selected, data }: NodeProps) => {
 // 25. Roll (Role - Yellow Single User Silhouette)
 const RoleNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "yellow");
+  const bg = getBgClass(data.tint, "yellow", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -1025,7 +1053,7 @@ const RoleNode = ({ id, selected, data }: NodeProps) => {
 // 26. Beslutspunkt (Decision - Yellow Diamond/Split)
 const DecisionNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "yellow");
+  const bg = getBgClass(data.tint, "yellow", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "yellow");
   return (
     <div className={`${bg} border-2 rounded-xl p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -1058,7 +1086,7 @@ const DecisionNode = ({ id, selected, data }: NodeProps) => {
 // 27. Applikationstjänst (Application Service - Blue Rounded Pill with plug)
 const AppServiceNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "blue");
+  const bg = getBgClass(data.tint, "blue", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "blue");
   return (
     <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
@@ -1087,7 +1115,7 @@ const AppServiceNode = ({ id, selected, data }: NodeProps) => {
 // 28. Komponent (Component - Blue with Puzzle icon)
 const ComponentNode = ({ id, selected, data }: NodeProps) => {
   const updateLabel = useNodeLabelUpdater(id);
-  const bg = getBgClass(data.tint, "blue");
+  const bg = getBgClass(data.tint, "blue", data.activeOverlay, data);
   const handleColor = getHandleColor(data.tint, "blue");
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
@@ -1473,6 +1501,8 @@ function EaStudioAppContent() {
   const [nodeContextMenu, setNodeContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [historyNodeId, setHistoryNodeId] = useState<string | null>(null);
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showMatrixModal, setShowMatrixModal] = useState(false);
+  const [activeOverlay, setActiveOverlay] = useState<"standard" | "time" | "security" | "lifecycle">("standard");
 
   // States only used for crafting NEW nodes (spawning fallback)
   const [newNodeLabel, setNewNodeLabel] = useState("");
@@ -2473,6 +2503,18 @@ function EaStudioAppContent() {
     setPages(prev => prev.map(p => p.id === pageId ? { ...p, reviewStatus } : p));
   };
 
+  // Visual Overlays handler (Issue #24)
+  const handleUpdateActiveOverlay = (overlay: "standard" | "time" | "security" | "lifecycle") => {
+    setActiveOverlay(overlay);
+    setNodes(nds => nds.map(n => ({
+      ...n,
+      data: {
+        ...n.data,
+        activeOverlay: overlay
+      }
+    })));
+  };
+
   // Drag and Drop from APM Palette onto ReactFlow canvas
   const handleAddApmReference = (apmItem: typeof APM_CATALOG[0]) => {
     const spawnedId = `node-apm-ref-${Date.now()}`;
@@ -3217,6 +3259,32 @@ function EaStudioAppContent() {
               </>
             )}
             <span className="text-slate-700">|</span>
+            {/* Traceability Matrix Button (Issue #15) */}
+            <button
+              onClick={() => setShowMatrixModal(true)}
+              className="bg-slate-800 hover:bg-slate-700 text-purple-300 font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+              title="Öppna Spårbarhets- och CRUD-matris"
+            >
+              📊 Matris
+            </button>
+
+            {/* Visual Overlays Dropdown (Issue #24) */}
+            <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg p-0.5 select-none">
+              <span className="text-[9px] font-bold text-slate-500 pl-1">Overlay:</span>
+              <select
+                value={activeOverlay}
+                onChange={e => handleUpdateActiveOverlay(e.target.value as any)}
+                className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-1 px-1.5 rounded hover:bg-slate-800 font-medium"
+                title="Välj visuellt filter på duken"
+              >
+                <option value="standard">🎨 Standard</option>
+                <option value="time">⏱️ TIME-status</option>
+                <option value="security">🛡️ Säkerhet</option>
+                <option value="lifecycle">⚠️ Föråldring</option>
+              </select>
+            </div>
+
+            <span className="text-slate-700">|</span>
             <button
               onClick={() => setShowGuideModal(true)}
               className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-slate-700/50"
@@ -3574,6 +3642,45 @@ function EaStudioAppContent() {
               className="w-full text-center py-1 rounded bg-slate-950 hover:bg-slate-850 text-slate-400 hover:text-white border border-slate-850 text-[10px] font-bold mt-1.5 transition-all"
             >
               Stäng info
+            </button>
+          </div>
+        )}
+
+        {/* Floating Legend for active Overlay (Issue #24) */}
+        {activeOverlay !== "standard" && (
+          <div className="absolute bottom-4 right-4 z-30 bg-slate-900/95 border border-slate-800 rounded-xl p-2.5 shadow-2xl backdrop-blur flex items-center gap-3 text-[9px] font-bold select-none">
+            <span className="text-purple-400 font-mono uppercase tracking-wider">
+              {activeOverlay === "time" ? "TIME-Filter" : activeOverlay === "security" ? "Säkerhetsfilter" : "Livscykelfilter"}:
+            </span>
+            {activeOverlay === "time" && (
+              <>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Invest</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" /> Tolerate</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-500" /> Migrate</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" /> Eliminate</span>
+              </>
+            )}
+            {activeOverlay === "security" && (
+              <>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Public</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-500" /> Internal</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" /> Confidential</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" /> Restricted</span>
+              </>
+            )}
+            {activeOverlay === "lifecycle" && (
+              <>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Stabil</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" /> Varning</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" /> EOL-Risk</span>
+              </>
+            )}
+            <button
+              onClick={() => handleUpdateActiveOverlay("standard")}
+              className="ml-2 text-slate-500 hover:text-white"
+              title="Återställ till standardfärger"
+            >
+              ✕
             </button>
           </div>
         )}
@@ -4311,6 +4418,18 @@ function EaStudioAppContent() {
           </div>
         </div>
       )}
+
+      {/* Traceability and CRUD Matrix Modal (Issue #15) */}
+      <TraceabilityMatrixModal
+        isOpen={showMatrixModal}
+        onClose={() => setShowMatrixModal(false)}
+        nodes={nodes}
+        edges={edges}
+        onNavigateToNode={(nodeId) => {
+          setSelectedNodeId(nodeId);
+          setSelectedEdgeId(null);
+        }}
+      />
 
     </div>
   );
