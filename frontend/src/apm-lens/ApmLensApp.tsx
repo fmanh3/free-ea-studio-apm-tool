@@ -3,6 +3,9 @@ import * as XLSX from "xlsx";
 import { ReplacementAnalysisView } from "./ReplacementAnalysisView";
 import { DataClassificationView } from "./DataClassificationView";
 import { ReviewQueueView } from "./ReviewQueueView";
+import { ComponentObsolescenceView } from "./ComponentObsolescenceView";
+import { CrowdsourceEnrichmentModal } from "./CrowdsourceEnrichmentModal";
+import { AiExecutiveSummaryModal } from "./AiExecutiveSummaryModal";
 
 // FORCE_VITE_CACHE_BUST: 2026-10-06-15-25-SSO-SCENARIO-DROPDOWN
 const getApiUrl = (path: string) => {
@@ -123,6 +126,14 @@ const ShieldCheck = ({ className = "w-4 h-4" }) => (
   <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
     <path d="m9 12 2 2 4-4" />
+  </svg>
+);
+
+const AlertCircle = ({ className = "w-4 h-4" }) => (
+  <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="8" x2="12" y2="12" />
+    <line x1="12" y1="16" x2="12.01" y2="16" />
   </svg>
 );
 
@@ -491,7 +502,9 @@ function SearchableCombobox({ label, value, onChange, options, placeholder }: Co
 }
 
 export default function ApmLensApp() {
-  const [activeTab, setActiveTab] = useState<"seams" | "catalog" | "lifecycle" | "scenarios" | "wardley">("seams");
+  const [activeTab, setActiveTab] = useState<"seams" | "catalog" | "lifecycle" | "scenarios" | "wardley" | "replacement" | "classification" | "review_queue" | "obsolescence">("seams");
+  const [showEnrichModal, setShowEnrichModal] = useState(false);
+  const [showAiSummaryModal, setShowAiSummaryModal] = useState(false);
   const [selectedWardleyNodeId, setSelectedWardleyNodeId] = useState<string | null>(null);
   const [selectedQuestion, setSelectedQuestion] = useState<string>("SÖM-01");
   const [timeFilter, setTimeFilter] = useState<string>("ALL");
@@ -1521,6 +1534,20 @@ export default function ApmLensApp() {
             <span>Transitioner & Scenarier</span>
           </button>
 
+          {/* Issue #25 & #10: Teknisk Föråldring & EOL */}
+          <button 
+            onClick={() => setActiveTab("obsolescence")}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === "obsolescence" 
+                ? "bg-rose-600/20 text-rose-300 border border-rose-500/30 shadow-sm" 
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <AlertCircle className="w-4 h-4 text-rose-400" />
+            <span className="flex-1 text-left font-bold text-rose-300">Föråldringsrisk (EOL)</span>
+            <span className="bg-rose-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">EOL</span>
+          </button>
+
           <button 
             onClick={() => { setActiveTab("wardley"); setSelectedQuestion("SÖM-01"); }}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
@@ -1853,27 +1880,38 @@ export default function ApmLensApp() {
           {/* TAB 1: EA ASSET CATALOG (Full CRUD with ODS Export/Import) */}
           {activeTab === "catalog" && (
             <div className="space-y-6">
-              {/* Dual Mode Selector Bar */}
-              <div className="flex gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800 max-w-md">
+              {/* Dual Mode Selector Bar & Crowdsource Button */}
+              <div className="flex justify-between items-center flex-wrap gap-3">
+                <div className="flex gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800 max-w-md">
+                  <button
+                    onClick={() => setCatalogViewMode("nodes")}
+                    className={`flex-1 py-2 px-4 rounded-lg text-xs font-bold transition-all ${
+                      catalogViewMode === "nodes"
+                        ? "bg-purple-600 text-white shadow"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Hantera Noder (Assets)
+                  </button>
+                  <button
+                    onClick={() => setCatalogViewMode("edges")}
+                    className={`flex-1 py-2 px-4 rounded-lg text-xs font-bold transition-all ${
+                      catalogViewMode === "edges"
+                        ? "bg-purple-600 text-white shadow"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Hantera Kopplingar (Kanter)
+                  </button>
+                </div>
+
+                {/* Issue #26: Crowdsourced Enrichment Button */}
                 <button
-                  onClick={() => setCatalogViewMode("nodes")}
-                  className={`flex-1 py-2 px-4 rounded-lg text-xs font-bold transition-all ${
-                    catalogViewMode === "nodes"
-                      ? "bg-purple-600 text-white shadow"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
+                  onClick={() => setShowEnrichModal(true)}
+                  className="bg-purple-600 hover:bg-purple-500 text-white font-extrabold px-3.5 py-2 rounded-xl text-xs transition-colors flex items-center gap-1.5 shadow-md shadow-purple-600/20"
+                  title="Dela ett enkelt berikningsformulär med systemägare"
                 >
-                  Hantera Noder (Assets)
-                </button>
-                <button
-                  onClick={() => setCatalogViewMode("edges")}
-                  className={`flex-1 py-2 px-4 rounded-lg text-xs font-bold transition-all ${
-                    catalogViewMode === "edges"
-                      ? "bg-purple-600 text-white shadow"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  Hantera Kopplingar (Kanter)
+                  📝 Dela Berikningsformulär
                 </button>
               </div>
 
@@ -3320,7 +3358,17 @@ export default function ApmLensApp() {
                       ))}
                     </select>
                   </div>
-                  <span className="text-[10px] text-slate-500 font-mono">Totalt {scenariosList.length} utredningsscenarier laddade från databasen</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[10px] text-slate-500 font-mono hidden md:inline">Totalt {scenariosList.length} utredningsscenarier</span>
+                    {/* Issue #27: AI Executive Decision Summary */}
+                    <button
+                      onClick={() => setShowAiSummaryModal(true)}
+                      className="bg-purple-600 hover:bg-purple-500 text-white font-extrabold px-3.5 py-1.5 rounded-lg text-xs transition-colors flex items-center gap-1.5 shadow shadow-purple-600/20"
+                      title="Generera AI-syntetiserat beslutsunderlag"
+                    >
+                      ✨ AI-Beslutsunderlag
+                    </button>
+                  </div>
                 </div>
               )}
               
@@ -3455,6 +3503,11 @@ export default function ApmLensApp() {
           {activeTab === ("review_queue" as any) && (
             <ReviewQueueView />
           )}
+
+          {/* TAB: FÖRÅLDRINGSRISK & EOL (Issue #25 & #10) */}
+          {activeTab === "obsolescence" && (
+            <ComponentObsolescenceView />
+          )}
         </main>
 
         {/* ==================== OMNIPRESENT AI COPILOT SIDEBAR ==================== */}
@@ -3547,6 +3600,19 @@ export default function ApmLensApp() {
         </aside>
 
       </div>
+
+      {/* Crowdsourced Enrichment Modal (Issue #26) */}
+      <CrowdsourceEnrichmentModal
+        isOpen={showEnrichModal}
+        onClose={() => setShowEnrichModal(false)}
+      />
+
+      {/* AI Executive Decision Summary Modal (Issue #27, #12, #13) */}
+      <AiExecutiveSummaryModal
+        isOpen={showAiSummaryModal}
+        onClose={() => setShowAiSummaryModal(false)}
+        scenarioTitle={activeScenario?.name}
+      />
     </div>
   );
 }

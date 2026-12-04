@@ -1,0 +1,213 @@
+import { useState, useMemo } from "react";
+
+export interface ComponentLifecycleItem {
+  id: string;
+  name: string;
+  category: "Runtime" | "Databas" | "Ramverk" | "Operativsystem";
+  version: string;
+  eolDate: string; // YYYY-MM-DD
+  status: "EOL_PASSED" | "EOL_APPROACHING" | "SUPPORTED";
+  affectedSystems: { id: string; name: string }[];
+  suggestedUpgrade: string;
+}
+
+const DEFAULT_LIFECYCLE_COMPONENTS: ComponentLifecycleItem[] = [
+  {
+    id: "comp-1",
+    name: "Oracle Java SE",
+    category: "Runtime",
+    version: "8 (1.8.0)",
+    eolDate: "2022-03-31",
+    status: "EOL_PASSED",
+    affectedSystems: [
+      { id: "sys-2", name: "Betalningsmotor (Kärnmotor)" },
+      { id: "sys-3", name: "Gamla Reskontran" }
+    ],
+    suggestedUpgrade: "OpenJDK 21 LTS eller Eclipse Temurin"
+  },
+  {
+    id: "comp-2",
+    name: "Node.js Runtime",
+    category: "Runtime",
+    version: "16.x",
+    eolDate: "2023-09-11",
+    status: "EOL_PASSED",
+    affectedSystems: [
+      { id: "sys-legacy-gw", name: "Äldre API Gateway" }
+    ],
+    suggestedUpgrade: "Node.js 20 eller 22 LTS"
+  },
+  {
+    id: "comp-3",
+    name: "PostgreSQL Database",
+    category: "Databas",
+    version: "12.x",
+    eolDate: "2024-11-14",
+    status: "EOL_APPROACHING",
+    affectedSystems: [
+      { id: "sys-4", name: "CRM Core (Salesforce Connect)" }
+    ],
+    suggestedUpgrade: "PostgreSQL 16 Cloud SQL"
+  },
+  {
+    id: "comp-4",
+    name: "Spring Boot Framework",
+    category: "Ramverk",
+    version: "3.2.x",
+    eolDate: "2025-11-24",
+    status: "SUPPORTED",
+    affectedSystems: [
+      { id: "sys-5", name: "Mina Sidor API" }
+    ],
+    suggestedUpgrade: "Aktiv LTS - Inga åtgärder krävs"
+  },
+  {
+    id: "comp-5",
+    name: "COBOL Runtime (IBM Enterprise)",
+    category: "Runtime",
+    version: "4.2",
+    eolDate: "2020-04-30",
+    status: "EOL_PASSED",
+    affectedSystems: [
+      { id: "sys-3", name: "Gamla Reskontran" }
+    ],
+    suggestedUpgrade: "Avveckling och migrering till molnbaserad mikrotjänst"
+  }
+];
+
+export function ComponentObsolescenceView() {
+  const [components] = useState<ComponentLifecycleItem[]>(DEFAULT_LIFECYCLE_COMPONENTS);
+  const [filterCategory, setFilterCategory] = useState<string>("ALL");
+
+  const filtered = useMemo(() => {
+    if (filterCategory === "ALL") return components;
+    return components.filter(c => c.category === filterCategory);
+  }, [components, filterCategory]);
+
+  const stats = useMemo(() => {
+    const eolPassed = components.filter(c => c.status === "EOL_PASSED").length;
+    const eolApproaching = components.filter(c => c.status === "EOL_APPROACHING").length;
+    const supported = components.filter(c => c.status === "SUPPORTED").length;
+    return { eolPassed, eolApproaching, supported };
+  }, [components]);
+
+  return (
+    <div className="space-y-6 animate-fadeIn font-sans">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+        <div>
+          <span className="text-[10px] font-extrabold uppercase tracking-widest text-rose-400 font-mono">
+            Teknisk Livscykel & Föråldring (Issue #25 & #10)
+          </span>
+          <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
+            ⚠️ Teknisk Föråldringsrisk (Obsolescence Risk & EOL)
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            Kartläggning av End-of-Life datum för underliggande teknologier, ramverk och databaser samt påverkan på affärskritiska system.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold text-slate-400">Kategori:</span>
+          <select
+            value={filterCategory}
+            onChange={e => setFilterCategory(e.target.value)}
+            className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-rose-500 font-medium"
+          >
+            <option value="ALL">Alla kategorier</option>
+            <option value="Runtime">Runtime</option>
+            <option value="Databas">Databas</option>
+            <option value="Ramverk">Ramverk</option>
+            <option value="Operativsystem">Operativsystem</option>
+          </select>
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="p-4 bg-slate-900/80 border border-rose-500/40 bg-rose-950/10 rounded-2xl shadow-sm">
+          <span className="text-[10px] uppercase font-bold text-rose-400 block mb-1">Passerat EOL (Kritisk Risk)</span>
+          <div className="text-2xl font-black text-rose-400 font-mono">{stats.eolPassed} komponenter</div>
+          <span className="text-[10px] text-rose-500/80">Saknar säkerhetsuppdateringar och support</span>
+        </div>
+
+        <div className="p-4 bg-slate-900/80 border border-amber-500/40 bg-amber-950/10 rounded-2xl shadow-sm">
+          <span className="text-[10px] uppercase font-bold text-amber-400 block mb-1">Närmar sig EOL (Inom 12 mån)</span>
+          <div className="text-2xl font-black text-amber-400 font-mono">{stats.eolApproaching} komponenter</div>
+          <span className="text-[10px] text-amber-500/80">Bör planeras för uppgradering i nästa omställningsbudget</span>
+        </div>
+
+        <div className="p-4 bg-slate-900/80 border border-emerald-500/40 bg-emerald-950/10 rounded-2xl shadow-sm">
+          <span className="text-[10px] uppercase font-bold text-emerald-400 block mb-1">Modern & Understödd</span>
+          <div className="text-2xl font-black text-emerald-400 font-mono">{stats.supported} komponenter</div>
+          <span className="text-[10px] text-emerald-500/80">Följer gällande teknikstandarder</span>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+        <div className="p-4 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between">
+          <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+            📦 Komponenter & Drabbade System ({filtered.length})
+          </h3>
+          <span className="text-[10px] text-slate-500 font-mono">EOL-analys uppdateras kontinuerligt</span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-800 bg-slate-950/40 text-slate-400 text-[10px] uppercase tracking-wider">
+                <th className="p-3 font-bold">Komponent & Version</th>
+                <th className="p-3 font-bold">Kategori</th>
+                <th className="p-3 font-bold">EOL-Datum</th>
+                <th className="p-3 font-bold">Livscykelstatus</th>
+                <th className="p-3 font-bold">Drabbade System</th>
+                <th className="p-3 font-bold">Rekommenderad Åtgärd</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/60">
+              {filtered.map(comp => (
+                <tr key={comp.id} className="hover:bg-slate-800/30 transition-colors">
+                  <td className="p-3">
+                    <div className="font-bold text-white text-xs">{comp.name}</div>
+                    <div className="text-[10px] font-mono text-purple-400 mt-0.5">v{comp.version}</div>
+                  </td>
+                  <td className="p-3 text-slate-400 font-medium">{comp.category}</td>
+                  <td className="p-3 font-mono font-bold text-slate-300">{comp.eolDate}</td>
+                  <td className="p-3">
+                    <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase font-mono tracking-wider border shadow-xs ${
+                      comp.status === "EOL_PASSED"
+                        ? "bg-rose-950 text-rose-300 border-rose-600"
+                        : comp.status === "EOL_APPROACHING"
+                        ? "bg-amber-950 text-amber-300 border-amber-600"
+                        : "bg-emerald-950 text-emerald-300 border-emerald-600"
+                    }`}>
+                      {comp.status === "EOL_PASSED"
+                        ? "Passerat EOL"
+                        : comp.status === "EOL_APPROACHING"
+                        ? "Närmar sig EOL"
+                        : "Aktiv Support"}
+                    </span>
+                  </td>
+                  <td className="p-3">
+                    <div className="flex flex-col gap-1">
+                      {comp.affectedSystems.map(sys => (
+                        <span key={sys.id} className="font-bold text-white text-[11px] flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                          {sys.name}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td className="p-3 text-slate-300 text-[11px] leading-relaxed">
+                    {comp.suggestedUpgrade}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
