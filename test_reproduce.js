@@ -587,6 +587,93 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     await page.screenshot({ path: "screenshot_apm_docking_and_state.png" });
     console.log("Saved screenshot: screenshot_apm_docking_and_state.png");
 
+    // Unlock page first so controls remain interactive
+    await page.evaluate(() => {
+      const selects = Array.from(document.querySelectorAll("div.bg-slate-900 select"));
+      const reviewSelect = selects.find(s => s.innerHTML.includes("reviewed") || s.innerHTML.includes("Fastställd"));
+      if (reviewSelect) {
+        reviewSelect.value = "draft";
+        reviewSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    await delay(400);
+
+    // Step 9: Testing Visual Overlays (Issue #24) and Traceability Matrix (Issue #15)
+    console.log("Step 9: Testing Visual Overlays (Issue #24) and Traceability Matrix (Issue #15)...");
+
+    // 1. Activate 'time' Visual Overlay
+    console.log("Activating TIME-status visual overlay...");
+    await page.evaluate(() => {
+      const selects = Array.from(document.querySelectorAll("select"));
+      const overlaySelect = selects.find(s => s.innerHTML.includes("TIME") || s.innerHTML.includes("time"));
+      if (overlaySelect) {
+        overlaySelect.value = "time";
+        overlaySelect.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    await delay(800);
+
+    // Check that floating legend appears
+    const legendCheck = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasLegend: text.includes("TIME-Filter") || (text.includes("Invest") && text.includes("Eliminate"))
+      };
+    });
+    console.log("Floating legend check:", legendCheck);
+
+    if (legendCheck.hasLegend) {
+      console.log("SUCCESS: Visual overlay activated and floating legend rendered!");
+    } else {
+      console.error("FAIL: Expected floating legend for TIME overlay");
+    }
+
+    // Reset overlay to standard
+    await page.evaluate(() => {
+      const selects = Array.from(document.querySelectorAll("select"));
+      const overlaySelect = selects.find(s => s.innerHTML.includes("TIME") || s.innerHTML.includes("time"));
+      if (overlaySelect) {
+        overlaySelect.value = "standard";
+        overlaySelect.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    await delay(400);
+
+    // 2. Open Traceability & CRUD Matrix Modal (Issue #15)
+    console.log("Opening Traceability & CRUD Matrix Modal...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Matris"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const matrixCheck = await page.evaluate(() => {
+      const header = document.querySelector("h2");
+      const hasTitle = header && header.textContent && header.textContent.includes("Spårbarhets- & CRUD-matris");
+      const tabs = Array.from(document.querySelectorAll("button")).filter(b => b.textContent && (b.textContent.includes("CRUD") || b.textContent.includes("Förmågetäckning")));
+      return {
+        hasTitle: !!hasTitle,
+        tabsCount: tabs.length
+      };
+    });
+    console.log("Matrix modal check:", matrixCheck);
+
+    if (matrixCheck.hasTitle && matrixCheck.tabsCount >= 3) {
+      console.log("SUCCESS: Traceability Matrix modal rendered with perspective tabs!");
+    } else {
+      console.error("FAIL: Expected Matrix modal with tabs, but got:", matrixCheck);
+    }
+
+    await page.screenshot({ path: "screenshot_matrix_and_overlays.png" });
+    console.log("Saved screenshot: screenshot_matrix_and_overlays.png");
+
+    // Close matrix modal
+    await page.evaluate(() => {
+      const closeBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("Stäng"));
+      if (closeBtn) closeBtn.click();
+    });
+    await delay(400);
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {
