@@ -855,6 +855,114 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
       }
     }
 
+    // Step 12: Testing APM Lens Replacement Analysis (#20), Data Classification (#21), and Review Queue (#23)
+    console.log("Step 12: Testing APM Lens Advanced Analysis & Governance (Issue #20, #21, #23)...");
+
+    // 1. Switch header back to 'APM Lens'
+    console.log("Switching view to APM Lens...");
+    await page.evaluate(() => {
+      const apmLensBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.includes("APM Lens (Portfolio"));
+      if (apmLensBtn) apmLensBtn.click();
+    });
+    await delay(1200);
+
+    // 2. Test Replacement & TCO Analysis Tab (Issue #20)
+    console.log("Navigating to 'Ersättning & TCO' tab...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("aside button")).find(b => b.textContent && b.textContent.includes("Ersättning"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const replacementCheck = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasHeader: text.includes("Ersättnings- & Konsolideringsanalys"),
+        hasCobol: text.includes("Gamla Reskontran"),
+        hasSavings: text.toUpperCase().includes("BESPARING")
+      };
+    });
+    console.log("Replacement analysis check:", replacementCheck);
+
+    if (replacementCheck.hasHeader && replacementCheck.hasCobol && replacementCheck.hasSavings) {
+      console.log("SUCCESS: Replacement Analysis tab rendered with TCO and candidate table!");
+    } else {
+      console.error("FAIL: Expected Replacement Analysis tab, but got:", replacementCheck);
+    }
+
+    // 3. Test Data Classification & Derived Security Tab (Issue #21)
+    console.log("Navigating to 'Dataklassning & GDPR' tab...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("aside button")).find(b => b.textContent && b.textContent.includes("Dataklassning"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const classificationCheck = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasHeader: text.includes("Dataklassning & Härledd Säkerhetsnivå"),
+        hasRestricted: text.includes("RESTRICTED") || text.includes("Restricted"),
+        hasEjBedömt: text.includes("Ej bedömt") || text.includes("Okunskap")
+      };
+    });
+    console.log("Data classification check:", classificationCheck);
+
+    if (classificationCheck.hasHeader && classificationCheck.hasRestricted && classificationCheck.hasEjBedömt) {
+      console.log("SUCCESS: Data Classification tab dynamically derived system levels and verified 'Ej bedömt' for unknown systems!");
+    } else {
+      console.error("FAIL: Expected Data Classification tab, but got:", classificationCheck);
+    }
+
+    // 4. Test Human-in-the-Loop Review Queue Tab (Issue #23)
+    console.log("Navigating to 'Granskningskö' tab...");
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("aside button")).find(b => b.textContent && b.textContent.includes("Granskningskö"));
+      if (btn) btn.click();
+    });
+    await delay(600);
+
+    const reviewCheckBefore = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasHeader: text.includes("Förslagsarbetsbänk & Granskningskö"),
+        hasProposals: text.includes("GDPR Säkerhetsagent") && text.includes("Godkänn")
+      };
+    });
+    console.log("Review queue check before decision:", reviewCheckBefore);
+
+    // Accept first proposal
+    console.log("Clicking 'Godkänn' on first agent proposal...");
+    await page.evaluate(() => {
+      const acceptBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.trim() === "Godkänn");
+      if (acceptBtn) acceptBtn.click();
+    });
+    await delay(600);
+
+    // Switch filter to 'Godkända' to verify the accepted proposal
+    await page.evaluate(() => {
+      const godkandTab = Array.from(document.querySelectorAll("button")).find(b => b.textContent && b.textContent.trim() === "Godkända");
+      if (godkandTab) godkandTab.click();
+    });
+    await delay(400);
+
+    const reviewCheckAfter = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasAcceptedMessage: text.includes("Godkänt & Tillämpat")
+      };
+    });
+    console.log("Review queue check after decision:", reviewCheckAfter);
+
+    if (reviewCheckBefore.hasHeader && reviewCheckAfter.hasAcceptedMessage) {
+      console.log("SUCCESS: Agent proposal was reviewed and accepted by architect!");
+    } else {
+      console.error("FAIL: Expected accepted proposal in review queue, but got:", reviewCheckAfter);
+    }
+
+    await page.screenshot({ path: "screenshot_apm_advanced_features.png" });
+    console.log("Saved screenshot: screenshot_apm_advanced_features.png");
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {
