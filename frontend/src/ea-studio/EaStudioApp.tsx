@@ -19,6 +19,7 @@ import "reactflow/dist/style.css";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { guideLines, snapMove, type Guide, type Rect } from "./helperLines";
+import { objectTypes, paletteGroups } from "./architectureModel";
 
 // ==================== INLINE SVG ICONS ====================
 const Save = () => (
@@ -823,29 +824,353 @@ const GroupNode = ({ id, selected, data }: NodeProps) => {
 };
 
 
+// 21. Intressent (Stakeholder - Purple Users Icon)
+const StakeholderNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+  const bg = getBgClass(data.tint, "purple");
+  const handleColor = getHandleColor(data.tint, "purple");
+  return (
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
+      <Handle type="target" position={Position.Top} className={handleColor} />
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Intressent</span>
+          <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge intressent..."
+        />
+      </div>
+      {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
+      <Handle type="source" position={Position.Bottom} className={handleColor} />
+    </div>
+  );
+};
+
+// 22. Utfall (Outcome - Purple Flag)
+const OutcomeNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+  const bg = getBgClass(data.tint, "purple");
+  const handleColor = getHandleColor(data.tint, "purple");
+  return (
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
+      <Handle type="target" position={Position.Top} className={handleColor} />
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Utfall (Outcome)</span>
+          <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+            <line x1="4" y1="22" x2="4" y2="15" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge utfall..."
+        />
+      </div>
+      {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
+      <Handle type="source" position={Position.Bottom} className={handleColor} />
+    </div>
+  );
+};
+
+// 23. Värde (Value - Purple Diamond/Gem)
+const ValueNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+  const bg = getBgClass(data.tint, "purple");
+  const handleColor = getHandleColor(data.tint, "purple");
+  return (
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
+      <Handle type="target" position={Position.Top} className={handleColor} />
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Värde (Value)</span>
+          <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <polygon points="6 3 18 3 22 9 12 22 2 9" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge värde..."
+        />
+      </div>
+      {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
+      <Handle type="source" position={Position.Bottom} className={handleColor} />
+    </div>
+  );
+};
+
+// 24. Värdesteg (Value Stage - Purple Chevron)
+const ValueStageNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+  const bg = getBgClass(data.tint, "purple");
+  const handleColor = getHandleColor(data.tint, "purple");
+  return (
+    <div className={`${bg} border-2 rounded-r-xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
+      <Handle type="target" position={Position.Top} className={handleColor} />
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Värdesteg</span>
+          <svg className="w-3.5 h-3.5 text-violet-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <polyline points="13 17 18 12 13 7" />
+            <polyline points="6 17 11 12 6 7" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-violet-600/60"
+          placeholder="Namnge värdesteg..."
+        />
+      </div>
+      {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
+      <Handle type="source" position={Position.Bottom} className={handleColor} />
+    </div>
+  );
+};
+
+// 25. Roll (Role - Yellow Single User Silhouette)
+const RoleNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+  const bg = getBgClass(data.tint, "yellow");
+  const handleColor = getHandleColor(data.tint, "yellow");
+  return (
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
+      <Handle type="target" position={Position.Top} className={handleColor} />
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Roll</span>
+          <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+            <circle cx="12" cy="7" r="4" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
+          placeholder="Namnge roll..."
+        />
+      </div>
+      {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
+      <Handle type="source" position={Position.Bottom} className={handleColor} />
+    </div>
+  );
+};
+
+// 26. Beslutspunkt (Decision - Yellow Diamond/Split)
+const DecisionNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+  const bg = getBgClass(data.tint, "yellow");
+  const handleColor = getHandleColor(data.tint, "yellow");
+  return (
+    <div className={`${bg} border-2 rounded-xl p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
+      <Handle type="target" position={Position.Top} className={handleColor} />
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Beslutspunkt</span>
+          <svg className="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M16 3h5v5" />
+            <path d="M8 3H3v5" />
+            <path d="M12 21v-8" />
+            <path d="m21 3-9 9-9-9" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-amber-600/60"
+          placeholder="Fråga / Villkor..."
+        />
+      </div>
+      {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
+      <Handle type="source" position={Position.Bottom} className={handleColor} />
+    </div>
+  );
+};
+
+// 27. Applikationstjänst (Application Service - Blue Rounded Pill with plug)
+const AppServiceNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+  const bg = getBgClass(data.tint, "blue");
+  const handleColor = getHandleColor(data.tint, "blue");
+  return (
+    <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={50} />
+      <Handle type="target" position={Position.Top} className={handleColor} />
+      <div className="flex items-center gap-1.5 justify-center">
+        <svg className="w-3.5 h-3.5 text-sky-500 flex-shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M12 2v6" />
+          <path d="m4.93 10.93 4.24 4.24" />
+          <path d="M2 12h6" />
+          <circle cx="15" cy="15" r="7" />
+        </svg>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 w-full text-slate-900 text-center placeholder-sky-600/60 font-bold"
+          placeholder="Namnge applikationstjänst..."
+        />
+      </div>
+      <Handle type="source" position={Position.Bottom} className={handleColor} />
+    </div>
+  );
+};
+
+// 28. Komponent (Component - Blue with Puzzle icon)
+const ComponentNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+  const bg = getBgClass(data.tint, "blue");
+  const handleColor = getHandleColor(data.tint, "blue");
+  return (
+    <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
+      <Handle type="target" position={Position.Top} className={handleColor} />
+      <div>
+        <div className="flex justify-between items-start mb-1.5 select-none">
+          <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Komponent</span>
+          <svg className="w-3.5 h-3.5 text-sky-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M9 3v18" />
+            <path d="M15 9h6" />
+            <path d="M15 15h6" />
+          </svg>
+        </div>
+        <input
+          type="text"
+          value={data.label || ""}
+          onChange={(e) => updateLabel(e.target.value)}
+          className="text-xs font-black bg-transparent border-none outline-none focus:bg-white/40 rounded px-1 -mx-1 w-full text-slate-900 placeholder-sky-600/60"
+          placeholder="Namnge komponent..."
+        />
+      </div>
+      {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
+      <Handle type="source" position={Position.Bottom} className={handleColor} />
+    </div>
+  );
+};
+
+// 29. Simbana (Swimlane - Issue #22 container element)
+const SwimlaneNode = ({ id, selected, data }: NodeProps) => {
+  const updateLabel = useNodeLabelUpdater(id);
+
+  return (
+    <div className="border-2 border-slate-700 bg-slate-900/40 rounded-xl w-full h-full relative font-sans transition-all z-[-10] flex flex-col justify-between overflow-hidden shadow-inner">
+      <NodeResizer 
+        color="#a855f7" 
+        minWidth={280} 
+        minHeight={140} 
+        isVisible={selected} 
+        handleClassName="!w-2 !h-2 !bg-white !border-2 !border-purple-600 !rounded-sm"
+      />
+      {/* Swimlane Header with Role label and Icon */}
+      <div className="bg-slate-800/80 border-b border-slate-700 px-3 py-1.5 flex items-center justify-between select-none">
+        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+          <svg className="w-3.5 h-3.5 text-purple-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <rect width="18" height="18" x="3" y="3" rx="2" />
+            <path d="M3 9h18" />
+            <path d="M3 15h18" />
+          </svg>
+          <input
+            type="text"
+            value={data.label || ""}
+            onChange={(e) => updateLabel(e.target.value)}
+            className="text-xs font-black bg-transparent border-none outline-none text-purple-200 placeholder-slate-500 w-full focus:bg-slate-900/60 rounded px-1 -mx-1"
+            placeholder="Namnge simbana / ansvarig roll..."
+          />
+        </div>
+        <span className="text-[7.5px] font-extrabold uppercase tracking-widest text-slate-400 bg-slate-900/80 px-1.5 py-0.5 rounded border border-slate-700 font-mono shrink-0">
+          Simbana
+        </span>
+      </div>
+      {/* Swimlane Body Area */}
+      <div className="flex-1 p-2">
+        {data.description && (
+          <div className="text-[9px] text-slate-500 line-clamp-1 italic">{data.description}</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+
 const nodeTypes = {
+  // Canonical ArchiMate kinds
+  stakeholder: StakeholderNode,
+  goal: GoalNode,
+  outcome: OutcomeNode,
+  value: ValueNode,
+  valueStream: ValueStreamNode,
+  valueStage: ValueStageNode,
+  capability: CapabilityNode,
+  resource: ResourceNode,
+  actor: ActorNode,
+  role: RoleNode,
+  process: ProcessNode,
+  event: EventNode,
+  decision: DecisionNode,
+  businessService: ServiceNode,
+  information: InfoNode,
+  application: AppNode,
+  applicationService: AppServiceNode,
+  component: ComponentNode,
+  swimlane: SwimlaneNode,
+
+  // Legacy mappings for backwards compatibility
   processNode: ProcessNode,
   actorNode: ActorNode,
+  roleNode: RoleNode,
   serviceNode: ServiceNode,
   interfaceNode: InterfaceNode,
   eventNode: EventNode,
+  decisionNode: DecisionNode,
   appNode: AppNode,
+  appServiceNode: AppServiceNode,
+  componentNode: ComponentNode,
   infoNode: InfoNode,
   techNode: TechNode,
   techServiceNode: TechServiceNode,
   apmRefNode: ApmRefNode,
-  
-  // New strategy and whiteboard shapes
   capabilityNode: CapabilityNode,
   resourceNode: ResourceNode,
   actionNode: ActionNode,
   valueStreamNode: ValueStreamNode,
+  valueStageNode: ValueStageNode,
   driverNode: DriverNode,
   goalNode: GoalNode,
+  outcomeNode: OutcomeNode,
+  valueNode: ValueNode,
+  stakeholderNode: StakeholderNode,
   businessObjectNode: BusinessObjectNode,
   dataStoreNode: DataStoreNode,
   stickyNode: StickyNode,
-  groupNode: GroupNode
+  groupNode: GroupNode,
+  swimlaneNode: SwimlaneNode
 };
 
 // ==================== APM SEED SELECTION CATALOG ====================
@@ -1101,6 +1426,7 @@ function EaStudioAppContent() {
   const [newNodeLabel, setNewNodeLabel] = useState("");
   const [newNodeType, setNewNodeType] = useState<any>("processNode");
   const [newNodeDesc, setNewNodeDesc] = useState("");
+  const [activePaletteGroup, setActivePaletteGroup] = useState<string>("business");
 
   // Tab Rename States
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
@@ -2714,176 +3040,95 @@ function EaStudioAppContent() {
           </div>
         </div>
 
-        {/* ==================== FLOATING ARCHIMATE QUICK TOOLBOX ==================== */}
-        {/* SECTION 1: STRATEGY (PURPLE) & BUSINESS (YELLOW) */}
-        <div className="absolute top-[245px] left-4 z-10 bg-slate-900/90 border border-slate-800/80 backdrop-blur rounded-2xl p-3 shadow-xl flex flex-col gap-2 w-14 items-center border-l-4 border-l-violet-500">
-          <span className="text-[7px] text-violet-400 uppercase tracking-widest font-bold text-center">STRAT</span>
-          <button 
-            onClick={() => handleQuickSpawnNode("capabilityNode", "Ny Förmåga", "strategisk")}
-            className="w-9 h-9 bg-violet-100 border border-violet-400 hover:border-violet-300 text-violet-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Capability / Förmåga"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <rect x="3" y="3" width="7" height="7" rx="1" />
-              <rect x="14" y="3" width="7" height="7" rx="1" />
-              <rect x="3" y="14" width="7" height="7" rx="1" />
-              <rect x="14" y="14" width="7" height="7" rx="1" />
-            </svg>
-          </button>
-          <button 
-            onClick={() => handleQuickSpawnNode("resourceNode", "Ny Resurs", "strategisk")}
-            className="w-9 h-9 bg-violet-100 border border-violet-400 hover:border-violet-300 text-violet-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Resource / Resurs"
-          >
-            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l-7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-            </svg>
-          </button>
-          <button 
-            onClick={() => handleQuickSpawnNode("actionNode", "Ny Handlingslinje", "strategisk")}
-            className="w-9 h-9 bg-violet-100 border border-violet-400 hover:border-violet-300 text-violet-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Course of Action / Handlingslinje"
-          >
-            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <circle cx="12" cy="12" r="10" />
-              <circle cx="12" cy="12" r="4" />
-            </svg>
-          </button>
-          <button 
-            onClick={() => handleQuickSpawnNode("valueStreamNode", "Ny Värdeström", "strategisk")}
-            className="w-9 h-9 bg-violet-100 border border-violet-400 hover:border-violet-300 text-violet-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Value Stream / Värdeström"
-          >
-            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="5 9 11 9 17 9" />
-              <polyline points="9 5 14 12 9 19" />
-            </svg>
-          </button>
-          {/* New Strategic Driver */}
-          <button 
-            onClick={() => handleQuickSpawnNode("driverNode", "Ny Drivkraft", "strategisk")}
-            className="w-9 h-9 bg-violet-100 border border-violet-400 hover:border-violet-300 text-violet-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Driver / Drivkraft"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <circle cx="12" cy="12" r="10" />
-              <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-            </svg>
-          </button>
-          {/* New Strategic Goal */}
-          <button 
-            onClick={() => handleQuickSpawnNode("goalNode", "Nytt Mål", "strategisk")}
-            className="w-9 h-9 bg-violet-100 border border-violet-400 hover:border-violet-300 text-violet-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Goal / Mål"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <circle cx="12" cy="12" r="10" />
-              <circle cx="12" cy="12" r="6" />
-            </svg>
-          </button>
+        {/* ==================== ARCHIMATE STENCIL TOOLBOX (Issue #6 & #22) ==================== */}
+        <div className="absolute top-[225px] left-4 z-20 bg-slate-900/95 border border-slate-800 rounded-2xl p-2.5 shadow-2xl backdrop-blur flex flex-col gap-2 w-72">
+          {/* Layer Category Selector Chips */}
+          <div className="flex items-center gap-1 border-b border-slate-800 pb-2 select-none overflow-x-auto">
+            {paletteGroups.map(grp => (
+              <button
+                key={grp.id}
+                onClick={() => setActivePaletteGroup(grp.id)}
+                className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border shrink-0 ${
+                  activePaletteGroup === grp.id
+                    ? "bg-slate-800 text-white border-purple-500 shadow-sm"
+                    : "bg-slate-950/60 text-slate-400 border-slate-800/80 hover:text-slate-200"
+                }`}
+                style={{
+                  borderLeftColor: activePaletteGroup === grp.id ? grp.color : undefined,
+                  borderLeftWidth: activePaletteGroup === grp.id ? "3px" : undefined
+                }}
+                title={grp.label}
+              >
+                {grp.badge}
+              </button>
+            ))}
+          </div>
 
-          <span className="text-[7px] text-slate-500 uppercase tracking-widest font-bold text-center mt-1 border-t border-slate-800 w-full pt-1.5">BA</span>
-          <button 
-            onClick={() => handleQuickSpawnNode("processNode", "Ny Process", "verksamhets")}
-            className="w-9 h-9 bg-amber-100 border border-amber-400 hover:border-amber-300 text-amber-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Verksamhetsprocess"
-          >
-            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="13 17 18 12 13 7" />
-              <polyline points="6 17 11 12 6 7" />
-            </svg>
-          </button>
-          <button 
-            onClick={() => handleQuickSpawnNode("actorNode", "Ny Aktör", "aktörs")}
-            className="w-9 h-9 bg-amber-100 border border-amber-400 hover:border-amber-300 text-amber-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Aktör eller Roll"
-          >
-            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <circle cx="12" cy="7" r="4" />
-              <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-            </svg>
-          </button>
-          {/* New Business Object */}
-          <button 
-            onClick={() => handleQuickSpawnNode("businessObjectNode", "Nytt Objekt", "verksamhets")}
-            className="w-9 h-9 bg-amber-100 border border-amber-400 hover:border-amber-300 text-amber-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Business Object / Verksamhetsobjekt"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
-          </button>
-        </div>
-
-        {/* SECTION 2: APP (BLUE), TECH (GREEN) & DRAFTS (POST-IT/GROUP, SLATE) */}
-        <div className="absolute top-[245px] left-[70px] z-10 bg-slate-900/90 border border-slate-800/80 backdrop-blur rounded-2xl p-3 shadow-xl flex flex-col gap-2 w-14 items-center border-l-4 border-l-sky-400">
-          <span className="text-[7px] text-sky-400 uppercase tracking-widest font-bold text-center">APP</span>
-          <button 
-            onClick={() => handleQuickSpawnNode("appNode", "Ny Applikation", "applikations")}
-            className="w-9 h-9 bg-sky-100 border border-sky-400 hover:border-sky-300 text-sky-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Applikationskomponent"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="5" y="5" width="16" height="14" rx="1" />
-              <rect x="2" y="8" width="6" height="3" rx="0.5" />
-            </svg>
-          </button>
-          <button 
-            onClick={() => handleQuickSpawnNode("infoNode", "Nytt Infoobjekt", "informationsobjekts")}
-            className="w-9 h-9 bg-sky-100 border border-sky-400 hover:border-sky-300 text-sky-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Informationsobjekt"
-          >
-            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            </svg>
-          </button>
-
-          <span className="text-[7px] text-emerald-400 uppercase tracking-widest font-bold text-center mt-1 border-t border-slate-800 w-full pt-1.5">TECH</span>
-          <button 
-            onClick={() => handleQuickSpawnNode("techNode", "Ny Tekniknod", "infrastruktur")}
-            className="w-9 h-9 bg-emerald-100 border border-emerald-400 hover:border-emerald-300 text-emerald-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Tekniknod / Server"
-          >
-            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <rect x="2" y="2" width="20" height="8" rx="2" />
-              <rect x="2" y="14" width="20" height="8" rx="2" />
-            </svg>
-          </button>
-          {/* New Database Store */}
-          <button 
-            onClick={() => handleQuickSpawnNode("dataStoreNode", "Ny Databas", "infrastruktur")}
-            className="w-9 h-9 bg-emerald-100 border border-emerald-400 hover:border-emerald-300 text-emerald-600 rounded-lg flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Data Store / Databas"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <ellipse cx="12" cy="5" rx="9" ry="3" />
-              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-            </svg>
-          </button>
-
-          <span className="text-[7px] text-yellow-500 uppercase tracking-widest font-bold text-center mt-1 border-t border-slate-800 w-full pt-1.5">SKISS</span>
-          {/* Note It Post-it Lapp */}
-          <button 
-            onClick={() => handleQuickSpawnNode("stickyNode", "Skriv anteckning...", "skiss")}
-            className="w-9 h-9 bg-yellow-200 border-2 border-yellow-350 hover:bg-yellow-100 text-yellow-800 rounded flex items-center justify-center shadow-md transition-all hover:scale-105 hover:-rotate-1"
-            title="Skapa Sticky Note / Post-it lapp"
-          >
-            <svg className="w-5 h-5 text-yellow-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8.5L15.5 3z" />
-              <polyline points="15 3 15 9 21 9" />
-            </svg>
-          </button>
-          {/* Group Frame Container */}
-          <button 
-            onClick={() => handleQuickSpawnNode("groupNode", "Ny Grupp", "grupp")}
-            className="w-9 h-9 bg-slate-800 border border-dashed border-slate-500 hover:border-slate-400 text-slate-300 rounded flex items-center justify-center transition-all hover:scale-105"
-            title="Skapa Group Element"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="3" width="18" height="18" rx="2" strokeDasharray="3 3" />
-            </svg>
-          </button>
+          {/* Stencils in the active group */}
+          <div className="grid grid-cols-2 gap-1.5 max-h-[340px] overflow-y-auto pr-1">
+            {objectTypes.filter(o => o.group === activePaletteGroup).map(obj => (
+              <button
+                key={obj.kind}
+                onClick={() => handleQuickSpawnNode(obj.kind, `Ny ${obj.label}`, obj.label.toLowerCase())}
+                className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800/90 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-700 transition-all text-left group"
+                title={obj.kind === "application" ? "Skapa Applikation" : `${obj.label}: ${obj.hint}`}
+              >
+                <span 
+                  className="w-6 h-6 rounded flex items-center justify-center shrink-0 border shadow-xs"
+                  style={{ backgroundColor: `${obj.color}25`, borderColor: `${obj.color}80`, color: obj.color }}
+                >
+                  <span className="text-xs font-black">✦</span>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-bold text-slate-200 truncate group-hover:text-white">{obj.label}</div>
+                  <div className="text-[7.5px] text-slate-500 truncate">{obj.hint}</div>
+                </div>
+              </button>
+            ))}
+            {activePaletteGroup === "workshop" && (
+              <>
+                <button
+                  onClick={() => handleQuickSpawnNode("stickyNode", "Skriv anteckning...", "skiss")}
+                  className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800/90 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-700 transition-all text-left group"
+                  title="Skapa Sticky Note / Post-it lapp"
+                >
+                  <span className="w-6 h-6 rounded flex items-center justify-center shrink-0 border bg-amber-100 border-amber-300 text-amber-800 text-xs font-black">
+                    📝
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-bold text-slate-200 truncate">Post-it</div>
+                    <div className="text-[7.5px] text-slate-500 truncate">Anteckning</div>
+                  </div>
+                </button>
+                <button
+                  onClick={() => handleQuickSpawnNode("groupNode", "Ny Grupp", "grupp")}
+                  className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800/90 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-700 transition-all text-left group"
+                  title="Skapa Group Element"
+                >
+                  <span className="w-6 h-6 rounded flex items-center justify-center shrink-0 border border-dashed border-slate-500 bg-slate-800 text-slate-300 text-xs font-black">
+                    ▢
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-bold text-slate-200 truncate">Grupp</div>
+                    <div className="text-[7.5px] text-slate-500 truncate">Visuell ram</div>
+                  </div>
+                </button>
+                <button
+                  onClick={() => handleQuickSpawnNode("swimlane", "Simbana / Roll", "simbana")}
+                  className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800/90 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-700 transition-all text-left group col-span-2"
+                  title="Skapa Simbana (Swimlane)"
+                >
+                  <span className="w-6 h-6 rounded flex items-center justify-center shrink-0 border border-slate-600 bg-slate-800 text-purple-300 text-xs font-black">
+                    ☰
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-bold text-slate-200 truncate">Simbana (Swimlane)</div>
+                    <div className="text-[7.5px] text-slate-500 truncate">Strukturera processer per roll</div>
+                  </div>
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         <ReactFlow
