@@ -43,6 +43,5 @@ Inklistrat*
 # Test output screenshots
 screenshot_*.png
 
-# Local inspiration reference repositories
-inspiration/demo/
-inspiration/trr-*/
+# Local inspiration reference folder (kept locally only, never in remote repo)
+inspiration/
