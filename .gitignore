@@ -39,3 +39,10 @@ scripts/video_generator/*.txt
 
 # Temporary pasted assets
 Inklistrat*
+
+# Test output screenshots
+screenshot_*.png
+
+# Local inspiration reference repositories
+inspiration/demo/
+inspiration/trr-*/
