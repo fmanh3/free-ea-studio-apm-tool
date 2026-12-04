@@ -1,5 +1,8 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
 import * as XLSX from "xlsx";
+import { ReplacementAnalysisView } from "./ReplacementAnalysisView";
+import { DataClassificationView } from "./DataClassificationView";
+import { ReviewQueueView } from "./ReviewQueueView";
 
 // FORCE_VITE_CACHE_BUST: 2026-10-06-15-25-SSO-SCENARIO-DROPDOWN
 const getApiUrl = (path: string) => {
@@ -113,6 +116,13 @@ const Star = ({ className = "w-4 h-4" }) => (
 const Check = ({ className = "w-4 h-4" }) => (
   <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
+const ShieldCheck = ({ className = "w-4 h-4" }) => (
+  <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+    <path d="m9 12 2 2 4-4" />
   </svg>
 );
 
@@ -1522,6 +1532,48 @@ export default function ApmLensApp() {
             <MapIcon className="w-4 h-4 text-purple-400" />
             <span className="flex-1 text-left font-bold text-purple-300">Wardley-diagram</span>
             <span className="bg-purple-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Map</span>
+          </button>
+
+          {/* Issue #20: Ersättning & Konsolideringsanalys */}
+          <button 
+            onClick={() => setActiveTab("replacement" as any)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === ("replacement" as any)
+                ? "bg-purple-600/20 text-purple-300 border border-purple-500/30 shadow-sm" 
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <Columns className="w-4 h-4 text-purple-400" />
+            <span className="flex-1 text-left font-bold text-purple-300">Ersättning & TCO</span>
+            <span className="bg-purple-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">TCO</span>
+          </button>
+
+          {/* Issue #21: Dataklassning & Härledd Säkerhet */}
+          <button 
+            onClick={() => setActiveTab("classification" as any)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === ("classification" as any)
+                ? "bg-sky-600/20 text-sky-300 border border-sky-500/30 shadow-sm" 
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 text-sky-400" />
+            <span className="flex-1 text-left font-bold text-sky-300">Dataklassning & GDPR</span>
+            <span className="bg-sky-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">GDPR</span>
+          </button>
+
+          {/* Issue #23: Human-in-the-Loop Granskningskö */}
+          <button 
+            onClick={() => setActiveTab("review_queue" as any)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === ("review_queue" as any)
+                ? "bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 shadow-sm" 
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <Sparkles className="w-4 h-4 text-emerald-400" />
+            <span className="flex-1 text-left font-bold text-emerald-300">Granskningskö</span>
+            <span className="bg-amber-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider font-mono">Agent</span>
           </button>
 
           <div className="mt-auto border-t border-slate-800 pt-4 px-2">
@@ -3387,6 +3439,21 @@ export default function ApmLensApp() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* TAB: ERSÄTTNING & KONSOLIDERING (Issue #20) */}
+          {activeTab === ("replacement" as any) && (
+            <ReplacementAnalysisView />
+          )}
+
+          {/* TAB: DATAKLASSNING & SÄKERHET (Issue #21) */}
+          {activeTab === ("classification" as any) && (
+            <DataClassificationView />
+          )}
+
+          {/* TAB: GRANSKNINGSKÖ FÖR AGENTER (Issue #23) */}
+          {activeTab === ("review_queue" as any) && (
+            <ReviewQueueView />
           )}
         </main>
 
