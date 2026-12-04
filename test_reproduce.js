@@ -415,6 +415,87 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     await page.screenshot({ path: "screenshot_archimate_palette.png" });
     console.log("Saved screenshot: screenshot_archimate_palette.png");
 
+    // Step 7: Testing RelationshipEdge (Issue #3, #4, #5)
+    console.log("Step 7: Testing RelationshipEdge (Issue #3, #4, #5)...");
+
+    // Connect two nodes on canvas to create a RelationshipEdge
+    console.log("Creating RelationshipEdge between two nodes with handles on canvas...");
+    const createRes = await page.evaluate(() => {
+      const sourceHandle = document.querySelector(".react-flow__handle-bottom");
+      const targetHandles = Array.from(document.querySelectorAll(".react-flow__handle-top"));
+      let created = false;
+      let id1 = "", id2 = "";
+      if (sourceHandle) {
+        const node1 = sourceHandle.closest(".react-flow__node");
+        id1 = node1 ? node1.getAttribute("data-id") || "" : "";
+        
+        // Find a different target node that has a top handle
+        const targetNode = targetHandles
+          .map(h => h.closest(".react-flow__node"))
+          .find(n => n && n.getAttribute("data-id") !== id1);
+        
+        id2 = targetNode ? targetNode.getAttribute("data-id") || "" : "";
+
+        if (id1 && id2 && typeof window.__ea_createEdge === "function") {
+          window.__ea_createEdge(id1, id2);
+          created = true;
+        }
+      }
+      return { fnExists: typeof window.__ea_createEdge === "function", id1, id2, created };
+    });
+    console.log("CreateEdge result:", createRes);
+    await delay(1200);
+
+    // Verify RelationshipEdge renders on canvas
+    const edgeVerification = await page.evaluate(() => {
+      const edges = document.querySelectorAll(".react-flow__edge");
+      const hitPaths = document.querySelectorAll('path[stroke="transparent"]');
+      const edgeLabels = document.querySelectorAll(".react-flow__edge text, .react-flow__edge div, .react-flow__edgelabel-renderer");
+      return {
+        edgeCount: edges.length,
+        hasHitPaths: hitPaths.length > 0,
+        hasEdgeRenderer: edgeLabels.length > 0
+      };
+    });
+    console.log("RelationshipEdge verification on canvas:", edgeVerification);
+
+    if (edgeVerification.edgeCount > 0) {
+      console.log(`SUCCESS: RelationshipEdge rendered ${edgeVerification.edgeCount} custom edges!`);
+    } else {
+      console.error("FAIL: Expected edges on canvas, but found:", edgeVerification.edgeCount);
+    }
+
+    // Select the first edge to verify inspector details and waypoints
+    console.log("Clicking edge hit path to select edge and open Inspector...");
+    await page.evaluate(() => {
+      const edgeHit = document.querySelector('path[stroke="transparent"]') || document.querySelector('.react-flow__edge path');
+      if (edgeHit) {
+        edgeHit.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      }
+    });
+    await delay(600);
+
+    // Check inspector relation selector and routing controls
+    const inspectorControls = await page.evaluate(() => {
+      const selects = Array.from(document.querySelectorAll('select'));
+      const hasRelationSelect = selects.some(s => s.innerHTML.includes("precedes") || s.innerHTML.includes("Relaterar till") || s.innerHTML.includes("association"));
+      const routingButtons = Array.from(document.querySelectorAll('button')).filter(b => b.textContent && (b.textContent.includes("90°") || b.textContent.includes("Kurva")));
+      return {
+        hasRelationSelect,
+        routingButtonsCount: routingButtons.length
+      };
+    });
+    console.log("Inspector controls check for edge:", inspectorControls);
+
+    if (inspectorControls.hasRelationSelect && inspectorControls.routingButtonsCount >= 2) {
+      console.log("SUCCESS: Inspector rendered routing and relation controls for selected edge!");
+    } else {
+      console.error("FAIL: Expected edge inspector controls, but got:", inspectorControls);
+    }
+
+    await page.screenshot({ path: "screenshot_relationship_edge.png" });
+    console.log("Saved screenshot: screenshot_relationship_edge.png");
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {
