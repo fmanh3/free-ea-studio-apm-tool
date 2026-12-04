@@ -19,7 +19,8 @@ import "reactflow/dist/style.css";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { guideLines, snapMove, type Guide, type Rect } from "./helperLines";
-import { objectTypes, paletteGroups } from "./architectureModel";
+import { objectTypes, paletteGroups, relationTypes } from "./architectureModel";
+import { RelationshipEdge } from "./RelationshipEdge";
 
 // ==================== INLINE SVG ICONS ====================
 const Save = () => (
@@ -1173,6 +1174,11 @@ const nodeTypes = {
   swimlaneNode: SwimlaneNode
 };
 
+const edgeTypes = {
+  relationship: RelationshipEdge,
+  default: RelationshipEdge
+};
+
 // ==================== APM SEED SELECTION CATALOG ====================
 const APM_CATALOG = [
   { id: "sys-1", name: "Kundportal", type: "Applikation", tempo: 1, criticality: "High", desc: "Mina Sidor webbgränssnitt." },
@@ -1656,6 +1662,8 @@ function EaStudioAppContent() {
         id: e.id,
         source: e.source,
         target: e.target,
+        type: e.type || "relationship",
+        data: e.data,
         animated: e.animated,
         markerEnd: e.markerEnd,
         markerStart: e.markerStart,
@@ -1891,24 +1899,108 @@ function EaStudioAppContent() {
   const onConnect = useCallback(
     (params: Connection | Edge) => {
       const edgeId = `edge-${Date.now()}`;
-      const newEdge = {
+      const newEdge: any = {
         id: edgeId,
         source: params.source || "",
         target: params.target || "",
+        sourceHandle: params.sourceHandle,
+        targetHandle: params.targetHandle,
+        type: "relationship",
         markerEnd: { type: MarkerType.ArrowClosed, color: "#a855f7" },
-        style: { strokeWidth: 2, stroke: "#64748b" },
-        label: "",
-        labelStyle: { fill: "#a78bfa", fontWeight: 700, fontSize: 10 },
-        labelBgStyle: { fill: "#0f172a", fillOpacity: 0.85, rx: 4, ry: 4 }
+        style: { strokeWidth: 2, stroke: "#a855f7" },
+        data: {
+          label: "",
+          relationType: "association",
+          routing: "orthogonal",
+          waypoints: [],
+          labelPosition: 0.5,
+          recordPerspective: "Publisher",
+          protocol: "HTTP/REST",
+          initiation: "Push"
+        }
       };
 
       setEdges((eds) => addEdge(newEdge, eds));
       if (yjsEdges) {
-        yjsEdges.set(edgeId, newEdge);
+        yjsEdges.set(edgeId, sanitizeEdgeForYjs(newEdge));
       }
     },
     [setEdges, yjsEdges]
   );
+
+  // Expose test automation hook for deterministic E2E edge creation
+  useEffect(() => {
+    (window as any).__ea_createEdge = (sourceId: string, targetId: string) => {
+      onConnect({ source: sourceId, target: targetId } as any);
+    };
+  }, [onConnect]);
+
+  const handleUpdateEdgeRelationType = (relationType: string) => {
+    if (!selectedEdgeId) return;
+    setEdges(eds => eds.map(e => {
+      if (e.id === selectedEdgeId) {
+        let stroke = e.style?.stroke || "#a855f7";
+        let strokeDasharray = e.style?.strokeDasharray;
+        let strokeWidth = e.style?.strokeWidth || 2;
+        if (relationType === "dependsOn" || relationType === "DEPENDS_ON") {
+          stroke = "#f43f5e";
+          strokeWidth = 2.5;
+        } else if (relationType === "dataFlow" || relationType === "DATA_FLOW") {
+          stroke = "#38bdf8";
+          strokeDasharray = "6 4";
+        } else if (relationType === "precedes") {
+          stroke = "#f59e0b";
+        } else if (relationType === "composition") {
+          stroke = "#a855f7";
+          strokeWidth = 2.5;
+        }
+        const updated = {
+          ...e,
+          data: { ...e.data, relationType },
+          style: { ...e.style, stroke, strokeDasharray, strokeWidth }
+        };
+        if (yjsEdges) yjsEdges.set(e.id, sanitizeEdgeForYjs(updated));
+        return updated;
+      }
+      return e;
+    }));
+  };
+
+  const handleUpdateEdgeRouting = (routing: "orthogonal" | "smooth" | "straight") => {
+    if (!selectedEdgeId) return;
+    setEdges(eds => eds.map(e => {
+      if (e.id === selectedEdgeId) {
+        const updated = { ...e, data: { ...e.data, routing } };
+        if (yjsEdges) yjsEdges.set(e.id, sanitizeEdgeForYjs(updated));
+        return updated;
+      }
+      return e;
+    }));
+  };
+
+  const handleUpdateEdgeIntegrationField = (field: string, value: string) => {
+    if (!selectedEdgeId) return;
+    setEdges(eds => eds.map(e => {
+      if (e.id === selectedEdgeId) {
+        const updated = { ...e, data: { ...e.data, [field]: value } };
+        if (yjsEdges) yjsEdges.set(e.id, sanitizeEdgeForYjs(updated));
+        return updated;
+      }
+      return e;
+    }));
+  };
+
+  const handleClearEdgeWaypoints = () => {
+    if (!selectedEdgeId) return;
+    setEdges(eds => eds.map(e => {
+      if (e.id === selectedEdgeId) {
+        const updated = { ...e, data: { ...e.data, waypoints: [] } };
+        if (yjsEdges) yjsEdges.set(e.id, sanitizeEdgeForYjs(updated));
+        return updated;
+      }
+      return e;
+    }));
+  };
 
   const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
     setSelectedNodeId(node.id);
@@ -3144,6 +3236,7 @@ function EaStudioAppContent() {
           onNodeContextMenu={onNodeContextMenu}
           onPaneClick={onPaneClick}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           snapToGrid={true}
           snapGrid={[15, 15]}
           fitView
@@ -3366,6 +3459,128 @@ function EaStudioAppContent() {
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white outline-none focus:border-purple-500 font-bold"
                   />
                 </div>
+
+                {/* Relation Type Selector (Issue #5) */}
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1.5">Relationstyp (ArchiMate)</label>
+                  <select
+                    value={edges.find(e => e.id === selectedEdgeId)?.data?.relationType || "association"}
+                    onChange={e => handleUpdateEdgeRelationType(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white outline-none focus:border-purple-500 text-xs font-bold"
+                  >
+                    {relationTypes.map(r => (
+                      <option key={r.kind} value={r.kind}>{r.label} ({r.kind})</option>
+                    ))}
+                    <option value="dependsOn">Kritiskt beroende (Blast Radius)</option>
+                    <option value="dataFlow">Dataflöde / Integration</option>
+                  </select>
+                </div>
+
+                {/* Routing Style (Issue #3) */}
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1.5">Ruttning (Routing)</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: "orthogonal", label: "90° Vinkel" },
+                      { id: "smooth", label: "Kurva" },
+                      { id: "straight", label: "Rak" }
+                    ].map(r => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => handleUpdateEdgeRouting(r.id as any)}
+                        className={`py-1.5 rounded border text-center text-[10px] font-bold transition-all ${
+                          (edges.find(e => e.id === selectedEdgeId)?.data?.routing || "orthogonal") === r.id
+                            ? "bg-purple-950/40 border-purple-500 text-purple-300"
+                            : "bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700"
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Integration Details (Issue #5 & #11) */}
+                <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-extrabold text-sky-400 tracking-wider">Integrationsdetaljer</span>
+                    <span className="text-[8px] bg-slate-800 px-1.5 py-0.5 rounded text-slate-400 font-mono">APM</span>
+                  </div>
+
+                  {/* Record Perspective (Publisher vs Subscriber) */}
+                  <div>
+                    <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Kanonisk vy (Perspektiv)</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {["Publisher", "Subscriber"].map(persp => (
+                        <button
+                          key={persp}
+                          type="button"
+                          onClick={() => handleUpdateEdgeIntegrationField("recordPerspective", persp)}
+                          className={`py-1 rounded border text-[9px] font-bold transition-all ${
+                            (edges.find(e => e.id === selectedEdgeId)?.data?.recordPerspective || "Publisher") === persp
+                              ? "bg-sky-950/40 border-sky-500 text-sky-300"
+                              : "bg-slate-950 border-slate-800 text-slate-500"
+                          }`}
+                        >
+                          {persp === "Publisher" ? "Utgivare (Kanonisk)" : "Prenumerant"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Protocol */}
+                  <div>
+                    <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Protokoll</label>
+                    <select
+                      value={edges.find(e => e.id === selectedEdgeId)?.data?.protocol || "HTTP/REST"}
+                      onChange={e => handleUpdateEdgeIntegrationField("protocol", e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white outline-none focus:border-sky-500 text-[10px] font-mono"
+                    >
+                      <option value="HTTP/REST">HTTP / REST</option>
+                      <option value="Kafka">Apache Kafka</option>
+                      <option value="AMQP">AMQP / RabbitMQ</option>
+                      <option value="gRPC">gRPC</option>
+                      <option value="SFTP">SFTP / Batch</option>
+                      <option value="SQL">SQL Direct</option>
+                      <option value="OIDC">OIDC / OAuth2</option>
+                    </select>
+                  </div>
+
+                  {/* Initiation (Push vs Pull) */}
+                  <div>
+                    <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Initiering</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {["Push", "Pull"].map(init => (
+                        <button
+                          key={init}
+                          type="button"
+                          onClick={() => handleUpdateEdgeIntegrationField("initiation", init)}
+                          className={`py-1 rounded border text-[9px] font-bold transition-all ${
+                            (edges.find(e => e.id === selectedEdgeId)?.data?.initiation || "Push") === init
+                              ? "bg-sky-950/40 border-sky-500 text-sky-300"
+                              : "bg-slate-950 border-slate-800 text-slate-500"
+                          }`}
+                        >
+                          {init}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Waypoints management (Issue #3) */}
+                {Boolean(edges.find(e => e.id === selectedEdgeId)?.data?.waypoints?.length) && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={handleClearEdgeWaypoints}
+                      className="w-full py-1.5 px-3 bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 rounded text-[10px] font-bold transition-colors"
+                    >
+                      Rensa manuella brytpunkter ({edges.find(e => e.id === selectedEdgeId)?.data?.waypoints?.length})
+                    </button>
+                  </div>
+                )}
 
                 {/* Edge Stroke Style Picker */}
                 <div>
