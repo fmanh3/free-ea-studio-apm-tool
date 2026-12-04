@@ -55,3 +55,10 @@ jobs:
         else
           terraform apply -auto-approve
         fi
+
+    - name: Deploy Revision to Cloud Run
+      run: |
+        gcloud run deploy free-apm-app \
+          --image europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest \
+          --region europe-west1 \
+          --quiet
