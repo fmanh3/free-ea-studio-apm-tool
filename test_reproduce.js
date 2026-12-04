@@ -496,6 +496,97 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     await page.screenshot({ path: "screenshot_relationship_edge.png" });
     console.log("Saved screenshot: screenshot_relationship_edge.png");
 
+    // Step 8: Testing APM Status Badges & Linking (Issue #19) and Architecture State (Issue #18)
+    console.log("Step 8: Testing APM Status Badges & Linking (Issue #19) and Architecture State (Issue #18)...");
+
+    // Check for 'Skiss' badge on unlinked application node
+    const skissCheck = await page.evaluate(() => {
+      const spans = Array.from(document.querySelectorAll(".react-flow__node span"));
+      return spans.some(s => s.textContent && s.textContent.trim() === "Skiss");
+    });
+    console.log("Unlinked node 'Skiss' badge check:", skissCheck);
+
+    if (skissCheck) {
+      console.log("SUCCESS: Unlinked node rendered '[Skiss]' badge correctly!");
+    } else {
+      console.error("FAIL: Expected '[Skiss]' badge on unlinked node");
+    }
+
+    // Select the application node on canvas to open inspector and link to APM
+    console.log("Selecting Applikation node to link to APM catalog in Inspector...");
+    await page.evaluate(() => {
+      const appNode = Array.from(document.querySelectorAll(".react-flow__node")).find(n => n.textContent && n.textContent.includes("Applikation"));
+      if (appNode) {
+        appNode.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      }
+    });
+    await delay(600);
+
+    // Link the node to 'sys-1' in APM catalog
+    console.log("Linking node to 'sys-1' in APM catalog dropdown...");
+    await page.evaluate(() => {
+      const selects = Array.from(document.querySelectorAll("aside select"));
+      const apmSelect = selects.find(s => s.innerHTML.includes("sys-1") || s.innerHTML.includes("Kundportal"));
+      if (apmSelect) {
+        apmSelect.value = "sys-1";
+        apmSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    await delay(800);
+
+    // Verify badge switched to 'APM'
+    const apmBadgeCheck = await page.evaluate(() => {
+      const spans = Array.from(document.querySelectorAll(".react-flow__node span"));
+      return spans.some(s => s.textContent && s.textContent.includes("APM"));
+    });
+    console.log("Node 'APM' badge check after linking:", apmBadgeCheck);
+
+    if (apmBadgeCheck) {
+      console.log("SUCCESS: Node switched to '[APM]' badge after linking!");
+    } else {
+      console.error("FAIL: Expected '[APM]' badge on linked node");
+    }
+
+    // Test Architecture State & Lock Protection (Issue #18)
+    console.log("Testing Architecture State & Review Status lock...");
+    const stateCheckBefore = await page.evaluate(() => {
+      const spans = Array.from(document.querySelectorAll("div.bg-slate-900 span"));
+      return {
+        hasTargetBadge: spans.some(s => s.textContent && s.textContent.includes("Målbild")),
+        hasCurrentBadge: spans.some(s => s.textContent && s.textContent.includes("Nuläge"))
+      };
+    });
+    console.log("Tab state badges check:", stateCheckBefore);
+
+    // Set review status to 'reviewed' (Fastställd / Låst)
+    await page.evaluate(() => {
+      const selects = Array.from(document.querySelectorAll("div.bg-slate-900 select"));
+      const reviewSelect = selects.find(s => s.innerHTML.includes("reviewed") || s.innerHTML.includes("Fastställd"));
+      if (reviewSelect) {
+        reviewSelect.value = "reviewed";
+        reviewSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    await delay(600);
+
+    const lockCheck = await page.evaluate(() => {
+      const text = document.body.innerText;
+      return {
+        hasLockIcon: Array.from(document.querySelectorAll("span")).some(s => s.textContent && s.textContent.includes("🔒")),
+        hasLockBanner: text.includes("fastställd och granskad") || text.includes("skrivskyddat")
+      };
+    });
+    console.log("Review lock status check:", lockCheck);
+
+    if (lockCheck.hasLockIcon && lockCheck.hasLockBanner) {
+      console.log("SUCCESS: Fastställd status locked the view and displayed lock banner!");
+    } else {
+      console.error("FAIL: Expected lock icon and banner, but got:", lockCheck);
+    }
+
+    await page.screenshot({ path: "screenshot_apm_docking_and_state.png" });
+    console.log("Saved screenshot: screenshot_apm_docking_and_state.png");
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {
