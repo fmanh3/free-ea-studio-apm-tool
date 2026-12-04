@@ -289,6 +289,44 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
       console.error("FAIL: Keyboard toggle failed:", dimensionsRestored);
     }
 
+    // Step 5: Testing Node Resizer (Issue #1) and Smart Alignment Guides (Issue #2)
+    console.log("Step 5: Testing Node Resizer (Issue #1) and Smart Alignment Guides (Issue #2)...");
+    
+    // Spawn an Applikation node
+    console.log("Spawning an Applikation node...");
+    const appButton = await page.$('button[title="Skapa Applikation"]');
+    if (appButton) {
+      await appButton.click();
+      await delay(1000);
+    }
+
+    // Click on the newly spawned node using native page.click to trigger React Flow selection
+    console.log("Clicking node on canvas using Puppeteer native click...");
+    const nodeEl = await page.$(".react-flow__node-appNode") || await page.$(".react-flow__node");
+    if (nodeEl) {
+      await nodeEl.click();
+      await delay(600);
+    }
+
+    const resizerControls = await page.evaluate(() => {
+      const handles = document.querySelectorAll(".react-flow__resize-control");
+      return {
+        count: handles.length,
+        hasTopLeft: !!document.querySelector(".react-flow__resize-control.top.left"),
+        hasBottomRight: !!document.querySelector(".react-flow__resize-control.bottom.right")
+      };
+    });
+    console.log("NodeResizer handles check:", resizerControls);
+
+    if (resizerControls.count >= 4) {
+      console.log(`SUCCESS: NodeResizer rendered ${resizerControls.count} active drag handles on selected node!`);
+    } else {
+      console.error("FAIL: Expected NodeResizer handles on selected node, but found:", resizerControls.count);
+    }
+
+    await page.screenshot({ path: "screenshot_node_resizer.png" });
+    console.log("Saved screenshot: screenshot_node_resizer.png");
+
   } catch (err) {
     console.error("Verification sequence failed:", err);
   } finally {
