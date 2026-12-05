@@ -179,7 +179,9 @@ type EAObjectType =
   | "Service" 
   | "Information" 
   | "Team" 
-  | "Leverantor";
+  | "Leverantor"
+  | "Person"
+  | "Integration";
 
 interface EANode {
   id: string;
@@ -187,7 +189,7 @@ interface EANode {
   name: string;
   description: string;
   // Dynamic typed fields to support complete decoupling
-  tempo?: number;             // For Applikation / System
+  tempo?: number;             // For Applikation / System / Integration
   criticality?: string;      // For Verksamhetsprodukt / Applikation / System
   techDebt?: string;         // For Applikation / System
   state?: string;            // AsIs, Transition, Target
@@ -198,13 +200,17 @@ interface EANode {
   gdpr?: boolean;            // For Information
   slaAvailability?: string;  // For Produkt
   contractUrl?: string;      // For Produkt / Leverantor
+  email?: string;            // For Person
+  roleTitle?: string;        // For Person
+  protocol?: string;         // For Integration
+  integrationType?: string;  // For Integration
 }
 
 interface EAEdge {
   id: string;
   sourceId: string;
   targetId: string;
-  type: "REALISES" | "BELONGS_TO" | "COMMERCIALIZED_AS" | "INTEGRATES" | "MASTERED_BY" | "OWNED_BY" | "SUPPLIED_BY";
+  type: "REALISES" | "BELONGS_TO" | "COMMERCIALIZED_AS" | "INTEGRATES" | "MASTERED_BY" | "OWNED_BY" | "SUPPLIED_BY" | "MEMBER_OF" | "EXPOSED_BY" | "HOLDS_ROLE";
   coupling?: number;        // Explicit for INTEGRATES edges (shearing calculation)
   kontrakt?: string;
   drag?: string;
@@ -977,7 +983,9 @@ export default function ApmLensApp() {
     Service: true,
     Information: true,
     Team: true,
-    Leverantor: true
+    Leverantor: true,
+    Person: true,
+    Integration: true
   });
 
   // Dynamic calculated seams using the decoupled node list
@@ -1182,7 +1190,9 @@ export default function ApmLensApp() {
       Service: "Services",
       Information: "Information",
       Team: "Teams",
-      Leverantor: "Leverantörer"
+      Leverantor: "Leverantörer",
+      Person: "Personer",
+      Integration: "Integrationer"
     };
 
     Object.entries(exportSelections).forEach(([type, isSelected]) => {
@@ -2154,6 +2164,8 @@ export default function ApmLensApp() {
                     <option value="Information">Information (Data)</option>
                     <option value="Team">Teams</option>
                     <option value="Leverantor">Leverantörer</option>
+                    <option value="Person">Personer (Roller/Ägare)</option>
+                    <option value="Integration">Integrationer (API/Event)</option>
                   </select>
                 </div>
 
@@ -2193,12 +2205,14 @@ export default function ApmLensApp() {
                           <td className="py-3 px-3 font-extrabold text-white">{node.name}</td>
                           <td className="py-3 px-3 text-slate-400 line-clamp-1 max-w-[200px]">{node.description}</td>
                           <td className="py-3 px-3 font-mono text-[10px]">
-                            {node.type === "Applikation" && `&tau; = ${node.tempo || 1} m, ${node.criticality}`}
+                            {node.type === "Applikation" && `\u03C4 = ${node.tempo || 1} m, ${node.criticality}`}
                             {node.type === "Information" && `GDPR: ${node.gdpr ? "Ja" : "Nej"}, ${node.security}`}
                             {node.type === "Produkt" && `SLA: ${node.slaAvailability || "-"}`}
                             {node.type === "Verksamhetsprodukt" && `Kritikalitet: ${node.criticality}`}
                             {node.type === "Team" && `Team-Id: ${node.id}`}
-                            {node.type === "Leverantor" && "Extern Vendor"}
+                            {node.type === "Leverantor" && `Avtal: ${node.contractUrl ? "Länkat" : "Standard"}`}
+                            {node.type === "Person" && `Roll: ${node.roleTitle || "-"}, E-post: ${node.email || "-"}`}
+                            {node.type === "Integration" && `Typ: ${node.integrationType || "-"}, Prot: ${node.protocol || "-"}, \u03C4 = ${node.tempo || 1}m`}
                             {node.type === "System" && "Logisk Vy"}
                             {node.type === "Service" && "Tekniskt API"}
                           </td>
@@ -2474,6 +2488,71 @@ export default function ApmLensApp() {
                                 placeholder="https://..."
                                 value={editingNode.contractUrl || ""}
                                 onChange={e => setEditingNode(prev => ({ ...prev, contractUrl: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {selectedCatalogType === "Person" && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Roll / Titel</label>
+                              <input
+                                type="text"
+                                placeholder="ex: CISO, Informationsägare"
+                                value={editingNode.roleTitle || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, roleTitle: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">E-post</label>
+                              <input
+                                type="email"
+                                placeholder="namn@organisation.se"
+                                value={editingNode.email || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, email: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {selectedCatalogType === "Integration" && (
+                        <>
+                          <div className="grid grid-cols-3 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Typ</label>
+                              <input
+                                type="text"
+                                placeholder="ex: REST API, Kafka Topic"
+                                value={editingNode.integrationType || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, integrationType: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Protokoll</label>
+                              <input
+                                type="text"
+                                placeholder="HTTPS, Avro, TCP"
+                                value={editingNode.protocol || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, protocol: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Tempo (&tau;)</label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={60}
+                                value={editingNode.tempo || 1}
+                                onChange={e => setEditingNode(prev => ({ ...prev, tempo: Number(e.target.value) }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               />
                             </div>

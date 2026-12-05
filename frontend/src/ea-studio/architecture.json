@@ -17,6 +17,9 @@
     { "kind": "capability", "label": "Förmåga", "group": "strategy", "icon": "blocks", "color": "#f5d8bd", "apmLinkable": true, "hint": "Vad verksamheten måste kunna, oberoende av hur arbetet utförs." },
     { "kind": "resource", "label": "Resurs", "group": "strategy", "icon": "box", "color": "#f5d8bd", "hint": "En tillgång som möjliggör verksamhetens förmågor." },
     { "kind": "actor", "label": "Aktör", "group": "business", "icon": "building", "color": "#f3e7b3", "hint": "En person, grupp eller organisation som utför arbete." },
+    { "kind": "team", "label": "Team", "group": "business", "icon": "users", "color": "#f3e7b3", "apmLinkable": true, "hint": "Ett agilt team eller förvaltningsteam som äger och utvecklar system." },
+    { "kind": "person", "label": "Person", "group": "business", "icon": "user-check", "color": "#f3e7b3", "apmLinkable": true, "hint": "En namngiven person med ett specifikt ansvar (t.ex. CISO, Informationsägare)." },
+    { "kind": "vendor", "label": "Leverantör", "group": "business", "icon": "briefcase", "color": "#f3e7b3", "apmLinkable": true, "hint": "En extern organisation, SaaS-leverantör eller driftpartner." },
     { "kind": "role", "label": "Roll", "group": "business", "icon": "user", "color": "#f3e7b3", "hint": "Ett ansvar eller uppdrag, inte en viss person." },
     { "kind": "process", "label": "Process", "group": "business", "icon": "workflow", "color": "#f3e7b3", "apmLinkable": true, "hint": "Hur arbetet utförs för att åstadkomma ett resultat." },
     { "kind": "event", "label": "Händelse", "group": "business", "icon": "zap", "color": "#f3e7b3", "hint": "Något som inträffar och startar, avslutar eller påverkar ett processflöde, t.ex. Ansökan inkommen." },
@@ -24,6 +27,7 @@
     { "kind": "businessService", "label": "Verksamhetstjänst", "group": "business", "icon": "handshake", "color": "#f3e7b3", "hint": "Det verksamheten tillhandahåller en mottagare." },
     { "kind": "information", "label": "Informationsobjekt", "group": "business", "icon": "file", "color": "#f3e7b3", "apmLinkable": true, "hint": "Information som arbetet använder eller skapar." },
     { "kind": "application", "label": "Applikation", "group": "application", "icon": "app", "color": "#c9e5e5", "apmLinkable": true, "hint": "Ett system eller en applikation som stödjer verksamheten." },
+    { "kind": "integration", "label": "Integration", "group": "application", "icon": "share-2", "color": "#c9e5e5", "apmLinkable": true, "hint": "Ett integrationsgränssnitt, API-Gateway, eller händelsebuss med eget tempo och kontrakt." },
     { "kind": "applicationService", "label": "Applikationstjänst", "group": "application", "icon": "plug", "color": "#c9e5e5", "apmLinkable": true, "hint": "En digital funktion som en applikation tillhandahåller." },
     { "kind": "component", "label": "Komponent", "group": "application", "icon": "puzzle", "color": "#c9e5e5", "apmLinkable": true, "hint": "En återanvändbar teknisk byggsten som applikationer och tjänster bygger på, t.ex. ett ramverk, en runtime eller en plattformstjänst." },
     { "kind": "swimlane", "label": "Simbana (Swimlane)", "group": "workshop", "icon": "columns", "color": "#cbd5e1", "hint": "Simbana för att strukturera processflöden efter roll eller aktör." }

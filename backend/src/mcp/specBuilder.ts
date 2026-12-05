@@ -11,6 +11,8 @@ export interface SpecNode {
   description?: string;
   color?: string;
   apm?: string;
+  tempo?: number;
+  criticality?: string;
 }
 
 export interface SpecEdge {
@@ -27,7 +29,9 @@ export interface SpecGroup {
   y?: number;
   width?: number;
   height?: number;
-  roleKind?: "role" | "actor";
+  roleKind?: string;
+  tint?: "pink" | "blue" | "green" | "purple" | "yellow" | "default";
+  description?: string;
 }
 
 export interface SpecNote {
@@ -36,10 +40,12 @@ export interface SpecNote {
   y?: number;
   width?: number;
   height?: number;
+  color?: "yellow" | "pink" | "blue" | "green" | string;
 }
 
 export interface CanvasSpec {
   board: string;
+  folderId?: string;
   page: {
     name: string;
     description?: string;
@@ -82,10 +88,14 @@ export const UNDO_STACK = new Map<string, UndoEntry>();
 const KIND_TO_TYPE: Record<string, string> = {
   process: "processNode",
   actor: "actorNode",
+  team: "actorNode",
+  person: "actorNode",
+  vendor: "actorNode",
   role: "roleNode",
   service: "serviceNode",
   businessService: "serviceNode",
   interface: "interfaceNode",
+  integration: "interfaceNode",
   event: "eventNode",
   decision: "decisionNode",
   application: "appNode",
@@ -127,10 +137,12 @@ export class SpecBuilder {
       board = {
         id: `board-${Date.now()}`,
         name: spec.board,
-        folderId: null,
+        folderId: spec.folderId || null,
         pages: []
       };
       boardsDb.push(board);
+    } else if (spec.folderId) {
+      board.folderId = spec.folderId;
     }
 
     // 2. Locate or create page
@@ -183,6 +195,7 @@ export class SpecBuilder {
         data: {
           label: lane.name,
           roleKind: lane.roleKind || "role",
+          description: lane.description,
           createdBy: "AI-Agent (MCP)"
         },
         style: { width: lane.width ?? 1200, height: lane.height ?? 220 }
@@ -198,6 +211,8 @@ export class SpecBuilder {
         position: { x: grp.x ?? 40, y: grp.y ?? 300 + idx * 240 },
         data: {
           label: grp.name,
+          tint: grp.tint || "default",
+          description: grp.description,
           createdBy: "AI-Agent (MCP)"
         },
         style: { width: grp.width ?? 600, height: grp.height ?? 240 }
@@ -213,7 +228,7 @@ export class SpecBuilder {
         position: { x: note.x ?? 1260, y: note.y ?? 40 + idx * 180 },
         data: {
           label: note.text,
-          color: "yellow",
+          color: note.color || "yellow",
           createdBy: "AI-Agent (MCP)"
         },
         style: { width: note.width ?? 220, height: note.height ?? 160 }
@@ -225,9 +240,16 @@ export class SpecBuilder {
       const nodeId = `node-mcp-${Date.now()}-${idx}`;
       keyToId.set(n.key, nodeId);
 
-      const rfType = KIND_TO_TYPE[n.kind] || (n.kind.endsWith("Node") ? n.kind : `${n.kind}Node`);
+      const isApm = n.kind === "apmRef" || (n.kind === "application" && n.apm);
+      const rfType = n.kind === "apmRef" 
+        ? "apmRefNode" 
+        : KIND_TO_TYPE[n.kind] || (n.kind.endsWith("Node") ? n.kind : `${n.kind}Node`);
       const posX = n.x ?? 80 + (idx % 4) * 220;
       const posY = n.y ?? 80 + Math.floor(idx / 4) * 120;
+
+      // Auto-fallback metadata from pseudo-catalog if an APM reference is set
+      const derivedTempo = n.tempo || (n.apm === "sys-1" ? 1 : n.apm === "sys-2" ? 24 : n.apm === "sys-3" ? 60 : n.apm === "sys-4" ? 12 : undefined);
+      const derivedCrit = n.criticality || (n.apm === "sys-2" ? "Critical" : n.apm === "sys-1" ? "High" : undefined);
 
       generatedNodes.push({
         id: nodeId,
@@ -237,6 +259,8 @@ export class SpecBuilder {
           label: n.name,
           description: n.description || "",
           reference: n.apm || undefined,
+          tempo: derivedTempo,
+          criticality: derivedCrit,
           tint: n.color ? "custom" : "default",
           createdBy: "AI-Agent (MCP)",
           createdAt: new Date().toLocaleString("sv-SE")

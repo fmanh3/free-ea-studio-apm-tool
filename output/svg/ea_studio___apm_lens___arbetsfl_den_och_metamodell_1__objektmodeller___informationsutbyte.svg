@@ -1,0 +1,310 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 2200 1100" width="2200" height="1100">
+    
+    <defs>
+      <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+        <feDropShadow dx="3" dy="5" stdDeviation="4" flood-opacity="0.15" />
+      </filter>
+      <filter id="shadow-postit" x="-10%" y="-10%" width="120%" height="120%">
+        <feDropShadow dx="5" dy="8" stdDeviation="5" flood-opacity="0.25" />
+      </filter>
+      <marker id="arrow-default" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#a855f7" />
+      </marker>
+      <marker id="arrow-dependsOn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" />
+      </marker>
+      <marker id="arrow-dataFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+      </marker>
+      <pattern id="dotGrid" width="15" height="15" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="#334155" opacity="0.4" />
+      </pattern>
+    </defs>
+  
+    <rect x="-20" y="-20" width="2200" height="1100" fill="#0f172a" />
+    <rect x="-20" y="-20" width="2200" height="1100" fill="url(#dotGrid)" />
+    <text x="40" y="20" fill="#94a3b8" font-size="20" font-family="sans-serif" font-weight="bold">1. Objektmodeller &amp; Informationsutbyte</text>
+    <g class="swimlanes">
+      <g transform="translate(40, 40)">
+        <rect width="800" height="800" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+        <rect width="800" height="32" rx="12" fill="#1e293b" />
+        <line x1="0" y1="32" x2="800" y2="32" stroke="#334155" stroke-width="2" />
+        <text x="12" y="21" fill="#e2e8f0" font-size="12" font-weight="bold" font-family="sans-serif">APM-Lens (Registret &amp; Sanningen)</text>
+        <text x="740" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
+      </g>
+    
+      <g transform="translate(880, 40)">
+        <rect width="300" height="800" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+        <rect width="300" height="32" rx="12" fill="#1e293b" />
+        <line x1="0" y1="32" x2="300" y2="32" stroke="#334155" stroke-width="2" />
+        <text x="12" y="21" fill="#e2e8f0" font-size="12" font-weight="bold" font-family="sans-serif">Bro / Informationsutbyte</text>
+        <text x="240" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
+      </g>
+    
+      <g transform="translate(1220, 40)">
+        <rect width="900" height="800" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+        <rect width="900" height="32" rx="12" fill="#1e293b" />
+        <line x1="0" y1="32" x2="900" y2="32" stroke="#334155" stroke-width="2" />
+        <text x="12" y="21" fill="#e2e8f0" font-size="12" font-weight="bold" font-family="sans-serif">EA Studio (Ritytan &amp; Idén)</text>
+        <text x="840" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
+      </g>
+    </g>
+    <g class="groups">
+      <g transform="translate(80, 120)">
+        <rect width="720" height="160" rx="16" fill="rgba(30, 41, 59, 0.4)" stroke="#64748b" stroke-dasharray="6,4" stroke-width="2" />
+        <text x="16" y="24" fill="#cbd5e1" font-size="12" font-weight="bold" font-family="sans-serif">Organisation &amp; Styrning</text>
+      </g>
+    
+      <g transform="translate(80, 300)">
+        <rect width="720" height="160" rx="16" fill="rgba(30, 41, 59, 0.4)" stroke="#64748b" stroke-dasharray="6,4" stroke-width="2" />
+        <text x="16" y="24" fill="#cbd5e1" font-size="12" font-weight="bold" font-family="sans-serif">Förmåge- och Produktlager</text>
+      </g>
+    
+      <g transform="translate(80, 480)">
+        <rect width="720" height="160" rx="16" fill="rgba(30, 41, 59, 0.4)" stroke="#64748b" stroke-dasharray="6,4" stroke-width="2" />
+        <text x="16" y="24" fill="#cbd5e1" font-size="12" font-weight="bold" font-family="sans-serif">Applikations- &amp; Integrationslager</text>
+      </g>
+    
+      <g transform="translate(80, 660)">
+        <rect width="720" height="160" rx="16" fill="rgba(30, 41, 59, 0.4)" stroke="#64748b" stroke-dasharray="6,4" stroke-width="2" />
+        <text x="16" y="24" fill="#cbd5e1" font-size="12" font-weight="bold" font-family="sans-serif">Information &amp; Dataklassning</text>
+      </g>
+    
+      <g transform="translate(1260, 120)">
+        <rect width="820" height="160" rx="16" fill="rgba(30, 41, 59, 0.4)" stroke="#64748b" stroke-dasharray="6,4" stroke-width="2" />
+        <text x="16" y="24" fill="#cbd5e1" font-size="12" font-weight="bold" font-family="sans-serif">EA Studio: Organisatoriska Roller</text>
+      </g>
+    
+      <g transform="translate(1260, 300)">
+        <rect width="820" height="260" rx="16" fill="rgba(30, 41, 59, 0.4)" stroke="#64748b" stroke-dasharray="6,4" stroke-width="2" />
+        <text x="16" y="24" fill="#cbd5e1" font-size="12" font-weight="bold" font-family="sans-serif">EA Studio: Applikationer &amp; Integrationer</text>
+      </g>
+    </g>
+    <g class="edges"><line x1="220" y1="200" x2="220" y2="560" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" />
+        <rect x="170" y="368" width="100" height="24" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="1.5" />
+        <text x="220" y="384" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">Ansvarar för</text>
+      <line x1="460" y1="200" x2="220" y2="740" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" />
+        <rect x="290" y="458" width="100" height="24" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="1.5" />
+        <text x="340" y="474" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">Informationsägare</text>
+      <line x1="460" y1="560" x2="680" y2="560" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" />
+        <rect x="520" y="548" width="100" height="24" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="1.5" />
+        <text x="570" y="564" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">Exponerar</text>
+      <line x1="220" y1="740" x2="480" y2="740" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" />
+        <rect x="300" y="728" width="100" height="24" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="1.5" />
+        <text x="350" y="744" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">Klassad med</text>
+      <line x1="460" y1="560" x2="220" y2="560" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /><line x1="1400" y1="380" x2="1640" y2="380" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-dataFlow)" />
+        <rect x="1470" y="368" width="100" height="24" rx="12" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5" />
+        <text x="1520" y="384" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">Skickar data</text>
+      <line x1="1640" y1="380" x2="1520" y2="500" stroke="#f43f5e" stroke-width="3"  marker-end="url(#arrow-dependsOn)" />
+        <rect x="1530" y="428" width="100" height="24" rx="12" fill="#1e293b" stroke="#f43f5e" stroke-width="1.5" />
+        <text x="1580" y="444" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">Anropar API</text>
+      <line x1="1640" y1="200" x2="1880" y2="380" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" />
+        <rect x="1710" y="278" width="100" height="24" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="1.5" />
+        <text x="1760" y="294" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">Styr access</text>
+      <line x1="1640" y1="380" x2="1020" y2="400" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-dataFlow)" />
+        <rect x="1280" y="378" width="100" height="24" rx="12" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5" />
+        <text x="1330" y="394" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">Validera kontrakt</text>
+      </g>
+    <g class="elements">
+    <g transform="translate(120, 160)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">AKTÖR</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Team Customer Portal</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Agilt förvaltningsteam</text>
+      
+    </g>
+  
+    <g transform="translate(360, 160)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">ROLL</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Anna Lindqvist (CISO)</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Säkerhetsansvarig person</text>
+      
+    </g>
+  
+    <g transform="translate(580, 160)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">AKTÖR</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Microsoft Corp (Leverantör)</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">SaaS- &amp; Molnpartner</text>
+      
+    </g>
+  
+    <g transform="translate(120, 340)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="2" />
+      <text x="12" y="20" fill="#c084fc" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">capability</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Kundresekonsolidering</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Verksamhetsprodukt</text>
+      
+    </g>
+  
+    <g transform="translate(380, 340)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="2" />
+      <text x="12" y="20" fill="#c084fc" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">capability</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Förmåga: Kundservice</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Vad verksamheten gör</text>
+      
+    </g>
+  
+    <g transform="translate(120, 520)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="2" />
+      <text x="12" y="20" fill="#c084fc" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">tech</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Kundportal System</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Logisk förvaltningsvy</text>
+      
+    </g>
+  
+    <g transform="translate(360, 520)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#0284c7" stroke-width="2" />
+      <text x="12" y="20" fill="#38bdf8" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">APPLIKATION</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Kundportal Frontend</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Container, Tempo 1m</text>
+      
+    </g>
+  
+    <g transform="translate(580, 520)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="2" />
+      <text x="12" y="20" fill="#c084fc" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">interface</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Payment Gateway REST API v2</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Integrationsnod, Tempo 6m</text>
+      
+    </g>
+  
+    <g transform="translate(120, 700)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#0891b2" stroke-width="2" />
+      <text x="12" y="20" fill="#22d3ee" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">INFORMATION</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Informationsobjekt: Kundprofil</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Data Master: Kundportal</text>
+      
+    </g>
+  
+    <g transform="translate(380, 700)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#0891b2" stroke-width="2" />
+      <text x="12" y="20" fill="#22d3ee" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">INFORMATION</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Dataklassning: C3 / GDPR</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Skyddsvärde &amp; regelefterlevnad</text>
+      
+    </g>
+  
+    <g transform="translate(920, 360)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">PROCESS</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Jämför APM (Compare)</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Söker dolda integrationer</text>
+      
+    </g>
+  
+    <g transform="translate(920, 520)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">PROCESS</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Spårbarhetsmatris</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Genererar CRUD-tabeller</text>
+      
+    </g>
+  
+    <g transform="translate(1300, 160)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">AKTÖR</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Team Customer Portal</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Ägare på ritytan</text>
+      
+    </g>
+  
+    <g transform="translate(1540, 160)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">AKTÖR</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Karin Holmberg (Ägare)</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Informationsägare</text>
+      
+    </g>
+  
+    <g transform="translate(1780, 160)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">AKTÖR</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Microsoft Corp</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Leverantör</text>
+      
+    </g>
+  
+    <g transform="translate(1300, 340)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#0284c7" stroke-width="2" />
+      <text x="12" y="20" fill="#38bdf8" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">APPLIKATION</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Kundportal Applikation</text>
+      
+      
+    </g>
+  
+    <g transform="translate(1540, 340)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="2" />
+      <text x="12" y="20" fill="#c084fc" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">interface</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">REST API Integration</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Integrationssöm med kontrakt</text>
+      
+    </g>
+  
+    <g transform="translate(1780, 340)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#0891b2" stroke-width="2" />
+      <text x="12" y="20" fill="#22d3ee" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">INFORMATION</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Informationsobjekt: Kund</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Hanterad entitet</text>
+      
+    </g>
+  
+    <g transform="translate(1420, 460)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#0f172a" stroke="#a855f7" stroke-width="2" />
+      <text x="12" y="20" fill="#c084fc" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">● APM-REFERENS</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">APM-Referens: Betalningsmotor</text>
+      <text x="12" y="52" fill="#cbd5e1" font-size="10" font-family="sans-serif">Länkad från APM!</text>
+      
+    <line x1="0" y1="56" x2="200" y2="56" stroke="#a855f7" opacity="0.5" />
+    <text x="12" y="72" fill="#94a3b8" font-size="8" font-family="monospace">Tempo: 24m</text>
+    <text x="188" y="72" fill="#94a3b8" font-size="8" font-family="monospace" text-anchor="end">Krit: Critical</text>
+  
+    </g>
+  </g>
+    <g class="notes">
+      <g transform="translate(120, 840)" filter="url(#shadow-postit)">
+        <rect width="260" height="180" rx="4" fill="#fef08a" />
+        <rect width="260" height="10" rx="4" fill="#fde047" opacity="0.7" />
+        <text x="10" y="24" fill="#713f12" font-size="8" font-family="monospace" font-weight="bold" opacity="0.6">POST-IT</text>
+        <foreignObject x="10" y="32" width="240" height="140">
+          <div xmlns="http://www.w3.org/1999/xhtml" style="font-family: sans-serif; font-size: 11px; font-weight: 600; color: #713f12; line-height: 1.4;">
+            Organisation &amp; Ägarskap<br/><br/>Conways lag: System reflekterar organisationens team. I APM-Lens ägs applikationer av Team, medan Informationsobjekt ägs av namngivna Personer.
+          </div>
+        </foreignObject>
+      </g>
+    
+      <g transform="translate(420, 840)" filter="url(#shadow-postit)">
+        <rect width="260" height="180" rx="4" fill="#bae6fd" />
+        <rect width="260" height="10" rx="4" fill="#7dd3fc" opacity="0.7" />
+        <text x="10" y="24" fill="#082f49" font-size="8" font-family="monospace" font-weight="bold" opacity="0.6">POST-IT</text>
+        <foreignObject x="10" y="32" width="240" height="140">
+          <div xmlns="http://www.w3.org/1999/xhtml" style="font-family: sans-serif; font-size: 11px; font-weight: 600; color: #082f49; line-height: 1.4;">
+            Integration som Entitet<br/><br/>Integrationer är inte bara pilar! De har egna protokoll (REST, Kafka), säkerhetsprofiler och tempo (&amp;tau;). De utgör skjuvsömmar mellan olika system.
+          </div>
+        </foreignObject>
+      </g>
+    
+      <g transform="translate(1300, 640)" filter="url(#shadow-postit)">
+        <rect width="260" height="180" rx="4" fill="#a7f3d0" />
+        <rect width="260" height="10" rx="4" fill="#6ee7b7" opacity="0.7" />
+        <text x="10" y="24" fill="#064e3b" font-size="8" font-family="monospace" font-weight="bold" opacity="0.6">POST-IT</text>
+        <foreignObject x="10" y="32" width="240" height="140">
+          <div xmlns="http://www.w3.org/1999/xhtml" style="font-family: sans-serif; font-size: 11px; font-weight: 600; color: #064e3b; line-height: 1.4;">
+            Informationsobjekt vs Klassning<br/><br/>Informationsobjektet (ex Kundprofil) är affärsentiteten. Dataklassning (C3, GDPR) är attribut som styr säkerhet och lagringskrav.
+          </div>
+        </foreignObject>
+      </g>
+    
+      <g transform="translate(1600, 640)" filter="url(#shadow-postit)">
+        <rect width="260" height="180" rx="4" fill="#fecdd3" />
+        <rect width="260" height="10" rx="4" fill="#fda4af" opacity="0.7" />
+        <text x="10" y="24" fill="#881337" font-size="8" font-family="monospace" font-weight="bold" opacity="0.6">POST-IT</text>
+        <foreignObject x="10" y="32" width="240" height="140">
+          <div xmlns="http://www.w3.org/1999/xhtml" style="font-family: sans-serif; font-size: 11px; font-weight: 600; color: #881337; line-height: 1.4;">
+            APM Referens vs Fritt Objekt<br/><br/>När du drar in ett system, team eller integration från APM-söket blir det en &apos;APM-Referens&apos; (lila kant). Det synkar live från sanningen i registret!
+          </div>
+        </foreignObject>
+      </g>
+    </g>
+  </svg>

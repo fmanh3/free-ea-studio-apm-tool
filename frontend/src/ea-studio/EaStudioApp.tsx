@@ -24,6 +24,7 @@ import { RelationshipEdge } from "./RelationshipEdge";
 import { TraceabilityMatrixModal } from "./TraceabilityMatrixModal";
 import { ApmCompareModal } from "./ApmCompareModal";
 import { ApmChildrenModal, type ApmChildTemplate } from "./ApmChildrenModal";
+import { generateSvg, downloadSvg } from "./svgExporter";
 
 // ==================== INLINE SVG ICONS ====================
 const Save = () => (
@@ -37,6 +38,14 @@ const Save = () => (
 const UploadCloud = () => (
   <svg className="w-4 h-4 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="16 16 12 12 8 16" />
+    <line x1="12" y1="12" x2="12" y2="21" />
+    <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3" />
+  </svg>
+);
+
+const DownloadCloud = () => (
+  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="8 17 12 21 16 17" />
     <line x1="12" y1="12" x2="12" y2="21" />
     <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3" />
   </svg>
@@ -1205,6 +1214,9 @@ const nodeTypes = {
   capability: CapabilityNode,
   resource: ResourceNode,
   actor: ActorNode,
+  team: ActorNode,
+  person: RoleNode,
+  vendor: ActorNode,
   role: RoleNode,
   process: ProcessNode,
   event: EventNode,
@@ -1212,6 +1224,7 @@ const nodeTypes = {
   businessService: ServiceNode,
   information: InfoNode,
   application: AppNode,
+  integration: InterfaceNode,
   applicationService: AppServiceNode,
   component: ComponentNode,
   swimlane: SwimlaneNode,
@@ -1880,6 +1893,21 @@ function EaStudioAppContent() {
       }
     } catch (err) {
       console.error("Kunde inte spara board:", err);
+    }
+  };
+
+  const handleExportSvg = () => {
+    if (!activePageId) return;
+    const pageName = pages.find(p => p.id === activePageId)?.name || "Flik";
+    const boardNameSafe = activeBoardName.replace(/[^a-z0-9]/gi, "_").toLowerCase();
+    const pageNameSafe = pageName.replace(/[^a-z0-9]/gi, "_").toLowerCase();
+    const fileName = `${boardNameSafe}_${pageNameSafe}.svg`;
+    try {
+      const svgString = generateSvg(nodes, edges, pageName);
+      downloadSvg(svgString, fileName);
+    } catch (err) {
+      console.error("Misslyckades att exportera SVG:", err);
+      alert("SVG-export misslyckades.");
     }
   };
 
@@ -3328,6 +3356,13 @@ function EaStudioAppContent() {
                   title="Spara board till GCP Firestore"
                 >
                   <Save /> Spara tavla
+                </button>
+                <button
+                  onClick={handleExportSvg}
+                  className="bg-sky-600 hover:bg-sky-500 text-white font-extrabold px-3 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1"
+                  title="Exportera aktiv flik som vektoriserad SVG-grafik"
+                >
+                  <DownloadCloud /> SVG
                 </button>
                 <button
                   onClick={handleDeleteActiveBoard}

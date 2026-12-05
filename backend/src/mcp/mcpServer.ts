@@ -13,7 +13,14 @@ const APM_CATALOG = [
   { id: "sys-3", name: "Gamla Reskontran", type: "Applikation", tempo: 60, criticality: "High", desc: "COBOL-baserad bokföring." },
   { id: "sys-4", name: "CRM Core", type: "Applikation", tempo: 12, criticality: "Medium", desc: "Salesforce CRM-kundregister." },
   { id: "sys-5", name: "Mina Sidor API", type: "Tjänst", tempo: 1, criticality: "High", desc: "Exponerat REST-API för självbetjäning." },
-  { id: "sys-6", name: "Utbetalningsmotor Core", type: "Applikation", tempo: 18, criticality: "Critical", desc: "Backend-motor för filbaserade bankutbetalningar." }
+  { id: "sys-6", name: "Utbetalningsmotor Core", type: "Applikation", tempo: 18, criticality: "Critical", desc: "Backend-motor för filbaserade bankutbetalningar." },
+  { id: "team-0", name: "Team Customer Portal", type: "Team", tempo: 1, criticality: "High", desc: "Ansvarigt produktteam för kundportalen och webbappar." },
+  { id: "team-1", name: "Team Billing Hub", type: "Team", tempo: 6, criticality: "Critical", desc: "Team som förvaltar betalnings- och fakturamotorer." },
+  { id: "vendor-1", name: "Microsoft Corp", type: "Leverantor", desc: "Strategisk molnleverantör för Azure och Microsoft 365." },
+  { id: "person-1", name: "Anna Lindqvist (CISO)", type: "Person", desc: "Chief Information Security Officer med övergripande säkerhetsansvar." },
+  { id: "person-2", name: "Erik Bergström (Lead EA)", type: "Person", desc: "Chefsarkitekt och ansvarig för målbildsarkitektur." },
+  { id: "integ-1", name: "Payment Gateway REST API v2", type: "Integration", tempo: 6, criticality: "Critical", desc: "Officiellt REST-gränssnitt för transaktioner." },
+  { id: "info-1", name: "Customer Profiles", type: "Information", desc: "Auktoritär kundinformationsdomän (GDPR-klassad C3)." }
 ];
 
 const CANONICAL_APM_RELATIONS = [
@@ -302,12 +309,16 @@ export async function handleMcpJsonRpc(
             objectTypes: [
               { kind: "process", label: "Process", layer: "business" },
               { kind: "actor", label: "Aktör", layer: "business" },
+              { kind: "team", label: "Team", layer: "business" },
+              { kind: "person", label: "Person", layer: "business" },
+              { kind: "vendor", label: "Leverantör", layer: "business" },
               { kind: "role", label: "Roll", layer: "business" },
               { kind: "service", label: "Verksamhetstjänst", layer: "business" },
               { kind: "application", label: "Applikation", layer: "application" },
+              { kind: "integration", label: "Integration", layer: "application" },
               { kind: "applicationService", label: "Applikationstjänst", layer: "application" },
               { kind: "component", label: "Komponent", layer: "application" },
-              { kind: "information", label: "Information", layer: "application" },
+              { kind: "information", label: "Informationsobjekt", layer: "business" },
               { kind: "technology", label: "Tekniknod", layer: "technology" },
               { kind: "capability", label: "Förmåga", layer: "strategy" },
               { kind: "goal", label: "Mål", layer: "strategy" },

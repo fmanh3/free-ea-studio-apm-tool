@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 1960 980" width="1960" height="980">
+    
+    <defs>
+      <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+        <feDropShadow dx="3" dy="5" stdDeviation="4" flood-opacity="0.15" />
+      </filter>
+      <filter id="shadow-postit" x="-10%" y="-10%" width="120%" height="120%">
+        <feDropShadow dx="5" dy="8" stdDeviation="5" flood-opacity="0.25" />
+      </filter>
+      <marker id="arrow-default" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#a855f7" />
+      </marker>
+      <marker id="arrow-dependsOn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" />
+      </marker>
+      <marker id="arrow-dataFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+      </marker>
+      <pattern id="dotGrid" width="15" height="15" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" fill="#334155" opacity="0.4" />
+      </pattern>
+    </defs>
+  
+    <rect x="-20" y="-20" width="1960" height="980" fill="#0f172a" />
+    <rect x="-20" y="-20" width="1960" height="980" fill="url(#dotGrid)" />
+    <text x="40" y="20" fill="#94a3b8" font-size="20" font-family="sans-serif" font-weight="bold">3. Informationsarkitektens flöde (Datakarta)</text>
+    <g class="swimlanes">
+      <g transform="translate(40, 40)">
+        <rect width="1800" height="200" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+        <rect width="1800" height="32" rx="12" fill="#1e293b" />
+        <line x1="0" y1="32" x2="1800" y2="32" stroke="#334155" stroke-width="2" />
+        <text x="12" y="21" fill="#e2e8f0" font-size="12" font-weight="bold" font-family="sans-serif">Informationsarkitekt</text>
+        <text x="1740" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
+      </g>
+    
+      <g transform="translate(40, 260)">
+        <rect width="1800" height="200" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+        <rect width="1800" height="32" rx="12" fill="#1e293b" />
+        <line x1="0" y1="32" x2="1800" y2="32" stroke="#334155" stroke-width="2" />
+        <text x="12" y="21" fill="#e2e8f0" font-size="12" font-weight="bold" font-family="sans-serif">Domänansvarig</text>
+        <text x="1740" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
+      </g>
+    
+      <g transform="translate(40, 480)">
+        <rect width="1800" height="200" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+        <rect width="1800" height="32" rx="12" fill="#1e293b" />
+        <line x1="0" y1="32" x2="1800" y2="32" stroke="#334155" stroke-width="2" />
+        <text x="12" y="21" fill="#e2e8f0" font-size="12" font-weight="bold" font-family="sans-serif">Informationsägare</text>
+        <text x="1740" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
+      </g>
+    
+      <g transform="translate(40, 700)">
+        <rect width="1800" height="200" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+        <rect width="1800" height="32" rx="12" fill="#1e293b" />
+        <line x1="0" y1="32" x2="1800" y2="32" stroke="#334155" stroke-width="2" />
+        <text x="12" y="21" fill="#e2e8f0" font-size="12" font-weight="bold" font-family="sans-serif">System &amp; EA Platform Automatik</text>
+        <text x="1740" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
+      </g>
+    </g>
+    <g class="groups"></g>
+    <g class="edges"><line x1="180" y1="120" x2="520" y2="120" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /><line x1="520" y1="120" x2="520" y2="340" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /><line x1="520" y1="340" x2="900" y2="340" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /><line x1="900" y1="340" x2="900" y2="120" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /><line x1="900" y1="120" x2="900" y2="560" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /><line x1="900" y1="560" x2="1220" y2="560" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /><line x1="1220" y1="560" x2="1220" y2="780" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-dataFlow)" /><line x1="1220" y1="780" x2="1540" y2="780" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /><line x1="1220" y1="780" x2="1780" y2="780" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" /></g>
+    <g class="elements">
+    <g transform="translate(80, 80)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">PROCESS</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Identifiera behov</text>
+      
+      
+    </g>
+  
+    <g transform="translate(420, 80)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">PROCESS</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Etablera Begreppsmodell</text>
+      
+      
+    </g>
+  
+    <g transform="translate(800, 80)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#0891b2" stroke-width="2" />
+      <text x="12" y="20" fill="#22d3ee" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">INFORMATION</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Informationsentitet</text>
+      
+      
+    </g>
+  
+    <g transform="translate(420, 300)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">PROCESS</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Definiera Bounded Context</text>
+      
+      
+    </g>
+  
+    <g transform="translate(800, 300)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#059669" stroke-width="2" />
+      <text x="12" y="20" fill="#34d399" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">BESLUT</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Validera affärstermer</text>
+      
+      
+    </g>
+  
+    <g transform="translate(800, 520)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">PROCESS</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Utse Master-källa (SoR)</text>
+      
+      
+    </g>
+  
+    <g transform="translate(1120, 520)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#059669" stroke-width="2" />
+      <text x="12" y="20" fill="#34d399" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">BESLUT</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Skyddsvärdesanalys (C-I-A)</text>
+      
+      
+    </g>
+  
+    <g transform="translate(1120, 740)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#d97706" stroke-width="2" />
+      <text x="12" y="20" fill="#fbbf24" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">PROCESS</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Grafanalys (API / Dataflöden)</text>
+      
+      
+    </g>
+  
+    <g transform="translate(1440, 740)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="2" />
+      <text x="12" y="20" fill="#c084fc" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">businessObject</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Auto CRUD-Matris</text>
+      
+      
+    </g>
+  
+    <g transform="translate(1680, 740)" filter="url(#shadow)">
+      <rect width="200" height="80" rx="12" fill="#1e293b" stroke="#059669" stroke-width="2" />
+      <text x="12" y="20" fill="#34d399" font-size="8" font-weight="bold" font-family="monospace" letter-spacing="1">BESLUT</text>
+      <text x="12" y="38" fill="#f1f5f9" font-size="12" font-weight="bold" font-family="sans-serif">Varna för regulatoriska brott</text>
+      
+      
+    </g>
+  </g>
+    <g class="notes">
+      <g transform="translate(1040, 80)" filter="url(#shadow-postit)">
+        <rect width="260" height="160" rx="4" fill="#fecdd3" />
+        <rect width="260" height="10" rx="4" fill="#fda4af" opacity="0.7" />
+        <text x="10" y="24" fill="#881337" font-size="8" font-family="monospace" font-weight="bold" opacity="0.6">POST-IT</text>
+        <foreignObject x="10" y="32" width="240" height="120">
+          <div xmlns="http://www.w3.org/1999/xhtml" style="font-family: sans-serif; font-size: 11px; font-weight: 600; color: #881337; line-height: 1.4;">
+            Data Mastership (SoR)<br/><br/>Varje informationsentitet MÅSTE ha en utsedd Master-källa. System som replikerar information får endast länkstämpeln &apos;Read&apos;.
+          </div>
+        </foreignObject>
+      </g>
+    
+      <g transform="translate(1380, 480)" filter="url(#shadow-postit)">
+        <rect width="260" height="160" rx="4" fill="#fef08a" />
+        <rect width="260" height="10" rx="4" fill="#fde047" opacity="0.7" />
+        <text x="10" y="24" fill="#713f12" font-size="8" font-family="monospace" font-weight="bold" opacity="0.6">POST-IT</text>
+        <foreignObject x="10" y="32" width="240" height="120">
+          <div xmlns="http://www.w3.org/1999/xhtml" style="font-family: sans-serif; font-size: 11px; font-weight: 600; color: #713f12; line-height: 1.4;">
+            Härledd Säkerhetsklass<br/><br/>Om System A (hemligt, C3) skickar data till System B (öppet, C1) fångar systemets auto-grafanalys upp detta och flaggar en GDPR-risk (Skyddsvärdesläckage).
+          </div>
+        </foreignObject>
+      </g>
+    </g>
+  </svg>

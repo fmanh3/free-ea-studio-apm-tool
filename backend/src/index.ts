@@ -9,6 +9,8 @@ import { Firestore } from "@google-cloud/firestore";
 import { WebSocketServer } from "ws";
 import { VertexAI } from "@google-cloud/vertexai";
 import { handleMcpJsonRpc, MCP_TOOLS } from "./mcp/mcpServer";
+import { SpecBuilder } from "./mcp/specBuilder";
+import { workflowSpecs } from "./workflows";
 
 const { setupWSConnection } = require("y-websocket/bin/utils");
 
@@ -37,10 +39,11 @@ if (process.env.NODE_ENV === "production") {
 // In-Memory fallback database for Folders and Boards (Test & Local dev)
 let foldersDb = [
   { id: "fold-1", name: "Domän: Kund & Marknad", parentId: null },
-  { id: "fold-2", name: "Domän: Ekonomi & Finans", parentId: null }
+  { id: "fold-2", name: "Domän: Ekonomi & Finans", parentId: null },
+  { id: "fold-ea-manual", name: "Domän: EA Metamodeller & Processer", parentId: null }
 ];
 
-let boardsDb = [
+let boardsDb: any[] = [
   {
     id: "board-1",
     name: "Kundcenter Onboarding-flow",
@@ -83,6 +86,18 @@ let boardsDb = [
     ]
   }
 ];
+
+// Seed EA Studio Manual workflows
+(async () => {
+  for (const spec of workflowSpecs) {
+    try {
+      await SpecBuilder.applySpec(spec, boardsDb, db);
+    } catch (err) {
+      console.error("Failed to seed workflow spec:", spec.page.name, err);
+    }
+  }
+  console.log(`Seeded ${workflowSpecs.length} workflow pages successfully.`);
+})();
 
 // Active Sessions Map (keeps track of who is logged in and their profile details)
 interface UserSession {
@@ -555,6 +570,10 @@ interface EANode {
   gdpr?: boolean;
   slaAvailability?: string;
   contractUrl?: string;
+  email?: string;
+  roleTitle?: string;
+  protocol?: string;
+  integrationType?: string;
 }
 
 interface EAEdge {
@@ -697,6 +716,47 @@ const generateDecoupledLandscape = () => {
       security: info.sec
     });
     seedEdges.push({ id: `edge-info-app-${i}`, sourceId: infoId, targetId: info.appMaster, type: "MASTERED_BY" });
+  });
+
+  // People (Key Stakeholders / Owners)
+  const people = [
+    { name: "Anna Lindqvist", role: "Chief Information Security Officer (CISO)", email: "anna.lindqvist@forefront.se", team: "team-5" },
+    { name: "Erik Bergström", role: "Lead Enterprise Architect", email: "erik.bergstrom@forefront.se", team: "team-0" },
+    { name: "Karin Holmberg", role: "Informationsägare Kund", email: "karin.holmberg@forefront.se", team: "team-0" },
+    { name: "Mikael Ek", role: "Product Owner Core Ledger", email: "mikael.ek@forefront.se", team: "team-3" }
+  ];
+  people.forEach((p, i) => {
+    const pId = `person-${i}`;
+    seedNodes.push({
+      id: pId,
+      type: "Person",
+      name: p.name,
+      description: `${p.role} inom organisationen.`,
+      roleTitle: p.role,
+      email: p.email
+    });
+    seedEdges.push({ id: `edge-pers-team-${i}`, sourceId: pId, targetId: p.team, type: "MEMBER_OF" });
+  });
+
+  // Integration Nodes (First-class architectural integrations: APIs, Brokers, Pipelines)
+  const integrationNodes = [
+    { name: "Payment Gateway REST API v2", type: "REST API", protocol: "HTTPS/JSON", app: "app-2", sec: "Restricted", tempo: 6 },
+    { name: "Billing Events Kafka Topic", type: "Event Stream", protocol: "Kafka/Avro", app: "app-4", sec: "Confidential", tempo: 24 },
+    { name: "Customer Sync Webhook", type: "Webhook", protocol: "HTTPS", app: "app-0", sec: "Internal", tempo: 1 }
+  ];
+  integrationNodes.forEach((integ, i) => {
+    const integId = `integ-${i}`;
+    seedNodes.push({
+      id: integId,
+      type: "Integration",
+      name: integ.name,
+      description: `Integrationsgränssnitt (${integ.type}) med protokoll ${integ.protocol}.`,
+      protocol: integ.protocol,
+      integrationType: integ.type,
+      security: integ.sec,
+      tempo: integ.tempo
+    });
+    seedEdges.push({ id: `edge-integ-app-exp-${i}`, sourceId: integId, targetId: integ.app, type: "EXPOSED_BY" });
   });
 
   // Extra Integrates edges to showcase seams and shearing
