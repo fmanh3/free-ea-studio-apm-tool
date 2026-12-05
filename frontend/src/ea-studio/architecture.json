@@ -25,9 +25,10 @@
     { "kind": "event", "label": "Händelse", "group": "business", "icon": "zap", "color": "#f3e7b3", "hint": "Något som inträffar och startar, avslutar eller påverkar ett processflöde, t.ex. Ansökan inkommen." },
     { "kind": "decision", "label": "Beslutspunkt", "group": "business", "icon": "split", "color": "#f3e7b3", "hint": "En fråga där flödet delar sig. Skriv villkoret på varje utgående Kommer före." },
     { "kind": "businessService", "label": "Verksamhetstjänst", "group": "business", "icon": "handshake", "color": "#f3e7b3", "hint": "Det verksamheten tillhandahåller en mottagare." },
-    { "kind": "information", "label": "Informationsobjekt", "group": "business", "icon": "file", "color": "#f3e7b3", "apmLinkable": true, "hint": "Information som arbetet använder eller skapar." },
+    { "kind": "businessObject", "label": "Verksamhetsbegrepp", "group": "business", "icon": "file-text", "color": "#f3e7b3", "hint": "Begrepp på konceptuell verksamhetsnivå." },
     { "kind": "application", "label": "Applikation", "group": "application", "icon": "app", "color": "#c9e5e5", "apmLinkable": true, "hint": "Ett system eller en applikation som stödjer verksamheten." },
     { "kind": "integration", "label": "Integration", "group": "application", "icon": "share-2", "color": "#c9e5e5", "apmLinkable": true, "hint": "Ett integrationsgränssnitt, API-Gateway, eller händelsebuss med eget tempo och kontrakt." },
+    { "kind": "information", "label": "Informationsobjekt", "group": "application", "icon": "file", "color": "#c9e5e5", "apmLinkable": true, "hint": "Information och dataentiteter som arbetet använder, lagrar eller utbyter." },
     { "kind": "applicationService", "label": "Applikationstjänst", "group": "application", "icon": "plug", "color": "#c9e5e5", "apmLinkable": true, "hint": "En digital funktion som en applikation tillhandahåller." },
     { "kind": "component", "label": "Komponent", "group": "application", "icon": "puzzle", "color": "#c9e5e5", "apmLinkable": true, "hint": "En återanvändbar teknisk byggsten som applikationer och tjänster bygger på, t.ex. ett ramverk, en runtime eller en plattformstjänst." },
     { "kind": "swimlane", "label": "Simbana (Swimlane)", "group": "workshop", "icon": "columns", "color": "#cbd5e1", "hint": "Simbana för att strukturera processflöden efter roll eller aktör." }

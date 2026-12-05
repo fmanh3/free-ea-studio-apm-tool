@@ -1,78 +1,94 @@
 import { CanvasSpec } from "./mcp/specBuilder";
 
 export const workflowSpecs: CanvasSpec[] = [
-  // FLIK 1: Objektmodeller & Informationsutbyte (Metamodeller & Bro)
+  // FLIK 1: Entitets- & Metamodell (ER-diagram med kardinalitet)
   {
     board: "EA Studio & APM Lens - Arbetsflöden och Metamodell",
     folderId: "fold-ea-manual",
     page: {
-      name: "1. Objektmodeller & Informationsutbyte",
-      description: "Objektmodeller för APM-Lens (Registret) och EA Studio (Ritytan) och hur de utbyter information.",
+      name: "1. Metamodell & Entitetsrelationer",
+      description: "Entitetsdiagram över APM-Lens och EA Studio som visar hur alla objekt förhåller sig till varandra med kardinaliteter.",
       architectureState: "target",
-      reviewStatus: "draft"
+      reviewStatus: "reviewed"
     },
-    lanes: [
-      { name: "APM-Lens (Registret & Sanningen)", roleKind: "role", x: 40, y: 40, width: 800, height: 800, description: "Den strukturerade kanoniska databasen." },
-      { name: "Bro / Informationsutbyte", roleKind: "process", x: 880, y: 40, width: 300, height: 800, description: "Utbyte och jämförelse mellan plattformarna." },
-      { name: "EA Studio (Ritytan & Idén)", roleKind: "role", x: 1220, y: 40, width: 900, height: 800, description: "Arkitekturens fria rit- och skissverktyg." }
-    ],
     groups: [
-      { name: "Organisation & Styrning", x: 80, y: 120, width: 720, height: 160, tint: "yellow" },
-      { name: "Förmåge- och Produktlager", x: 80, y: 300, width: 720, height: 160, tint: "purple" },
-      { name: "Applikations- & Integrationslager", x: 80, y: 480, width: 720, height: 160, tint: "blue" },
-      { name: "Information & Dataklassning", x: 80, y: 660, width: 720, height: 160, tint: "green" },
-      { name: "EA Studio: Organisatoriska Roller", x: 1260, y: 120, width: 820, height: 160, tint: "yellow" },
-      { name: "EA Studio: Applikationer & Integrationer", x: 1260, y: 300, width: 820, height: 260, tint: "pink" }
+      { name: "1. Organisation & Styrning", x: 40, y: 40, width: 1200, height: 180, tint: "yellow" },
+      { name: "2. Strategi & Verksamhet", x: 40, y: 260, width: 1200, height: 180, tint: "purple" },
+      { name: "3. Digitalt Stöd (Applikation & Integration)", x: 40, y: 480, width: 1200, height: 220, tint: "blue" },
+      { name: "4. Information & Skyddsvärde", x: 40, y: 740, width: 1200, height: 180, tint: "green" }
     ],
     nodes: [
-      // APM-Lens: Organisation
-      { key: "apm-team", kind: "actor", name: "Team Customer Portal", x: 120, y: 160, description: "Agilt förvaltningsteam" },
-      { key: "apm-person", kind: "role", name: "Anna Lindqvist (CISO)", x: 360, y: 160, description: "Säkerhetsansvarig person" },
-      { key: "apm-vendor", kind: "actor", name: "Microsoft Corp (Leverantör)", x: 580, y: 160, description: "SaaS- & Molnpartner" },
+      // Lager 1: Organisation & Styrning
+      { key: "person", kind: "person", name: "Person", x: 80, y: 90, width: 220, height: 80, description: "Namngiven individ (t.ex. CISO, Informationsägare)" },
+      { key: "team", kind: "team", name: "Team", x: 440, y: 90, width: 220, height: 80, description: "Agilt team / förvaltningsgrupp med systemansvar" },
+      { key: "vendor", kind: "vendor", name: "Leverantör", x: 800, y: 90, width: 220, height: 80, description: "Extern organisation eller SaaS-partner" },
 
-      // APM-Lens: Verksamhet & Förmåga
-      { key: "apm-vp", kind: "capability", name: "Kundresekonsolidering", x: 120, y: 340, description: "Verksamhetsprodukt" },
-      { key: "apm-cap", kind: "capability", name: "Förmåga: Kundservice", x: 380, y: 340, description: "Vad verksamheten gör" },
+      // Lager 2: Strategi & Verksamhet
+      { key: "capability", kind: "capability", name: "Förmåga (Capability)", x: 80, y: 310, width: 220, height: 80, description: "Vad verksamheten kan och behöver göra" },
+      { key: "vp", kind: "capability", name: "Verksamhetsprodukt", x: 440, y: 310, width: 220, height: 80, description: "Affärslösning som levererar värde och styr portfölj" },
+      { key: "process", kind: "process", name: "Process", x: 800, y: 310, width: 220, height: 80, description: "Operativt flöde som läser/skapar information" },
 
-      // APM-Lens: Applikation & Integration
-      { key: "apm-sys", kind: "technology", name: "Kundportal System", x: 120, y: 520, description: "Logisk förvaltningsvy", color: "true" },
-      { key: "apm-app", kind: "application", name: "Kundportal Frontend", x: 360, y: 520, description: "Container, Tempo 1m", color: "true" },
-      { key: "apm-integ", kind: "interface", name: "Payment Gateway REST API v2", x: 580, y: 520, description: "Integrationsnod, Tempo 6m" },
+      // Lager 3: Digitalt Stöd (Applikation & Integration)
+      { key: "system", kind: "technology", name: "System (Logisk vy)", x: 80, y: 540, width: 220, height: 80, description: "Logisk förvaltningsenhet för TIME & livscykel" },
+      { key: "app", kind: "application", name: "Applikation", x: 440, y: 540, width: 220, height: 80, description: "Körbar kod/container med tempo (\u03C4 = 1..60)" },
+      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 800, y: 540, width: 220, height: 80, description: "Förstaklassens integrationsnod med eget tempo och kontrakt" },
+      { key: "product", kind: "resource", name: "Produkt / Licens", x: 1040, y: 540, width: 180, height: 80, description: "Kommersiell programvara med SLA och avtal" },
 
-      // APM-Lens: Informationsobjekt
-      { key: "apm-info", kind: "information", name: "Informationsobjekt: Kundprofil", x: 120, y: 700, description: "Data Master: Kundportal" },
-      { key: "apm-data", kind: "information", name: "Dataklassning: C3 / GDPR", x: 380, y: 700, description: "Skyddsvärde & regelefterlevnad" },
-      
-      // Bro / Informationsutbyte
-      { key: "bro-sync", kind: "process", name: "Jämför APM (Compare)", x: 920, y: 360, description: "Söker dolda integrationer" },
-      { key: "bro-matrix", kind: "process", name: "Spårbarhetsmatris", x: 920, y: 520, description: "Genererar CRUD-tabeller" },
-
-      // EA Studio (Ritytan)
-      { key: "ea-team", kind: "team", name: "Team Customer Portal", x: 1300, y: 160, description: "Ägare på ritytan" },
-      { key: "ea-person", kind: "person", name: "Karin Holmberg (Ägare)", x: 1540, y: 160, description: "Informationsägare" },
-      { key: "ea-vendor", kind: "vendor", name: "Microsoft Corp", x: 1780, y: 160, description: "Leverantör" },
-      { key: "ea-app", kind: "application", name: "Kundportal Applikation", x: 1300, y: 340 },
-      { key: "ea-integ", kind: "integration", name: "REST API Integration", x: 1540, y: 340, description: "Integrationssöm med kontrakt" },
-      { key: "ea-info", kind: "information", name: "Informationsobjekt: Kund", x: 1780, y: 340, description: "Hanterad entitet" },
-      { key: "ea-apmref", kind: "apmRef", name: "APM-Referens: Betalningsmotor", apm: "sys-2", x: 1420, y: 460, description: "Länkad från APM!" }
+      // Lager 4: Information & Skyddsvärde
+      { key: "information", kind: "information", name: "Informationsobjekt", x: 440, y: 790, width: 260, height: 80, description: "Dataentitet (ex Kund, Faktura) med utsedd Master (SoR)" },
+      { key: "dataclass", kind: "information", name: "Dataklassning (C-I-A / GDPR)", x: 800, y: 790, width: 240, height: 80, description: "Skyddsvärde: Konfidentialitet, Riktighet, Tillgänglighet" }
     ],
     edges: [
-      { from: "apm-team", to: "apm-sys", kind: "serves", label: "Ansvarar för", routing: "orthogonal" },
-      { from: "apm-person", to: "apm-info", kind: "serves", label: "Informationsägare", routing: "orthogonal" },
-      { from: "apm-app", to: "apm-integ", kind: "composition", label: "Exponerar", routing: "orthogonal" },
-      { from: "apm-info", to: "apm-data", kind: "association", label: "Klassad med", routing: "orthogonal" },
-      { from: "apm-app", to: "apm-sys", kind: "composition", routing: "orthogonal" },
-      
-      { from: "ea-app", to: "ea-integ", kind: "dataFlow", label: "Skickar data", routing: "straight" },
-      { from: "ea-integ", to: "ea-apmref", kind: "dependsOn", label: "Anropar API", routing: "straight" },
-      { from: "ea-person", to: "ea-info", kind: "serves", label: "Styr access", routing: "straight" },
-      { from: "ea-integ", to: "bro-sync", kind: "dataFlow", label: "Validera kontrakt", routing: "straight" }
+      // Organisation till Team och System
+      { from: "person", to: "team", kind: "assignedTo", label: "1..* : 1..* (Medlem i)", routing: "straight" },
+      { from: "team", to: "system", kind: "serves", label: "1 : 1..* (Äger system)", routing: "straight" },
+      { from: "team", to: "app", kind: "serves", label: "1 : 1..* (Utvecklar app)", routing: "straight" },
+      { from: "system", to: "app", kind: "composition", label: "1 : 1..* (Består av)", routing: "straight" },
+
+      // Leverantör och Produkt
+      { from: "vendor", to: "product", kind: "serves", label: "1 : 1..* (Levererar)", routing: "straight" },
+      { from: "product", to: "app", kind: "supports", label: "1 : 1..* (Nyttjas av)", routing: "straight" },
+
+      // Verksamhet & Strategi till Applikation
+      { from: "capability", to: "vp", kind: "realizes", label: "1 : 1..* (Möjliggör)", routing: "straight" },
+      { from: "vp", to: "app", kind: "realizes", label: "1 : 1..* (Realisering)", routing: "straight" },
+      { from: "process", to: "app", kind: "supports", label: "M : N (Stöds av)", routing: "straight" },
+
+      // Applikation, Integration och Sömmar
+      { from: "app", to: "integration", kind: "composition", label: "1 : 1..* (Exponerar API/Kö)", routing: "straight" },
+      { from: "integration", to: "app", kind: "dataFlow", label: "1..* : 1..* (Konsumeras av)", routing: "straight" },
+
+      // Data, Ägarskap och Klassning
+      { from: "app", to: "information", kind: "creates", label: "1 : 1..* (Master SoR / Skriver)", routing: "straight" },
+      { from: "person", to: "information", kind: "assignedTo", label: "1 : 1..* (Informationsägare)", routing: "orthogonal" },
+      { from: "process", to: "information", kind: "accesses", label: "M : N (Läser / Förbrukar)", routing: "straight" },
+      { from: "information", to: "dataclass", kind: "association", label: "1..* : 1 (Skyddsvärde C-I-A)", routing: "straight" }
     ],
     notes: [
-      { x: 120, y: 840, width: 260, height: 180, text: "Organisation & Ägarskap\n\nConways lag: System reflekterar organisationens team. I APM-Lens ägs applikationer av Team, medan Informationsobjekt ägs av namngivna Personer.", color: "yellow" },
-      { x: 420, y: 840, width: 260, height: 180, text: "Integration som Entitet\n\nIntegrationer är inte bara pilar! De har egna protokoll (REST, Kafka), säkerhetsprofiler och tempo (&tau;). De utgör skjuvsömmar mellan olika system.", color: "blue" },
-      { x: 1300, y: 640, width: 260, height: 180, text: "Informationsobjekt vs Klassning\n\nInformationsobjektet (ex Kundprofil) är affärsentiteten. Dataklassning (C3, GDPR) är attribut som styr säkerhet och lagringskrav.", color: "green" },
-      { x: 1600, y: 640, width: 260, height: 180, text: "APM Referens vs Fritt Objekt\n\nNär du drar in ett system, team eller integration från APM-söket blir det en 'APM-Referens' (lila kant). Det synkar live från sanningen i registret!", color: "pink" }
+      { 
+        x: 1300, 
+        y: 60, 
+        width: 360, 
+        height: 240, 
+        text: "Kardinaliteter & Ägarskap:\n\n• Person \u2192 Team: Flera personer ingår i ett team (M:N).\n• Team \u2192 System/App: Ett team äger och förvaltar 1 till många system och appar.\n• System \u2192 App: Ett logiskt system grupperar 1 till många körbara applikationer.\n• Person \u2192 Info: Varje Informationsobjekt har 1 namngiven informationsägare.", 
+        color: "yellow" 
+      },
+      { 
+        x: 1300, 
+        y: 350, 
+        width: 360, 
+        height: 240, 
+        text: "Integrationssömmar & Tempo:\n\n• Applikationer kopplas inte godtyckligt punkt-till-punkt!\n• En applikation exponerar en Integration (API eller Händelsebuss) med ett specifikt kontrakt och tempo (\u03C4).\n• Konsumerande appar ansluter till integrationen med buffertar vid tempogap.", 
+        color: "blue" 
+      },
+      { 
+        x: 1300, 
+        y: 640, 
+        width: 360, 
+        height: 240, 
+        text: "Master Data & Skyddsvärde:\n\n• Informationsobjekt (ex Kund, Faktura, Avtal) är själva affärsentiteten.\n• Exakt 1 Applikation är utsedd Master (System of Record).\n• Dataklassning (C-I-A & GDPR) är skyddsvärdesattribut på objektet som styr kryptering och lagringskrav.", 
+        color: "green" 
+      }
     ]
   },
 
