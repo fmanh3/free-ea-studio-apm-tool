@@ -55,51 +55,51 @@ export const workflowSpecs: CanvasSpec[] = [
     ],
     edges: [
       // Organisation till Team, App och System
-      { from: "person", to: "team", kind: "assignedTo", label: "medlem i (M:N)", routing: "straight" },
-      { from: "team", to: "app", kind: "serves", label: "äger, åtkomstägare (1:N)", routing: "straight" },
-      { from: "team", to: "vp", kind: "composition", label: "omfattar (1:N)", routing: "straight" },
-      { from: "team", to: "product", kind: "supports", label: "bygger på (M:N)", routing: "straight" },
-      { from: "team", to: "sys", kind: "serves", label: "äger system (1:N)", routing: "straight" },
+      { from: "person", to: "team", kind: "assignedTo", label: "medlem i (M:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "team", to: "app", kind: "serves", label: "äger, åtkomstägare (1:N)", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "team", to: "vp", kind: "composition", label: "omfattar (1:N)", routing: "orthogonal", anchors: ["left", "top"] },
+      { from: "team", to: "product", kind: "supports", label: "bygger på (M:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "team", to: "sys", kind: "serves", label: "äger system (1:N)", routing: "orthogonal", anchors: ["left", "top"] },
 
       // Produkt och Leverantör
-      { from: "product", to: "vendor", kind: "serves", label: "levereras av (N:1)", routing: "straight" },
-      { from: "product", to: "app", kind: "supports", label: "nyttjas av (1:N)", routing: "straight" },
+      { from: "product", to: "vendor", kind: "serves", label: "levereras av (N:1)", routing: "straight", anchors: ["right", "left"] },
+      { from: "product", to: "app", kind: "supports", label: "nyttjas av (1:N)", routing: "orthogonal", anchors: ["bottom", "top"] },
 
       // Verksamhet & Förmåga
-      { from: "vp", to: "cap", kind: "composition", label: "omfattar (1:N)", routing: "straight" },
-      { from: "cap", to: "process", kind: "realizes", label: "realiseras genom (1:N)", routing: "straight" },
-      { from: "app", to: "cap", kind: "supports", label: "stöds av (N:M)", routing: "straight" },
+      { from: "vp", to: "cap", kind: "composition", label: "omfattar (1:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "cap", to: "process", kind: "realizes", label: "realiseras genom (1:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "app", to: "cap", kind: "supports", label: "stöds av (N:M)", routing: "straight", anchors: ["top", "bottom"] },
 
       // System & Applikation
-      { from: "sys", to: "app", kind: "composition", label: "består av (1:N)", routing: "straight" },
+      { from: "sys", to: "app", kind: "composition", label: "består av (1:N)", routing: "straight", anchors: ["right", "left"] },
 
       // Applikation, Komponent och Integration
-      { from: "app", to: "comp", kind: "composition", label: "består av / använder (1:N)", routing: "straight" },
-      { from: "app", to: "integration", kind: "composition", label: "exponerar eller konsumerar", routing: "straight" },
-      { from: "integration", to: "app", kind: "dataFlow", label: "stödjer datautbyte", routing: "straight" },
+      { from: "app", to: "comp", kind: "composition", label: "består av / använder (1:N)", routing: "orthogonal", anchors: ["right", "left"] },
+      { from: "app", to: "integration", kind: "composition", label: "exponerar eller konsumerar", routing: "straight", anchors: ["right", "left"] },
+      { from: "integration", to: "app", kind: "dataFlow", label: "stödjer datautbyte", routing: "straight", anchors: ["left", "right"] },
 
       // Information & Dataklassning
-      { from: "app", to: "info", kind: "creates", label: "källa (Master SoR)", routing: "straight" },
-      { from: "integration", to: "info", kind: "dataFlow", label: "källa eller mål via", routing: "straight" },
-      { from: "person", to: "info", kind: "assignedTo", label: "informationsägare (1:N)", routing: "orthogonal" },
-      { from: "process", to: "info", kind: "accesses", label: "läser / skapar (M:N)", routing: "straight" },
-      { from: "info", to: "dataclass", kind: "association", label: "bär klassning (C-I-A / GDPR)", routing: "straight" },
+      { from: "app", to: "info", kind: "creates", label: "källa (Master SoR)", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "integration", to: "info", kind: "dataFlow", label: "källa eller mål via", routing: "orthogonal", anchors: ["bottom", "right"] },
+      { from: "person", to: "info", kind: "assignedTo", label: "informationsägare (1:N)", routing: "orthogonal", anchors: ["bottom", "left"] },
+      { from: "process", to: "info", kind: "accesses", label: "läser / skapar (M:N)", routing: "orthogonal", anchors: ["bottom", "right"] },
+      { from: "info", to: "dataclass", kind: "association", label: "bär klassning (C-I-A / GDPR)", routing: "straight", anchors: ["right", "left"] },
 
       // Omställning & Beslut
-      { from: "process", to: "scenario", kind: "serves", label: "använder omställning", routing: "straight" },
-      { from: "scenario", to: "decision", kind: "composition", label: "ankras i beslut (ADR)", routing: "straight" },
-      { from: "decision", to: "dataclass", kind: "association", label: "avser skyddsnivå", routing: "straight" },
+      { from: "process", to: "scenario", kind: "serves", label: "använder omställning", routing: "orthogonal", anchors: ["bottom", "top"] },
+      { from: "scenario", to: "decision", kind: "composition", label: "ankras i beslut (ADR)", routing: "straight", anchors: ["right", "left"] },
+      { from: "decision", to: "dataclass", kind: "association", label: "avser skyddsnivå", routing: "orthogonal", anchors: ["right", "bottom"] },
 
       // ==================== BRYGGAN MELLAN APM-LENS OCH EA-STUDIO ====================
-      { from: "app", to: "ea_apmref", kind: "serves", label: "speglar (live)", routing: "straight" },
-      { from: "ea_apmref", to: "ea_node", kind: "realizes", label: "knyts till (kanoniskt)", routing: "straight" },
+      { from: "app", to: "ea_apmref", kind: "serves", label: "speglar (live)", routing: "straight", anchors: ["right", "left"] },
+      { from: "ea_apmref", to: "ea_node", kind: "realizes", label: "knyts till (kanoniskt)", routing: "straight", anchors: ["bottom", "top"] },
 
       // EA-Studio Intern hierarki
-      { from: "ea_workspace", to: "ea_folder", kind: "composition", label: "består av", routing: "straight" },
-      { from: "ea_folder", to: "ea_board", kind: "composition", label: "består av", routing: "straight" },
-      { from: "ea_board", to: "ea_page", kind: "composition", label: "består av", routing: "straight" },
-      { from: "ea_page", to: "ea_node", kind: "composition", label: "innehåller", routing: "straight" },
-      { from: "ea_node", to: "ea_edge", kind: "composition", label: "förbinder två", routing: "straight" }
+      { from: "ea_workspace", to: "ea_folder", kind: "composition", label: "består av", routing: "straight", anchors: ["right", "left"] },
+      { from: "ea_folder", to: "ea_board", kind: "composition", label: "består av", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "ea_board", to: "ea_page", kind: "composition", label: "består av", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "ea_page", to: "ea_node", kind: "composition", label: "innehåller", routing: "orthogonal", anchors: ["left", "right"] },
+      { from: "ea_node", to: "ea_edge", kind: "composition", label: "förbinder två", routing: "straight", anchors: ["right", "left"] }
     ],
     notes: [
       {

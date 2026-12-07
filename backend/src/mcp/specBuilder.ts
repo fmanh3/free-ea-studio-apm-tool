@@ -21,6 +21,7 @@ export interface SpecEdge {
   kind?: string;
   label?: string;
   routing?: "orthogonal" | "smooth" | "straight";
+  anchors?: [string, string];
 }
 
 export interface SpecGroup {
@@ -279,10 +280,36 @@ export class SpecBuilder {
       const isCritical = relType === "dependsOn";
       const isDataFlow = relType === "dataFlow";
 
+      // Multi-Anchor calculation (Top, Right, Bottom, Left)
+      const srcNode = generatedNodes.find(n => n.id === srcId);
+      const tgtNode = generatedNodes.find(n => n.id === tgtId);
+
+      let srcHandle = "bottom";
+      let tgtHandle = "top";
+
+      if (e.anchors && e.anchors.length === 2) {
+        srcHandle = e.anchors[0];
+        tgtHandle = e.anchors[1];
+      } else if (srcNode && tgtNode) {
+        const dx = (tgtNode.position?.x ?? 0) - (srcNode.position?.x ?? 0);
+        const dy = (tgtNode.position?.y ?? 0) - (srcNode.position?.y ?? 0);
+        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+          // Dominant horizontal relationship
+          srcHandle = dx > 0 ? "right" : "left";
+          tgtHandle = dx > 0 ? "left" : "right";
+        } else {
+          // Dominant vertical relationship
+          srcHandle = dy > 0 ? "bottom" : "top";
+          tgtHandle = dy > 0 ? "top" : "bottom";
+        }
+      }
+
       generatedEdges.push({
         id: edgeId,
         source: srcId,
         target: tgtId,
+        sourceHandle: srcHandle,
+        targetHandle: tgtHandle,
         type: "relationship",
         markerEnd: { type: "arrowclosed", color: isCritical ? "#f43f5e" : "#a855f7" },
         style: {

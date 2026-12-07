@@ -410,6 +410,27 @@ const ApmStatusBadge = ({ data, kind }: { data?: any; kind?: string }) => {
   );
 };
 
+// ==================== MULTI-SIDE ANCHOR HANDLES (Top, Right, Bottom, Left) ====================
+const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: string }) => (
+  <>
+    {/* Top handles */}
+    <Handle id="top" type="target" position={Position.Top} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+    <Handle id="top" type="source" position={Position.Top} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+
+    {/* Right handles */}
+    <Handle id="right" type="source" position={Position.Right} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+    <Handle id="right" type="target" position={Position.Right} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+
+    {/* Bottom handles */}
+    <Handle id="bottom" type="source" position={Position.Bottom} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+    <Handle id="bottom" type="target" position={Position.Bottom} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+
+    {/* Left handles */}
+    <Handle id="left" type="target" position={Position.Left} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+    <Handle id="left" type="source" position={Position.Left} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+  </>
+);
+
 // --- PURPLE NODER (Strategisk nivå / Strategy Layer) ---
 
 // 11. Förmåga (Capability Node - Purple with Capability Grid Symbol)
@@ -420,7 +441,7 @@ const CapabilityNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Förmåga</span>
@@ -443,7 +464,7 @@ const CapabilityNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -456,7 +477,7 @@ const ResourceNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Resurs (Resource)</span>
@@ -475,7 +496,7 @@ const ResourceNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -488,7 +509,7 @@ const ActionNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Handlingslinje (Action)</span>
@@ -507,7 +528,7 @@ const ActionNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -520,7 +541,7 @@ const ValueStreamNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-r-2xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Värdeström (Value Stream)</span>
@@ -539,7 +560,7 @@ const ValueStreamNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -552,7 +573,7 @@ const DriverNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Drivkraft (Driver)</span>
@@ -570,7 +591,7 @@ const DriverNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -583,7 +604,7 @@ const GoalNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Mål (Goal)</span>
@@ -602,7 +623,7 @@ const GoalNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -618,7 +639,7 @@ const ProcessNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-xl p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Process</span>
@@ -639,7 +660,7 @@ const ProcessNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -652,7 +673,7 @@ const ActorNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Aktör / Roll</span>
@@ -670,7 +691,7 @@ const ActorNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -683,7 +704,7 @@ const ServiceNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={50} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div className="flex items-center gap-1.5 justify-center">
         <svg className="w-3.5 h-3.5 text-amber-500 flex-shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
           <circle cx="12" cy="12" r="10" />
@@ -697,7 +718,7 @@ const ServiceNode = ({ id, selected, data }: NodeProps) => {
           placeholder="Namnge tjänst..."
         />
       </div>
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -710,7 +731,7 @@ const InterfaceNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Gränssnitt (BA)</span>
@@ -729,7 +750,7 @@ const InterfaceNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -742,7 +763,7 @@ const EventNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-r-2xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Event</span>
@@ -760,7 +781,7 @@ const EventNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -773,7 +794,7 @@ const BusinessObjectNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Verksamhetsobjekt</span>
@@ -792,7 +813,7 @@ const BusinessObjectNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -808,7 +829,7 @@ const AppNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Applikation</span>
@@ -830,7 +851,7 @@ const AppNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -843,7 +864,7 @@ const InfoNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Information</span>
@@ -864,7 +885,7 @@ const InfoNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -880,7 +901,7 @@ const TechNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-emerald-600 uppercase tracking-widest font-mono font-black">Tekniknod</span>
@@ -898,7 +919,7 @@ const TechNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -911,7 +932,7 @@ const TechServiceNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={50} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div className="flex items-center gap-1.5 justify-center">
         <svg className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
           <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
@@ -924,7 +945,7 @@ const TechServiceNode = ({ id, selected, data }: NodeProps) => {
           placeholder="Namnge API..."
         />
       </div>
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -937,7 +958,7 @@ const DataStoreNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Databas (Data Store)</span>
@@ -956,7 +977,7 @@ const DataStoreNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -968,7 +989,7 @@ const DataStoreNode = ({ id, selected, data }: NodeProps) => {
 const ApmRefNode = ({ selected, data }: NodeProps) => (
   <div className="bg-slate-900 border-2 border-purple-500 text-slate-100 rounded-xl p-3 shadow-lg shadow-purple-950/20 w-full h-full min-w-[140px] min-h-[55px] relative font-sans select-none flex flex-col justify-between">
     <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-    <Handle type="target" position={Position.Top} className="!bg-purple-500" />
+    <MultiSideHandles handleColor="!bg-purple-500" />
     <div>
       <div className="flex justify-between items-start mb-1.5">
         <span className="text-[8px] font-bold text-purple-400 uppercase tracking-widest font-mono flex items-center gap-1">
@@ -985,7 +1006,6 @@ const ApmRefNode = ({ selected, data }: NodeProps) => (
       <span>Tempo: {data.tempo || 1}m</span>
       <span>Krit: {data.criticality || "High"}</span>
     </div>
-    <Handle type="source" position={Position.Bottom} className="!bg-purple-500" />
   </div>
 );
 
@@ -1007,8 +1027,8 @@ const StickyNode = ({ id, selected, data }: NodeProps) => {
         minHeight={100} 
         isVisible={selected} 
       />
-      {/* Tiny subtle handles for drawing lines optionally */}
-      <Handle type="target" position={Position.Top} className="!bg-slate-400/30 !w-1.5 !h-1.5" />
+      {/* Multi-side subtle handles for drawing lines */}
+      <MultiSideHandles handleColor="!bg-amber-400" />
       <span className="text-[7px] uppercase font-bold text-black/40 block mb-1 font-mono tracking-widest select-none">Workshop-lapp</span>
       <textarea
         value={data.label || ""}
@@ -1017,7 +1037,6 @@ const StickyNode = ({ id, selected, data }: NodeProps) => {
         className="text-[11px] font-semibold bg-transparent border-none outline-none resize-none w-full h-full text-black/85 leading-normal placeholder-black/35 font-sans nodrag"
         placeholder="Skriv anteckning... (Skriv direkt!)"
       />
-      <Handle type="source" position={Position.Bottom} className="!bg-slate-400/30 !w-1.5 !h-1.5" />
     </div>
   );
 };
@@ -1083,7 +1102,7 @@ const StakeholderNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Intressent</span>
@@ -1103,7 +1122,7 @@ const StakeholderNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -1116,7 +1135,7 @@ const OutcomeNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Utfall (Outcome)</span>
@@ -1134,7 +1153,7 @@ const OutcomeNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -1147,7 +1166,7 @@ const ValueNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Värde (Value)</span>
@@ -1164,7 +1183,7 @@ const ValueNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -1177,7 +1196,7 @@ const ValueStageNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-r-xl rounded-l-md p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-violet-600 uppercase tracking-widest font-mono font-black">Värdesteg</span>
@@ -1195,7 +1214,7 @@ const ValueStageNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -1208,7 +1227,7 @@ const RoleNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Roll</span>
@@ -1226,7 +1245,7 @@ const RoleNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -1239,7 +1258,7 @@ const DecisionNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-xl p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none">
           <span className="text-[8px] font-bold text-amber-600 uppercase tracking-widest font-mono font-black">Beslutspunkt</span>
@@ -1259,7 +1278,7 @@ const DecisionNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -1272,7 +1291,7 @@ const AppServiceNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-full p-2 px-3 shadow-md w-full h-full min-w-[140px] min-h-[50px] relative font-sans text-center flex flex-col justify-center`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={50} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div className="flex items-center gap-1.5 justify-center">
         <svg className="w-3.5 h-3.5 text-sky-500 flex-shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
           <path d="M12 2v6" />
@@ -1288,7 +1307,7 @@ const AppServiceNode = ({ id, selected, data }: NodeProps) => {
           placeholder="Namnge applikationstjänst..."
         />
       </div>
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
@@ -1301,7 +1320,7 @@ const ComponentNode = ({ id, selected, data }: NodeProps) => {
   return (
     <div className={`${bg} border-2 rounded-lg p-3 shadow-md w-full h-full min-w-[140px] min-h-[55px] relative font-sans flex flex-col justify-between`}>
       <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-      <Handle type="target" position={Position.Top} className={handleColor} />
+      <MultiSideHandles handleColor={handleColor} />
       <div>
         <div className="flex justify-between items-start mb-1.5 select-none gap-1">
           <span className="text-[8px] font-bold text-sky-600 uppercase tracking-widest font-mono font-black">Komponent</span>
@@ -1324,7 +1343,7 @@ const ComponentNode = ({ id, selected, data }: NodeProps) => {
         />
       </div>
       {data.description && <div className="text-[9px] text-slate-500 mt-1 line-clamp-2 leading-relaxed select-none">{data.description}</div>}
-      <Handle type="source" position={Position.Bottom} className={handleColor} />
+
     </div>
   );
 };
