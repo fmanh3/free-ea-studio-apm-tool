@@ -1698,6 +1698,7 @@ function EaStudioAppContent() {
   const [activePaletteGroup, setActivePaletteGroup] = useState<string>("business");
   const [showPalette, setShowPalette] = useState<boolean>(false);
   const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+  const [toolbarTab, setToolbarTab] = useState<"start" | "analysis" | "view">("start");
 
   // Tab Rename States
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
@@ -3414,27 +3415,29 @@ function EaStudioAppContent() {
         onMouseLeave={handleMouseLeave}
       >
         
-        {/* ==================== THE CANVAS NAVIGATOR (TABS) ==================== */}
-        <div className="bg-slate-900 border-b border-slate-800 px-4 py-2 flex items-center justify-between z-10 select-none gap-2">
+        {/* ==================== 1. DOCUMENT TABS (Vyer / Canvas Pages) ==================== */}
+        <div className="bg-slate-900/90 border-b border-slate-800 px-4 py-1.5 flex items-center justify-between z-10 select-none gap-2">
+          {/* Left: Page Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto overflow-y-hidden min-w-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {!isLeftSidebarOpen && (
               <button
                 onClick={toggleLeftSidebar}
                 title="Visa katalogpanel (Kortkommando: B)"
-                className="bg-slate-950 hover:bg-slate-800 text-purple-400 hover:text-purple-300 border border-slate-800 hover:border-purple-500/50 px-2.5 py-1.5 rounded-lg transition-all font-bold text-xs flex items-center gap-1.5 mr-1 shrink-0 shadow-sm"
+                className="bg-slate-950 hover:bg-slate-800 text-purple-400 hover:text-purple-300 border border-slate-800 hover:border-purple-500/50 px-2.5 py-1 rounded-lg transition-all font-bold text-xs flex items-center gap-1.5 mr-1 shrink-0 shadow-sm"
               >
                 <PanelLeftOpen />
                 <span className="text-[10px] uppercase tracking-wider font-extrabold hidden md:inline">Katalog</span>
                 <kbd className="text-[9px] px-1 bg-slate-900 border border-slate-800 rounded text-slate-500 font-mono">B</kbd>
               </button>
             )}
+
             {pages.map(page => (
               <div
                 key={page.id}
                 onClick={() => handleSwitchPage(page.id)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border font-bold text-xs cursor-pointer transition-all ${
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border font-bold text-xs cursor-pointer transition-all shrink-0 ${
                   activePageId === page.id
-                    ? "bg-purple-950/30 border-purple-500 text-purple-300 shadow"
+                    ? "bg-purple-950/40 border-purple-500 text-purple-200 shadow"
                     : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
                 }`}
               >
@@ -3488,21 +3491,20 @@ function EaStudioAppContent() {
             {/* New page button */}
             <button
               onClick={handleAddPage}
-              className="bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 px-2.5 py-1.5 rounded-lg transition-colors font-bold text-xs flex items-center justify-center gap-1"
+              className="bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 px-2 py-1.5 rounded-lg transition-colors font-bold text-xs flex items-center justify-center gap-1 shrink-0"
               title="Skapa ny tom vy"
             >
               <Plus /> Ny vy
             </button>
           </div>
 
-          {/* ACTIVE BOARD METADATA HEADER & SAVE CONTROLS */}
-          <div className="flex items-center gap-2.5">
-            {/* Active Page Architecture & Review Status Dropdowns (Issue #18) */}
+          {/* Right: Board Status & Title */}
+          <div className="flex items-center gap-2 shrink-0">
             <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg p-0.5 select-none">
               <select
                 value={pages.find(p => p.id === activePageId)?.architectureState || "target"}
                 onChange={e => handleUpdatePageArchitectureState(activePageId, e.target.value as any)}
-                className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-1 px-1.5 rounded hover:bg-slate-800"
+                className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 px-1.5 rounded hover:bg-slate-800"
                 title="Arkitekturstatus: Nuläge, Omställning eller Målbild"
               >
                 <option value="target">🎯 Målbild</option>
@@ -3515,7 +3517,7 @@ function EaStudioAppContent() {
               <select
                 value={pages.find(p => p.id === activePageId)?.reviewStatus || "draft"}
                 onChange={e => handleUpdatePageReviewStatus(activePageId, e.target.value as any)}
-                className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-1 px-1.5 rounded hover:bg-slate-800"
+                className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 px-1.5 rounded hover:bg-slate-800"
                 title="Granskningsstatus: Utkast, Granskning eller Fastställd"
               >
                 <option value="draft">✏️ Utkast</option>
@@ -3524,134 +3526,183 @@ function EaStudioAppContent() {
               </select>
             </div>
 
-            <span className="text-slate-700">|</span>
-
-            <span className="text-[10px] font-extrabold font-mono text-purple-400 bg-purple-950/20 px-2.5 py-1.5 rounded-lg border border-purple-500/25 select-text">
-              RITBOARD: {activeBoardName}
+            <span className="text-[10px] font-extrabold font-mono text-purple-400 bg-purple-950/20 px-2 py-1 rounded-lg border border-purple-500/25 select-text truncate max-w-[240px]">
+              {activeBoardName}
             </span>
-            {activeBoardId && (
-              <>
+          </div>
+        </div>
+
+        {/* ==================== 2. RIBBON TOOLBAR TABS (Word-stil) ==================== */}
+        <div className="bg-slate-950/90 border-b border-slate-800/80 px-4 py-1.5 flex items-center justify-between z-10 select-none gap-3">
+          <div className="flex items-center gap-3">
+            {/* Word-style Category Tabs */}
+            <div className="flex items-center gap-1 border-r border-slate-800 pr-3">
+              <button
+                onClick={() => setToolbarTab("start")}
+                className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                  toolbarTab === "start"
+                    ? "bg-purple-600 text-white shadow-xs"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                }`}
+              >
+                Start & Åtgärder
+              </button>
+              <button
+                onClick={() => setToolbarTab("analysis")}
+                className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                  toolbarTab === "analysis"
+                    ? "bg-purple-600 text-white shadow-xs"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                }`}
+              >
+                Analys & Matriser
+              </button>
+              <button
+                onClick={() => setToolbarTab("view")}
+                className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                  toolbarTab === "view"
+                    ? "bg-purple-600 text-white shadow-xs"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+                }`}
+              >
+                Vy & Hjälp
+              </button>
+            </div>
+
+            {/* TAB CONTENT: START */}
+            {toolbarTab === "start" && (
+              <div className="flex items-center gap-2 animate-in fade-in duration-150">
+                <button
+                  onClick={() => setShowPalette(prev => !prev)}
+                  className={`font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border shadow-xs ${
+                    showPalette
+                      ? "bg-purple-950 border-purple-400 text-purple-200 ring-2 ring-purple-500/30"
+                      : "bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700"
+                  }`}
+                  title="Öppna/stäng TOGAF-verktygslådan för noder (Kortkommando: P)"
+                >
+                  🎨 Palett <kbd className="text-[8px] px-1 bg-slate-950 border border-slate-700 rounded text-slate-400 font-mono">P</kbd>
+                </button>
+
                 <button
                   onClick={handleSaveBoard}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1"
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
                   title="Spara board till GCP Firestore"
                 >
                   <Save /> Spara tavla
                 </button>
+
                 <button
                   onClick={handleExportSvg}
-                  className="bg-sky-600 hover:bg-sky-500 text-white font-extrabold px-3 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1"
+                  className="bg-sky-600 hover:bg-sky-500 text-white font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
                   title="Exportera aktiv flik som vektoriserad SVG-grafik"
                 >
                   <DownloadCloud /> SVG
                 </button>
+
                 <button
                   onClick={handlePrepareBatchPublish}
-                  className="bg-purple-700 hover:bg-purple-600 text-white font-extrabold px-3 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+                  className="bg-purple-700 hover:bg-purple-600 text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
                   title="Verifiera och publicera skissade noder till officiella APM-registret"
                 >
                   <UploadCloud /> Publicera till APM
                 </button>
+
                 <button
                   onClick={handleDeleteActiveBoard}
-                  className="bg-rose-950 hover:bg-rose-900 border border-rose-500/30 text-rose-300 font-bold px-2 py-1.5 rounded-lg text-[10px] transition-colors"
+                  className="bg-rose-950/80 hover:bg-rose-900 border border-rose-500/30 text-rose-300 font-bold px-2 py-1 rounded-lg text-[10px] transition-colors"
                   title="Radera board permanent"
                 >
                   Radera
                 </button>
-              </>
+              </div>
             )}
-            <span className="text-slate-700">|</span>
-            {/* Toggle Stencil Palette (Issue #6) */}
-            <button
-              onClick={() => setShowPalette(prev => !prev)}
-              className={`font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border shadow-xs ${
-                showPalette
-                  ? "bg-purple-950 border-purple-400 text-purple-200 ring-2 ring-purple-500/30"
-                  : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
-              }`}
-              title="Öppna/stäng TOGAF-verktygslådan för noder (Kortkommando: P)"
-            >
-              🎨 Palett <kbd className="text-[8px] px-1 bg-slate-900 border border-slate-700 rounded text-slate-400 font-mono">P</kbd>
-            </button>
 
-            {/* Traceability Matrix Button (Issue #15) */}
-            <button
-              onClick={() => setShowMatrixModal(true)}
-              className="bg-slate-800 hover:bg-slate-700 text-purple-300 font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
-              title="Öppna Spårbarhets- och CRUD-matris"
-            >
-              📊 Matris
-            </button>
-
-            {/* APM Compare Button (Issue #16) */}
-            <button
-              onClick={() => setShowCompareModal(true)}
-              className="bg-slate-800 hover:bg-slate-700 text-purple-300 font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
-              title="Jämför flik med APM Sanningsregister"
-            >
-              ⚖️ Jämför APM
-            </button>
-
-            {/* Visual Overlays Dropdown (Issue #24) */}
-            <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg p-0.5 select-none">
-              <span className="text-[9px] font-bold text-slate-500 pl-1">Overlay:</span>
-              <select
-                value={activeOverlay}
-                onChange={e => handleUpdateActiveOverlay(e.target.value as any)}
-                className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-1 px-1.5 rounded hover:bg-slate-800 font-medium"
-                title="Välj visuellt filter på duken"
-              >
-                <option value="standard">🎨 Standard</option>
-                <option value="time">⏱️ TIME-status</option>
-                <option value="security">🛡️ Säkerhet</option>
-                <option value="lifecycle">⚠️ Föråldring</option>
-              </select>
-            </div>
-
-            <span className="text-slate-700">|</span>
-            <button
-              onClick={() => setShowShortcuts(prev => !prev)}
-              className={`font-bold px-2 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border shadow-xs ${
-                showShortcuts
-                  ? "bg-amber-950 border-amber-400 text-amber-200"
-                  : "bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700"
-              }`}
-              title="Visa/dölj interaktiva genvägar"
-            >
-              💡 Tips
-            </button>
-            <button
-              onClick={() => setShowGuideModal(true)}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-slate-700/50"
-              title="Visa Användarguide & Struktur"
-            >
-              ❓ Guide
-            </button>
-            <span className="text-slate-700">|</span>
-            <div className="text-[10px] text-slate-500 font-mono tracking-wider">
-              Vyer: {pages.length} • Totalt {nodes.length} noder
-            </div>
-            {!isInspectorOpen && (
-              <>
-                <span className="text-slate-700">|</span>
+            {/* TAB CONTENT: ANALYS & MATRISER */}
+            {toolbarTab === "analysis" && (
+              <div className="flex items-center gap-2 animate-in fade-in duration-150">
                 <button
-                  onClick={toggleInspector}
-                  title="Visa inspektör (Kortkommando: I)"
-                  className={`bg-slate-950 hover:bg-slate-800 text-purple-400 hover:text-purple-300 border px-2.5 py-1.5 rounded-lg transition-all font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-sm ${
-                    selectedNodeId || selectedEdgeId
-                      ? "border-purple-500 ring-2 ring-purple-500/30"
-                      : "border-slate-800 hover:border-purple-500/50"
-                  }`}
+                  onClick={() => setShowMatrixModal(true)}
+                  className="bg-slate-900 hover:bg-slate-800 text-purple-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+                  title="Öppna Spårbarhets- och CRUD-matris"
                 >
-                  <PanelRightOpen />
-                  <span className="text-[10px] uppercase tracking-wider font-extrabold hidden md:inline">Inspektör</span>
-                  {(selectedNodeId || selectedEdgeId) && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
-                  )}
-                  <kbd className="text-[9px] px-1 bg-slate-900 border border-slate-800 rounded text-slate-500 font-mono">I</kbd>
+                  📊 Spårbarhetsmatris
                 </button>
-              </>
+
+                <button
+                  onClick={() => setShowCompareModal(true)}
+                  className="bg-slate-900 hover:bg-slate-800 text-purple-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+                  title="Jämför flik med APM Sanningsregister"
+                >
+                  ⚖️ Jämför mot APM
+                </button>
+
+                <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-lg px-2 py-0.5 select-none">
+                  <span className="text-[9px] font-bold text-slate-500">Visuellt filter:</span>
+                  <select
+                    value={activeOverlay}
+                    onChange={e => handleUpdateActiveOverlay(e.target.value as any)}
+                    className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 rounded font-medium"
+                    title="Välj visuellt filter på duken"
+                  >
+                    <option value="standard">🎨 Standard</option>
+                    <option value="time">⏱️ TIME-status</option>
+                    <option value="security">🛡️ Säkerhetsklass</option>
+                    <option value="lifecycle">⚠️ Föråldringsrisk</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* TAB CONTENT: VY & HJÄLP */}
+            {toolbarTab === "view" && (
+              <div className="flex items-center gap-2 animate-in fade-in duration-150">
+                <button
+                  onClick={() => setShowShortcuts(prev => !prev)}
+                  className={`font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border shadow-xs ${
+                    showShortcuts
+                      ? "bg-amber-950 border-amber-400 text-amber-200"
+                      : "bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700"
+                  }`}
+                  title="Visa/dölj interaktiva genvägar"
+                >
+                  💡 Interaktiva Tips
+                </button>
+
+                <button
+                  onClick={() => setShowGuideModal(true)}
+                  className="bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-slate-700/50"
+                  title="Visa Användarguide & Struktur"
+                >
+                  ❓ Användarguide
+                </button>
+
+                <div className="text-[10px] text-slate-500 font-mono tracking-wider px-2 border-l border-slate-800">
+                  {pages.length} vyer • {nodes.length} noder
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right: Inspector Toggle (Always Accessible) */}
+          <div className="flex items-center gap-2">
+            {!isInspectorOpen && (
+              <button
+                onClick={toggleInspector}
+                title="Visa inspektör (Kortkommando: I)"
+                className={`bg-slate-900 hover:bg-slate-800 text-purple-400 hover:text-purple-300 border px-2.5 py-1 rounded-lg transition-all font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-sm ${
+                  selectedNodeId || selectedEdgeId
+                    ? "border-purple-500 ring-2 ring-purple-500/30"
+                    : "border-slate-800 hover:border-purple-500/50"
+                }`}
+              >
+                <PanelRightOpen />
+                <span className="text-[10px] uppercase tracking-wider font-extrabold hidden md:inline">Inspektör</span>
+                {(selectedNodeId || selectedEdgeId) && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
+                )}
+                <kbd className="text-[9px] px-1 bg-slate-950 border border-slate-800 rounded text-slate-500 font-mono">I</kbd>
+              </button>
             )}
           </div>
         </div>
