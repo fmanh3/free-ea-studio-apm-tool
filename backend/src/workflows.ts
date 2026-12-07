@@ -25,10 +25,10 @@ export const workflowSpecs: CanvasSpec[] = [
       { key: "product", kind: "resource", name: "Produkt (kommersiell)", x: 880, y: 100, width: 220, height: 75, description: "Inköpt programvara/licenspaket med SLA och avtals-URL" },
       { key: "vendor", kind: "vendor", name: "Organisation (Leverantör)", x: 1260, y: 100, width: 220, height: 75, description: "SaaS-leverantör, licenspartner eller driftleverantör" },
 
-      // 2. Verksamhet & Förmågor (y: 340)
+      // 2. Verksamhet & Förmågor (y: 340) - Notera: x:480 lämnas öppet som ren vertikal korridor för Team -> App!
       { key: "vp", kind: "capability", name: "Produktområde (VP)", x: 80, y: 340, width: 220, height: 75, description: "Verksamhetsprodukt / domän som styr affärsvärde" },
-      { key: "cap", kind: "capability", name: "Förmåga (Capability)", x: 480, y: 340, width: 220, height: 75, description: "Vad verksamheten kan och behöver göra" },
-      { key: "process", kind: "process", name: "Process", x: 880, y: 340, width: 220, height: 75, description: "Operativt processflöde som använder och skapar data" },
+      { key: "cap", kind: "capability", name: "Förmåga (Capability)", x: 880, y: 340, width: 220, height: 75, description: "Vad verksamheten kan och behöver göra" },
+      { key: "process", kind: "process", name: "Process", x: 1260, y: 340, width: 220, height: 75, description: "Operativt processflöde som använder och skapar data" },
 
       // 3. Applikation & Integration (Kärnan, y: 580)
       { key: "sys", kind: "technology", name: "System (Logisk vy)", x: 80, y: 580, width: 220, height: 75, description: "Historisk förvaltningsenhet för TIME-klassning" },
