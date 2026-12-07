@@ -6,3 +6,23 @@
     @apply bg-slate-900 text-slate-100 antialiased font-sans;
   }
 }
+
+/* ReactFlow Anchor Handles: Hidden by default, show on hover, selection, and connection drag */
+.react-flow__handle {
+  opacity: 0;
+  transition: opacity 0.15s ease-in-out, transform 0.15s ease-in-out;
+}
+
+.react-flow__node:hover .react-flow__handle,
+.react-flow__node.selected .react-flow__handle {
+  opacity: 0.85;
+}
+
+.react-flow--connecting .react-flow__handle {
+  opacity: 0.85 !important;
+}
+
+.react-flow__handle:hover {
+  opacity: 1 !important;
+  transform: scale(1.5) !important;
+}

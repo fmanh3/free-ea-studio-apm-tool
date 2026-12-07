@@ -412,7 +412,7 @@ const ApmStatusBadge = ({ data, kind }: { data?: any; kind?: string }) => {
 
 // ==================== MULTI-SIDE ANCHOR HANDLES (3 Ports per side = 12 total) ====================
 const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: string }) => {
-  const handleBase = `${handleColor} !w-2 !h-2 border border-slate-900 transition-all opacity-40 hover:opacity-100 hover:scale-150 cursor-crosshair`;
+  const handleBase = `${handleColor} !w-2.5 !h-2.5 border border-slate-900 transition-all cursor-crosshair`;
 
   return (
     <>
