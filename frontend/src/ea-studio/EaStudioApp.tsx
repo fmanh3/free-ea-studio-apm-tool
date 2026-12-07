@@ -410,26 +410,54 @@ const ApmStatusBadge = ({ data, kind }: { data?: any; kind?: string }) => {
   );
 };
 
-// ==================== MULTI-SIDE ANCHOR HANDLES (Top, Right, Bottom, Left) ====================
-const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: string }) => (
-  <>
-    {/* Top handles */}
-    <Handle id="top" type="target" position={Position.Top} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
-    <Handle id="top" type="source" position={Position.Top} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+// ==================== MULTI-SIDE ANCHOR HANDLES (3 Ports per side = 12 total) ====================
+const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: string }) => {
+  const handleBase = `${handleColor} !w-2 !h-2 border border-slate-900 transition-all opacity-40 hover:opacity-100 hover:scale-150 cursor-crosshair`;
 
-    {/* Right handles */}
-    <Handle id="right" type="source" position={Position.Right} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
-    <Handle id="right" type="target" position={Position.Right} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+  return (
+    <>
+      {/* ==================== TOP SIDE (3 Ports) ==================== */}
+      <Handle id="top:0.25" type="target" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
+      <Handle id="top:0.25" type="source" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
 
-    {/* Bottom handles */}
-    <Handle id="bottom" type="source" position={Position.Bottom} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
-    <Handle id="bottom" type="target" position={Position.Bottom} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
+      <Handle id="top" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
+      <Handle id="top" type="source" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
 
-    {/* Left handles */}
-    <Handle id="left" type="target" position={Position.Left} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
-    <Handle id="left" type="source" position={Position.Left} className={`${handleColor} !w-2 !h-2 border border-slate-900 transition-transform hover:scale-150`} />
-  </>
-);
+      <Handle id="top:0.75" type="target" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
+      <Handle id="top:0.75" type="source" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
+
+      {/* ==================== RIGHT SIDE (3 Ports) ==================== */}
+      <Handle id="right:0.25" type="source" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
+      <Handle id="right:0.25" type="target" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
+
+      <Handle id="right" type="source" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="right" type="target" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
+
+      <Handle id="right:0.75" type="source" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
+      <Handle id="right:0.75" type="target" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
+
+      {/* ==================== BOTTOM SIDE (3 Ports) ==================== */}
+      <Handle id="bottom:0.25" type="source" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
+      <Handle id="bottom:0.25" type="target" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
+
+      <Handle id="bottom" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
+      <Handle id="bottom" type="target" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
+
+      <Handle id="bottom:0.75" type="source" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
+      <Handle id="bottom:0.75" type="target" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
+
+      {/* ==================== LEFT SIDE (3 Ports) ==================== */}
+      <Handle id="left:0.25" type="target" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
+      <Handle id="left:0.25" type="source" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
+
+      <Handle id="left" type="target" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="left" type="source" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
+
+      <Handle id="left:0.75" type="target" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
+      <Handle id="left:0.75" type="source" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
+    </>
+  );
+};
 
 // --- PURPLE NODER (Strategisk nivå / Strategy Layer) ---
 

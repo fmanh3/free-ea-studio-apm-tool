@@ -74,7 +74,7 @@
         <text x="990" y="621.5" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">består av / använder (1:N)</text>
       <line x1="610" y1="617.5" x2="1000" y2="617.5" stroke="#a855f7" stroke-width="2"  marker-end="url(#arrow-default)" />
         <rect x="755" y="605.5" width="100" height="24" rx="12" fill="#1e293b" stroke="#a855f7" stroke-width="1.5" />
-        <text x="805" y="621.5" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">exponerar eller konsumerar</text>
+        <text x="805" y="621.5" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">exponerar</text>
       <line x1="1000" y1="617.5" x2="610" y2="617.5" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arrow-dataFlow)" />
         <rect x="755" y="605.5" width="100" height="24" rx="12" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5" />
         <text x="805" y="621.5" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">stödjer datautbyte</text>
