@@ -1,93 +1,154 @@
 import { CanvasSpec } from "./mcp/specBuilder";
 
 export const workflowSpecs: CanvasSpec[] = [
-  // FLIK 1: Entitets- & Metamodell (ER-diagram med kardinalitet)
+  // FLIK 1: Informationsmodell (Metamodell) - Speglar exakt vår free_apm_app datamodell
   {
     board: "EA Studio & APM Lens - Arbetsflöden och Metamodell",
     folderId: "fold-ea-manual",
     page: {
-      name: "1. Metamodell & Entitetsrelationer",
-      description: "Entitetsdiagram över APM-Lens och EA Studio som visar hur alla objekt förhåller sig till varandra med kardinaliteter.",
+      name: "1. Informationsmodell (metamodell)",
+      description: "Fullständig metamodell som visar APM-Lens som master till vänster och EA Studio som ritmiljö till höger, med exakta kardinaliteter och kriterier.",
       architectureState: "target",
       reviewStatus: "reviewed"
     },
     groups: [
-      { name: "1. Organisation & Styrning", x: 40, y: 40, width: 1200, height: 180, tint: "yellow" },
-      { name: "2. Strategi & Verksamhet", x: 40, y: 260, width: 1200, height: 180, tint: "purple" },
-      { name: "3. Digitalt Stöd (Applikation & Integration)", x: 40, y: 480, width: 1200, height: 220, tint: "blue" },
-      { name: "4. Information & Skyddsvärde", x: 40, y: 740, width: 1200, height: 180, tint: "green" }
+      // Vänster stor container: APM-Lens Master
+      { name: "APM-Lens – master för arkitekturobjekt", x: 40, y: 40, width: 1560, height: 960, tint: "blue" },
+      // Höger container: EA-Studio Ritmiljö
+      { name: "EA-Studio – ritmiljö", x: 1680, y: 40, width: 880, height: 960, tint: "purple" }
     ],
     nodes: [
-      // Lager 1: Organisation & Styrning
-      { key: "person", kind: "person", name: "Person", x: 80, y: 90, width: 220, height: 80, description: "Namngiven individ (t.ex. CISO, Informationsägare)" },
-      { key: "team", kind: "team", name: "Team", x: 440, y: 90, width: 220, height: 80, description: "Agilt team / förvaltningsgrupp med systemansvar" },
-      { key: "vendor", kind: "vendor", name: "Leverantör", x: 800, y: 90, width: 220, height: 80, description: "Extern organisation eller SaaS-partner" },
+      // ==================== APM-LENS: MASTER FÖR ARKITEKTUROBJEKT ====================
+      // 1. Organisation & Styrning
+      { key: "person", kind: "person", name: "Person", x: 80, y: 90, width: 220, height: 75, description: "Individuell rollinnehavare (CISO, Informationsägare, PO)" },
+      { key: "team", kind: "team", name: "Team", x: 420, y: 90, width: 220, height: 75, description: "Agilt team / förvaltningsgrupp med systemansvar" },
+      { key: "product", kind: "resource", name: "Produkt (kommersiell)", x: 820, y: 90, width: 230, height: 75, description: "Inköpt programvara/licenspaket med SLA och avtals-URL" },
+      { key: "vendor", kind: "vendor", name: "Organisation (Leverantör)", x: 1220, y: 90, width: 240, height: 75, description: "SaaS-leverantör, licenspartner eller driftleverantör" },
 
-      // Lager 2: Strategi & Verksamhet
-      { key: "capability", kind: "capability", name: "Förmåga (Capability)", x: 80, y: 310, width: 220, height: 80, description: "Vad verksamheten kan och behöver göra" },
-      { key: "vp", kind: "capability", name: "Verksamhetsprodukt", x: 440, y: 310, width: 220, height: 80, description: "Affärslösning som levererar värde och styr portfölj" },
-      { key: "process", kind: "process", name: "Process", x: 800, y: 310, width: 220, height: 80, description: "Operativt flöde som läser/skapar information" },
+      // 2. Verksamhet & Förmågor
+      { key: "vp", kind: "capability", name: "Produktområde (VP)", x: 80, y: 260, width: 220, height: 75, description: "Verksamhetsprodukt / domän som styr affärsvärde" },
+      { key: "cap", kind: "capability", name: "Förmåga (Capability)", x: 420, y: 260, width: 220, height: 75, description: "Vad verksamheten kan och behöver göra" },
+      { key: "process", kind: "process", name: "Process", x: 820, y: 260, width: 230, height: 75, description: "Operativt processflöde som använder och skapar data" },
 
-      // Lager 3: Digitalt Stöd (Applikation & Integration)
-      { key: "system", kind: "technology", name: "System (Logisk vy)", x: 80, y: 540, width: 220, height: 80, description: "Logisk förvaltningsenhet för TIME & livscykel" },
-      { key: "app", kind: "application", name: "Applikation", x: 440, y: 540, width: 220, height: 80, description: "Körbar kod/container med tempo (\u03C4 = 1..60)" },
-      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 800, y: 540, width: 220, height: 80, description: "Förstaklassens integrationsnod med eget tempo och kontrakt" },
-      { key: "product", kind: "resource", name: "Produkt / Licens", x: 1040, y: 540, width: 180, height: 80, description: "Kommersiell programvara med SLA och avtal" },
+      // 3. Applikation & Integration (Kärnan)
+      { key: "sys", kind: "technology", name: "System (Logisk vy)", x: 80, y: 440, width: 220, height: 75, description: "Historisk förvaltningsenhet för TIME-klassning" },
+      { key: "app", kind: "application", name: "Applikation", x: 420, y: 435, width: 260, height: 85, description: "Körbar driftsatt container/API (\u03C4 = 1..60, teknisk skuld)", color: "true" },
+      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 820, y: 435, width: 240, height: 85, description: "Förstaklassens integrationsnod med eget tempo och protokoll" },
+      { key: "comp", kind: "component", name: "Komponent", x: 1220, y: 440, width: 220, height: 75, description: "Återanvändbar byggsten, ramverk, runtime (SBOM)" },
 
-      // Lager 4: Information & Skyddsvärde
-      { key: "information", kind: "information", name: "Informationsobjekt", x: 440, y: 790, width: 260, height: 80, description: "Dataentitet (ex Kund, Faktura) med utsedd Master (SoR)" },
-      { key: "dataclass", kind: "information", name: "Dataklassning (C-I-A / GDPR)", x: 800, y: 790, width: 240, height: 80, description: "Skyddsvärde: Konfidentialitet, Riktighet, Tillgänglighet" }
+      // 4. Information & Dataklassning
+      { key: "info", kind: "information", name: "Informationsobjekt", x: 420, y: 640, width: 260, height: 80, description: "Dataentitet (Kund, Faktura). Exakt 1 utsedd Master (SoR)" },
+      { key: "dataclass", kind: "information", name: "Informationshantering (S/L/A)", x: 820, y: 640, width: 250, height: 80, description: "Skyddsvärde: Konfidentialitet, Riktighet, Tillgänglighet, GDPR" },
+
+      // 5. Omställning & Beslut
+      { key: "scenario", kind: "process", name: "Omställning (Scenario)", x: 80, y: 820, width: 240, height: 80, description: "Migrationsinitiativ och livscykelövergång (TIME)" },
+      { key: "decision", kind: "decision", name: "Beslut (ADR / Alternativ)", x: 420, y: 820, width: 250, height: 80, description: "Arkitekturbeslut som ankrar scenarier och väger alternativ" },
+
+      // ==================== EA-STUDIO: RITMILJÖ ====================
+      { key: "ea_workspace", kind: "technology", name: "Workspace", x: 1720, y: 90, width: 200, height: 75, description: "Övergripande arkitekturmiljö" },
+      { key: "ea_folder", kind: "technology", name: "Mapp (Domän)", x: 2060, y: 90, width: 200, height: 75, description: "Nästlad domänhierarki" },
+      { key: "ea_board", kind: "technology", name: "Rittavla (Board)", x: 2060, y: 260, width: 200, height: 75, description: "Whiteboard för projekt/workshop" },
+      { key: "ea_page", kind: "technology", name: "Flik (canvas)", x: 2060, y: 440, width: 200, height: 75, description: "Arkitekturlager: Current, Transition, Target" },
+      { key: "ea_apmref", kind: "apmRef", name: "APM-referens", x: 1720, y: 435, width: 230, height: 85, description: "Levande spegling av masterobjekt från APM-Lens", apm: "sys-2" },
+      { key: "ea_node", kind: "actor", name: "Förekomst (Nod)", x: 1720, y: 640, width: 220, height: 80, description: "Ritat element på canvasen (fri skiss el. referens)" },
+      { key: "ea_edge", kind: "process", name: "Relation (Edge)", x: 2060, y: 640, width: 200, height: 80, description: "Semantisk pil med riktning och koppling" }
     ],
     edges: [
-      // Organisation till Team och System
-      { from: "person", to: "team", kind: "assignedTo", label: "1..* : 1..* (Medlem i)", routing: "straight" },
-      { from: "team", to: "system", kind: "serves", label: "1 : 1..* (Äger system)", routing: "straight" },
-      { from: "team", to: "app", kind: "serves", label: "1 : 1..* (Utvecklar app)", routing: "straight" },
-      { from: "system", to: "app", kind: "composition", label: "1 : 1..* (Består av)", routing: "straight" },
+      // Organisation till Team, App och System
+      { from: "person", to: "team", kind: "assignedTo", label: "medlem i (M:N)", routing: "straight" },
+      { from: "team", to: "app", kind: "serves", label: "äger, åtkomstägare (1:N)", routing: "straight" },
+      { from: "team", to: "vp", kind: "composition", label: "omfattar (1:N)", routing: "straight" },
+      { from: "team", to: "product", kind: "supports", label: "bygger på (M:N)", routing: "straight" },
+      { from: "team", to: "sys", kind: "serves", label: "äger system (1:N)", routing: "straight" },
 
-      // Leverantör och Produkt
-      { from: "vendor", to: "product", kind: "serves", label: "1 : 1..* (Levererar)", routing: "straight" },
-      { from: "product", to: "app", kind: "supports", label: "1 : 1..* (Nyttjas av)", routing: "straight" },
+      // Produkt och Leverantör
+      { from: "product", to: "vendor", kind: "serves", label: "levereras av (N:1)", routing: "straight" },
+      { from: "product", to: "app", kind: "supports", label: "nyttjas av (1:N)", routing: "straight" },
 
-      // Verksamhet & Strategi till Applikation
-      { from: "capability", to: "vp", kind: "realizes", label: "1 : 1..* (Möjliggör)", routing: "straight" },
-      { from: "vp", to: "app", kind: "realizes", label: "1 : 1..* (Realisering)", routing: "straight" },
-      { from: "process", to: "app", kind: "supports", label: "M : N (Stöds av)", routing: "straight" },
+      // Verksamhet & Förmåga
+      { from: "vp", to: "cap", kind: "composition", label: "omfattar (1:N)", routing: "straight" },
+      { from: "cap", to: "process", kind: "realizes", label: "realiseras genom (1:N)", routing: "straight" },
+      { from: "app", to: "cap", kind: "supports", label: "stöds av (N:M)", routing: "straight" },
 
-      // Applikation, Integration och Sömmar
-      { from: "app", to: "integration", kind: "composition", label: "1 : 1..* (Exponerar API/Kö)", routing: "straight" },
-      { from: "integration", to: "app", kind: "dataFlow", label: "1..* : 1..* (Konsumeras av)", routing: "straight" },
+      // System & Applikation
+      { from: "sys", to: "app", kind: "composition", label: "består av (1:N)", routing: "straight" },
 
-      // Data, Ägarskap och Klassning
-      { from: "app", to: "information", kind: "creates", label: "1 : 1..* (Master SoR / Skriver)", routing: "straight" },
-      { from: "person", to: "information", kind: "assignedTo", label: "1 : 1..* (Informationsägare)", routing: "orthogonal" },
-      { from: "process", to: "information", kind: "accesses", label: "M : N (Läser / Förbrukar)", routing: "straight" },
-      { from: "information", to: "dataclass", kind: "association", label: "1..* : 1 (Skyddsvärde C-I-A)", routing: "straight" }
+      // Applikation, Komponent och Integration
+      { from: "app", to: "comp", kind: "composition", label: "består av / använder (1:N)", routing: "straight" },
+      { from: "app", to: "integration", kind: "composition", label: "exponerar eller konsumerar", routing: "straight" },
+      { from: "integration", to: "app", kind: "dataFlow", label: "stödjer datautbyte", routing: "straight" },
+
+      // Information & Dataklassning
+      { from: "app", to: "info", kind: "creates", label: "källa (Master SoR)", routing: "straight" },
+      { from: "integration", to: "info", kind: "dataFlow", label: "källa eller mål via", routing: "straight" },
+      { from: "person", to: "info", kind: "assignedTo", label: "informationsägare (1:N)", routing: "orthogonal" },
+      { from: "process", to: "info", kind: "accesses", label: "läser / skapar (M:N)", routing: "straight" },
+      { from: "info", to: "dataclass", kind: "association", label: "bär klassning (C-I-A / GDPR)", routing: "straight" },
+
+      // Omställning & Beslut
+      { from: "process", to: "scenario", kind: "serves", label: "använder omställning", routing: "straight" },
+      { from: "scenario", to: "decision", kind: "composition", label: "ankras i beslut (ADR)", routing: "straight" },
+      { from: "decision", to: "dataclass", kind: "association", label: "avser skyddsnivå", routing: "straight" },
+
+      // ==================== BRYGGAN MELLAN APM-LENS OCH EA-STUDIO ====================
+      { from: "app", to: "ea_apmref", kind: "serves", label: "speglar (live)", routing: "straight" },
+      { from: "ea_apmref", to: "ea_node", kind: "realizes", label: "knyts till (kanoniskt)", routing: "straight" },
+
+      // EA-Studio Intern hierarki
+      { from: "ea_workspace", to: "ea_folder", kind: "composition", label: "består av", routing: "straight" },
+      { from: "ea_folder", to: "ea_board", kind: "composition", label: "består av", routing: "straight" },
+      { from: "ea_board", to: "ea_page", kind: "composition", label: "består av", routing: "straight" },
+      { from: "ea_page", to: "ea_node", kind: "composition", label: "innehåller", routing: "straight" },
+      { from: "ea_node", to: "ea_edge", kind: "composition", label: "förbinder två", routing: "straight" }
     ],
     notes: [
-      { 
-        x: 1300, 
-        y: 60, 
-        width: 360, 
-        height: 240, 
-        text: "Kardinaliteter & Ägarskap:\n\n• Person \u2192 Team: Flera personer ingår i ett team (M:N).\n• Team \u2192 System/App: Ett team äger och förvaltar 1 till många system och appar.\n• System \u2192 App: Ett logiskt system grupperar 1 till många körbara applikationer.\n• Person \u2192 Info: Varje Informationsobjekt har 1 namngiven informationsägare.", 
-        color: "yellow" 
+      {
+        x: 40,
+        y: 1040,
+        width: 390,
+        height: 300,
+        text: "LÄSANVISNING: METAMODELLEN\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• Begreppsnivå enligt grundprincipen: logisk nivå bara för gemensam information.\n• Klassning (K/R/T, personuppgifter) är attribut på Informationsobjekt.\n• Ändra gärna direkt här – agenter läser av ändringarna.\n• Uppdaterad 2026-12 mot APM-Lens datamodell (integration, organisation, ägarskap, förmågestöd).",
+        color: "yellow"
       },
-      { 
-        x: 1300, 
-        y: 350, 
-        width: 360, 
-        height: 240, 
-        text: "Integrationssömmar & Tempo:\n\n• Applikationer kopplas inte godtyckligt punkt-till-punkt!\n• En applikation exponerar en Integration (API eller Händelsebuss) med ett specifikt kontrakt och tempo (\u03C4).\n• Konsumerande appar ansluter till integrationen med buffertar vid tempogap.", 
-        color: "blue" 
+      {
+        x: 460,
+        y: 1040,
+        width: 390,
+        height: 300,
+        text: "INFORMATION & MASTER DATA\n\n• Informationsobjekt (ex Kundprofil, Faktura) är den verkliga entiteten.\n• Information ingår i Information (0..1 överordnat, * underobjekt).\n• Självrelationer kan inte ritas här, därför denna lapp.\n• Exakt 1 Applikation MÅSTE vara utsedd Master (System of Record).\n• Exakt 1 namngiven Person är formell Informationsägare.\n• Koppla till det mest specifika underobjektet.",
+        color: "yellow"
       },
-      { 
-        x: 1300, 
-        y: 640, 
-        width: 360, 
-        height: 240, 
-        text: "Master Data & Skyddsvärde:\n\n• Informationsobjekt (ex Kund, Faktura, Avtal) är själva affärsentiteten.\n• Exakt 1 Applikation är utsedd Master (System of Record).\n• Dataklassning (C-I-A & GDPR) är skyddsvärdesattribut på objektet som styr kryptering och lagringskrav.", 
-        color: "green" 
+      {
+        x: 880,
+        y: 1040,
+        width: 390,
+        height: 300,
+        text: "KRITERIER – APPLIKATION\n\nEn logisk, avgränsad programvarulösning som ger en funktion till användare, verksamheten eller andra applikationer:\n• Egen funktionell gräns, ansvarig, livscykel och användar-/konsumentgrupp avgör gränsfall.\n• UI krävs inte: API, worker och integrationslösning kan vara applikation.\n• Frontend/MFE med egen kod- och releasegräns är kandidat; en sida/vy är det inte.\n• TIME-analys styr portföljens livscykel (Tolerate, Invest, Migrate, Eliminate).",
+        color: "blue"
+      },
+      {
+        x: 1300,
+        y: 1040,
+        width: 390,
+        height: 300,
+        text: "KRITERIER – INTEGRATION & SERVICE\n\nEn exponerad tjänst som konsumeras av andra; gränsobjekt mellan applikation och verksamhet/teknik:\n• Integrationer bär eget tempo (\u03C4), protokoll (REST, Kafka, SFTP), och SLA/kontrakt.\n• Kontraktsregel: en applikation som exponerar ett anropbart kontrakt (REST-API, HTTP-trigger) har en service.\n• En händelsekonsument (Kafka, ServiceBus) har det inte.\n• Integrationer fungerar som skjuvsömmar mellan system med olika utvecklingstempo.",
+        color: "blue"
+      },
+      {
+        x: 1720,
+        y: 1040,
+        width: 390,
+        height: 300,
+        text: "KRITERIER – KOMPONENT & SYSTEM\n\n• Komponent: Återanvändbar logisk byggsten, inte en driftinstans. Typ: Language, Runtime, Framework/Library, Tool, ProductModule. Komponent blir först när det är ett styrningsobjekt.\n• System & Oklassbara objekt: System är en logisk förvaltningsvy som grupperar applikationer. Går ett objekt inte att klassa i någon av de tre är det ett FYND.\n• Alla applikationer och system MÅSTE ägas av exakt 1 Team!",
+        color: "green"
+      },
+      {
+        x: 2140,
+        y: 1040,
+        width: 420,
+        height: 300,
+        text: "EA-STUDIO: RITMILJÖ & BRYGGA\n\n• Workspace \u2192 Mapp \u2192 Board \u2192 Flik (Canvas) \u2192 Förekomst \u2192 Relation.\n• APM-referens: En historisk eller levande artefakt under avveckling/utveckling som speglar ett masterobjekt från APM-Lens.\n• Klassning som applikation betyder inte att ägarskap, drift eller livscykel är verifierat.\n• 'Jämför APM' jämför dukens ritade pilar mot registrets sanning för att avslöja dolda beroenden.",
+        color: "pink"
       }
     ]
   },
