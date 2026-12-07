@@ -1803,6 +1803,12 @@ function EaStudioAppContent() {
       if (resBoards.ok) {
         const list = await resBoards.json();
         setBoards(list);
+
+        // Auto-load the EA Metamodel board on initial startup
+        const defaultBoard = list.find((b: any) => b.id === "board-ea-workflows") || list[0];
+        if (defaultBoard && defaultBoard.id !== activeBoardId) {
+          handleLoadBoard(defaultBoard.id);
+        }
       }
     } catch (err) {
       console.error("Kunde inte läsa in katalog-data från API:", err);
@@ -3410,7 +3416,7 @@ function EaStudioAppContent() {
         
         {/* ==================== THE CANVAS NAVIGATOR (TABS) ==================== */}
         <div className="bg-slate-900 border-b border-slate-800 px-4 py-2 flex items-center justify-between z-10 select-none gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto min-w-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto overflow-y-hidden min-w-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {!isLeftSidebarOpen && (
               <button
                 onClick={toggleLeftSidebar}
