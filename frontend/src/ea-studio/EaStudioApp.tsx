@@ -151,6 +151,176 @@ const getHandleColor = (tint: string | undefined, defaultTheme: "yellow" | "blue
   return "!bg-slate-400";
 };
 
+// ==================== TOGAF / ARCHIMATE STENCIL ICONS ====================
+const renderStencilIcon = (icon: string, kind: string, color: string) => {
+  const iconProps = { className: "w-3.5 h-3.5 shrink-0", style: { color } };
+  switch (icon || kind) {
+    case "user":
+    case "person":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+      );
+    case "users":
+    case "team":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case "building":
+    case "vendor":
+    case "actor":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
+          <path d="M9 22v-4h6v4" />
+          <path d="M8 6h.01" />
+          <path d="M16 6h.01" />
+          <path d="M8 10h.01" />
+          <path d="M16 10h.01" />
+        </svg>
+      );
+    case "briefcase":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <rect width="20" height="14" x="2" y="7" rx="2" ry="2" />
+          <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+        </svg>
+      );
+    case "workflow":
+    case "process":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <rect width="8" height="8" x="3" y="3" rx="2" />
+          <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+          <rect width="8" height="8" x="13" y="13" rx="2" />
+        </svg>
+      );
+    case "zap":
+    case "event":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+        </svg>
+      );
+    case "split":
+    case "decision":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <line x1="6" y1="3" x2="6" y2="15" />
+          <circle cx="18" cy="6" r="3" />
+          <circle cx="6" cy="18" r="3" />
+          <path d="M18 9a9 9 0 0 1-9 9" />
+        </svg>
+      );
+    case "handshake":
+    case "businessService":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="m11 17 2 2a1 1 0 0 0 1.4 0l4.3-4.3a1 1 0 0 0 0-1.4l-2-2" />
+          <path d="m13 7 1-1a1 1 0 0 1 1.4 0l4.3 4.3a1 1 0 0 1 0 1.4l-1 1" />
+          <path d="m3 11 4.3-4.3a1 1 0 0 1 1.4 0l2 2" />
+        </svg>
+      );
+    case "file":
+    case "file-text":
+    case "information":
+    case "businessObject":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="16" y1="13" x2="8" y2="13" />
+          <line x1="16" y1="17" x2="8" y2="17" />
+        </svg>
+      );
+    case "app":
+    case "application":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <rect width="18" height="18" x="3" y="3" rx="2" />
+          <path d="M3 9h18" />
+          <path d="M9 21V9" />
+        </svg>
+      );
+    case "share-2":
+    case "network":
+    case "integration":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <circle cx="18" cy="5" r="3" />
+          <circle cx="6" cy="12" r="3" />
+          <circle cx="18" cy="19" r="3" />
+          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+        </svg>
+      );
+    case "plug":
+    case "applicationService":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M12 22v-5" />
+          <path d="M9 8V2" />
+          <path d="M15 8V2" />
+          <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+        </svg>
+      );
+    case "puzzle":
+    case "component":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <rect width="8" height="8" x="4" y="4" rx="1" />
+          <rect width="8" height="8" x="12" y="12" rx="1" />
+        </svg>
+      );
+    case "server":
+    case "system":
+    case "technology":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+          <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
+          <line x1="6" y1="6" x2="6.01" y2="6" />
+          <line x1="6" y1="18" x2="6.01" y2="18" />
+        </svg>
+      );
+    case "blocks":
+    case "capability":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <rect width="7" height="7" x="14" y="3" rx="1" />
+          <path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3" />
+        </svg>
+      );
+    case "target":
+    case "goal":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <circle cx="12" cy="12" r="10" />
+          <circle cx="12" cy="12" r="6" />
+          <circle cx="12" cy="12" r="2" />
+        </svg>
+      );
+    case "columns":
+    case "swimlane":
+      return (
+        <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <rect width="18" height="18" x="3" y="3" rx="2" />
+          <path d="M3 9h18" />
+          <path d="M3 15h18" />
+        </svg>
+      );
+    default:
+      return <span className="text-xs font-black">✦</span>;
+  }
+};
+
 // ==================== ARCHIMATE CUSTOM NODES WITH INLINE EDITING ====================
 
 // Helper hook for updating node label directly on the canvas
@@ -1526,6 +1696,8 @@ function EaStudioAppContent() {
   const [newNodeType, setNewNodeType] = useState<any>("processNode");
   const [newNodeDesc, setNewNodeDesc] = useState("");
   const [activePaletteGroup, setActivePaletteGroup] = useState<string>("business");
+  const [showPalette, setShowPalette] = useState<boolean>(false);
+  const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
 
   // Tab Rename States
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
@@ -1570,6 +1742,9 @@ function EaStudioAppContent() {
       } else if (e.key.toLowerCase() === "i" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         toggleInspector();
+      } else if (e.key.toLowerCase() === "p" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setShowPalette(prev => !prev);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -3365,6 +3540,13 @@ function EaStudioAppContent() {
                   <DownloadCloud /> SVG
                 </button>
                 <button
+                  onClick={handlePrepareBatchPublish}
+                  className="bg-purple-700 hover:bg-purple-600 text-white font-extrabold px-3 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+                  title="Verifiera och publicera skissade noder till officiella APM-registret"
+                >
+                  <UploadCloud /> Publicera till APM
+                </button>
+                <button
                   onClick={handleDeleteActiveBoard}
                   className="bg-rose-950 hover:bg-rose-900 border border-rose-500/30 text-rose-300 font-bold px-2 py-1.5 rounded-lg text-[10px] transition-colors"
                   title="Radera board permanent"
@@ -3374,6 +3556,19 @@ function EaStudioAppContent() {
               </>
             )}
             <span className="text-slate-700">|</span>
+            {/* Toggle Stencil Palette (Issue #6) */}
+            <button
+              onClick={() => setShowPalette(prev => !prev)}
+              className={`font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border shadow-xs ${
+                showPalette
+                  ? "bg-purple-950 border-purple-400 text-purple-200 ring-2 ring-purple-500/30"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+              }`}
+              title="Öppna/stäng TOGAF-verktygslådan för noder (Kortkommando: P)"
+            >
+              🎨 Palett <kbd className="text-[8px] px-1 bg-slate-900 border border-slate-700 rounded text-slate-400 font-mono">P</kbd>
+            </button>
+
             {/* Traceability Matrix Button (Issue #15) */}
             <button
               onClick={() => setShowMatrixModal(true)}
@@ -3409,6 +3604,17 @@ function EaStudioAppContent() {
             </div>
 
             <span className="text-slate-700">|</span>
+            <button
+              onClick={() => setShowShortcuts(prev => !prev)}
+              className={`font-bold px-2 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border shadow-xs ${
+                showShortcuts
+                  ? "bg-amber-950 border-amber-400 text-amber-200"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700"
+              }`}
+              title="Visa/dölj interaktiva genvägar"
+            >
+              💡 Tips
+            </button>
             <button
               onClick={() => setShowGuideModal(true)}
               className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold px-2.5 py-1.5 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-slate-700/50"
@@ -3460,115 +3666,125 @@ function EaStudioAppContent() {
           </div>
         )}
 
-        {/* Canvas Toolbar Controls (Floating Batch-pub, Connection Help) */}
-        <div className="absolute top-16 left-4 z-10 flex flex-col gap-2.5 max-w-sm pointer-events-none">
-          <button
-            onClick={handlePrepareBatchPublish}
-            className="bg-purple-600 hover:bg-purple-500 text-white font-bold px-3.5 py-2.5 rounded-xl text-xs shadow-lg shadow-purple-600/15 flex items-center gap-2 transition-colors pointer-events-auto"
-          >
-            <UploadCloud />
-            <span className="font-extrabold uppercase tracking-wider">Avlämning: Publicera till APM</span>
-          </button>
-
-          <div className="bg-slate-900/90 border border-slate-800/80 backdrop-blur p-3 rounded-xl shadow-md text-[10px] text-slate-400 space-y-1 select-none pointer-events-auto leading-relaxed border-l-4 border-l-purple-500">
-            <span className="font-bold text-slate-200 block">💡 Interaktiva Genvägar:</span>
-            • <span className="text-purple-400 font-bold">Skriv på noden:</span> Klicka i textfältet på valfri box på canvasen för att namnge direkt!<br />
-            • <span className="text-amber-400 font-bold">Dubbelklicka flik:</span> Byt namn på flikarna längst upp.<br />
-            • <span className="text-emerald-400 font-bold">Dra pilar:</span> Dra från botten till toppen av valfritt element.<br />
-            • <span className="text-sky-400 font-bold">Markera pil:</span> Klicka på en pil för att ändra dess text, stil eller färg.
-          </div>
-        </div>
-
-        {/* ==================== ARCHIMATE STENCIL TOOLBOX (Issue #6 & #22) ==================== */}
-        <div className="absolute top-[225px] left-4 z-20 bg-slate-900/95 border border-slate-800 rounded-2xl p-2.5 shadow-2xl backdrop-blur flex flex-col gap-2 w-72">
-          {/* Layer Category Selector Chips */}
-          <div className="flex items-center gap-1 border-b border-slate-800 pb-2 select-none overflow-x-auto">
-            {paletteGroups.map(grp => (
-              <button
-                key={grp.id}
-                onClick={() => setActivePaletteGroup(grp.id)}
-                className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border shrink-0 ${
-                  activePaletteGroup === grp.id
-                    ? "bg-slate-800 text-white border-purple-500 shadow-sm"
-                    : "bg-slate-950/60 text-slate-400 border-slate-800/80 hover:text-slate-200"
-                }`}
-                style={{
-                  borderLeftColor: activePaletteGroup === grp.id ? grp.color : undefined,
-                  borderLeftWidth: activePaletteGroup === grp.id ? "3px" : undefined
-                }}
-                title={grp.label}
-              >
-                {grp.badge}
-              </button>
-            ))}
-          </div>
-
-          {/* Stencils in the active group */}
-          <div className="grid grid-cols-2 gap-1.5 max-h-[340px] overflow-y-auto pr-1">
-            {objectTypes.filter(o => o.group === activePaletteGroup).map(obj => (
-              <button
-                key={obj.kind}
-                onClick={() => handleQuickSpawnNode(obj.kind, `Ny ${obj.label}`, obj.label.toLowerCase())}
-                className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800/90 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-700 transition-all text-left group"
-                title={obj.kind === "application" ? "Skapa Applikation" : `${obj.label}: ${obj.hint}`}
-              >
-                <span 
-                  className="w-6 h-6 rounded flex items-center justify-center shrink-0 border shadow-xs"
-                  style={{ backgroundColor: `${obj.color}25`, borderColor: `${obj.color}80`, color: obj.color }}
-                >
-                  <span className="text-xs font-black">✦</span>
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[10px] font-bold text-slate-200 truncate group-hover:text-white">{obj.label}</div>
-                  <div className="text-[7.5px] text-slate-500 truncate">{obj.hint}</div>
+        {/* ==================== ARCHIMATE STENCIL TOOLBOX (Collapsible - Toggle with 'P' or Toolbar) ==================== */}
+        {showPalette && (
+          <div className="absolute top-4 left-4 z-30 bg-slate-900/95 border border-slate-700 rounded-2xl p-3 shadow-2xl backdrop-blur flex flex-col gap-2.5 w-80">
+            {/* Header with Title and Close Button */}
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2 select-none">
+              <div className="flex items-center gap-2">
+                <span className="text-sm">🎨</span>
+                <div>
+                  <div className="text-xs font-black text-white tracking-wider uppercase">TOGAF Stencilpalett</div>
+                  <div className="text-[8px] text-slate-400 font-medium">Klicka för att placera på canvasen</div>
                 </div>
+              </div>
+              <button
+                onClick={() => setShowPalette(false)}
+                className="text-slate-400 hover:text-white text-xs font-bold w-6 h-6 flex items-center justify-center rounded-lg hover:bg-slate-800 transition-colors"
+                title="Stäng palett (Kortkommando: P)"
+              >
+                ✕
               </button>
-            ))}
-            {activePaletteGroup === "workshop" && (
-              <>
+            </div>
+
+            {/* Layer Category Selector Chips with TOGAF colors */}
+            <div className="flex items-center gap-1 border-b border-slate-800 pb-2 select-none overflow-x-auto">
+              {paletteGroups.map(grp => (
                 <button
-                  onClick={() => handleQuickSpawnNode("stickyNode", "Skriv anteckning...", "skiss")}
-                  className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800/90 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-700 transition-all text-left group"
-                  title="Skapa Sticky Note / Post-it lapp"
+                  key={grp.id}
+                  onClick={() => setActivePaletteGroup(grp.id)}
+                  className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border shrink-0 ${
+                    activePaletteGroup === grp.id
+                      ? "bg-slate-800 text-white shadow-sm ring-1 ring-white/20"
+                      : "bg-slate-950/60 text-slate-400 border-slate-800/80 hover:text-slate-200"
+                  }`}
+                  style={{
+                    borderLeftColor: grp.color,
+                    borderLeftWidth: "3px"
+                  }}
+                  title={grp.label}
                 >
-                  <span className="w-6 h-6 rounded flex items-center justify-center shrink-0 border bg-amber-100 border-amber-300 text-amber-800 text-xs font-black">
-                    📝
+                  {grp.badge}
+                </button>
+              ))}
+            </div>
+
+            {/* Stencils in the active group */}
+            <div className="grid grid-cols-2 gap-1.5 max-h-[360px] overflow-y-auto pr-1">
+              {objectTypes.filter(o => o.group === activePaletteGroup).map(obj => (
+                <button
+                  key={obj.kind}
+                  onClick={() => handleQuickSpawnNode(obj.kind, `Ny ${obj.label}`, obj.label.toLowerCase())}
+                  className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:bg-slate-800/90 hover:border-slate-600 transition-all text-left group"
+                  title={`${obj.label}: ${obj.hint}`}
+                >
+                  <span 
+                    className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border shadow-xs transition-transform group-hover:scale-105"
+                    style={{ backgroundColor: `${obj.color}25`, borderColor: `${obj.color}80` }}
+                  >
+                    {renderStencilIcon(obj.icon, obj.kind, obj.color)}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-bold text-slate-200 truncate">Post-it</div>
-                    <div className="text-[7.5px] text-slate-500 truncate">Anteckning</div>
+                    <div className="text-[10px] font-bold text-slate-200 truncate group-hover:text-white">{obj.label}</div>
+                    <div className="text-[7.5px] text-slate-400 truncate">{obj.hint}</div>
                   </div>
                 </button>
-                <button
-                  onClick={() => handleQuickSpawnNode("groupNode", "Ny Grupp", "grupp")}
-                  className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800/90 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-700 transition-all text-left group"
-                  title="Skapa Group Element"
-                >
-                  <span className="w-6 h-6 rounded flex items-center justify-center shrink-0 border border-dashed border-slate-500 bg-slate-800 text-slate-300 text-xs font-black">
-                    ▢
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-bold text-slate-200 truncate">Grupp</div>
-                    <div className="text-[7.5px] text-slate-500 truncate">Visuell ram</div>
-                  </div>
-                </button>
-                <button
-                  onClick={() => handleQuickSpawnNode("swimlane", "Simbana / Roll", "simbana")}
-                  className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800/90 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-700 transition-all text-left group col-span-2"
-                  title="Skapa Simbana (Swimlane)"
-                >
-                  <span className="w-6 h-6 rounded flex items-center justify-center shrink-0 border border-slate-600 bg-slate-800 text-purple-300 text-xs font-black">
-                    ☰
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-bold text-slate-200 truncate">Simbana (Swimlane)</div>
-                    <div className="text-[7.5px] text-slate-500 truncate">Strukturera processer per roll</div>
-                  </div>
-                </button>
-              </>
-            )}
+              ))}
+              {activePaletteGroup === "workshop" && (
+                <>
+                  <button
+                    onClick={() => handleQuickSpawnNode("stickyNode", "Skriv anteckning...", "skiss")}
+                    className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:bg-slate-800/90 hover:border-slate-600 transition-all text-left group"
+                    title="Skapa Sticky Note / Post-it lapp"
+                  >
+                    <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border bg-amber-100 border-amber-300 text-amber-800 text-xs font-black shadow-xs">
+                      📝
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[10px] font-bold text-slate-200 truncate">Post-it</div>
+                      <div className="text-[7.5px] text-slate-400 truncate">Workshop-anteckning</div>
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => handleQuickSpawnNode("groupNode", "Ny Grupp", "grupp")}
+                    className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:bg-slate-800/90 hover:border-slate-600 transition-all text-left group"
+                    title="Skapa Group Element"
+                  >
+                    <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border border-dashed border-slate-500 bg-slate-800 text-slate-300 text-xs font-black shadow-xs">
+                      ▢
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[10px] font-bold text-slate-200 truncate">Grupp</div>
+                      <div className="text-[7.5px] text-slate-400 truncate">Visuell container</div>
+                    </div>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* ==================== INTERAKTIVA GENVÄGAR (Collapsible Popover) ==================== */}
+        {showShortcuts && (
+          <div className="absolute bottom-6 left-4 z-30 bg-slate-900/95 border border-slate-700 backdrop-blur p-3.5 rounded-2xl shadow-2xl text-[10px] text-slate-300 space-y-1.5 select-none w-80 border-l-4 border-l-purple-500 animate-in fade-in slide-in-from-bottom-2">
+            <div className="flex items-center justify-between pb-1 border-b border-slate-800">
+              <span className="font-extrabold text-white flex items-center gap-1.5">
+                <span>💡</span>
+                <span>Interaktiva Genvägar</span>
+              </span>
+              <button
+                onClick={() => setShowShortcuts(false)}
+                className="text-slate-400 hover:text-white text-xs px-1 rounded hover:bg-slate-800 transition-colors"
+              >
+                ✕
+              </button>
+            </div>
+            <div>• <strong className="text-purple-300">Skriv på noden:</strong> Klicka direkt i textfältet för att namnge.</div>
+            <div>• <strong className="text-amber-300">Dubbelklicka flik:</strong> Byt namn på flikarna längst upp.</div>
+            <div>• <strong className="text-emerald-300">Dra pilar:</strong> Dra mellan anslutningspunkter för att skapa relationer.</div>
+            <div>• <strong className="text-sky-300">Kortkommandon:</strong> <kbd className="px-1 bg-slate-800 rounded font-mono text-[9px] text-purple-300 border border-slate-700">P</kbd> för Palett, <kbd className="px-1 bg-slate-800 rounded font-mono text-[9px] text-purple-300 border border-slate-700">I</kbd> för Inspektör, <kbd className="px-1 bg-slate-800 rounded font-mono text-[9px] text-purple-300 border border-slate-700">B</kbd> för Sidomeny.</div>
+          </div>
+        )}
 
         <ReactFlow
           nodes={nodes}

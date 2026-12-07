@@ -326,26 +326,26 @@ export function RelationshipEdge({
             <div
               onPointerDown={handleLabelPointerDown}
               onDoubleClick={() => setIsEditingLabel(true)}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border shadow-md text-[9px] font-bold cursor-move transition-all ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border shadow-xl text-[11px] font-extrabold cursor-move transition-all z-30 ${
                 selected
-                  ? "bg-purple-950/95 border-purple-400 text-purple-200 ring-2 ring-purple-500/20"
-                  : "bg-slate-900/90 border-slate-700/80 text-slate-200 hover:border-slate-500 hover:text-white"
+                  ? "bg-purple-950 border-purple-400 text-purple-100 ring-2 ring-purple-500/30"
+                  : "bg-slate-900/95 border-slate-600 text-slate-100 hover:border-slate-400 hover:text-white"
               }`}
               title="Dra för att flytta etikett längs pilen. Dubbelklicka för att redigera."
             >
               {data?.label && <span>{data.label}</span>}
               {data?.protocol && (
-                <span className="px-1 py-0.2 bg-slate-800 text-sky-400 rounded text-[7.5px] font-mono border border-sky-500/30">
+                <span className="px-1.5 py-0.5 bg-slate-800 text-sky-300 rounded text-[9px] font-mono border border-sky-500/40">
                   {data.protocol}
                 </span>
               )}
               {data?.initiation && (
-                <span className="text-[7.5px] text-slate-400 font-mono">
+                <span className="text-[8px] text-slate-400 font-mono">
                   {data.initiation}
                 </span>
               )}
               {!hasLabel && selected && (
-                <span className="text-slate-500 italic text-[8px]">+ Etikett</span>
+                <span className="text-slate-500 italic text-[9px]">+ Etikett</span>
               )}
             </div>
           )}

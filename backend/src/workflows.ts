@@ -13,45 +13,45 @@ export const workflowSpecs: CanvasSpec[] = [
     },
     groups: [
       // Vänster stor container: APM-Lens Master
-      { name: "APM-Lens – master för arkitekturobjekt", x: 40, y: 40, width: 1560, height: 960, tint: "blue" },
+      { name: "APM-Lens – master för arkitekturobjekt", x: 40, y: 40, width: 1560, height: 1080, tint: "blue" },
       // Höger container: EA-Studio Ritmiljö
-      { name: "EA-Studio – ritmiljö", x: 1680, y: 40, width: 880, height: 960, tint: "purple" }
+      { name: "EA-Studio – ritmiljö", x: 1680, y: 40, width: 880, height: 1080, tint: "purple" }
     ],
     nodes: [
       // ==================== APM-LENS: MASTER FÖR ARKITEKTUROBJEKT ====================
       // 1. Organisation & Styrning
-      { key: "person", kind: "person", name: "Person", x: 80, y: 90, width: 220, height: 75, description: "Individuell rollinnehavare (CISO, Informationsägare, PO)" },
-      { key: "team", kind: "team", name: "Team", x: 420, y: 90, width: 220, height: 75, description: "Agilt team / förvaltningsgrupp med systemansvar" },
-      { key: "product", kind: "resource", name: "Produkt (kommersiell)", x: 820, y: 90, width: 230, height: 75, description: "Inköpt programvara/licenspaket med SLA och avtals-URL" },
-      { key: "vendor", kind: "vendor", name: "Organisation (Leverantör)", x: 1220, y: 90, width: 240, height: 75, description: "SaaS-leverantör, licenspartner eller driftleverantör" },
+      { key: "person", kind: "person", name: "Person", x: 80, y: 100, width: 220, height: 75, description: "Individuell rollinnehavare (CISO, Informationsägare, PO)" },
+      { key: "team", kind: "team", name: "Team", x: 420, y: 100, width: 220, height: 75, description: "Agilt team / förvaltningsgrupp med systemansvar" },
+      { key: "product", kind: "resource", name: "Produkt (kommersiell)", x: 820, y: 100, width: 230, height: 75, description: "Inköpt programvara/licenspaket med SLA och avtals-URL" },
+      { key: "vendor", kind: "vendor", name: "Organisation (Leverantör)", x: 1220, y: 100, width: 240, height: 75, description: "SaaS-leverantör, licenspartner eller driftleverantör" },
 
       // 2. Verksamhet & Förmågor
-      { key: "vp", kind: "capability", name: "Produktområde (VP)", x: 80, y: 260, width: 220, height: 75, description: "Verksamhetsprodukt / domän som styr affärsvärde" },
-      { key: "cap", kind: "capability", name: "Förmåga (Capability)", x: 420, y: 260, width: 220, height: 75, description: "Vad verksamheten kan och behöver göra" },
-      { key: "process", kind: "process", name: "Process", x: 820, y: 260, width: 230, height: 75, description: "Operativt processflöde som använder och skapar data" },
+      { key: "vp", kind: "capability", name: "Produktområde (VP)", x: 80, y: 310, width: 220, height: 75, description: "Verksamhetsprodukt / domän som styr affärsvärde" },
+      { key: "cap", kind: "capability", name: "Förmåga (Capability)", x: 420, y: 310, width: 220, height: 75, description: "Vad verksamheten kan och behöver göra" },
+      { key: "process", kind: "process", name: "Process", x: 820, y: 310, width: 230, height: 75, description: "Operativt processflöde som använder och skapar data" },
 
       // 3. Applikation & Integration (Kärnan)
-      { key: "sys", kind: "technology", name: "System (Logisk vy)", x: 80, y: 440, width: 220, height: 75, description: "Historisk förvaltningsenhet för TIME-klassning" },
-      { key: "app", kind: "application", name: "Applikation", x: 420, y: 435, width: 260, height: 85, description: "Körbar driftsatt container/API (\u03C4 = 1..60, teknisk skuld)", color: "true" },
-      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 820, y: 435, width: 240, height: 85, description: "Förstaklassens integrationsnod med eget tempo och protokoll" },
-      { key: "comp", kind: "component", name: "Komponent", x: 1220, y: 440, width: 220, height: 75, description: "Återanvändbar byggsten, ramverk, runtime (SBOM)" },
+      { key: "sys", kind: "technology", name: "System (Logisk vy)", x: 80, y: 530, width: 220, height: 75, description: "Historisk förvaltningsenhet för TIME-klassning" },
+      { key: "app", kind: "application", name: "Applikation", x: 420, y: 525, width: 260, height: 85, description: "Körbar driftsatt container/API (\u03C4 = 1..60, teknisk skuld)", color: "true" },
+      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 820, y: 525, width: 240, height: 85, description: "Förstaklassens integrationsnod med eget tempo och protokoll" },
+      { key: "comp", kind: "component", name: "Komponent", x: 1220, y: 530, width: 220, height: 75, description: "Återanvändbar byggsten, ramverk, runtime (SBOM)" },
 
       // 4. Information & Dataklassning
-      { key: "info", kind: "information", name: "Informationsobjekt", x: 420, y: 640, width: 260, height: 80, description: "Dataentitet (Kund, Faktura). Exakt 1 utsedd Master (SoR)" },
-      { key: "dataclass", kind: "information", name: "Informationshantering (S/L/A)", x: 820, y: 640, width: 250, height: 80, description: "Skyddsvärde: Konfidentialitet, Riktighet, Tillgänglighet, GDPR" },
+      { key: "info", kind: "information", name: "Informationsobjekt", x: 420, y: 745, width: 260, height: 80, description: "Dataentitet (Kund, Faktura). Exakt 1 utsedd Master (SoR)" },
+      { key: "dataclass", kind: "information", name: "Informationshantering (S/L/A)", x: 820, y: 745, width: 250, height: 80, description: "Skyddsvärde: Konfidentialitet, Riktighet, Tillgänglighet, GDPR" },
 
       // 5. Omställning & Beslut
-      { key: "scenario", kind: "process", name: "Omställning (Scenario)", x: 80, y: 820, width: 240, height: 80, description: "Migrationsinitiativ och livscykelövergång (TIME)" },
-      { key: "decision", kind: "decision", name: "Beslut (ADR / Alternativ)", x: 420, y: 820, width: 250, height: 80, description: "Arkitekturbeslut som ankrar scenarier och väger alternativ" },
+      { key: "scenario", kind: "process", name: "Omställning (Scenario)", x: 80, y: 940, width: 240, height: 80, description: "Migrationsinitiativ och livscykelövergång (TIME)" },
+      { key: "decision", kind: "decision", name: "Beslut (ADR / Alternativ)", x: 420, y: 940, width: 250, height: 80, description: "Arkitekturbeslut som ankrar scenarier och väger alternativ" },
 
       // ==================== EA-STUDIO: RITMILJÖ ====================
-      { key: "ea_workspace", kind: "technology", name: "Workspace", x: 1720, y: 90, width: 200, height: 75, description: "Övergripande arkitekturmiljö" },
-      { key: "ea_folder", kind: "technology", name: "Mapp (Domän)", x: 2060, y: 90, width: 200, height: 75, description: "Nästlad domänhierarki" },
-      { key: "ea_board", kind: "technology", name: "Rittavla (Board)", x: 2060, y: 260, width: 200, height: 75, description: "Whiteboard för projekt/workshop" },
-      { key: "ea_page", kind: "technology", name: "Flik (canvas)", x: 2060, y: 440, width: 200, height: 75, description: "Arkitekturlager: Current, Transition, Target" },
-      { key: "ea_apmref", kind: "apmRef", name: "APM-referens", x: 1720, y: 435, width: 230, height: 85, description: "Levande spegling av masterobjekt från APM-Lens", apm: "sys-2" },
-      { key: "ea_node", kind: "actor", name: "Förekomst (Nod)", x: 1720, y: 640, width: 220, height: 80, description: "Ritat element på canvasen (fri skiss el. referens)" },
-      { key: "ea_edge", kind: "process", name: "Relation (Edge)", x: 2060, y: 640, width: 200, height: 80, description: "Semantisk pil med riktning och koppling" }
+      { key: "ea_workspace", kind: "technology", name: "Workspace", x: 1720, y: 100, width: 200, height: 75, description: "Övergripande arkitekturmiljö" },
+      { key: "ea_folder", kind: "technology", name: "Mapp (Domän)", x: 2060, y: 100, width: 200, height: 75, description: "Nästlad domänhierarki" },
+      { key: "ea_board", kind: "technology", name: "Rittavla (Board)", x: 2060, y: 310, width: 200, height: 75, description: "Whiteboard för projekt/workshop" },
+      { key: "ea_page", kind: "technology", name: "Flik (canvas)", x: 2060, y: 530, width: 200, height: 75, description: "Arkitekturlager: Current, Transition, Target" },
+      { key: "ea_apmref", kind: "apmRef", name: "APM-referens", x: 1720, y: 525, width: 230, height: 85, description: "Levande spegling av masterobjekt från APM-Lens", apm: "sys-2" },
+      { key: "ea_node", kind: "actor", name: "Förekomst (Nod)", x: 1720, y: 745, width: 220, height: 80, description: "Ritat element på canvasen (fri skiss el. referens)" },
+      { key: "ea_edge", kind: "process", name: "Relation (Edge)", x: 2060, y: 745, width: 200, height: 80, description: "Semantisk pil med riktning och koppling" }
     ],
     edges: [
       // Organisation till Team, App och System
@@ -104,7 +104,7 @@ export const workflowSpecs: CanvasSpec[] = [
     notes: [
       {
         x: 40,
-        y: 1040,
+        y: 1140,
         width: 390,
         height: 300,
         text: "LÄSANVISNING: METAMODELLEN\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• Begreppsnivå enligt grundprincipen: logisk nivå bara för gemensam information.\n• Klassning (K/R/T, personuppgifter) är attribut på Informationsobjekt.\n• Ändra gärna direkt här – agenter läser av ändringarna.\n• Uppdaterad 2026-12 mot APM-Lens datamodell (integration, organisation, ägarskap, förmågestöd).",
@@ -112,7 +112,7 @@ export const workflowSpecs: CanvasSpec[] = [
       },
       {
         x: 460,
-        y: 1040,
+        y: 1140,
         width: 390,
         height: 300,
         text: "INFORMATION & MASTER DATA\n\n• Informationsobjekt (ex Kundprofil, Faktura) är den verkliga entiteten.\n• Information ingår i Information (0..1 överordnat, * underobjekt).\n• Självrelationer kan inte ritas här, därför denna lapp.\n• Exakt 1 Applikation MÅSTE vara utsedd Master (System of Record).\n• Exakt 1 namngiven Person är formell Informationsägare.\n• Koppla till det mest specifika underobjektet.",
@@ -120,7 +120,7 @@ export const workflowSpecs: CanvasSpec[] = [
       },
       {
         x: 880,
-        y: 1040,
+        y: 1140,
         width: 390,
         height: 300,
         text: "KRITERIER – APPLIKATION\n\nEn logisk, avgränsad programvarulösning som ger en funktion till användare, verksamheten eller andra applikationer:\n• Egen funktionell gräns, ansvarig, livscykel och användar-/konsumentgrupp avgör gränsfall.\n• UI krävs inte: API, worker och integrationslösning kan vara applikation.\n• Frontend/MFE med egen kod- och releasegräns är kandidat; en sida/vy är det inte.\n• TIME-analys styr portföljens livscykel (Tolerate, Invest, Migrate, Eliminate).",
@@ -128,7 +128,7 @@ export const workflowSpecs: CanvasSpec[] = [
       },
       {
         x: 1300,
-        y: 1040,
+        y: 1140,
         width: 390,
         height: 300,
         text: "KRITERIER – INTEGRATION & SERVICE\n\nEn exponerad tjänst som konsumeras av andra; gränsobjekt mellan applikation och verksamhet/teknik:\n• Integrationer bär eget tempo (\u03C4), protokoll (REST, Kafka, SFTP), och SLA/kontrakt.\n• Kontraktsregel: en applikation som exponerar ett anropbart kontrakt (REST-API, HTTP-trigger) har en service.\n• En händelsekonsument (Kafka, ServiceBus) har det inte.\n• Integrationer fungerar som skjuvsömmar mellan system med olika utvecklingstempo.",
@@ -136,7 +136,7 @@ export const workflowSpecs: CanvasSpec[] = [
       },
       {
         x: 1720,
-        y: 1040,
+        y: 1140,
         width: 390,
         height: 300,
         text: "KRITERIER – KOMPONENT & SYSTEM\n\n• Komponent: Återanvändbar logisk byggsten, inte en driftinstans. Typ: Language, Runtime, Framework/Library, Tool, ProductModule. Komponent blir först när det är ett styrningsobjekt.\n• System & Oklassbara objekt: System är en logisk förvaltningsvy som grupperar applikationer. Går ett objekt inte att klassa i någon av de tre är det ett FYND.\n• Alla applikationer och system MÅSTE ägas av exakt 1 Team!",
@@ -144,7 +144,7 @@ export const workflowSpecs: CanvasSpec[] = [
       },
       {
         x: 2140,
-        y: 1040,
+        y: 1140,
         width: 420,
         height: 300,
         text: "EA-STUDIO: RITMILJÖ & BRYGGA\n\n• Workspace \u2192 Mapp \u2192 Board \u2192 Flik (Canvas) \u2192 Förekomst \u2192 Relation.\n• APM-referens: En historisk eller levande artefakt under avveckling/utveckling som speglar ett masterobjekt från APM-Lens.\n• Klassning som applikation betyder inte att ägarskap, drift eller livscykel är verifierat.\n• 'Jämför APM' jämför dukens ritade pilar mot registrets sanning för att avslöja dolda beroenden.",
