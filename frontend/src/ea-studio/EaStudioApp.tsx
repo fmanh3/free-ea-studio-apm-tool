@@ -419,13 +419,16 @@ const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: str
     <>
       {/* Primary default handles (Bottom for outgoing/source, Top for incoming/target) */}
       <Handle id="bottom" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
+      <Handle id="bottom:0.5" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
       <Handle id="top" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
+      <Handle id="top:0.5" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
 
       {/* ==================== TOP SIDE (3 Ports) ==================== */}
       <Handle id="top:0.25" type="target" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
       <Handle id="top:0.25" type="source" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
 
       <Handle id="top" type="source" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
+      <Handle id="top:0.5" type="source" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
 
       <Handle id="top:0.75" type="target" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
       <Handle id="top:0.75" type="source" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
@@ -435,7 +438,9 @@ const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: str
       <Handle id="right:0.25" type="target" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
 
       <Handle id="right" type="source" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="right:0.5" type="source" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
       <Handle id="right" type="target" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="right:0.5" type="target" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
 
       <Handle id="right:0.75" type="source" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
       <Handle id="right:0.75" type="target" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
@@ -445,6 +450,7 @@ const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: str
       <Handle id="bottom:0.25" type="target" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
 
       <Handle id="bottom" type="target" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
+      <Handle id="bottom:0.5" type="target" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
 
       <Handle id="bottom:0.75" type="source" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
       <Handle id="bottom:0.75" type="target" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
@@ -454,7 +460,9 @@ const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: str
       <Handle id="left:0.25" type="source" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
 
       <Handle id="left" type="target" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="left:0.5" type="target" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
       <Handle id="left" type="source" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="left:0.5" type="source" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
 
       <Handle id="left:0.75" type="target" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
       <Handle id="left:0.75" type="source" position={Position.Left} style={{ top: "75%" }} className={handleBase} />

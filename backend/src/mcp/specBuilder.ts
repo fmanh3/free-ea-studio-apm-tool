@@ -287,9 +287,16 @@ export class SpecBuilder {
       let srcHandle = "bottom";
       let tgtHandle = "top";
 
+      const cleanHandle = (h?: string) => {
+        if (!h) return h;
+        const [side, pos] = h.split(":");
+        if (pos === "0.5") return side;
+        return h;
+      };
+
       if (e.anchors && e.anchors.length === 2) {
-        srcHandle = e.anchors[0];
-        tgtHandle = e.anchors[1];
+        srcHandle = cleanHandle(e.anchors[0]) || "bottom";
+        tgtHandle = cleanHandle(e.anchors[1]) || "top";
       } else if (srcNode && tgtNode) {
         const dx = (tgtNode.position?.x ?? 0) - (srcNode.position?.x ?? 0);
         const dy = (tgtNode.position?.y ?? 0) - (srcNode.position?.y ?? 0);

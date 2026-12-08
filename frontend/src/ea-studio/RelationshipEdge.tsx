@@ -143,9 +143,6 @@ export function RelationshipEdge({
     relationType === "creates" ||
     Boolean(data?.isIntegration);
 
-  // Geometric midpoint for lines without manual waypoints
-  const midPoint = samples.length > 0 ? pointAt(samples, 0.5) : { x: (sourceX + targetX) / 2, y: (sourceY + targetY) / 2 };
-
   // Double click anywhere on line path to ADD a new waypoint
   const handleEdgeDoubleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -229,60 +226,6 @@ export function RelationshipEdge({
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
   }, [waypoints, sourcePoint, targetPoint, id, setEdges, screenToFlow]);
-
-  // Drag midpoint handle to bend an automatic line (Miro-style segment pull)
-  const handleMidpointPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    e.preventDefault();
-
-    const targetEl = e.currentTarget;
-    try {
-      targetEl.setPointerCapture(e.pointerId);
-    } catch {}
-
-    const initialPt = { x: Math.round(midPoint.x), y: Math.round(midPoint.y) };
-    const workingWaypoints = [initialPt];
-
-    const onPointerMove = (moveEvent: PointerEvent) => {
-      moveEvent.stopPropagation();
-      moveEvent.preventDefault();
-      const pt = screenToFlow(moveEvent.clientX, moveEvent.clientY);
-      const neighbours = [sourcePoint, targetPoint];
-      const snapped = snapToNeighbours(pt, neighbours, 8);
-      workingWaypoints[0] = { x: Math.round(snapped.x), y: Math.round(snapped.y) };
-
-      // Update draft locally
-      setDraftWaypoints([...workingWaypoints]);
-    };
-
-    const onPointerUp = (upEvent: PointerEvent) => {
-      upEvent.stopPropagation();
-      upEvent.preventDefault();
-      try {
-        targetEl.releasePointerCapture(e.pointerId);
-      } catch {}
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-
-      // Commit to diagram state once
-      setEdges(eds => eds.map(edge => {
-        if (edge.id === id) {
-          return {
-            ...edge,
-            data: {
-              ...edge.data,
-              waypoints: [...workingWaypoints]
-            }
-          };
-        }
-        return edge;
-      }));
-      setDraftWaypoints(null);
-    };
-
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-  }, [midPoint, sourcePoint, targetPoint, id, setEdges, screenToFlow]);
 
   // Double click waypoint to DELETE it
   const handleWaypointDoubleClick = useCallback((index: number, e: React.MouseEvent) => {
@@ -400,9 +343,8 @@ export function RelationshipEdge({
       />
 
       {/* Miro-style Interactive Waypoint/Corner Handles (rendered in HTML layer to avoid SVG clipping) */}
-      {selected && (
+      {selected && effectiveWaypoints.length > 0 && (
         <EdgeLabelRenderer>
-          {/* 1. Existing manual waypoints: draggable & deletable */}
           {effectiveWaypoints.map((wp, index) => (
             <div
               key={`wp-${id}-${index}`}
@@ -419,22 +361,6 @@ export function RelationshipEdge({
               <div className="w-1.5 h-1.5 rounded-full bg-purple-600 pointer-events-none" />
             </div>
           ))}
-
-          {/* 2. Automatic line midpoint handle (Miro-style segment pull) */}
-          {effectiveWaypoints.length === 0 && (
-            <div
-              style={{
-                position: "absolute",
-                transform: `translate(-50%, -50%) translate(${midPoint.x}px, ${midPoint.y}px)`,
-                pointerEvents: "all"
-              }}
-              onPointerDown={handleMidpointPointerDown}
-              className="nodrag nopan w-3 h-3 rounded-full bg-slate-900 border-2 border-purple-400 opacity-60 hover:opacity-100 hover:scale-150 shadow-md cursor-grab active:cursor-grabbing transition-all z-30 flex items-center justify-center"
-              title="Miro-handtag: Dra för att böja pilen. Eller dubbelklicka på linjen för att skapa en brytpunkt."
-            >
-              <div className="w-1 h-1 rounded-full bg-purple-300 pointer-events-none" />
-            </div>
-          )}
         </EdgeLabelRenderer>
       )}
 
