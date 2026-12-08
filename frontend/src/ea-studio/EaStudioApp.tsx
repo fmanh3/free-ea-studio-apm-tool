@@ -12,7 +12,8 @@ import ReactFlow, {
   ReactFlowProvider,
   useReactFlow,
   useViewport,
-  NodeResizer
+  NodeResizer,
+  reconnectEdge
 } from "reactflow";
 import type { Connection, Edge, Node, NodeProps } from "reactflow";
 import "reactflow/dist/style.css";
@@ -2268,6 +2269,24 @@ function EaStudioAppContent() {
     [setEdges, yjsEdges]
   );
 
+  // Allow lifting off edge ends and reconnecting to another handle/node
+  const onReconnect = useCallback(
+    (oldEdge: Edge, newConnection: Connection) => {
+      setEdges((els) => reconnectEdge(oldEdge, newConnection, els));
+      if (yjsEdges) {
+        setEdges((currentEdges) => {
+          const updated = reconnectEdge(oldEdge, newConnection, currentEdges);
+          const newEdge = updated.find((e) => e.id === oldEdge.id);
+          if (newEdge) {
+            yjsEdges.set(oldEdge.id, sanitizeEdgeForYjs(newEdge));
+          }
+          return updated;
+        });
+      }
+    },
+    [setEdges, yjsEdges]
+  );
+
   // Expose test automation hook for deterministic E2E edge creation
   useEffect(() => {
     (window as any).__ea_createEdge = (sourceId: string, targetId: string) => {
@@ -3898,6 +3917,8 @@ function EaStudioAppContent() {
           edges={edges}
           nodesDraggable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
           nodesConnectable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
+          edgesUpdatable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
+          onReconnect={onReconnect}
           onNodesChange={onNodesChangeWithSync}
           onEdgesChange={onEdgesChangeWithSync}
           onNodeDrag={onNodeDrag}

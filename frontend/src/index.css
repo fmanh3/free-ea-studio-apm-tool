@@ -26,3 +26,20 @@
   opacity: 1 !important;
   transform: scale(1.5) !important;
 }
+
+/* ReactFlow Edge Reconnection Anchors (Lift off & reconnect arrows) */
+.react-flow__edgeupdater {
+  fill: #a855f7 !important;
+  stroke: #ffffff !important;
+  stroke-width: 2.5px !important;
+  cursor: grab !important;
+  r: 6.5px !important;
+  transition: r 0.15s ease, fill 0.15s ease !important;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4)) !important;
+}
+
+.react-flow__edgeupdater:hover {
+  r: 8.5px !important;
+  fill: #c084fc !important;
+  cursor: grabbing !important;
+}

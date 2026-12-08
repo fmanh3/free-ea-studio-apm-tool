@@ -49,10 +49,13 @@ export function RelationshipEdge({
   selected
 }: EdgeProps<RelationshipData>) {
   const reactFlow = useReactFlow();
-  (window as any).__test_rf = reactFlow;
   const { setEdges } = reactFlow;
   const [isEditingLabel, setIsEditingLabel] = useState(false);
   const [tempLabel, setTempLabel] = useState(data?.label || "");
+
+  // Local draft state for 60fps smooth dragging without unmounting/thrashing
+  const [draftWaypoints, setDraftWaypoints] = useState<Point[] | null>(null);
+  const [draftLabelPos, setDraftLabelPos] = useState<number | null>(null);
 
   // Accurate screen to canvas flow coordinates taking sidebar, navbar, pan and zoom into account
   const screenToFlow = useCallback(
@@ -68,8 +71,10 @@ export function RelationshipEdge({
   );
 
   const waypoints: Point[] = parseWaypoints(data?.waypoints);
+  const effectiveWaypoints = draftWaypoints ?? waypoints;
+
   const routing = data?.routing || "orthogonal";
-  const labelPosition = data?.labelPosition ?? 0.5;
+  const labelPosition = draftLabelPos ?? data?.labelPosition ?? 0.5;
 
   const sourcePoint: Point = { x: sourceX, y: sourceY };
   const targetPoint: Point = { x: targetX, y: targetY };
@@ -81,11 +86,11 @@ export function RelationshipEdge({
   let samples: Point[] = [];
 
   if (routing === "orthogonal") {
-    const route = orthogonalRoute(sourcePoint, sourceSide, targetPoint, targetSide, waypoints);
+    const route = orthogonalRoute(sourcePoint, sourceSide, targetPoint, targetSide, effectiveWaypoints);
     pathString = roundedPath(route, 8);
     samples = route;
   } else if (routing === "straight") {
-    const route = [sourcePoint, ...waypoints, targetPoint];
+    const route = [sourcePoint, ...effectiveWaypoints, targetPoint];
     pathString = route.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x},${p.y}`).join(" ");
     samples = route;
   } else {
@@ -98,8 +103,8 @@ export function RelationshipEdge({
       sourcePosition,
       targetPosition
     });
-    if (waypoints.length > 0) {
-      const route = [sourcePoint, ...waypoints, targetPoint];
+    if (effectiveWaypoints.length > 0) {
+      const route = [sourcePoint, ...effectiveWaypoints, targetPoint];
       pathString = roundedPath(route, 16);
       samples = route;
     } else {
@@ -167,7 +172,7 @@ export function RelationshipEdge({
     }));
   }, [samples, waypoints, id, setEdges, screenToFlow]);
 
-  // Drag existing waypoint handle (stays locked to line!)
+  // Drag existing waypoint handle (stays locked to line via local draft state!)
   const handleWaypointPointerDown = useCallback((index: number, e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.preventDefault();
@@ -192,6 +197,20 @@ export function RelationshipEdge({
       const snapped = snapToNeighbours(pt, neighbours, 8);
       workingWaypoints[index] = { x: Math.round(snapped.x), y: Math.round(snapped.y) };
 
+      // Update draft locally at 60fps (no full diagram re-render)
+      setDraftWaypoints([...workingWaypoints]);
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      upEvent.stopPropagation();
+      upEvent.preventDefault();
+      try {
+        targetEl.releasePointerCapture(e.pointerId);
+      } catch {}
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+
+      // Commit to diagram state once
       setEdges(eds => eds.map(edge => {
         if (edge.id === id) {
           return {
@@ -204,23 +223,14 @@ export function RelationshipEdge({
         }
         return edge;
       }));
-    };
-
-    const onPointerUp = (upEvent: PointerEvent) => {
-      upEvent.stopPropagation();
-      upEvent.preventDefault();
-      try {
-        targetEl.releasePointerCapture(e.pointerId);
-      } catch {}
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
+      setDraftWaypoints(null);
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
   }, [waypoints, sourcePoint, targetPoint, id, setEdges, screenToFlow]);
 
-  // Drag midpoint handle to bend an automatic line (Miro-style segment drag)
+  // Drag midpoint handle to bend an automatic line (Miro-style segment pull)
   const handleMidpointPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.preventDefault();
@@ -230,7 +240,6 @@ export function RelationshipEdge({
       targetEl.setPointerCapture(e.pointerId);
     } catch {}
 
-    // Initialize with current midpoint
     const initialPt = { x: Math.round(midPoint.x), y: Math.round(midPoint.y) };
     const workingWaypoints = [initialPt];
 
@@ -242,6 +251,20 @@ export function RelationshipEdge({
       const snapped = snapToNeighbours(pt, neighbours, 8);
       workingWaypoints[0] = { x: Math.round(snapped.x), y: Math.round(snapped.y) };
 
+      // Update draft locally
+      setDraftWaypoints([...workingWaypoints]);
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      upEvent.stopPropagation();
+      upEvent.preventDefault();
+      try {
+        targetEl.releasePointerCapture(e.pointerId);
+      } catch {}
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+
+      // Commit to diagram state once
       setEdges(eds => eds.map(edge => {
         if (edge.id === id) {
           return {
@@ -254,16 +277,7 @@ export function RelationshipEdge({
         }
         return edge;
       }));
-    };
-
-    const onPointerUp = (upEvent: PointerEvent) => {
-      upEvent.stopPropagation();
-      upEvent.preventDefault();
-      try {
-        targetEl.releasePointerCapture(e.pointerId);
-      } catch {}
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
+      setDraftWaypoints(null);
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -300,26 +314,16 @@ export function RelationshipEdge({
       targetEl.setPointerCapture(e.pointerId);
     } catch {}
 
+    let currentPos = labelPosition;
+
     const onPointerMove = (moveEvent: PointerEvent) => {
       moveEvent.stopPropagation();
       moveEvent.preventDefault();
       const pt = screenToFlow(moveEvent.clientX, moveEvent.clientY);
       if (!samples.length) return;
       const hit = nearest(samples, pt);
-      const newPos = Math.min(0.95, Math.max(0.05, hit.fraction));
-
-      setEdges(eds => eds.map(edge => {
-        if (edge.id === id) {
-          return {
-            ...edge,
-            data: {
-              ...edge.data,
-              labelPosition: newPos
-            }
-          };
-        }
-        return edge;
-      }));
+      currentPos = Math.min(0.95, Math.max(0.05, hit.fraction));
+      setDraftLabelPos(currentPos);
     };
 
     const onPointerUp = (upEvent: PointerEvent) => {
@@ -330,11 +334,25 @@ export function RelationshipEdge({
       } catch {}
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+
+      setEdges(eds => eds.map(edge => {
+        if (edge.id === id) {
+          return {
+            ...edge,
+            data: {
+              ...edge.data,
+              labelPosition: currentPos
+            }
+          };
+        }
+        return edge;
+      }));
+      setDraftLabelPos(null);
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-  }, [isEditingLabel, samples, id, setEdges, screenToFlow]);
+  }, [isEditingLabel, samples, id, setEdges, screenToFlow, labelPosition]);
 
   // Save edited label
   const handleSaveLabel = useCallback(() => {
@@ -385,7 +403,7 @@ export function RelationshipEdge({
       {selected && (
         <EdgeLabelRenderer>
           {/* 1. Existing manual waypoints: draggable & deletable */}
-          {waypoints.map((wp, index) => (
+          {effectiveWaypoints.map((wp, index) => (
             <div
               key={`wp-${id}-${index}`}
               style={{
@@ -403,7 +421,7 @@ export function RelationshipEdge({
           ))}
 
           {/* 2. Automatic line midpoint handle (Miro-style segment pull) */}
-          {waypoints.length === 0 && (
+          {effectiveWaypoints.length === 0 && (
             <div
               style={{
                 position: "absolute",
