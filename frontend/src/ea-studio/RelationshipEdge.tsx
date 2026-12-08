@@ -31,6 +31,7 @@ export interface RelationshipData {
   color?: string;
   strokeWidth?: number;
   strokeDasharray?: string;
+  isIntegration?: boolean;
 }
 
 export function RelationshipEdge({
@@ -114,20 +115,43 @@ export function RelationshipEdge({
     strokeWidth = 2.5;
   }
 
-  // Helper to convert client mouse coordinate to flow coordinate
-  const getFlowPoint = useCallback((e: React.PointerEvent | PointerEvent | React.MouseEvent) => {
-    return project({ x: e.clientX, y: e.clientY });
-  }, [project]);
+  // Only show protocol/initiation if relation is a data or integration relation
+  const isDataOrIntegration = 
+    relationType === "dataFlow" || 
+    relationType === "DATA_FLOW" || 
+    relationType === "accesses" || 
+    relationType === "creates" ||
+    Boolean(data?.isIntegration);
 
-  // Click on the invisible hit-path to ADD a new waypoint (Issue #3)
-  const handleEdgeClick = useCallback((e: React.MouseEvent) => {
-    if (!selected) return;
+  // Compute active Miro-style corner handles
+  const activeWaypoints: { point: Point; index: number; isManual: boolean }[] = waypoints.map((pt, i) => ({
+    point: pt,
+    index: i,
+    isManual: true
+  }));
+
+  if (waypoints.length === 0 && routing === "orthogonal" && samples.length >= 3) {
+    for (let i = 1; i < samples.length - 1; i++) {
+      const prev = samples[i - 1];
+      const curr = samples[i];
+      const next = samples[i + 1];
+      const isCorner =
+        (Math.abs(curr.x - prev.x) > 2 && Math.abs(curr.y - next.y) > 2) ||
+        (Math.abs(curr.y - prev.y) > 2 && Math.abs(curr.x - next.x) > 2);
+      if (isCorner) {
+        activeWaypoints.push({ point: curr, index: activeWaypoints.length, isManual: false });
+      }
+    }
+  }
+
+  // Double click anywhere on line path to ADD a new waypoint
+  const handleEdgeDoubleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    const clickPoint = getFlowPoint(e);
+    e.preventDefault();
+    const clickPoint = project({ x: e.clientX, y: e.clientY });
     if (!samples.length) return;
     const hit = nearest(samples, clickPoint);
     
-    // Insert new waypoint at nearest segment
     const newWaypoints = [...waypoints];
     const insertIndex = Math.min(newWaypoints.length, Math.max(0, hit.segment));
     newWaypoints.splice(insertIndex, 0, clickPoint);
@@ -144,24 +168,35 @@ export function RelationshipEdge({
       }
       return edge;
     }));
-  }, [selected, samples, waypoints, id, setEdges, getFlowPoint]);
+  }, [samples, waypoints, id, setEdges, project]);
 
-  // Drag existing waypoint
-  const handleWaypointPointerDown = useCallback((index: number, e: React.PointerEvent) => {
+  // Drag existing corner/waypoint handle (Miro-style)
+  const handleWaypointPointerDown = useCallback((wp: { point: Point; index: number; isManual: boolean }, e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    e.preventDefault();
+
+    const targetEl = e.currentTarget;
+    try {
+      targetEl.setPointerCapture(e.pointerId);
+    } catch {}
+
+    const workingWaypoints = wp.isManual
+      ? [...waypoints]
+      : activeWaypoints.map(w => ({ ...w.point }));
+    const waypointIndex = wp.index;
 
     const onPointerMove = (moveEvent: PointerEvent) => {
+      moveEvent.stopPropagation();
+      moveEvent.preventDefault();
       const pt = project({ x: moveEvent.clientX, y: moveEvent.clientY });
-      const currentWaypoints = [...waypoints];
-      
-      // Snap to neighbours (horizontal/vertical)
+
       const neighbours = [
-        index === 0 ? sourcePoint : currentWaypoints[index - 1],
-        index === currentWaypoints.length - 1 ? targetPoint : currentWaypoints[index + 1]
+        waypointIndex === 0 ? sourcePoint : workingWaypoints[waypointIndex - 1],
+        waypointIndex === workingWaypoints.length - 1 ? targetPoint : workingWaypoints[waypointIndex + 1]
       ].filter(Boolean);
 
       const snapped = snapToNeighbours(pt, neighbours, 8);
-      currentWaypoints[index] = snapped;
+      workingWaypoints[waypointIndex] = { x: Math.round(snapped.x), y: Math.round(snapped.y) };
 
       setEdges(eds => eds.map(edge => {
         if (edge.id === id) {
@@ -169,7 +204,7 @@ export function RelationshipEdge({
             ...edge,
             data: {
               ...edge.data,
-              waypoints: currentWaypoints
+              waypoints: [...workingWaypoints]
             }
           };
         }
@@ -177,18 +212,24 @@ export function RelationshipEdge({
       }));
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (upEvent: PointerEvent) => {
+      upEvent.stopPropagation();
+      upEvent.preventDefault();
+      try {
+        targetEl.releasePointerCapture(e.pointerId);
+      } catch {}
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-  }, [waypoints, sourcePoint, targetPoint, id, setEdges, project]);
+  }, [waypoints, activeWaypoints, sourcePoint, targetPoint, id, setEdges, project]);
 
   // Double click waypoint to DELETE it
   const handleWaypointDoubleClick = useCallback((index: number, e: React.MouseEvent) => {
     e.stopPropagation();
+    e.preventDefault();
     const filtered = waypoints.filter((_, i) => i !== index);
     setEdges(eds => eds.map(edge => {
       if (edge.id === id) {
@@ -204,12 +245,20 @@ export function RelationshipEdge({
     }));
   }, [waypoints, id, setEdges]);
 
-  // Drag label along path (Issue #4)
-  const handleLabelPointerDown = useCallback((e: React.PointerEvent) => {
+  // Drag label along path with pointer capture (Issue #4)
+  const handleLabelPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    e.preventDefault();
     if (isEditingLabel) return;
 
+    const targetEl = e.currentTarget;
+    try {
+      targetEl.setPointerCapture(e.pointerId);
+    } catch {}
+
     const onPointerMove = (moveEvent: PointerEvent) => {
+      moveEvent.stopPropagation();
+      moveEvent.preventDefault();
       const pt = project({ x: moveEvent.clientX, y: moveEvent.clientY });
       if (!samples.length) return;
       const hit = nearest(samples, pt);
@@ -229,7 +278,12 @@ export function RelationshipEdge({
       }));
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (upEvent: PointerEvent) => {
+      upEvent.stopPropagation();
+      upEvent.preventDefault();
+      try {
+        targetEl.releasePointerCapture(e.pointerId);
+      } catch {}
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
     };
@@ -256,18 +310,18 @@ export function RelationshipEdge({
     }));
   }, [id, tempLabel, setEdges]);
 
-  const hasLabel = Boolean(data?.label || data?.protocol || data?.pattern);
+  const hasLabel = Boolean(data?.label || (isDataOrIntegration && data?.protocol));
 
   return (
     <>
-      {/* Invisible wider hit-path for easy clicking and creating waypoints */}
+      {/* Invisible wider hit-path for clicking and double-clicking to add waypoints */}
       <path
         d={pathString}
         fill="none"
         stroke="transparent"
-        strokeWidth={20}
-        onClick={handleEdgeClick}
-        className="cursor-pointer"
+        strokeWidth={24}
+        onDoubleClick={handleEdgeDoubleClick}
+        className="cursor-pointer nodrag nopan"
       />
 
       {/* Visible styled edge */}
@@ -283,23 +337,29 @@ export function RelationshipEdge({
         }}
       />
 
-      {/* Interactive Waypoint handles (shown when edge is selected) - Issue #3 */}
-      {selected && waypoints.map((wp, index) => (
-        <g key={`wp-${index}`}>
-          <circle
-            cx={wp.x}
-            cy={wp.y}
-            r={6}
-            onPointerDown={(e) => handleWaypointPointerDown(index, e)}
-            onDoubleClick={(e) => handleWaypointDoubleClick(index, e)}
-            className="fill-white stroke-purple-600 stroke-2 cursor-grab active:cursor-grabbing hover:scale-125 transition-transform"
-          >
-            <title>Dra för att flytta brytpunkt. Dubbelklicka för att ta bort.</title>
-          </circle>
-        </g>
-      ))}
+      {/* Miro-style Interactive Waypoint/Corner Handles (shown when edge is selected) */}
+      {selected && (
+        <EdgeLabelRenderer>
+          {activeWaypoints.map((wp, index) => (
+            <div
+              key={`wp-${id}-${index}`}
+              style={{
+                position: "absolute",
+                transform: `translate(-50%, -50%) translate(${wp.point.x}px, ${wp.point.y}px)`,
+                pointerEvents: "all"
+              }}
+              onPointerDown={(e) => handleWaypointPointerDown(wp, e)}
+              onDoubleClick={(e) => handleWaypointDoubleClick(wp.index, e)}
+              className="nodrag nopan w-3.5 h-3.5 rounded-full bg-white border-2 border-purple-500 shadow-md hover:scale-150 hover:border-purple-300 cursor-move transition-transform z-40 flex items-center justify-center"
+              title="Miro-hörnhandtag: Dra för att böja pilen. Dubbelklicka för att ta bort."
+            >
+              <div className="w-1 h-1 rounded-full bg-purple-600 pointer-events-none" />
+            </div>
+          ))}
+        </EdgeLabelRenderer>
+      )}
 
-      {/* Repositionable & Editable Label with High Contrast Pill - Issue #4 & #5 */}
+      {/* Repositionable & Editable Label with High Contrast Pill */}
       <EdgeLabelRenderer>
         <div
           style={{
@@ -307,7 +367,7 @@ export function RelationshipEdge({
             transform: `translate(-50%, -50%) translate(${labelCoords.x}px, ${labelCoords.y}px)`,
             pointerEvents: "all"
           }}
-          className="select-none z-20"
+          className="select-none z-30 nodrag nopan"
         >
           {isEditingLabel ? (
             <input
@@ -320,28 +380,24 @@ export function RelationshipEdge({
                 if (e.key === "Enter") handleSaveLabel();
                 if (e.key === "Escape") setIsEditingLabel(false);
               }}
-              className="bg-slate-900 text-white border border-purple-500 rounded px-1.5 py-0.5 text-[10px] font-bold outline-none shadow-xl min-w-[80px]"
+              className="bg-slate-900 text-white border border-purple-500 rounded px-2 py-1 text-xs font-bold outline-none shadow-xl min-w-[90px] nodrag nopan"
             />
           ) : (
             <div
               onPointerDown={handleLabelPointerDown}
-              onDoubleClick={() => setIsEditingLabel(true)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border shadow-xl text-[11px] font-extrabold cursor-move transition-all z-30 ${
+              onDoubleClick={(e) => { e.stopPropagation(); setIsEditingLabel(true); }}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border shadow-xl text-[11px] font-extrabold cursor-grab active:cursor-grabbing transition-all nodrag nopan ${
                 selected
                   ? "bg-purple-950 border-purple-400 text-purple-100 ring-2 ring-purple-500/30"
                   : "bg-slate-900/95 border-slate-600 text-slate-100 hover:border-slate-400 hover:text-white"
               }`}
-              title="Dra för att flytta etikett längs pilen. Dubbelklicka för att redigera."
+              title="Dra för att flytta etiketten längs pilen. Dubbelklicka för att redigera."
             >
+              <span className="text-purple-400/80 text-[10px] select-none font-mono">⋮⋮</span>
               {data?.label && <span>{data.label}</span>}
-              {data?.protocol && (
+              {isDataOrIntegration && data?.protocol && (
                 <span className="px-1.5 py-0.5 bg-slate-800 text-sky-300 rounded text-[9px] font-mono border border-sky-500/40">
                   {data.protocol}
-                </span>
-              )}
-              {data?.initiation && (
-                <span className="text-[8px] text-slate-400 font-mono">
-                  {data.initiation}
                 </span>
               )}
               {!hasLabel && selected && (

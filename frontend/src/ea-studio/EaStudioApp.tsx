@@ -2250,10 +2250,7 @@ function EaStudioAppContent() {
           relationType: "association",
           routing: "orthogonal",
           waypoints: [],
-          labelPosition: 0.5,
-          recordPerspective: "Publisher",
-          protocol: "HTTP/REST",
-          initiation: "Push"
+          labelPosition: 0.5
         }
       };
 
@@ -4209,73 +4206,75 @@ function EaStudioAppContent() {
                   </div>
                 </div>
 
-                {/* Integration Details (Issue #5 & #11) */}
-                <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] uppercase font-extrabold text-sky-400 tracking-wider">Integrationsdetaljer</span>
-                    <span className="text-[8px] bg-slate-800 px-1.5 py-0.5 rounded text-slate-400 font-mono">APM</span>
-                  </div>
+                {/* Integration Details (Only for data/integration flows) */}
+                {["dataFlow", "DATA_FLOW", "accesses", "creates"].includes(edges.find(e => e.id === selectedEdgeId)?.data?.relationType || "") && (
+                  <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase font-extrabold text-sky-400 tracking-wider">Integrationsdetaljer</span>
+                      <span className="text-[8px] bg-slate-800 px-1.5 py-0.5 rounded text-slate-400 font-mono">APM</span>
+                    </div>
 
-                  {/* Record Perspective (Publisher vs Subscriber) */}
-                  <div>
-                    <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Kanonisk vy (Perspektiv)</label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {["Publisher", "Subscriber"].map(persp => (
-                        <button
-                          key={persp}
-                          type="button"
-                          onClick={() => handleUpdateEdgeIntegrationField("recordPerspective", persp)}
-                          className={`py-1 rounded border text-[9px] font-bold transition-all ${
-                            (edges.find(e => e.id === selectedEdgeId)?.data?.recordPerspective || "Publisher") === persp
-                              ? "bg-sky-950/40 border-sky-500 text-sky-300"
-                              : "bg-slate-950 border-slate-800 text-slate-500"
-                          }`}
-                        >
-                          {persp === "Publisher" ? "Utgivare (Kanonisk)" : "Prenumerant"}
-                        </button>
-                      ))}
+                    {/* Record Perspective (Publisher vs Subscriber) */}
+                    <div>
+                      <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Kanonisk vy (Perspektiv)</label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {["Publisher", "Subscriber"].map(persp => (
+                          <button
+                            key={persp}
+                            type="button"
+                            onClick={() => handleUpdateEdgeIntegrationField("recordPerspective", persp)}
+                            className={`py-1 rounded border text-[9px] font-bold transition-all ${
+                              (edges.find(e => e.id === selectedEdgeId)?.data?.recordPerspective || "Publisher") === persp
+                                ? "bg-sky-950/40 border-sky-500 text-sky-300"
+                                : "bg-slate-950 border-slate-800 text-slate-500"
+                            }`}
+                          >
+                            {persp === "Publisher" ? "Utgivare (Kanonisk)" : "Prenumerant"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Protocol */}
+                    <div>
+                      <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Protokoll</label>
+                      <select
+                        value={edges.find(e => e.id === selectedEdgeId)?.data?.protocol || "HTTP/REST"}
+                        onChange={e => handleUpdateEdgeIntegrationField("protocol", e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white outline-none focus:border-sky-500 text-[10px] font-mono"
+                      >
+                        <option value="HTTP/REST">HTTP / REST</option>
+                        <option value="Kafka">Apache Kafka</option>
+                        <option value="AMQP">AMQP / RabbitMQ</option>
+                        <option value="gRPC">gRPC</option>
+                        <option value="SFTP">SFTP / Batch</option>
+                        <option value="SQL">SQL Direct</option>
+                        <option value="OIDC">OIDC / OAuth2</option>
+                      </select>
+                    </div>
+
+                    {/* Initiation (Push vs Pull) */}
+                    <div>
+                      <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Initiering</label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {["Push", "Pull"].map(init => (
+                          <button
+                            key={init}
+                            type="button"
+                            onClick={() => handleUpdateEdgeIntegrationField("initiation", init)}
+                            className={`py-1 rounded border text-[9px] font-bold transition-all ${
+                              (edges.find(e => e.id === selectedEdgeId)?.data?.initiation || "Push") === init
+                                ? "bg-sky-950/40 border-sky-500 text-sky-300"
+                                : "bg-slate-950 border-slate-800 text-slate-500"
+                            }`}
+                          >
+                            {init}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
-
-                  {/* Protocol */}
-                  <div>
-                    <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Protokoll</label>
-                    <select
-                      value={edges.find(e => e.id === selectedEdgeId)?.data?.protocol || "HTTP/REST"}
-                      onChange={e => handleUpdateEdgeIntegrationField("protocol", e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white outline-none focus:border-sky-500 text-[10px] font-mono"
-                    >
-                      <option value="HTTP/REST">HTTP / REST</option>
-                      <option value="Kafka">Apache Kafka</option>
-                      <option value="AMQP">AMQP / RabbitMQ</option>
-                      <option value="gRPC">gRPC</option>
-                      <option value="SFTP">SFTP / Batch</option>
-                      <option value="SQL">SQL Direct</option>
-                      <option value="OIDC">OIDC / OAuth2</option>
-                    </select>
-                  </div>
-
-                  {/* Initiation (Push vs Pull) */}
-                  <div>
-                    <label className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Initiering</label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {["Push", "Pull"].map(init => (
-                        <button
-                          key={init}
-                          type="button"
-                          onClick={() => handleUpdateEdgeIntegrationField("initiation", init)}
-                          className={`py-1 rounded border text-[9px] font-bold transition-all ${
-                            (edges.find(e => e.id === selectedEdgeId)?.data?.initiation || "Push") === init
-                              ? "bg-sky-950/40 border-sky-500 text-sky-300"
-                              : "bg-slate-950 border-slate-800 text-slate-500"
-                          }`}
-                        >
-                          {init}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                )}
 
                 {/* Waypoints management (Issue #3) */}
                 {Boolean(edges.find(e => e.id === selectedEdgeId)?.data?.waypoints?.length) && (
