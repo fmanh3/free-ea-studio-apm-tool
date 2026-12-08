@@ -48,9 +48,23 @@ export function RelationshipEdge({
   markerStart,
   selected
 }: EdgeProps<RelationshipData>) {
-  const { setEdges, project } = useReactFlow();
+  const reactFlow = useReactFlow();
+  const { setEdges } = reactFlow;
   const [isEditingLabel, setIsEditingLabel] = useState(false);
   const [tempLabel, setTempLabel] = useState(data?.label || "");
+
+  // Accurate screen to canvas flow coordinates taking sidebar, navbar, pan and zoom into account
+  const screenToFlow = useCallback(
+    (clientX: number, clientY: number): Point => {
+      if (typeof (reactFlow as any).screenToFlowPosition === "function") {
+        return (reactFlow as any).screenToFlowPosition({ x: clientX, y: clientY });
+      }
+      const domNode = document.querySelector(".react-flow");
+      const rect = domNode?.getBoundingClientRect() || { left: 0, top: 0 };
+      return reactFlow.project({ x: clientX - rect.left, y: clientY - rect.top });
+    },
+    [reactFlow]
+  );
 
   const waypoints: Point[] = parseWaypoints(data?.waypoints);
   const routing = data?.routing || "orthogonal";
@@ -148,7 +162,7 @@ export function RelationshipEdge({
   const handleEdgeDoubleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    const clickPoint = project({ x: e.clientX, y: e.clientY });
+    const clickPoint = screenToFlow(e.clientX, e.clientY);
     if (!samples.length) return;
     const hit = nearest(samples, clickPoint);
     
@@ -168,7 +182,7 @@ export function RelationshipEdge({
       }
       return edge;
     }));
-  }, [samples, waypoints, id, setEdges, project]);
+  }, [samples, waypoints, id, setEdges, screenToFlow]);
 
   // Drag existing corner/waypoint handle (Miro-style)
   const handleWaypointPointerDown = useCallback((wp: { point: Point; index: number; isManual: boolean }, e: React.PointerEvent<HTMLDivElement>) => {
@@ -188,7 +202,7 @@ export function RelationshipEdge({
     const onPointerMove = (moveEvent: PointerEvent) => {
       moveEvent.stopPropagation();
       moveEvent.preventDefault();
-      const pt = project({ x: moveEvent.clientX, y: moveEvent.clientY });
+      const pt = screenToFlow(moveEvent.clientX, moveEvent.clientY);
 
       const neighbours = [
         waypointIndex === 0 ? sourcePoint : workingWaypoints[waypointIndex - 1],
@@ -224,7 +238,7 @@ export function RelationshipEdge({
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-  }, [waypoints, activeWaypoints, sourcePoint, targetPoint, id, setEdges, project]);
+  }, [waypoints, activeWaypoints, sourcePoint, targetPoint, id, setEdges, screenToFlow]);
 
   // Double click waypoint to DELETE it
   const handleWaypointDoubleClick = useCallback((index: number, e: React.MouseEvent) => {
@@ -259,7 +273,7 @@ export function RelationshipEdge({
     const onPointerMove = (moveEvent: PointerEvent) => {
       moveEvent.stopPropagation();
       moveEvent.preventDefault();
-      const pt = project({ x: moveEvent.clientX, y: moveEvent.clientY });
+      const pt = screenToFlow(moveEvent.clientX, moveEvent.clientY);
       if (!samples.length) return;
       const hit = nearest(samples, pt);
       const newPos = Math.min(0.95, Math.max(0.05, hit.fraction));
@@ -290,7 +304,7 @@ export function RelationshipEdge({
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-  }, [isEditingLabel, samples, id, setEdges, project]);
+  }, [isEditingLabel, samples, id, setEdges, screenToFlow]);
 
   // Save edited label
   const handleSaveLabel = useCallback(() => {
