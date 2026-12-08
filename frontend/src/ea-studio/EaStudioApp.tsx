@@ -416,11 +416,14 @@ const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: str
 
   return (
     <>
+      {/* Primary default handles (Bottom for outgoing/source, Top for incoming/target) */}
+      <Handle id="bottom" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
+      <Handle id="top" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
+
       {/* ==================== TOP SIDE (3 Ports) ==================== */}
       <Handle id="top:0.25" type="target" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
       <Handle id="top:0.25" type="source" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
 
-      <Handle id="top" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
       <Handle id="top" type="source" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
 
       <Handle id="top:0.75" type="target" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
@@ -440,7 +443,6 @@ const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: str
       <Handle id="bottom:0.25" type="source" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
       <Handle id="bottom:0.25" type="target" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
 
-      <Handle id="bottom" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
       <Handle id="bottom" type="target" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
 
       <Handle id="bottom:0.75" type="source" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
@@ -1529,6 +1531,10 @@ const sanitizeEdgeForYjs = (e: any) => {
     id: e.id,
     source: e.source,
     target: e.target,
+    sourceHandle: e.sourceHandle,
+    targetHandle: e.targetHandle,
+    type: e.type || "relationship",
+    data: e.data || {},
     animated: e.animated,
     markerEnd: e.markerEnd,
     markerStart: e.markerStart,

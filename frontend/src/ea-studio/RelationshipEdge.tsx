@@ -49,6 +49,7 @@ export function RelationshipEdge({
   selected
 }: EdgeProps<RelationshipData>) {
   const reactFlow = useReactFlow();
+  (window as any).__test_rf = reactFlow;
   const { setEdges } = reactFlow;
   const [isEditingLabel, setIsEditingLabel] = useState(false);
   const [tempLabel, setTempLabel] = useState(data?.label || "");
@@ -137,26 +138,8 @@ export function RelationshipEdge({
     relationType === "creates" ||
     Boolean(data?.isIntegration);
 
-  // Compute active Miro-style corner handles
-  const activeWaypoints: { point: Point; index: number; isManual: boolean }[] = waypoints.map((pt, i) => ({
-    point: pt,
-    index: i,
-    isManual: true
-  }));
-
-  if (waypoints.length === 0 && routing === "orthogonal" && samples.length >= 3) {
-    for (let i = 1; i < samples.length - 1; i++) {
-      const prev = samples[i - 1];
-      const curr = samples[i];
-      const next = samples[i + 1];
-      const isCorner =
-        (Math.abs(curr.x - prev.x) > 2 && Math.abs(curr.y - next.y) > 2) ||
-        (Math.abs(curr.y - prev.y) > 2 && Math.abs(curr.x - next.x) > 2);
-      if (isCorner) {
-        activeWaypoints.push({ point: curr, index: activeWaypoints.length, isManual: false });
-      }
-    }
-  }
+  // Geometric midpoint for lines without manual waypoints
+  const midPoint = samples.length > 0 ? pointAt(samples, 0.5) : { x: (sourceX + targetX) / 2, y: (sourceY + targetY) / 2 };
 
   // Double click anywhere on line path to ADD a new waypoint
   const handleEdgeDoubleClick = useCallback((e: React.MouseEvent) => {
@@ -168,7 +151,7 @@ export function RelationshipEdge({
     
     const newWaypoints = [...waypoints];
     const insertIndex = Math.min(newWaypoints.length, Math.max(0, hit.segment));
-    newWaypoints.splice(insertIndex, 0, clickPoint);
+    newWaypoints.splice(insertIndex, 0, { x: Math.round(clickPoint.x), y: Math.round(clickPoint.y) });
     
     setEdges(eds => eds.map(edge => {
       if (edge.id === id) {
@@ -184,8 +167,8 @@ export function RelationshipEdge({
     }));
   }, [samples, waypoints, id, setEdges, screenToFlow]);
 
-  // Drag existing corner/waypoint handle (Miro-style)
-  const handleWaypointPointerDown = useCallback((wp: { point: Point; index: number; isManual: boolean }, e: React.PointerEvent<HTMLDivElement>) => {
+  // Drag existing waypoint handle (stays locked to line!)
+  const handleWaypointPointerDown = useCallback((index: number, e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.preventDefault();
 
@@ -194,10 +177,7 @@ export function RelationshipEdge({
       targetEl.setPointerCapture(e.pointerId);
     } catch {}
 
-    const workingWaypoints = wp.isManual
-      ? [...waypoints]
-      : activeWaypoints.map(w => ({ ...w.point }));
-    const waypointIndex = wp.index;
+    const workingWaypoints = [...waypoints];
 
     const onPointerMove = (moveEvent: PointerEvent) => {
       moveEvent.stopPropagation();
@@ -205,12 +185,12 @@ export function RelationshipEdge({
       const pt = screenToFlow(moveEvent.clientX, moveEvent.clientY);
 
       const neighbours = [
-        waypointIndex === 0 ? sourcePoint : workingWaypoints[waypointIndex - 1],
-        waypointIndex === workingWaypoints.length - 1 ? targetPoint : workingWaypoints[waypointIndex + 1]
+        index === 0 ? sourcePoint : workingWaypoints[index - 1],
+        index === workingWaypoints.length - 1 ? targetPoint : workingWaypoints[index + 1]
       ].filter(Boolean);
 
       const snapped = snapToNeighbours(pt, neighbours, 8);
-      workingWaypoints[waypointIndex] = { x: Math.round(snapped.x), y: Math.round(snapped.y) };
+      workingWaypoints[index] = { x: Math.round(snapped.x), y: Math.round(snapped.y) };
 
       setEdges(eds => eds.map(edge => {
         if (edge.id === id) {
@@ -238,7 +218,57 @@ export function RelationshipEdge({
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-  }, [waypoints, activeWaypoints, sourcePoint, targetPoint, id, setEdges, screenToFlow]);
+  }, [waypoints, sourcePoint, targetPoint, id, setEdges, screenToFlow]);
+
+  // Drag midpoint handle to bend an automatic line (Miro-style segment drag)
+  const handleMidpointPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    const targetEl = e.currentTarget;
+    try {
+      targetEl.setPointerCapture(e.pointerId);
+    } catch {}
+
+    // Initialize with current midpoint
+    const initialPt = { x: Math.round(midPoint.x), y: Math.round(midPoint.y) };
+    const workingWaypoints = [initialPt];
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      moveEvent.stopPropagation();
+      moveEvent.preventDefault();
+      const pt = screenToFlow(moveEvent.clientX, moveEvent.clientY);
+      const neighbours = [sourcePoint, targetPoint];
+      const snapped = snapToNeighbours(pt, neighbours, 8);
+      workingWaypoints[0] = { x: Math.round(snapped.x), y: Math.round(snapped.y) };
+
+      setEdges(eds => eds.map(edge => {
+        if (edge.id === id) {
+          return {
+            ...edge,
+            data: {
+              ...edge.data,
+              waypoints: [...workingWaypoints]
+            }
+          };
+        }
+        return edge;
+      }));
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      upEvent.stopPropagation();
+      upEvent.preventDefault();
+      try {
+        targetEl.releasePointerCapture(e.pointerId);
+      } catch {}
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }, [midPoint, sourcePoint, targetPoint, id, setEdges, screenToFlow]);
 
   // Double click waypoint to DELETE it
   const handleWaypointDoubleClick = useCallback((index: number, e: React.MouseEvent) => {
@@ -259,7 +289,7 @@ export function RelationshipEdge({
     }));
   }, [waypoints, id, setEdges]);
 
-  // Drag label along path with pointer capture (Issue #4)
+  // Drag label along path with pointer capture
   const handleLabelPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.preventDefault();
@@ -351,25 +381,42 @@ export function RelationshipEdge({
         }}
       />
 
-      {/* Miro-style Interactive Waypoint/Corner Handles (shown when edge is selected) */}
+      {/* Miro-style Interactive Waypoint/Corner Handles (rendered in HTML layer to avoid SVG clipping) */}
       {selected && (
         <EdgeLabelRenderer>
-          {activeWaypoints.map((wp, index) => (
+          {/* 1. Existing manual waypoints: draggable & deletable */}
+          {waypoints.map((wp, index) => (
             <div
               key={`wp-${id}-${index}`}
               style={{
                 position: "absolute",
-                transform: `translate(-50%, -50%) translate(${wp.point.x}px, ${wp.point.y}px)`,
+                transform: `translate(-50%, -50%) translate(${wp.x}px, ${wp.y}px)`,
                 pointerEvents: "all"
               }}
-              onPointerDown={(e) => handleWaypointPointerDown(wp, e)}
-              onDoubleClick={(e) => handleWaypointDoubleClick(wp.index, e)}
+              onPointerDown={(e) => handleWaypointPointerDown(index, e)}
+              onDoubleClick={(e) => handleWaypointDoubleClick(index, e)}
               className="nodrag nopan w-3.5 h-3.5 rounded-full bg-white border-2 border-purple-500 shadow-md hover:scale-150 hover:border-purple-300 cursor-move transition-transform z-40 flex items-center justify-center"
-              title="Miro-hörnhandtag: Dra för att böja pilen. Dubbelklicka för att ta bort."
+              title="Miro-hörnhandtag: Dra för att flytta hörnet. Dubbelklicka för att ta bort."
             >
-              <div className="w-1 h-1 rounded-full bg-purple-600 pointer-events-none" />
+              <div className="w-1.5 h-1.5 rounded-full bg-purple-600 pointer-events-none" />
             </div>
           ))}
+
+          {/* 2. Automatic line midpoint handle (Miro-style segment pull) */}
+          {waypoints.length === 0 && (
+            <div
+              style={{
+                position: "absolute",
+                transform: `translate(-50%, -50%) translate(${midPoint.x}px, ${midPoint.y}px)`,
+                pointerEvents: "all"
+              }}
+              onPointerDown={handleMidpointPointerDown}
+              className="nodrag nopan w-3 h-3 rounded-full bg-slate-900 border-2 border-purple-400 opacity-60 hover:opacity-100 hover:scale-150 shadow-md cursor-grab active:cursor-grabbing transition-all z-30 flex items-center justify-center"
+              title="Miro-handtag: Dra för att böja pilen. Eller dubbelklicka på linjen för att skapa en brytpunkt."
+            >
+              <div className="w-1 h-1 rounded-full bg-purple-300 pointer-events-none" />
+            </div>
+          )}
         </EdgeLabelRenderer>
       )}
 
