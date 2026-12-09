@@ -2001,6 +2001,8 @@ function EaStudioAppContent() {
         id: e.id,
         source: e.source,
         target: e.target,
+        sourceHandle: (e as any).sourceHandle,
+        targetHandle: (e as any).targetHandle,
         type: e.type || "relationship",
         data: e.data,
         animated: e.animated,
