@@ -1832,6 +1832,8 @@ function EaStudioAppContent() {
   const [publishForm, setPublishPublishForm] = useState<Array<{ id: string; name: string; owner: string; tempo: number; criticality: string }>>([]);
 
   const { setViewport } = useReactFlow();
+  const rf = useReactFlow();
+  (window as any).__ea_rf = rf;
 
   // ==================== WORKSPACE PERSISTENCE LOGIC (FIRESTORE) ====================
   
