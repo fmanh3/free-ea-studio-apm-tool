@@ -9,7 +9,7 @@ export const workflowSpecs: CanvasSpec[] = [
       name: "1. Informationsmodell (metamodell)",
       description: "Fullständig metamodell som visar APM-Lens som master till vänster och EA Studio som ritmiljö till höger, med exakta kardinaliteter och kriterier.",
       architectureState: "target",
-      reviewStatus: "reviewed"
+      reviewStatus: "draft"
     },
     groups: [
       // Vänster stor container: APM-Lens Master

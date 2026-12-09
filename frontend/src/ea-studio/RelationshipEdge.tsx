@@ -56,6 +56,8 @@ export function RelationshipEdge({
   // Local draft state for 60fps smooth dragging without unmounting/thrashing
   const [draftWaypoints, setDraftWaypoints] = useState<Point[] | null>(null);
   const [draftLabelPos, setDraftLabelPos] = useState<number | null>(null);
+  const [draftSourcePoint, setDraftSourcePoint] = useState<Point | null>(null);
+  const [draftTargetPoint, setDraftTargetPoint] = useState<Point | null>(null);
 
   // Accurate screen to canvas flow coordinates taking sidebar, navbar, pan and zoom into account
   const screenToFlow = useCallback(
@@ -76,8 +78,8 @@ export function RelationshipEdge({
   const routing = data?.routing || "orthogonal";
   const labelPosition = draftLabelPos ?? data?.labelPosition ?? 0.5;
 
-  const sourcePoint: Point = { x: sourceX, y: sourceY };
-  const targetPoint: Point = { x: targetX, y: targetY };
+  const sourcePoint: Point = draftSourcePoint ?? { x: sourceX, y: sourceY };
+  const targetPoint: Point = draftTargetPoint ?? { x: targetX, y: targetY };
   const sourceSide = (sourcePosition as Side) || "bottom";
   const targetSide = (targetPosition as Side) || "top";
 
@@ -96,10 +98,10 @@ export function RelationshipEdge({
   } else {
     // Smooth Bézier
     const [bezier] = getBezierPath({
-      sourceX,
-      sourceY,
-      targetX,
-      targetY,
+      sourceX: sourcePoint.x,
+      sourceY: sourcePoint.y,
+      targetX: targetPoint.x,
+      targetY: targetPoint.y,
       sourcePosition,
       targetPosition
     });
@@ -114,7 +116,7 @@ export function RelationshipEdge({
   }
 
   // Calculate label coordinates along the path
-  const labelCoords = samples.length > 0 ? pointAt(samples, labelPosition) : { x: (sourceX + targetX) / 2, y: (sourceY + targetY) / 2 };
+  const labelCoords = samples.length > 0 ? pointAt(samples, labelPosition) : { x: (sourcePoint.x + targetPoint.x) / 2, y: (sourcePoint.y + targetPoint.y) / 2 };
 
   // Determine semantic colors and dash styling
   const relationType = data?.relationType || "association";
@@ -246,6 +248,65 @@ export function RelationshipEdge({
     }));
   }, [waypoints, id, setEdges]);
 
+  // Lift off & Reconnect Endpoint (Source or Target)
+  const handleEndpointPointerDown = useCallback((endpoint: "source" | "target", e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    const targetEl = e.currentTarget;
+    try {
+      targetEl.setPointerCapture(e.pointerId);
+    } catch {}
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      moveEvent.stopPropagation();
+      moveEvent.preventDefault();
+      const pt = screenToFlow(moveEvent.clientX, moveEvent.clientY);
+      if (endpoint === "source") {
+        setDraftSourcePoint(pt);
+      } else {
+        setDraftTargetPoint(pt);
+      }
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      upEvent.stopPropagation();
+      upEvent.preventDefault();
+      try {
+        targetEl.releasePointerCapture(e.pointerId);
+      } catch {}
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+
+      // Detect dropped target node/handle
+      const elementsUnder = document.elementsFromPoint(upEvent.clientX, upEvent.clientY);
+      const handleEl = elementsUnder.find(el => el.classList.contains("react-flow__handle")) as HTMLElement | undefined;
+      const nodeEl = elementsUnder.find(el => el.classList.contains("react-flow__node")) as HTMLElement | undefined;
+
+      if (handleEl && nodeEl) {
+        const handleId = handleEl.getAttribute("data-handleid") || handleEl.id || undefined;
+        const nodeId = nodeEl.getAttribute("data-id") || "";
+
+        if (nodeId) {
+          setEdges(eds => eds.map(edge => {
+            if (edge.id === id) {
+              return endpoint === "source"
+                ? { ...edge, source: nodeId, sourceHandle: handleId }
+                : { ...edge, target: nodeId, targetHandle: handleId };
+            }
+            return edge;
+          }));
+        }
+      }
+
+      setDraftSourcePoint(null);
+      setDraftTargetPoint(null);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }, [id, setEdges, screenToFlow]);
+
   // Drag label along path with pointer capture
   const handleLabelPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -342,9 +403,38 @@ export function RelationshipEdge({
         }}
       />
 
-      {/* Miro-style Interactive Waypoint/Corner Handles (rendered in HTML layer to avoid SVG clipping) */}
-      {selected && effectiveWaypoints.length > 0 && (
+      {/* Miro-style Interactive Handles - ONLY rendered when edge is selected */}
+      {selected && (
         <EdgeLabelRenderer>
+          {/* Source Endpoint Handle (lift off & reconnect start) */}
+          <div
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${sourcePoint.x}px, ${sourcePoint.y}px)`,
+              pointerEvents: "all"
+            }}
+            onPointerDown={(e) => handleEndpointPointerDown("source", e)}
+            className="nodrag nopan w-3.5 h-3.5 rounded-full bg-white border-2 border-purple-500 shadow-lg hover:scale-150 hover:border-purple-300 cursor-grab active:cursor-grabbing transition-transform z-50 flex items-center justify-center"
+            title="Dra för att flytta pilens startpunkt till en annan port eller nod"
+          >
+            <div className="w-1.5 h-1.5 rounded-full bg-purple-600 pointer-events-none" />
+          </div>
+
+          {/* Target Endpoint Handle (lift off & reconnect end) */}
+          <div
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${targetPoint.x}px, ${targetPoint.y}px)`,
+              pointerEvents: "all"
+            }}
+            onPointerDown={(e) => handleEndpointPointerDown("target", e)}
+            className="nodrag nopan w-3.5 h-3.5 rounded-full bg-white border-2 border-purple-500 shadow-lg hover:scale-150 hover:border-purple-300 cursor-grab active:cursor-grabbing transition-transform z-50 flex items-center justify-center"
+            title="Dra för att flytta pilens slutpunkt till en annan port eller nod"
+          >
+            <div className="w-1.5 h-1.5 rounded-full bg-purple-600 pointer-events-none" />
+          </div>
+
+          {/* Existing manual waypoints: draggable & deletable */}
           {effectiveWaypoints.map((wp, index) => (
             <div
               key={`wp-${id}-${index}`}
