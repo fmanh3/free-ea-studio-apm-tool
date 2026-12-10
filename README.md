@@ -1,7 +1,40 @@
 # free-apm-tool (v0.1-Prod)
 
 > **Free Enterprise Architecture (EA) & Application Portfolio Management (APM) Tool**
-> An advanced, modern, high-fidelity collaborative whiteboard (EA Studio) and a dynamic portfolio lifecycle planner (APM Lens). Powered by a unified Node.js/Express backend, GCP Cloud Run, Firestore, Neo4j, and Yjs WebSockets.
+> An advanced, modern, high-fidelity collaborative whiteboard (EA Studio) and dynamic portfolio lifecycle planner (APM Lens). Powered by a unified Node.js/Express backend, GCP Cloud Run, Firestore, Neo4j, and Yjs WebSockets.
+
+🌐 **Live Production Deployment:** [https://free-apm-app-w7fsmra4yq-ew.a.run.app](https://free-apm-app-w7fsmra4yq-ew.a.run.app)
+
+---
+
+## 🏛️ Systemets Huvudmoduler
+
+### 1. EA Studio (Kollaborativ Whiteboard & ArchiMate-modellering)
+* **Realtidssamarbete:** Byggt på Yjs WebSockets med rumsisolering (`${boardId}-${pageId}`) och multi-cursor-stöd.
+* **ArchiMate 3.2 & TOGAF Metamodell:** Full uppsättning lager och element:
+  * *Business Layer:* Process, Actor, Role, Business Service, Business Object
+  * *Application Layer:* Application Component, Application Interface, Application Service, Data Object
+  * *Technology Layer:* Node, System Software, Technology Interface, Device, Artifact
+  * *Strategy & Motivation:* Goal, Capability, Course of Action, Driver, Requirement
+* **Formella Relationstyper:** `composition`, `aggregation`, `assignment`, `realization`, `serves`, `access`, `influence`, `triggers`, `flows_to` och `association`.
+* **Simbanor (Swimlanes):** Strukturerade horisontella och vertikala simbanor för ansvars- och domängruppering.
+* **SVG Exportmotor:** Exporterar diagram med professionell ortogonal routing och waypoints för direkt presentation och rapportering.
+
+### 2. APM Lens (Livscykelhantering & Portföljstyrning)
+* **TIME-matris & Scenarion:** Tolerate, Innovate, Migrate, Eliminate med stöd för att skapa och utvärdera alternativa framtida målbilder och ADR-beslut.
+* **Interaktiv Tidslinje-Roadmap-Spelare:** Animerad tidsaxel (2026–2029) med Play/Pause och tidsreglage som visualiserar systemens avvecklingar, övergångar och målbilder över tid.
+* **Ersättningsanalys & Impact Graph:** Identifierar ersättande system och beräknar beroendekedjor för att undvika överlappningar och "orphaned dependencies".
+* **Dataklassning & GDPR Art. 9:** Märkning och filtrering för känsliga personuppgifter (hälsa, biometri, fackförening, politisk åskådning m.m.) och regelkrav.
+* **Föråldringsrisk (End-Of-Life / EOL):** Riskanalys för underliggande teknologier (databaser, ramverk, servrar) för att proaktivt motverka teknisk skuld.
+* **AURA AI & Executive Summary:** Intelligent sammanfattning av portföljstatus och arkitekturella flaskhalsar drivet av Google Vertex AI.
+
+### 3. AI Governance & MCP Server (Model Context Protocol)
+* **Inbyggd MCP-Server:** Exponerad på `/api/mcp` för anslutning från externa AI-assistenter och agenter (t.ex. Claude Desktop, Cursor, Gemini CLI).
+* **MCP Verktyg:**
+  * `apply_spec`: Föreslår och köar arkitekturförändringar via formell specifikation.
+  * `find_apm`: Söker bland applikationer, förmågor, livscykelstatus och teknologier.
+  * `compare_apm`: Jämför nuvarande läge (As-Is) mot föreslaget målläge (To-Be).
+* **Agent Review Queue (`/api/proposals`):** Säker tvåstegsgodkännande (Human-in-the-Loop) där ändringsförslag från AI-agenter granskas, godkänns eller avslås av chefsarkitekter innan de slås samman med den centrala grafen.
 
 ---
 
@@ -9,10 +42,11 @@
 
 - [x] 🤖 **Fas 5: Gemini LLM RAG-Säkring i Produktion (Säkrad med Vertex AI och ADC)**
   * *Mål:* Ansluta till Google Vertex AI via ett säkert dedikerat Service Account och Application Default Credentials (ADC). Detta låter chefsarkitekter ställa komplexa, djupt förankrade arkitekturfrågor direkt mot den faktiska Neo4j-grafen eller den in-memory fallback-grafen på ett enterprise-säkert sätt.
-- [ ] 📈 **Fas 6: Interaktiv Tidslinje-Roadmap-Spelare**
-  * *Mål:* Skapa en interaktiv "Play"-knapp på TIME-tidslinjen i APM Lens. Denna ska animera hur system avvecklas, ersätts och flyttas asynkront under åren 2026–2029 baserat på de beslut och ADR:er som fattats i Scenariomatrisen.
+- [x] 📈 **Fas 6: Interaktiv Tidslinje-Roadmap-Spelare**
+  * *Mål:* Skapa en interaktiv "Play"-knapp på TIME-tidslinjen i APM Lens. Denna animerar hur system avvecklas, ersätts och flyttas asynkront under åren 2026–2029 baserat på de beslut och ADR:er som fattats i Scenariomatrisen.
 - [ ] 📦 **Fas 7: Storskalig Data-Import & Excel Ingestion**
-  * *Mål:* Utöka Excel-importören så att den tillåter storskalig synkronisering av befintliga systemregister (hundratals noder och relationer) direkt in i Neo4j-databasen, komplett med automatisk tempo- och kritikalitetsklassning.
+  * *Status:* Backend har fullt stöd via `POST /api/graph/bulk-import` (både Neo4j och in-memory fallback), och frontend har en ODS/Excel-parser för 10 TOGAF-entitetstyper.
+  * *Kvarstår:* Koppla ihop gränssnittets importdialog direkt till backendens bulk-import samt automatisera tempo- och kritikalitetsklassning under ingestion.
 
 ---
 
