@@ -24,13 +24,13 @@ jobs:
     - name: Verify Backend TypeScript
       working-directory: ./backend
       run: |
-        npm ci
+        npm install --no-audit
         npx tsc --noEmit
 
     - name: Verify Frontend Lint & TypeScript
       working-directory: ./frontend
       run: |
-        npm ci
+        npm install --no-audit
         npm run lint
         npx tsc -b
 
