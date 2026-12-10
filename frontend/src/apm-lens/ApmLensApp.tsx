@@ -690,7 +690,7 @@ export default function ApmLensApp() {
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>("sc-1");
   const [activeScenario, setActiveScenario] = useState<any>(fallbackScenarios[0]);
 
-  // Load scenarios from backend
+  // Load scenarios from backend once on mount
   useEffect(() => {
     const loadScenarios = async () => {
       try {
@@ -701,15 +701,22 @@ export default function ApmLensApp() {
         if (res.ok) {
           const list = await res.json();
           setScenariosList(list);
-          const found = list.find((s: any) => s.id === selectedScenarioId) || list[0];
-          setActiveScenario(found);
+          if (list.length > 0) setActiveScenario(list[0]);
         }
       } catch (err) {
         console.error("Failed to load scenarios from backend, using local fallback", err);
       }
     };
     loadScenarios();
-  }, [selectedScenarioId]);
+  }, []);
+
+  // Update activeScenario when selected scenario ID changes without re-fetching
+  useEffect(() => {
+    const found = scenariosList.find((s: any) => s.id === selectedScenarioId);
+    if (found) {
+      setActiveScenario(found);
+    }
+  }, [selectedScenarioId, scenariosList]);
 
   const handleCommitDecision = async (altId: string) => {
     if (!activeScenario) return;
@@ -739,6 +746,7 @@ export default function ApmLensApp() {
 
     try {
       const token = localStorage.getItem("labb_token") || "";
+      const currentUserName = localStorage.getItem("labb_user_name") || "Chefsarkitekt";
       await fetch(getApiUrl(`/api/scenarios/${activeScenario.id}/decide`), {
         method: "POST",
         headers: {
@@ -748,7 +756,7 @@ export default function ApmLensApp() {
         body: JSON.stringify({
           decisionId: decision.id,
           alternativeId: altId,
-          deciderName: "Chefsarkitekt"
+          deciderName: currentUserName
         })
       });
     } catch (err) {
@@ -959,6 +967,19 @@ export default function ApmLensApp() {
 
     setNodes(prev => prev.map(n => n.id === nodeId ? { ...n, tempo: newTempo, type: newType } : n));
     
+    // Persist updated tempo/type to backend graph
+    if (originalNode) {
+      const token = localStorage.getItem("labb_token") || "";
+      fetch(getApiUrl("/api/graph/nodes"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({ ...originalNode, tempo: newTempo, type: newType })
+      }).catch(err => console.error("Kunde inte spara nodens uppdaterade tempo till backend:", err));
+    }
+
     setDragOverrides(prev => {
       const copy = { ...prev };
       delete copy[nodeId];
@@ -1047,8 +1068,16 @@ export default function ApmLensApp() {
     const tgt = nodes.find(n => n.id === edge.targetId);
     if (!src || !tgt) return;
 
+    const token = localStorage.getItem("labb_token") || "";
+
     if (actionType === "Isolera") {
-      setEdges(prev => prev.map(e => e.id === edgeId ? { ...e, coupling: 0.15, kontrakt: "API-kontrakt (Händelsestyrt)" } : e));
+      const updatedEdge = { ...edge, coupling: 0.15, drag: "Isolera", kontrakt: "API-kontrakt (Händelsestyrt)" };
+      setEdges(prev => prev.map(e => e.id === edgeId ? updatedEdge : e));
+      fetch(getApiUrl("/api/graph/edges"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify(updatedEdge)
+      }).catch(err => console.error("Kunde inte uppdatera kant vid Isolera:", err));
       setChatHistory(prev => [
         ...prev,
         { sender: "user", text: `Utför drag: ISOLERA sömmen mellan ${src.name} och ${tgt.name}.` },
@@ -1060,8 +1089,20 @@ export default function ApmLensApp() {
       ]);
     }
     else if (actionType === "Synkronisera") {
-      setNodes(prev => prev.map(n => n.id === tgt.id ? { ...n, tempo: 3 } : n));
-      setEdges(prev => prev.map(e => e.id === edgeId ? { ...e, kontrakt: "Embedded Regulatoriskt Team (Inbäddade experter)" } : e));
+      const updatedNode = { ...tgt, tempo: 3 };
+      const updatedEdge = { ...edge, drag: "Synkronisera", kontrakt: "Embedded Regulatoriskt Team (Inbäddade experter)" };
+      setNodes(prev => prev.map(n => n.id === tgt.id ? updatedNode : n));
+      setEdges(prev => prev.map(e => e.id === edgeId ? updatedEdge : e));
+      fetch(getApiUrl("/api/graph/nodes"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify(updatedNode)
+      }).catch(err => console.error("Kunde inte synkronisera nodtempo:", err));
+      fetch(getApiUrl("/api/graph/edges"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify(updatedEdge)
+      }).catch(err => console.error("Kunde inte uppdatera kant vid Synkronisera:", err));
       
       setChatHistory(prev => [
         ...prev,
@@ -1074,7 +1115,13 @@ export default function ApmLensApp() {
       ]);
     }
     else if (actionType === "Klyva") {
-      setEdges(prev => prev.map(e => e.id === edgeId ? { ...e, coupling: 0.10, kontrakt: "gRPC Out-Of-Process API (Säkrat)" } : e));
+      const updatedEdge = { ...edge, coupling: 0.10, drag: "Klyva", kontrakt: "gRPC Out-Of-Process API (Säkrat)" };
+      setEdges(prev => prev.map(e => e.id === edgeId ? updatedEdge : e));
+      fetch(getApiUrl("/api/graph/edges"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify(updatedEdge)
+      }).catch(err => console.error("Kunde inte uppdatera kant vid Klyva:", err));
       setChatHistory(prev => [
         ...prev,
         { sender: "user", text: `Utför drag: KLYV det bimodala systemet ${tgt.name}.` },
@@ -1086,8 +1133,13 @@ export default function ApmLensApp() {
       ]);
     }
     else if (actionType === "Sammanfoga") {
+      const remainingIntegrates = edges.filter(e => e.id !== edgeId && e.type === "INTEGRATES");
       setEdges(prev => prev.filter(e => e.id !== edgeId));
-      setSelectedSeamId(edges[0].id);
+      setSelectedSeamId(remainingIntegrates.length > 0 ? remainingIntegrates[0].id : "");
+      fetch(getApiUrl(`/api/graph/edges/${edgeId}`), {
+        method: "DELETE",
+        headers: { "Authorization": `Bearer ${token}` }
+      }).catch(err => console.error("Kunde inte radera kant vid Sammanfoga:", err));
 
       setChatHistory(prev => [
         ...prev,
@@ -1099,6 +1151,16 @@ export default function ApmLensApp() {
         }
       ]);
     }
+
+    // Call seam action endpoint for state calculation synchronization
+    fetch(getApiUrl(`/api/seams/${edgeId}/action`), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+      body: JSON.stringify({ action: actionType })
+    }).catch(err => console.error("Kunde inte persistera söms-åtgärd:", err));
   };
 
   // CRUD Actions: Create and Update
@@ -1254,7 +1316,9 @@ export default function ApmLensApp() {
           "Services": "Service",
           "Information": "Information",
           "Teams": "Team",
-          "Leverantörer": "Leverantor"
+          "Leverantörer": "Leverantor",
+          "Personer": "Person",
+          "Integrationer": "Integration"
         };
 
         workbook.SheetNames.forEach(sheetName => {
@@ -1482,7 +1546,7 @@ export default function ApmLensApp() {
           <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span className="text-slate-400">Sandbox:</span>
-            <span className="text-white font-bold">EASANDBOX (13)</span>
+            <span className="text-white font-bold">EASANDBOX ({nodes.length})</span>
           </div>
         </div>
       </header>
@@ -1630,6 +1694,7 @@ export default function ApmLensApp() {
         <main className="flex-1 p-6 overflow-y-auto space-y-6 bg-slate-950">
           
           {/* Question selection box */}
+          {QUESTIONS[activeTab] && QUESTIONS[activeTab].length > 0 && (
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-md">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Välj en specifik EA-Fråga</h3>
             <div className="flex flex-col gap-2">
@@ -1669,6 +1734,7 @@ export default function ApmLensApp() {
               </div>
             )}
           </div>
+          )}
 
           {/* ==================== PERSPECTIVE VIEW RENDERINGS ==================== */}
 
@@ -2327,7 +2393,7 @@ export default function ApmLensApp() {
                     <div className="border-b border-slate-800 pb-2">
                       <span className="text-[9px] text-purple-400 font-extrabold uppercase tracking-widest block">Formulär-schema</span>
                       <h4 className="text-sm font-bold text-white">
-                        {editingNode.id ? `Redigera ${editingNode.name}` : `Skapa Ny ${selectedCatalogType}`}
+                        {editingNode.id ? `Redigera ${editingNode.name}` : `Skapa Ny ${editingNode.type || selectedCatalogType}`}
                       </h4>
                     </div>
 
@@ -2354,10 +2420,10 @@ export default function ApmLensApp() {
                       </div>
 
                       {/* Adaptive input schemas based on EA Object Type */}
-                      {(selectedCatalogType === "Applikation" || selectedCatalogType === "System") && (
+                      {((editingNode.type || selectedCatalogType) === "Applikation" || (editingNode.type || selectedCatalogType) === "System") && (
                         <>
                           <div className="grid grid-cols-2 gap-2">
-                            {selectedCatalogType === "Applikation" ? (
+                            {(editingNode.type || selectedCatalogType) === "Applikation" ? (
                               <div>
                                 <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Faktiskt Tempo (&tau;)</label>
                                 <input
@@ -2438,7 +2504,7 @@ export default function ApmLensApp() {
                         </>
                       )}
 
-                      {selectedCatalogType === "Information" && (
+                      {(editingNode.type || selectedCatalogType) === "Information" && (
                         <>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
@@ -2468,7 +2534,7 @@ export default function ApmLensApp() {
                         </>
                       )}
 
-                      {selectedCatalogType === "Produkt" && (
+                      {(editingNode.type || selectedCatalogType) === "Produkt" && (
                         <>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
@@ -2495,7 +2561,7 @@ export default function ApmLensApp() {
                         </>
                       )}
 
-                      {selectedCatalogType === "Person" && (
+                      {(editingNode.type || selectedCatalogType) === "Person" && (
                         <>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
@@ -2522,7 +2588,7 @@ export default function ApmLensApp() {
                         </>
                       )}
 
-                      {selectedCatalogType === "Integration" && (
+                      {(editingNode.type || selectedCatalogType) === "Integration" && (
                         <>
                           <div className="grid grid-cols-3 gap-2">
                             <div>
@@ -2780,7 +2846,7 @@ export default function ApmLensApp() {
                 {/* Left: Wardley Canvas */}
                 <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-6 h-[480px] relative overflow-hidden flex flex-col justify-between shadow-md">
                   <h4 className="text-xs font-semibold uppercase text-slate-400 tracking-wider">Evolutionär Värdekedja (Wardley Map)</h4>
-                  <div className="flex-1 relative bg-slate-950 rounded-lg border border-slate-800/80 my-3 overflow-hidden select-none">
+                  <div id="wardley-canvas-container" className="flex-1 relative bg-slate-950 rounded-lg border border-slate-800/80 my-3 overflow-hidden select-none">
                     {/* Render Decoupled Nodes as draggable/clickable chips on canvas */}
                     {filteredWardleyNodes.map(node => {
                       const pos = getNodePosition(node);
@@ -3575,12 +3641,12 @@ export default function ApmLensApp() {
 
           {/* TAB: DATAKLASSNING & SÄKERHET (Issue #21) */}
           {activeTab === ("classification" as any) && (
-            <DataClassificationView />
+            <DataClassificationView nodes={nodes} edges={edges} />
           )}
 
           {/* TAB: GRANSKNINGSKÖ FÖR AGENTER (Issue #23) */}
           {activeTab === ("review_queue" as any) && (
-            <ReviewQueueView />
+            <ReviewQueueView onProposalAccepted={loadGraphData} />
           )}
 
           {/* TAB: FÖRÅLDRINGSRISK & EOL (Issue #25 & #10) */}
@@ -3684,6 +3750,8 @@ export default function ApmLensApp() {
       <CrowdsourceEnrichmentModal
         isOpen={showEnrichModal}
         onClose={() => setShowEnrichModal(false)}
+        nodes={nodes}
+        onSubmitted={loadGraphData}
       />
 
       {/* AI Executive Decision Summary Modal (Issue #27, #12, #13) */}
@@ -3691,6 +3759,9 @@ export default function ApmLensApp() {
         isOpen={showAiSummaryModal}
         onClose={() => setShowAiSummaryModal(false)}
         scenarioTitle={activeScenario?.name}
+        scenario={activeScenario}
+        nodes={nodes}
+        edges={edges}
       />
     </div>
   );

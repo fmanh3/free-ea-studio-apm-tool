@@ -1,7 +1,13 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+
+const getApiUrl = (path: string) => {
+  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
+  return `${isDev ? "http://localhost:8080" : ""}${path}`;
+};
 
 export interface SystemConsolidationCandidate {
   id: string;
+  targetId?: string;
   name: string;
   domain: string;
   currentCost: number; // TCO tusen SEK / år
@@ -14,51 +20,29 @@ export interface SystemConsolidationCandidate {
   rationale: string;
 }
 
-const DEFAULT_CANDIDATES: SystemConsolidationCandidate[] = [
-  {
-    id: "sys-3",
-    name: "Gamla Reskontran (COBOL Core)",
-    domain: "Ekonomi & Bokföring",
-    currentCost: 1850,
-    techDebtYears: 5,
-    criticality: "High",
-    replacementSystemId: "sys-2",
-    replacementSystemName: "Betalningsmotor (Cloud Native)",
-    targetCost: 450,
-    status: "Beslutad",
-    rationale: "COBOL-monolit saknar API:er och har hög personberoenderisk. Ersätts av modern molnbaserad mikrotjänst med Kafka-koppling."
-  },
-  {
-    id: "legacy-crm",
-    name: "Lokalt Kundarkiv (Access/Excel)",
-    domain: "Kund & Marknad",
-    currentCost: 650,
-    techDebtYears: 3,
-    criticality: "Medium",
-    replacementSystemId: "sys-4",
-    replacementSystemName: "CRM Core (Salesforce)",
-    targetCost: 150,
-    status: "Analyseras",
-    rationale: "Manuell hantering av kundkontakter orsakar duplicerade register. Konsolideras in i centrala CRM Core."
-  },
-  {
-    id: "legacy-portal",
-    name: "Äldre Kundwebb v1",
-    domain: "Självbetjäning",
-    currentCost: 920,
-    techDebtYears: 4,
-    criticality: "High",
-    replacementSystemId: "sys-1",
-    replacementSystemName: "Kundportal (Mina Sidor SPA)",
-    targetCost: 280,
-    status: "Ersatt",
-    rationale: "Monolitisk webbserver med svårskalad drift. Ersatt av modern React-frontend på Google Cloud Run."
-  }
-];
-
 export function ReplacementAnalysisView() {
-  const [candidates, setCandidates] = useState<SystemConsolidationCandidate[]>(DEFAULT_CANDIDATES);
+  const [candidates, setCandidates] = useState<SystemConsolidationCandidate[]>([]);
   const [filterDomain, setFilterDomain] = useState<string>("ALL");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const loadCandidates = async () => {
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(getApiUrl("/api/portfolio/replacements"), {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          setCandidates(await res.json());
+        }
+      } catch (err) {
+        console.error("Kunde inte ladda ersättningskandidater:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadCandidates();
+  }, []);
 
   const filtered = useMemo(() => {
     if (filterDomain === "ALL") return candidates;
@@ -74,8 +58,23 @@ export function ReplacementAnalysisView() {
     return { currentTco, targetTco, savings, avgDebtYears };
   }, [filtered]);
 
-  const handleUpdateStatus = (id: string, status: "Analyseras" | "Beslutad" | "Ersatt") => {
-    setCandidates(prev => prev.map(c => c.id === id ? { ...c, status } : c));
+  const handleUpdateStatus = async (id: string, status: "Analyseras" | "Beslutad" | "Ersatt") => {
+    const target = candidates.find(c => c.id === id);
+    setCandidates(prev => prev.map(c => (c.id === id ? { ...c, status } : c)));
+    if (!target) return;
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      await fetch(getApiUrl("/api/portfolio/replacements"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ ...target, status })
+      });
+    } catch (err) {
+      console.error("Kunde inte spara ersättningsstatus:", err);
+    }
   };
 
   return (
@@ -159,7 +158,11 @@ export function ReplacementAnalysisView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
-              {filtered.map(cand => {
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-400">Läser in konsolideringsanalys...</td>
+                </tr>
+              ) : filtered.map(cand => {
                 const diff = cand.currentCost - cand.targetCost;
                 return (
                   <tr key={cand.id} className="hover:bg-slate-800/30 transition-colors">

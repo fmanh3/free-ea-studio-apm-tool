@@ -1,25 +1,55 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
+
+const getApiUrl = (path: string) => {
+  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
+  return `${isDev ? "http://localhost:8080" : ""}${path}`;
+};
+
+export interface EnrichableNode {
+  id: string;
+  name: string;
+  type: string;
+  description?: string;
+  slaAvailability?: string;
+  contractUrl?: string;
+}
 
 export function CrowdsourceEnrichmentModal({
   isOpen,
   onClose,
-  systemName = "Kundportal (Mina Sidor)",
-  systemId = "sys-1"
+  nodes = [],
+  initialSystemId,
+  onSubmitted
 }: {
   isOpen: boolean;
   onClose: () => void;
-  systemName?: string;
-  systemId?: string;
+  nodes?: EnrichableNode[];
+  initialSystemId?: string;
+  onSubmitted?: () => void;
 }) {
-  const [owner, setOwner] = useState("Karin Lindqvist (Produktägare)");
-  const [techContact, setTechContact] = useState("Team Kundcenter (Slack: #team-kund)");
-  const [docUrl, setDocUrl] = useState("https://confluence.forefront.se/display/EA/Kundportal");
-  const [slo, setSlo] = useState("99.9% (Max 43 min nedtid/månad)");
+  const selectableSystems = useMemo(() => {
+    const filtered = nodes.filter(n => n.type === "Applikation" || n.type === "System" || n.type === "Produkt" || n.type === "Service");
+    return filtered.length > 0 ? filtered : [{ id: "sys-1", name: "Kundportal", type: "Applikation" }];
+  }, [nodes]);
+
+  const [selectedId, setSelectedId] = useState<string>(initialSystemId || selectableSystems[0]?.id || "sys-1");
+  const selectedNode = useMemo(
+    () => selectableSystems.find(s => s.id === selectedId) || selectableSystems[0],
+    [selectableSystems, selectedId]
+  );
+
+  const [owner, setOwner] = useState("");
+  const [docUrl, setDocUrl] = useState("");
+  const [slo, setSlo] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
 
+  const systemId = selectedNode?.id || "sys-1";
+  const systemName = selectedNode?.name || "System";
   const shareableUrl = `${window.location.origin}/enrich?sys=${systemId}`;
 
   const handleCopyLink = () => {
@@ -28,13 +58,53 @@ export function CrowdsourceEnrichmentModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      onClose();
-    }, 2000);
+    const proposalsToSend: Array<{ fieldName: string; proposedValue: string }> = [];
+    if (slo.trim()) proposalsToSend.push({ fieldName: "slaAvailability", proposedValue: slo.trim() });
+    if (docUrl.trim()) proposalsToSend.push({ fieldName: "contractUrl", proposedValue: docUrl.trim() });
+    if (owner.trim()) proposalsToSend.push({ fieldName: "description", proposedValue: `${selectedNode?.description ? selectedNode.description + " | " : ""}Ansvarig: ${owner.trim()}` });
+
+    if (proposalsToSend.length === 0) return;
+
+    setSubmitting(true);
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const userRaw = localStorage.getItem("labb_user");
+      const senderName = userRaw ? JSON.parse(userRaw).name : "Systemägare";
+      for (const item of proposalsToSend) {
+        await fetch(getApiUrl("/api/proposals"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            objectId: systemId,
+            fieldName: item.fieldName,
+            proposedValue: item.proposedValue,
+            source: "Crowdsource-formulär",
+            rationale: rationale.trim() || `Inskickat av ${senderName} via berikningsformulär.`,
+            confidence: 90,
+            agentSource: `Crowdsource (${senderName})`
+          })
+        });
+      }
+      setSubmitted(true);
+      onSubmitted?.();
+      setTimeout(() => {
+        setSubmitted(false);
+        setOwner("");
+        setDocUrl("");
+        setSlo("");
+        setRationale("");
+        onClose();
+      }, 1500);
+    } catch (err) {
+      console.error("Kunde inte skicka in berikning:", err);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -94,24 +164,30 @@ export function CrowdsourceEnrichmentModal({
 
               <div>
                 <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
-                  Systemansvarig / Produktägare
+                  Välj tillgång i katalogen
                 </label>
-                <input
-                  type="text"
-                  value={owner}
-                  onChange={e => setOwner(e.target.value)}
+                <select
+                  value={systemId}
+                  onChange={e => setSelectedId(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-purple-500 font-medium"
-                />
+                >
+                  {selectableSystems.map(sys => (
+                    <option key={sys.id} value={sys.id}>
+                      {sys.name} ({sys.type})
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
                 <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
-                  Teknisk kontakt / Förvaltningsteam
+                  Systemansvarig / Produktägare
                 </label>
                 <input
                   type="text"
-                  value={techContact}
-                  onChange={e => setTechContact(e.target.value)}
+                  placeholder="T.ex. Produktteam / Systemägare"
+                  value={owner}
+                  onChange={e => setOwner(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-purple-500 font-medium"
                 />
               </div>
@@ -122,6 +198,7 @@ export function CrowdsourceEnrichmentModal({
                 </label>
                 <input
                   type="url"
+                  placeholder={selectedNode?.contractUrl || "https://..."}
                   value={docUrl}
                   onChange={e => setDocUrl(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-purple-500 font-medium font-mono text-[11px]"
@@ -134,8 +211,22 @@ export function CrowdsourceEnrichmentModal({
                 </label>
                 <input
                   type="text"
+                  placeholder={selectedNode?.slaAvailability || "T.ex. 99.95%"}
                   value={slo}
                   onChange={e => setSlo(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-purple-500 font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
+                  Motivering / kommentar till arkitekt
+                </label>
+                <input
+                  type="text"
+                  placeholder="Valfri motivering för granskningskön..."
+                  value={rationale}
+                  onChange={e => setRationale(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-purple-500 font-medium"
                 />
               </div>
@@ -151,9 +242,10 @@ export function CrowdsourceEnrichmentModal({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-purple-600 hover:bg-purple-500 text-white font-extrabold rounded-lg text-xs transition-colors shadow shadow-purple-600/20"
+                  disabled={submitting || (!owner.trim() && !docUrl.trim() && !slo.trim())}
+                  className="px-4 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-extrabold rounded-lg text-xs transition-colors shadow shadow-purple-600/20"
                 >
-                  Skicka in berikning &rarr;
+                  {submitting ? "Skickar..." : "Skicka in berikning →"}
                 </button>
               </div>
             </>

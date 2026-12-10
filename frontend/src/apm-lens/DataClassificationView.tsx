@@ -9,114 +9,93 @@ const LEVEL_RANK: Record<SecurityLevel, number> = {
   Restricted: 4
 };
 
-export interface InformationObjectItem {
+export interface GraphNodeRef {
   id: string;
+  type: string;
   name: string;
-  domain: string;
-  level: SecurityLevel;
-  hasPii: boolean;
-  hasSsn: boolean; // Personnummer
-  isArticle9: boolean; // Känsliga personuppgifter enligt GDPR artikel 9
-  owner: string;
+  description?: string;
+  security?: string;
+  gdpr?: boolean;
+  ownerTeamId?: string;
 }
 
-export interface SystemDataMapping {
-  systemId: string;
-  systemName: string;
-  handledInfoIds: string[];
+export interface GraphEdgeRef {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  type: string;
 }
 
-const DEFAULT_INFO_OBJECTS: InformationObjectItem[] = [
-  {
-    id: "info-1",
-    name: "Kundprofil & Kontaktuppgifter",
-    domain: "Kunddata",
-    level: "Confidential",
-    hasPii: true,
-    hasSsn: true,
-    isArticle9: false,
-    owner: "Marknad & Kundcenter"
-  },
-  {
-    id: "info-2",
-    name: "Hälsodeklaration & Rehabiliteringsstöd",
-    domain: "Omställning & Hälsa",
-    level: "Restricted",
-    hasPii: true,
-    hasSsn: true,
-    isArticle9: true,
-    owner: "Rådgivning"
-  },
-  {
-    id: "info-3",
-    name: "Bankkonto & Utbetalningsspecifikation",
-    domain: "Ekonomi",
-    level: "Confidential",
-    hasPii: true,
-    hasSsn: true,
-    isArticle9: false,
-    owner: "Ekonomiavdelningen"
-  },
-  {
-    id: "info-4",
-    name: "Offentliga Rådgivningsartiklar & FAQ",
-    domain: "Webbinnehåll",
-    level: "Public",
-    hasPii: false,
-    hasSsn: false,
-    isArticle9: false,
-    owner: "Kommunikation"
-  },
-  {
-    id: "info-5",
-    name: "Internt Löne- och Medarbetararkiv",
-    domain: "Personal & HR",
-    level: "Restricted",
-    hasPii: true,
-    hasSsn: true,
-    isArticle9: true,
-    owner: "HR"
-  }
-];
+function normalizeSecurityLevel(raw?: string, gdpr?: boolean): SecurityLevel {
+  if (gdpr && (!raw || raw.toLowerCase().includes("restricted"))) return "Restricted";
+  const lower = (raw || "").toLowerCase();
+  if (lower.includes("restricted") || lower === "c4" || lower === "c3") return "Restricted";
+  if (lower.includes("confidential") || lower === "c2") return "Confidential";
+  if (lower.includes("internal")) return "Internal";
+  if (lower.includes("public")) return "Public";
+  return gdpr ? "Confidential" : "Internal";
+}
 
-const DEFAULT_SYSTEM_MAPPINGS: SystemDataMapping[] = [
-  {
-    systemId: "sys-1",
-    systemName: "Kundportal (Mina Sidor)",
-    handledInfoIds: ["info-1", "info-4"]
-  },
-  {
-    systemId: "sys-2",
-    systemName: "Betalningsmotor",
-    handledInfoIds: ["info-3"]
-  },
-  {
-    systemId: "sys-4",
-    systemName: "CRM Core (Salesforce)",
-    handledInfoIds: ["info-1", "info-2"] // Hanterar artikel 9 data! Härleds till Restricted!
-  },
-  {
-    systemId: "sys-web",
-    systemName: "Publik Webbsajt (trr.se)",
-    handledInfoIds: ["info-4"]
-  },
-  {
-    systemId: "sys-unknown",
-    systemName: "Okänd Legacy-Server (Shadow IT)",
-    handledInfoIds: [] // Okunskap!
-  }
-];
-
-export function DataClassificationView() {
-  const [infoObjects] = useState<InformationObjectItem[]>(DEFAULT_INFO_OBJECTS);
-  const [systemMappings] = useState<SystemDataMapping[]>(DEFAULT_SYSTEM_MAPPINGS);
+export function DataClassificationView({
+  nodes = [],
+  edges = [],
+  onUpdateNode
+}: {
+  nodes?: GraphNodeRef[];
+  edges?: GraphEdgeRef[];
+  onUpdateNode?: (node: any) => void;
+}) {
   const [selectedDomain, setSelectedDomain] = useState<string>("ALL");
+
+  const infoObjects = useMemo(() => {
+    return nodes
+      .filter(n => n.type === "Information")
+      .map(n => {
+        const ownerNode = nodes.find(o => o.id === n.ownerTeamId);
+        const level = normalizeSecurityLevel(n.security, n.gdpr);
+        const isArticle9 = (n.security || "").toLowerCase().includes("art") || (n.description || "").toLowerCase().includes("artikel 9") || level === "Restricted";
+        const hasPii = Boolean(n.gdpr);
+        const domain = n.description?.includes("Ekonomi") || n.name.toLowerCase().includes("transaction")
+          ? "Ekonomi"
+          : n.name.toLowerCase().includes("customer") || n.name.toLowerCase().includes("kund")
+          ? "Kunddata"
+          : "Allmän Information";
+        return {
+          raw: n,
+          id: n.id,
+          name: n.name,
+          domain,
+          level,
+          hasPii,
+          hasSsn: hasPii,
+          isArticle9,
+          owner: ownerNode?.name || "Informationsägare"
+        };
+      });
+  }, [nodes]);
+
+  const systemMappings = useMemo(() => {
+    const appNodes = nodes.filter(n => n.type === "Applikation" || n.type === "System");
+    const infoIds = new Set(infoObjects.map(i => i.id));
+    return appNodes.map(sys => {
+      const linkedIds = new Set<string>();
+      edges.forEach(e => {
+        if (e.sourceId === sys.id && infoIds.has(e.targetId)) linkedIds.add(e.targetId);
+        if (e.targetId === sys.id && infoIds.has(e.sourceId)) linkedIds.add(e.sourceId);
+      });
+      return {
+        systemId: sys.id,
+        systemName: sys.name,
+        handledInfoIds: Array.from(linkedIds)
+      };
+    });
+  }, [nodes, edges, infoObjects]);
 
   // Dynamically derive security level for each system as MAX of handled information
   const derivedSystemClassifications = useMemo(() => {
     return systemMappings.map(sys => {
       const handled = infoObjects.filter(info => sys.handledInfoIds.includes(info.id));
-      
+
       if (handled.length === 0) {
         return {
           ...sys,
@@ -125,11 +104,10 @@ export function DataClassificationView() {
           hasArticle9: false,
           handledCount: 0,
           handledNames: "",
-          reason: "Okunskap: Inga informationsobjekt har knutits till detta system. Systemet klassas som 'Ej bedömt'."
+          reason: "Okunskap: Inga informationsobjekt har knutits till detta system i grafen. Systemet klassas som 'Ej bedömt'."
         };
       }
 
-      // Compute highest level
       let highestRank = 0;
       let highestLevel: SecurityLevel = "Public";
       let hasPii = false;
@@ -138,8 +116,6 @@ export function DataClassificationView() {
       handled.forEach(h => {
         if (h.hasPii) hasPii = true;
         if (h.isArticle9) hasArticle9 = true;
-
-        // Article 9 automatically forces Restricted rank 4!
         const effectiveRank = h.isArticle9 ? 4 : LEVEL_RANK[h.level];
         if (effectiveRank > highestRank) {
           highestRank = effectiveRank;
@@ -155,11 +131,15 @@ export function DataClassificationView() {
         handledCount: handled.length,
         handledNames: handled.map(h => h.name).join(", "),
         reason: hasArticle9
-          ? "Härledd till RESTRICTED på grund av känsliga personuppgifter (GDPR artikel 9)."
-          : `Härledd till ${highestLevel} baserat på ${handled.length} kopplade informationsobjekt.`
+          ? "Härledd till RESTRICTED på grund av känsliga personuppgifter / högsta skyddsklass."
+          : `Härledd till ${highestLevel} baserat på ${handled.length} kopplade informationsobjekt i grafen.`
       };
     });
   }, [systemMappings, infoObjects]);
+
+  const availableDomains = useMemo(() => {
+    return Array.from(new Set(infoObjects.map(i => i.domain)));
+  }, [infoObjects]);
 
   const filteredInfo = useMemo(() => {
     if (selectedDomain === "ALL") return infoObjects;
@@ -190,11 +170,9 @@ export function DataClassificationView() {
             className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500 font-medium"
           >
             <option value="ALL">Alla informationsdomäner</option>
-            <option value="Kunddata">Kunddata</option>
-            <option value="Omställning & Hälsa">Omställning & Hälsa</option>
-            <option value="Ekonomi">Ekonomi</option>
-            <option value="Webbinnehåll">Webbinnehåll</option>
-            <option value="Personal & HR">Personal & HR</option>
+            {availableDomains.map(dom => (
+              <option key={dom} value={dom}>{dom}</option>
+            ))}
           </select>
         </div>
       </div>
@@ -321,16 +299,45 @@ export function DataClassificationView() {
                   <td className="p-3 font-bold text-white text-xs">{info.name}</td>
                   <td className="p-3 text-slate-400">{info.domain}</td>
                   <td className="p-3 font-mono font-bold">
-                    <span className={`px-2 py-0.5 rounded text-[10px] border ${
-                      info.level === "Restricted" ? "bg-rose-950 text-rose-300 border-rose-800" :
-                      info.level === "Confidential" ? "bg-amber-950 text-amber-300 border-amber-800" :
-                      info.level === "Internal" ? "bg-sky-950 text-sky-300 border-sky-800" :
-                      "bg-emerald-950 text-emerald-300 border-emerald-800"
-                    }`}>
-                      {info.level}
-                    </span>
+                    {onUpdateNode ? (
+                      <select
+                        value={info.level}
+                        onChange={e => onUpdateNode({ ...info.raw, security: e.target.value })}
+                        className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-[10px] text-white outline-none focus:border-sky-500"
+                      >
+                        <option value="Public">Public</option>
+                        <option value="Internal">Internal</option>
+                        <option value="Confidential">Confidential</option>
+                        <option value="Restricted">Restricted</option>
+                      </select>
+                    ) : (
+                      <span className={`px-2 py-0.5 rounded text-[10px] border ${
+                        info.level === "Restricted" ? "bg-rose-950 text-rose-300 border-rose-800" :
+                        info.level === "Confidential" ? "bg-amber-950 text-amber-300 border-amber-800" :
+                        info.level === "Internal" ? "bg-sky-950 text-sky-300 border-sky-800" :
+                        "bg-emerald-950 text-emerald-300 border-emerald-800"
+                      }`}>
+                        {info.level}
+                      </span>
+                    )}
                   </td>
-                  <td className="p-3 text-slate-300">{info.hasPii ? "Ja" : "Nej"}</td>
+                  <td className="p-3 text-slate-300">
+                    {onUpdateNode ? (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateNode({ ...info.raw, gdpr: !info.hasPii })}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                          info.hasPii
+                            ? "bg-amber-950/60 text-amber-300 border-amber-700"
+                            : "bg-slate-950 text-slate-500 border-slate-800"
+                        }`}
+                      >
+                        {info.hasPii ? "Ja (GDPR)" : "Nej"}
+                      </button>
+                    ) : (
+                      info.hasPii ? "Ja" : "Nej"
+                    )}
+                  </td>
                   <td className="p-3 text-slate-300">{info.hasSsn ? "Ja" : "Nej"}</td>
                   <td className="p-3">
                     {info.isArticle9 ? (

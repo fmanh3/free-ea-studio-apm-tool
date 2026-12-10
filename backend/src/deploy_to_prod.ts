@@ -1,10 +1,17 @@
+import crypto from "crypto";
 import { workflowSpecs } from "./workflows";
 import { SpecBuilder } from "./mcp/specBuilder";
 
 async function deployToProduction() {
-  const prodUrl = "https://free-apm-app-625737625145.europe-west1.run.app";
-  const token = "2c09b9c544cee653394cae54247c29dc871c9fe223d3ef917087392afe735f9f";
-  const folderId = "fold-1796399932864";
+  const prodUrl = process.env.PROD_URL || "https://free-apm-app-625737625145.europe-west1.run.app";
+  const sharedPassword = process.env.APP_SHARED_PASSWORD;
+  const token =
+    process.env.APP_TOKEN ||
+    (sharedPassword ? crypto.createHash("sha256").update(sharedPassword).digest("hex") : "");
+  if (!token) {
+    throw new Error("Sätt miljövariabeln APP_TOKEN eller APP_SHARED_PASSWORD innan körning av deploy_to_prod.");
+  }
+  const folderId = "fold-ea-manual";
   const boardId = "board-ea-workflows";
   const boardName = "EA Studio & APM Lens - Arbetsflöden och Metamodell";
 
@@ -18,7 +25,10 @@ async function deployToProduction() {
     try {
       const res = await fetch(`${prodUrl}/api/mcp`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: i + 100,

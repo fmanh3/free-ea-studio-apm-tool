@@ -1,10 +1,11 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import {
   BaseEdge,
   EdgeLabelRenderer,
   getBezierPath,
   useReactFlow,
-  type EdgeProps
+  type EdgeProps,
+  type Edge
 } from "reactflow";
 import {
   parseWaypoints,
@@ -17,6 +18,7 @@ import {
   type Point,
   type Side
 } from "./edgeGeometry";
+import { activeYjsRef, sanitizeEdgeForYjs } from "./yjsBridge";
 
 export interface RelationshipData {
   label?: string;
@@ -52,6 +54,24 @@ export function RelationshipEdge({
   const { setEdges } = reactFlow;
   const [isEditingLabel, setIsEditingLabel] = useState(false);
   const [tempLabel, setTempLabel] = useState(data?.label || "");
+
+  // Sync tempLabel when label changes from inspector or Yjs
+  useEffect(() => {
+    setTempLabel(data?.label || "");
+  }, [data?.label]);
+
+  const updateEdgeWithYjs = useCallback((updater: (edge: Edge) => Edge) => {
+    setEdges(eds => eds.map(edge => {
+      if (edge.id === id) {
+        const updated = updater(edge);
+        if (activeYjsRef.edges) {
+          activeYjsRef.edges.set(id, sanitizeEdgeForYjs(updated));
+        }
+        return updated;
+      }
+      return edge;
+    }));
+  }, [id, setEdges]);
 
   // Local draft state for 60fps smooth dragging without unmounting/thrashing
   const [draftWaypoints, setDraftWaypoints] = useState<Point[] | null>(null);
@@ -157,19 +177,14 @@ export function RelationshipEdge({
     const insertIndex = Math.min(newWaypoints.length, Math.max(0, hit.segment));
     newWaypoints.splice(insertIndex, 0, { x: Math.round(clickPoint.x), y: Math.round(clickPoint.y) });
     
-    setEdges(eds => eds.map(edge => {
-      if (edge.id === id) {
-        return {
-          ...edge,
-          data: {
-            ...edge.data,
-            waypoints: newWaypoints
-          }
-        };
+    updateEdgeWithYjs(edge => ({
+      ...edge,
+      data: {
+        ...edge.data,
+        waypoints: newWaypoints
       }
-      return edge;
     }));
-  }, [samples, waypoints, id, setEdges, screenToFlow]);
+  }, [samples, waypoints, updateEdgeWithYjs, screenToFlow]);
 
   // Drag existing waypoint handle (stays locked to line via local draft state!)
   const handleWaypointPointerDown = useCallback((index: number, e: React.PointerEvent<HTMLDivElement>) => {
@@ -210,43 +225,33 @@ export function RelationshipEdge({
       window.removeEventListener("pointerup", onPointerUp);
 
       // Commit to diagram state once
-      setEdges(eds => eds.map(edge => {
-        if (edge.id === id) {
-          return {
-            ...edge,
-            data: {
-              ...edge.data,
-              waypoints: [...workingWaypoints]
-            }
-          };
+      updateEdgeWithYjs(edge => ({
+        ...edge,
+        data: {
+          ...edge.data,
+          waypoints: [...workingWaypoints]
         }
-        return edge;
       }));
       setDraftWaypoints(null);
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-  }, [waypoints, sourcePoint, targetPoint, id, setEdges, screenToFlow]);
+  }, [waypoints, sourcePoint, targetPoint, updateEdgeWithYjs, screenToFlow]);
 
   // Double click waypoint to DELETE it
   const handleWaypointDoubleClick = useCallback((index: number, e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
     const filtered = waypoints.filter((_, i) => i !== index);
-    setEdges(eds => eds.map(edge => {
-      if (edge.id === id) {
-        return {
-          ...edge,
-          data: {
-            ...edge.data,
-            waypoints: filtered
-          }
-        };
+    updateEdgeWithYjs(edge => ({
+      ...edge,
+      data: {
+        ...edge.data,
+        waypoints: filtered
       }
-      return edge;
     }));
-  }, [waypoints, id, setEdges]);
+  }, [waypoints, updateEdgeWithYjs]);
 
   // Lift off & Reconnect Endpoint (Source or Target)
   const handleEndpointPointerDown = useCallback((endpoint: "source" | "target", e: React.PointerEvent<HTMLDivElement>) => {
@@ -288,14 +293,11 @@ export function RelationshipEdge({
         const nodeId = nodeEl.getAttribute("data-id") || "";
 
         if (nodeId) {
-          setEdges(eds => eds.map(edge => {
-            if (edge.id === id) {
-              return endpoint === "source"
-                ? { ...edge, source: nodeId, sourceHandle: handleId }
-                : { ...edge, target: nodeId, targetHandle: handleId };
-            }
-            return edge;
-          }));
+          updateEdgeWithYjs(edge => (
+            endpoint === "source"
+              ? { ...edge, source: nodeId, sourceHandle: handleId }
+              : { ...edge, target: nodeId, targetHandle: handleId }
+          ));
         }
       }
 
@@ -305,7 +307,7 @@ export function RelationshipEdge({
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-  }, [id, setEdges, screenToFlow]);
+  }, [updateEdgeWithYjs, screenToFlow]);
 
   // Drag label along path with pointer capture
   const handleLabelPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -339,42 +341,32 @@ export function RelationshipEdge({
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
 
-      setEdges(eds => eds.map(edge => {
-        if (edge.id === id) {
-          return {
-            ...edge,
-            data: {
-              ...edge.data,
-              labelPosition: currentPos
-            }
-          };
+      updateEdgeWithYjs(edge => ({
+        ...edge,
+        data: {
+          ...edge.data,
+          labelPosition: currentPos
         }
-        return edge;
       }));
       setDraftLabelPos(null);
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-  }, [isEditingLabel, samples, id, setEdges, screenToFlow, labelPosition]);
+  }, [isEditingLabel, samples, updateEdgeWithYjs, screenToFlow, labelPosition]);
 
   // Save edited label
   const handleSaveLabel = useCallback(() => {
     setIsEditingLabel(false);
-    setEdges(eds => eds.map(edge => {
-      if (edge.id === id) {
-        return {
-          ...edge,
-          label: tempLabel,
-          data: {
-            ...edge.data,
-            label: tempLabel
-          }
-        };
+    updateEdgeWithYjs(edge => ({
+      ...edge,
+      label: tempLabel,
+      data: {
+        ...edge.data,
+        label: tempLabel
       }
-      return edge;
     }));
-  }, [id, tempLabel, setEdges]);
+  }, [tempLabel, updateEdgeWithYjs]);
 
   const hasLabel = Boolean(data?.label || (isDataOrIntegration && data?.protocol));
 

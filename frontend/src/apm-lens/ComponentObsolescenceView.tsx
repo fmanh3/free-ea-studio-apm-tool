@@ -1,4 +1,9 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+
+const getApiUrl = (path: string) => {
+  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
+  return `${isDev ? "http://localhost:8080" : ""}${path}`;
+};
 
 export interface ComponentLifecycleItem {
   id: string;
@@ -11,73 +16,47 @@ export interface ComponentLifecycleItem {
   suggestedUpgrade: string;
 }
 
-const DEFAULT_LIFECYCLE_COMPONENTS: ComponentLifecycleItem[] = [
-  {
-    id: "comp-1",
-    name: "Oracle Java SE",
-    category: "Runtime",
-    version: "8 (1.8.0)",
-    eolDate: "2022-03-31",
-    status: "EOL_PASSED",
-    affectedSystems: [
-      { id: "sys-2", name: "Betalningsmotor (Kärnmotor)" },
-      { id: "sys-3", name: "Gamla Reskontran" }
-    ],
-    suggestedUpgrade: "OpenJDK 21 LTS eller Eclipse Temurin"
-  },
-  {
-    id: "comp-2",
-    name: "Node.js Runtime",
-    category: "Runtime",
-    version: "16.x",
-    eolDate: "2023-09-11",
-    status: "EOL_PASSED",
-    affectedSystems: [
-      { id: "sys-legacy-gw", name: "Äldre API Gateway" }
-    ],
-    suggestedUpgrade: "Node.js 20 eller 22 LTS"
-  },
-  {
-    id: "comp-3",
-    name: "PostgreSQL Database",
-    category: "Databas",
-    version: "12.x",
-    eolDate: "2024-11-14",
-    status: "EOL_APPROACHING",
-    affectedSystems: [
-      { id: "sys-4", name: "CRM Core (Salesforce Connect)" }
-    ],
-    suggestedUpgrade: "PostgreSQL 16 Cloud SQL"
-  },
-  {
-    id: "comp-4",
-    name: "Spring Boot Framework",
-    category: "Ramverk",
-    version: "3.2.x",
-    eolDate: "2025-11-24",
-    status: "SUPPORTED",
-    affectedSystems: [
-      { id: "sys-5", name: "Mina Sidor API" }
-    ],
-    suggestedUpgrade: "Aktiv LTS - Inga åtgärder krävs"
-  },
-  {
-    id: "comp-5",
-    name: "COBOL Runtime (IBM Enterprise)",
-    category: "Runtime",
-    version: "4.2",
-    eolDate: "2020-04-30",
-    status: "EOL_PASSED",
-    affectedSystems: [
-      { id: "sys-3", name: "Gamla Reskontran" }
-    ],
-    suggestedUpgrade: "Avveckling och migrering till molnbaserad mikrotjänst"
-  }
-];
-
 export function ComponentObsolescenceView() {
-  const [components] = useState<ComponentLifecycleItem[]>(DEFAULT_LIFECYCLE_COMPONENTS);
+  const [components, setComponents] = useState<ComponentLifecycleItem[]>([]);
   const [filterCategory, setFilterCategory] = useState<string>("ALL");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const loadObsolescence = async () => {
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(getApiUrl("/api/portfolio/obsolescence"), {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          setComponents(await res.json());
+        }
+      } catch (err) {
+        console.error("Kunde inte ladda EOL-komponenter:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadObsolescence();
+  }, []);
+
+  const handleStatusChange = async (comp: ComponentLifecycleItem, status: ComponentLifecycleItem["status"]) => {
+    const updated = { ...comp, status };
+    setComponents(prev => prev.map(c => (c.id === comp.id ? updated : c)));
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      await fetch(getApiUrl("/api/portfolio/obsolescence"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(updated)
+      });
+    } catch (err) {
+      console.error("Kunde inte uppdatera EOL-status:", err);
+    }
+  };
 
   const filtered = useMemo(() => {
     if (filterCategory === "ALL") return components;
@@ -166,7 +145,11 @@ export function ComponentObsolescenceView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
-              {filtered.map(comp => (
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="p-8 text-center text-slate-400">Läser in livscykeldata...</td>
+                </tr>
+              ) : filtered.map(comp => (
                 <tr key={comp.id} className="hover:bg-slate-800/30 transition-colors">
                   <td className="p-3">
                     <div className="font-bold text-white text-xs">{comp.name}</div>
@@ -175,19 +158,21 @@ export function ComponentObsolescenceView() {
                   <td className="p-3 text-slate-400 font-medium">{comp.category}</td>
                   <td className="p-3 font-mono font-bold text-slate-300">{comp.eolDate}</td>
                   <td className="p-3">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase font-mono tracking-wider border shadow-xs ${
-                      comp.status === "EOL_PASSED"
-                        ? "bg-rose-950 text-rose-300 border-rose-600"
-                        : comp.status === "EOL_APPROACHING"
-                        ? "bg-amber-950 text-amber-300 border-amber-600"
-                        : "bg-emerald-950 text-emerald-300 border-emerald-600"
-                    }`}>
-                      {comp.status === "EOL_PASSED"
-                        ? "Passerat EOL"
-                        : comp.status === "EOL_APPROACHING"
-                        ? "Närmar sig EOL"
-                        : "Aktiv Support"}
-                    </span>
+                    <select
+                      value={comp.status}
+                      onChange={e => handleStatusChange(comp, e.target.value as ComponentLifecycleItem["status"])}
+                      className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase font-mono tracking-wider border cursor-pointer outline-none ${
+                        comp.status === "EOL_PASSED"
+                          ? "bg-rose-950 text-rose-300 border-rose-600"
+                          : comp.status === "EOL_APPROACHING"
+                          ? "bg-amber-950 text-amber-300 border-amber-600"
+                          : "bg-emerald-950 text-emerald-300 border-emerald-600"
+                      }`}
+                    >
+                      <option value="EOL_PASSED">Passerat EOL</option>
+                      <option value="EOL_APPROACHING">Närmar sig EOL</option>
+                      <option value="SUPPORTED">Aktiv Support</option>
+                    </select>
                   </td>
                   <td className="p-3">
                     <div className="flex flex-col gap-1">

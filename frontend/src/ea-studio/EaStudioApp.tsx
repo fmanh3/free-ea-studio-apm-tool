@@ -26,6 +26,7 @@ import { TraceabilityMatrixModal } from "./TraceabilityMatrixModal";
 import { ApmCompareModal } from "./ApmCompareModal";
 import { ApmChildrenModal, type ApmChildTemplate } from "./ApmChildrenModal";
 import { generateSvg, downloadSvg } from "./svgExporter";
+import { activeYjsRef, sanitizeNodeForYjs, sanitizeEdgeForYjs } from "./yjsBridge";
 
 // ==================== INLINE SVG ICONS ====================
 const Save = () => (
@@ -331,10 +332,14 @@ const useNodeLabelUpdater = (id: string) => {
     setNodes((nds) =>
       nds.map((n) => {
         if (n.id === id) {
-          return {
+          const updated = {
             ...n,
             data: { ...n.data, label: val }
           };
+          if (activeYjsRef.nodes) {
+            activeYjsRef.nodes.set(n.id, sanitizeNodeForYjs(updated));
+          }
+          return updated;
         }
         return n;
       })
@@ -419,53 +424,25 @@ const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: str
     <>
       {/* Primary default handles (Bottom for outgoing/source, Top for incoming/target) */}
       <Handle id="bottom" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
-      <Handle id="bottom:0.5" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
       <Handle id="top" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
-      <Handle id="top:0.5" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
 
       {/* ==================== TOP SIDE (3 Ports) ==================== */}
       <Handle id="top:0.25" type="target" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
-      <Handle id="top:0.25" type="source" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
-
-      <Handle id="top" type="source" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
-      <Handle id="top:0.5" type="source" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
-
       <Handle id="top:0.75" type="target" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
-      <Handle id="top:0.75" type="source" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
 
       {/* ==================== RIGHT SIDE (3 Ports) ==================== */}
       <Handle id="right:0.25" type="source" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
-      <Handle id="right:0.25" type="target" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
-
       <Handle id="right" type="source" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="right:0.5" type="source" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="right" type="target" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="right:0.5" type="target" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
-
       <Handle id="right:0.75" type="source" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
-      <Handle id="right:0.75" type="target" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
 
       {/* ==================== BOTTOM SIDE (3 Ports) ==================== */}
       <Handle id="bottom:0.25" type="source" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
-      <Handle id="bottom:0.25" type="target" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
-
-      <Handle id="bottom" type="target" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
-      <Handle id="bottom:0.5" type="target" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
-
       <Handle id="bottom:0.75" type="source" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
-      <Handle id="bottom:0.75" type="target" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
 
       {/* ==================== LEFT SIDE (3 Ports) ==================== */}
       <Handle id="left:0.25" type="target" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
-      <Handle id="left:0.25" type="source" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
-
       <Handle id="left" type="target" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="left:0.5" type="target" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="left" type="source" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="left:0.5" type="source" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
-
       <Handle id="left:0.75" type="target" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
-      <Handle id="left:0.75" type="source" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
     </>
   );
 };
@@ -1486,7 +1463,10 @@ const nodeTypes = {
   dataStoreNode: DataStoreNode,
   stickyNode: StickyNode,
   groupNode: GroupNode,
-  swimlaneNode: SwimlaneNode
+  swimlaneNode: SwimlaneNode,
+  // Canonical ArchiMate aliases from architecture.json (Issue #46)
+  system: TechNode,
+  technology: TechNode
 };
 
 const edgeTypes = {
@@ -1495,7 +1475,7 @@ const edgeTypes = {
 };
 
 // ==================== APM SEED SELECTION CATALOG ====================
-const APM_CATALOG = [
+const DEFAULT_APM_CATALOG = [
   { id: "sys-1", name: "Kundportal", type: "Applikation", tempo: 1, criticality: "High", desc: "Mina Sidor webbgränssnitt." },
   { id: "sys-2", name: "Betalningsmotor", type: "Applikation", tempo: 24, criticality: "Critical", desc: "Kärnmotor för transaktioner." },
   { id: "sys-3", name: "Gamla Reskontran", type: "Applikation", tempo: 60, criticality: "High", desc: "COBOL-baserad bokföring." },
@@ -1513,47 +1493,6 @@ interface ViewPage {
   reviewStatus?: "draft" | "review" | "reviewed";
 }
 
-const sanitizeNodeForYjs = (n: any) => {
-  return {
-    id: n.id,
-    type: n.type,
-    position: {
-      x: n.position?.x ?? 0,
-      y: n.position?.y ?? 0
-    },
-    data: {
-      label: n.data?.label ?? "",
-      description: n.data?.description ?? "",
-      color: n.data?.color,
-      tint: n.data?.tint ?? "default",
-      createdBy: n.data?.createdBy || "System-initial",
-      createdAt: n.data?.createdAt || "2026-10-06 12:00",
-      tempo: n.data?.tempo,
-      criticality: n.data?.criticality
-    },
-    ...(n.style ? { style: { ...n.style } } : {})
-  };
-};
-
-const sanitizeEdgeForYjs = (e: any) => {
-  return {
-    id: e.id,
-    source: e.source,
-    target: e.target,
-    sourceHandle: e.sourceHandle,
-    targetHandle: e.targetHandle,
-    type: e.type || "relationship",
-    data: e.data || {},
-    animated: e.animated,
-    markerEnd: e.markerEnd,
-    markerStart: e.markerStart,
-    style: e.style,
-    label: e.label,
-    labelStyle: e.labelStyle,
-    labelBgStyle: e.labelBgStyle
-  };
-};
-
 function EaStudioAppContent() {
   // --- STATE-DECLARATIONS ---
   const [folders, setFolders] = useState<Array<{ id: string; name: string }>>([]);
@@ -1561,6 +1500,41 @@ function EaStudioAppContent() {
   
   const [activeBoardId, setActiveBoardId] = useState<string | null>("board-1");
   const [activeBoardName, setActiveBoardName] = useState<string>("Kundcenter Onboarding-flow");
+  
+  const [apmCatalog, setApmCatalog] = useState(DEFAULT_APM_CATALOG);
+  const [isApmLoading, setIsApmLoading] = useState(false);
+
+  const loadApmCatalog = useCallback(async () => {
+    setIsApmLoading(true);
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const res = await fetch(getApiUrl("/api/graph/nodes"), {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          const formatted = data.map((n: any) => ({
+            id: n.id,
+            name: n.name,
+            type: n.type || "Applikation",
+            tempo: n.tempo || 12,
+            criticality: n.criticality || "Medium",
+            desc: n.description || n.desc || ""
+          }));
+          setApmCatalog(formatted);
+        }
+      }
+    } catch (err) {
+      console.warn("Kunde inte hämta live APM-katalog från /api/graph/nodes:", err);
+    } finally {
+      setIsApmLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadApmCatalog();
+  }, [loadApmCatalog]);
   
   const [pages, setPages] = useState<ViewPage[]>([
     {
@@ -1823,7 +1797,17 @@ function EaStudioAppContent() {
   const selectedNode = nodes.find(n => n.id === selectedNodeId);
 
   // Milestone/Snapshot history state
-  const [checkpoints, setCheckpoints] = useState<Array<{ id: string; name: string; timestamp: string; nodeCount: number }>>([
+  interface CheckpointRecord {
+    id: string;
+    name: string;
+    timestamp: string;
+    nodeCount: number;
+    edgeCount?: number;
+    nodes?: Node[];
+    edges?: Edge[];
+  }
+
+  const [checkpoints, setCheckpoints] = useState<CheckpointRecord[]>([
     { id: "cp-1", name: "Workshop 1: Kundresan Kartlagd", timestamp: "Torsdag 14:30", nodeCount: 3 }
   ]);
 
@@ -1980,9 +1964,7 @@ function EaStudioAppContent() {
         style: n.style
       }));
 
-      if (parsedNodes.length > 0) {
-        setNodes(parsedNodes);
-      }
+      setNodes(parsedNodes);
     };
 
     const syncEdgesFromYjs = (event: any) => {
@@ -2014,9 +1996,7 @@ function EaStudioAppContent() {
         labelBgStyle: e.labelBgStyle
       }));
 
-      if (parsedEdges.length > 0) {
-        setEdges(parsedEdges);
-      }
+      setEdges(parsedEdges);
     };
 
     ynodes.observe(syncNodesFromYjs);
@@ -2024,6 +2004,8 @@ function EaStudioAppContent() {
 
     setYjsNodes(ynodes);
     setYjsEdges(yedges);
+    activeYjsRef.nodes = ynodes;
+    activeYjsRef.edges = yedges;
 
     // Safe auto-seeding of empty Yjs shared maps with local board/page state
     const performSafeAutoSeeding = () => {
@@ -2058,6 +2040,8 @@ function EaStudioAppContent() {
     }
 
     return () => {
+      activeYjsRef.nodes = null;
+      activeYjsRef.edges = null;
       provider.destroy();
       ydoc.destroy();
       providerRef.current = null;
@@ -2642,6 +2626,7 @@ function EaStudioAppContent() {
             delete updated.markerStart;
             delete updated.markerEnd;
           }
+          if (yjsEdges) yjsEdges.set(e.id, sanitizeEdgeForYjs(updated));
           return updated;
         }
         return e;
@@ -2654,7 +2639,16 @@ function EaStudioAppContent() {
     setEdges((eds) =>
       eds.map((e) => {
         if (e.id === selectedEdgeId) {
-          return { ...e, label: text };
+          const updated = {
+            ...e,
+            label: text,
+            data: {
+              ...(e.data || {}),
+              label: text
+            }
+          };
+          if (yjsEdges) yjsEdges.set(e.id, sanitizeEdgeForYjs(updated));
+          return updated;
         }
         return e;
       })
@@ -2676,7 +2670,9 @@ function EaStudioAppContent() {
           } else if (styleType === "thick") {
             updatedStyle.strokeWidth = 5;
           }
-          return { ...e, style: updatedStyle };
+          const updated = { ...e, style: updatedStyle };
+          if (yjsEdges) yjsEdges.set(e.id, sanitizeEdgeForYjs(updated));
+          return updated;
         }
         return e;
       })
@@ -2691,7 +2687,9 @@ function EaStudioAppContent() {
           const style = { ...e.style, stroke: colorHex };
           const markerEnd = e.markerEnd ? { ...(e.markerEnd as any), color: colorHex } : undefined;
           const markerStart = e.markerStart ? { ...(e.markerStart as any), color: colorHex } : undefined;
-          return { ...e, style, markerEnd, markerStart };
+          const updated = { ...e, style, markerEnd, markerStart };
+          if (yjsEdges) yjsEdges.set(e.id, sanitizeEdgeForYjs(updated));
+          return updated;
         }
         return e;
       })
@@ -2701,6 +2699,7 @@ function EaStudioAppContent() {
   const handleDeleteSelectedEdge = () => {
     if (!selectedEdgeId) return;
     setEdges((eds) => eds.filter((e) => e.id !== selectedEdgeId));
+    if (yjsEdges) yjsEdges.delete(selectedEdgeId);
     setSelectedEdgeId(null);
   };
 
@@ -2750,7 +2749,7 @@ function EaStudioAppContent() {
   // APM Docking handlers (Issue #19)
   const handleLinkToApm = (apmId: string) => {
     if (!selectedNodeId) return;
-    const apmItem = APM_CATALOG.find(i => i.id === apmId);
+    const apmItem = apmCatalog.find(i => i.id === apmId);
     if (!apmItem) return;
 
     setNodes(nds => nds.map(n => {
@@ -2801,13 +2800,17 @@ function EaStudioAppContent() {
   // Visual Overlays handler (Issue #24)
   const handleUpdateActiveOverlay = (overlay: "standard" | "time" | "security" | "lifecycle") => {
     setActiveOverlay(overlay);
-    setNodes(nds => nds.map(n => ({
+    const updated = nodes.map(n => ({
       ...n,
       data: {
         ...n.data,
         activeOverlay: overlay
       }
-    })));
+    }));
+    setNodes(updated);
+    if (yjsNodes) {
+      updated.forEach(n => yjsNodes.set(n.id, sanitizeNodeForYjs(n)));
+    }
   };
 
   // APM Compare: Add missing relation to canvas (Issue #16)
@@ -2887,7 +2890,7 @@ function EaStudioAppContent() {
   };
 
   // Drag and Drop from APM Palette onto ReactFlow canvas
-  const handleAddApmReference = (apmItem: typeof APM_CATALOG[0]) => {
+  const handleAddApmReference = (apmItem: typeof DEFAULT_APM_CATALOG[0]) => {
     const spawnedId = `node-apm-ref-${Date.now()}`;
     
     // Get creator metadata
@@ -3209,13 +3212,30 @@ function EaStudioAppContent() {
 
   // Save Milestone Checkpoint (Fas 3)
   const handleSaveCheckpoint = () => {
-    const newCp = {
+    const newCp: CheckpointRecord = {
       id: `cp-${Date.now()}`,
       name: `Milstolpe: Checkpoint ${checkpoints.length + 1}`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      nodeCount: nodes.length
+      nodeCount: nodes.length,
+      edgeCount: edges.length,
+      nodes: JSON.parse(JSON.stringify(nodes)),
+      edges: JSON.parse(JSON.stringify(edges))
     };
     setCheckpoints(prev => [...prev, newCp]);
+  };
+
+  const handleRestoreCheckpoint = (cp: CheckpointRecord) => {
+    if (!cp.nodes || !cp.edges) return;
+    if (confirm(`Vill du återställa vyn till milstolpen "${cp.name}"?`)) {
+      setNodes(cp.nodes);
+      setEdges(cp.edges);
+      if (yjsNodes && yjsEdges) {
+        yjsNodes.clear();
+        yjsEdges.clear();
+        cp.nodes.forEach(n => yjsNodes.set(n.id, sanitizeNodeForYjs(n)));
+        cp.edges.forEach(e => yjsEdges.set(e.id, sanitizeEdgeForYjs(e)));
+      }
+    }
   };
 
   // Batch Operation Handoff: Verify sketch and extract NEW nodes (Fas 5)
@@ -3239,26 +3259,60 @@ function EaStudioAppContent() {
     setShowPublishModal(true);
   };
 
-  const handleCommitBatchPublish = () => {
-    alert(`Batch-publicering slutförd! ${publishForm.length} nya tillgångar har registrerats i APM-katalogen. EA Studio-canvasen har nu säkrat sina APM-referenser.`);
-    
-    setNodes(prev => prev.map(node => {
+  const handleCommitBatchPublish = async () => {
+    const token = localStorage.getItem("labb_token") || "";
+    for (const item of publishForm) {
+      const apmPayload = {
+        id: item.id.startsWith("node-") ? item.id : `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: item.name,
+        type: "Applikation",
+        tempo: item.tempo || 12,
+        criticality: item.criticality || "Medium",
+        owner: item.owner || "Team Core"
+      };
+      try {
+        await fetch(getApiUrl("/api/graph/nodes"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+          },
+          body: JSON.stringify(apmPayload)
+        });
+      } catch (err) {
+        console.error("Kunde inte persistera nod vid batch-publicering:", err);
+      }
+    }
+
+    loadApmCatalog();
+
+    const updatedNodes = nodes.map(node => {
       const formItem = publishForm.find(f => f.id === node.id);
       if (formItem) {
         return {
           ...node,
           type: "apmRefNode",
           data: {
+            ...node.data,
             label: formItem.name,
             tempo: formItem.tempo,
-            criticality: formItem.criticality
+            criticality: formItem.criticality,
+            reference: formItem.id,
+            apmId: formItem.id
           }
         };
       }
       return node;
-    }));
+    });
+
+    setNodes(updatedNodes);
+
+    if (yjsNodes) {
+      updatedNodes.forEach(n => yjsNodes.set(n.id, sanitizeNodeForYjs(n)));
+    }
 
     setShowPublishModal(false);
+    alert(`Batch-publicering slutförd! ${publishForm.length} nya tillgångar har registrerats i APM-katalogen. EA Studio-canvasen har nu säkrat sina APM-referenser.`);
   };
 
   return (
@@ -3422,7 +3476,12 @@ function EaStudioAppContent() {
 
             {/* List of APM items */}
             <div className="space-y-2">
-              {APM_CATALOG.map(item => (
+              {isApmLoading && (
+                <div className="text-[10px] text-purple-400 font-mono animate-pulse p-2">
+                  Hämtar live-katalog från graf...
+                </div>
+              )}
+              {apmCatalog.map(item => (
                 <div 
                   key={item.id}
                   onClick={() => handleAddApmReference(item)}
@@ -3453,12 +3512,19 @@ function EaStudioAppContent() {
               
               <div className="space-y-1.5 max-h-[140px] overflow-y-auto">
                 {checkpoints.map(cp => (
-                  <div key={cp.id} className="bg-slate-950 p-2.5 rounded border border-slate-800/60 text-[11px] flex justify-between items-center">
+                  <div
+                    key={cp.id}
+                    onClick={() => handleRestoreCheckpoint(cp)}
+                    className="bg-slate-950 hover:bg-slate-850 p-2.5 rounded border border-slate-800/60 text-[11px] flex justify-between items-center cursor-pointer transition-colors"
+                    title={cp.nodes ? "Klicka för att återställa denna milstolpe" : undefined}
+                  >
                     <div>
                       <span className="font-semibold text-slate-300 block">{cp.name}</span>
                       <span className="text-[9px] text-slate-500 font-mono">{cp.timestamp} • {cp.nodeCount} noder</span>
                     </div>
-                    <span className="text-[8px] bg-slate-900 px-1.5 py-0.5 rounded font-bold border border-slate-800/50 text-slate-500">FRUSEN</span>
+                    <span className="text-[8px] bg-slate-900 px-1.5 py-0.5 rounded font-bold border border-slate-800/50 text-slate-500 hover:text-purple-300">
+                      {cp.nodes ? "ÅTERSTÄLL" : "FRUSEN"}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -3943,11 +4009,11 @@ function EaStudioAppContent() {
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           snapToGrid={true}
-          snapGrid={[15, 15]}
+          snapGrid={[24, 24]}
           fitView
           className="flex-1"
         >
-          <Background color="#1e293b" gap={15} size={1} />
+          <Background color="#1e293b" gap={24} size={1} />
           <Controls />
           <HelperLinesOverlay guides={guides} />
           <MiniMap nodeColor={(n) => {
@@ -4575,7 +4641,7 @@ function EaStudioAppContent() {
                           defaultValue=""
                         >
                           <option value="" disabled>-- Välj registerobjekt att knyta --</option>
-                          {APM_CATALOG.map(item => (
+                          {apmCatalog.map(item => (
                             <option key={item.id} value={item.id}>
                               {item.name} ({item.type} - {item.criticality})
                             </option>
@@ -4923,6 +4989,10 @@ function EaStudioAppContent() {
         onNavigateToNode={(nodeId) => {
           setSelectedNodeId(nodeId);
           setSelectedEdgeId(null);
+          const targetNode = nodes.find(n => n.id === nodeId);
+          if (targetNode && rf) {
+            rf.setCenter(targetNode.position.x + 80, targetNode.position.y + 40, { zoom: 1.2, duration: 600 });
+          }
         }}
       />
 

@@ -4,31 +4,54 @@ import { SpecBuilder, type CanvasSpec } from "./specBuilder";
 export interface McpContext {
   boardsDb: any[];
   db?: any;
+  getGraph?: () => Promise<{ nodes: any[]; edges: any[] }>;
+  createProposal?: (proposal: {
+    objectId: string;
+    fieldName: string;
+    proposedValue: string;
+    source?: string;
+    rationale?: string;
+    confidence?: number;
+    agentSource?: string;
+  }) => Promise<any>;
+  onPageUpdated?: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void;
 }
 
-// Canonical APM Catalog for search and compare
-const APM_CATALOG = [
-  { id: "sys-1", name: "Kundportal", type: "Applikation", tempo: 1, criticality: "High", desc: "Mina Sidor webbgränssnitt." },
-  { id: "sys-2", name: "Betalningsmotor", type: "Applikation", tempo: 24, criticality: "Critical", desc: "Kärnmotor för transaktioner." },
-  { id: "sys-3", name: "Gamla Reskontran", type: "Applikation", tempo: 60, criticality: "High", desc: "COBOL-baserad bokföring." },
-  { id: "sys-4", name: "CRM Core", type: "Applikation", tempo: 12, criticality: "Medium", desc: "Salesforce CRM-kundregister." },
-  { id: "sys-5", name: "Mina Sidor API", type: "Tjänst", tempo: 1, criticality: "High", desc: "Exponerat REST-API för självbetjäning." },
-  { id: "sys-6", name: "Utbetalningsmotor Core", type: "Applikation", tempo: 18, criticality: "Critical", desc: "Backend-motor för filbaserade bankutbetalningar." },
-  { id: "team-0", name: "Team Customer Portal", type: "Team", tempo: 1, criticality: "High", desc: "Ansvarigt produktteam för kundportalen och webbappar." },
-  { id: "team-1", name: "Team Billing Hub", type: "Team", tempo: 6, criticality: "Critical", desc: "Team som förvaltar betalnings- och fakturamotorer." },
-  { id: "vendor-1", name: "Microsoft Corp", type: "Leverantor", desc: "Strategisk molnleverantör för Azure och Microsoft 365." },
-  { id: "person-1", name: "Anna Lindqvist (CISO)", type: "Person", desc: "Chief Information Security Officer med övergripande säkerhetsansvar." },
-  { id: "person-2", name: "Erik Bergström (Lead EA)", type: "Person", desc: "Chefsarkitekt och ansvarig för målbildsarkitektur." },
-  { id: "integ-1", name: "Payment Gateway REST API v2", type: "Integration", tempo: 6, criticality: "Critical", desc: "Officiellt REST-gränssnitt för transaktioner." },
-  { id: "info-1", name: "Customer Profiles", type: "Information", desc: "Auktoritär kundinformationsdomän (GDPR-klassad C3)." }
+// Fallback APM Catalog when no live graph provider is attached (e.g. standalone stdio)
+const DEFAULT_APM_CATALOG = [
+  { id: "sys-1", name: "Kundportal", type: "Applikation", tempo: 1, criticality: "High", description: "Mina Sidor webbgränssnitt." },
+  { id: "sys-2", name: "Betalningsmotor", type: "Applikation", tempo: 24, criticality: "Critical", description: "Kärnmotor för transaktioner." },
+  { id: "sys-3", name: "Gamla Reskontran", type: "Applikation", tempo: 60, criticality: "High", description: "COBOL-baserad bokföring." },
+  { id: "sys-4", name: "CRM Core", type: "Applikation", tempo: 12, criticality: "Medium", description: "Salesforce CRM-kundregister." },
+  { id: "sys-5", name: "Identity Service", type: "Applikation", tempo: 12, criticality: "Critical", description: "Central SSO / OIDC-tjänst." },
+  { id: "team-0", name: "Team Customer Portal", type: "Team", tempo: 1, criticality: "High", description: "Ansvarigt produktteam för kundportalen och webbappar." },
+  { id: "team-1", name: "Team Billing Hub", type: "Team", tempo: 6, criticality: "Critical", description: "Team som förvaltar betalnings- och fakturamotorer." },
+  { id: "info-1", name: "Customer Profiles", type: "Information", description: "Auktoritär kundinformationsdomän (GDPR-klassad C3)." }
 ];
 
-const CANONICAL_APM_RELATIONS = [
-  { sourceApmId: "sys-1", targetApmId: "sys-2", type: "dependsOn", label: "Kundportal -> Betalningsmotor" },
-  { sourceApmId: "sys-2", targetApmId: "sys-3", type: "dependsOn", label: "Betalningsmotor -> Gamla Reskontran" },
-  { sourceApmId: "sys-1", targetApmId: "sys-4", type: "dataFlow", label: "Kundportal -> CRM Core" },
-  { sourceApmId: "sys-2", targetApmId: "sys-6", type: "dependsOn", label: "Betalningsmotor -> Utbetalningsmotor Core" }
+const DEFAULT_CANONICAL_EDGES = [
+  { id: "edge-def-1", sourceId: "sys-1", targetId: "sys-2", type: "INTEGRATES", kontrakt: "Kundportal -> Betalningsmotor" },
+  { id: "edge-def-2", sourceId: "sys-2", targetId: "sys-3", type: "INTEGRATES", kontrakt: "Betalningsmotor -> Gamla Reskontran" },
+  { id: "edge-def-3", sourceId: "sys-1", targetId: "sys-4", type: "INTEGRATES", kontrakt: "Kundportal -> CRM Core" }
 ];
+
+async function getActiveBoards(context: McpContext): Promise<any[]> {
+  if (context.db) {
+    try {
+      const snapshot = await context.db.collection("boards").get();
+      if (!snapshot.empty) {
+        const firestoreBoards = snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
+        // Keep context.boardsDb synchronized with Firestore
+        context.boardsDb.length = 0;
+        context.boardsDb.push(...firestoreBoards);
+        return context.boardsDb;
+      }
+    } catch (err) {
+      console.warn("[MCP] Firestore board read failed, falling back to in-memory boardsDb:", err);
+    }
+  }
+  return context.boardsDb;
+}
 
 export const MCP_TOOLS = [
   {
@@ -200,6 +223,22 @@ export const MCP_TOOLS = [
       },
       required: ["changeId"]
     }
+  },
+  {
+    name: "propose_field_value",
+    description: "Lägg ett granskningsbart berikningsförslag (Human-in-the-Loop) på ett objekt i APM-Lens utan att skriva över masterdata direkt.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        objectId: { type: "string", description: "Målobjektets ID i APM-grafen (t.ex. sys-1)" },
+        fieldName: { type: "string", description: "Fältnamn att föreslå ändring för (t.ex. description, tempo, criticality, slaAvailability, security, state, action)" },
+        proposedValue: { type: "string", description: "Föreslaget nytt värde" },
+        source: { type: "string", description: "Källa eller referens (t.ex. repo, Confluence eller arkitekturanalys)" },
+        rationale: { type: "string", description: "Motivering till varför ändringen föreslås" },
+        confidence: { type: "number", description: "Konfidensgrad 0–100 (standard 85)" }
+      },
+      required: ["objectId", "fieldName", "proposedValue"]
+    }
   }
 ];
 
@@ -339,7 +378,8 @@ export async function handleMcpJsonRpc(
         }
 
         case "list_boards": {
-          const boards = context.boardsDb.map(b => ({
+          const activeBoards = await getActiveBoards(context);
+          const boards = activeBoards.map(b => ({
             id: b.id,
             name: b.name,
             pages: (b.pages || []).map((p: any) => ({
@@ -356,7 +396,8 @@ export async function handleMcpJsonRpc(
         }
 
         case "get_page": {
-          const board = context.boardsDb.find(
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
             b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
           );
           if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
@@ -369,7 +410,8 @@ export async function handleMcpJsonRpc(
         }
 
         case "describe_page": {
-          const board = context.boardsDb.find(
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
             b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
           );
           if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
@@ -390,26 +432,46 @@ export async function handleMcpJsonRpc(
         }
 
         case "apply_spec": {
+          await getActiveBoards(context);
+          const graphData = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG, edges: DEFAULT_CANONICAL_EDGES };
           const spec: CanvasSpec = args.spec || args;
-          const specResult = await SpecBuilder.applySpec(spec, context.boardsDb, context.db);
+          const specResult = await SpecBuilder.applySpec(spec, context.boardsDb, context.db, {
+            apmNodes: graphData.nodes,
+            onPageUpdated: context.onPageUpdated
+          });
           resultText = JSON.stringify(specResult, null, 2);
           break;
         }
 
         case "find_apm": {
+          const graphData = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG, edges: DEFAULT_CANONICAL_EDGES };
           const q = String(args.query || "").toLowerCase();
-          const matches = APM_CATALOG.filter(
-            item =>
-              item.name.toLowerCase().includes(q) ||
-              item.id.toLowerCase().includes(q) ||
-              item.desc.toLowerCase().includes(q)
-          );
+          const typeFilter = args.type ? String(args.type).trim().toLowerCase() : "";
+
+          const normalizeType = (t: string) => {
+            const lower = t.toLowerCase();
+            if (lower === "tjänst" || lower === "tjanst") return "service";
+            if (lower === "förmåga" || lower === "formaga") return "capability";
+            return lower;
+          };
+
+          const matches = (graphData.nodes || []).filter((item: any) => {
+            const itemName = String(item.name || "").toLowerCase();
+            const itemId = String(item.id || "").toLowerCase();
+            const itemDesc = String(item.description || item.desc || "").toLowerCase();
+            const itemType = String(item.type || "").toLowerCase();
+
+            const queryMatch = !q || itemName.includes(q) || itemId.includes(q) || itemDesc.includes(q);
+            const typeMatch = !typeFilter || normalizeType(itemType) === normalizeType(typeFilter) || itemType.includes(typeFilter);
+            return queryMatch && typeMatch;
+          });
           resultText = JSON.stringify(matches, null, 2);
           break;
         }
 
         case "compare_apm": {
-          const board = context.boardsDb.find(
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
             b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
           );
           if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
@@ -417,6 +479,8 @@ export async function handleMcpJsonRpc(
             ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
             : board.pages[0];
           if (!page) throw new Error("Flik hittades inte.");
+
+          const graphData = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG, edges: DEFAULT_CANONICAL_EDGES };
 
           const apmIdToNodeMap = new Map<string, any>();
           (page.nodes || []).forEach((n: any) => {
@@ -428,31 +492,63 @@ export async function handleMcpJsonRpc(
           (page.edges || []).forEach((e: any) => {
             const src = page.nodes.find((n: any) => n.id === e.source);
             const tgt = page.nodes.find((n: any) => n.id === e.target);
-            const srcRef = src?.data?.reference;
-            const tgtRef = tgt?.data?.reference;
+            const srcRef = src?.data?.reference || src?.data?.apmId;
+            const tgtRef = tgt?.data?.reference || tgt?.data?.apmId;
             if (srcRef && tgtRef) drawnPairs.add(`${srcRef}->${tgtRef}`);
           });
 
           const missing: any[] = [];
-          CANONICAL_APM_RELATIONS.forEach(r => {
-            if (apmIdToNodeMap.has(r.sourceApmId) && apmIdToNodeMap.has(r.targetApmId)) {
-              if (!drawnPairs.has(`${r.sourceApmId}->${r.targetApmId}`)) {
-                missing.push(r);
+          const canonicalPairs = new Set<string>();
+          (graphData.edges || []).forEach((r: any) => {
+            canonicalPairs.add(`${r.sourceId}->${r.targetId}`);
+            if (apmIdToNodeMap.has(r.sourceId) && apmIdToNodeMap.has(r.targetId)) {
+              if (!drawnPairs.has(`${r.sourceId}->${r.targetId}`)) {
+                const srcName = graphData.nodes.find((n: any) => n.id === r.sourceId)?.name || r.sourceId;
+                const tgtName = graphData.nodes.find((n: any) => n.id === r.targetId)?.name || r.targetId;
+                missing.push({
+                  sourceApmId: r.sourceId,
+                  targetApmId: r.targetId,
+                  type: r.type,
+                  label: r.kontrakt || `${srcName} -> ${tgtName}`
+                });
               }
             }
           });
 
+          const sketchOnly = Array.from(drawnPairs).filter(pair => !canonicalPairs.has(pair));
+
           resultText = JSON.stringify({
-            verifiedConnections: drawnPairs.size,
+            verifiedConnections: drawnPairs.size - sketchOnly.length,
             missingCanonicalRelations: missing,
-            diffCount: missing.length
+            sketchOnlyRelations: sketchOnly,
+            diffCount: missing.length + sketchOnly.length
           }, null, 2);
           break;
         }
 
         case "undo": {
-          const undoResult = await SpecBuilder.undo(args.changeId, context.boardsDb, context.db);
+          await getActiveBoards(context);
+          const undoResult = await SpecBuilder.undo(args.changeId, context.boardsDb, context.db, {
+            onPageUpdated: context.onPageUpdated
+          });
           resultText = JSON.stringify(undoResult, null, 2);
+          break;
+        }
+
+        case "propose_field_value": {
+          if (!context.createProposal) {
+            throw new Error("Förslags-API (createProposal) är inte aktiverat i denna MCP-kontext.");
+          }
+          const created = await context.createProposal({
+            objectId: String(args.objectId),
+            fieldName: String(args.fieldName),
+            proposedValue: String(args.proposedValue),
+            source: args.source ? String(args.source) : "MCP Agent",
+            rationale: args.rationale ? String(args.rationale) : "Föreslaget via MCP propose_field_value",
+            confidence: typeof args.confidence === "number" ? args.confidence : 85,
+            agentSource: "MCP Agent (propose_field_value)"
+          });
+          resultText = JSON.stringify(created, null, 2);
           break;
         }
 

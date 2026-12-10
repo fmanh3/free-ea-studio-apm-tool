@@ -8,11 +8,12 @@ import fs from "fs";
 import { Firestore } from "@google-cloud/firestore";
 import { WebSocketServer } from "ws";
 import { VertexAI } from "@google-cloud/vertexai";
+import * as Y from "yjs";
 import { handleMcpJsonRpc, MCP_TOOLS } from "./mcp/mcpServer";
 import { SpecBuilder } from "./mcp/specBuilder";
 import { workflowSpecs } from "./workflows";
 
-const { setupWSConnection } = require("y-websocket/bin/utils");
+const { setupWSConnection, docs: yjsDocs } = require("y-websocket/bin/utils");
 
 dotenv.config();
 
@@ -87,33 +88,127 @@ let boardsDb: any[] = [
   }
 ];
 
-// Seed EA Studio Manual workflows
+// Bridge SpecBuilder mutations (applySpec / undo) to active Yjs WebSocket rooms
+function pushPageUpdateToYjs(boardId: string, pageId: string, nodes: any[], edges: any[]): void {
+  const roomKey = `${boardId}-${pageId}`;
+  const ydoc: Y.Doc | undefined = yjsDocs?.get(`ws/${roomKey}`) || yjsDocs?.get(roomKey);
+  if (!ydoc) return;
+
+  const ynodes = ydoc.getMap("nodes");
+  const yedges = ydoc.getMap("edges");
+  ydoc.transact(() => {
+    Array.from(ynodes.keys()).forEach((k) => ynodes.delete(k));
+    Array.from(yedges.keys()).forEach((k) => yedges.delete(k));
+    (nodes || []).forEach((n: any) => {
+      if (n && n.id) ynodes.set(n.id, n);
+    });
+    (edges || []).forEach((e: any) => {
+      if (e && e.id) yedges.set(e.id, e);
+    });
+  }, "mcp-spec-builder");
+  console.log(`[YJS BRIDGE] Pushed ${nodes?.length || 0} nodes and ${edges?.length || 0} edges to active room '${roomKey}'.`);
+}
+
+SpecBuilder.setYjsSyncHandler(pushPageUpdateToYjs);
+
+// Seed EA Studio Manual workflows once without creating duplicates on Cloud Run restarts
 (async () => {
-  for (const spec of workflowSpecs) {
-    try {
-      await SpecBuilder.applySpec(spec, boardsDb, db);
-    } catch (err) {
-      console.error("Failed to seed workflow spec:", spec.page.name, err);
+  try {
+    let shouldSeedFirestore = false;
+    if (db) {
+      try {
+        const existingDoc = await db.collection("boards").doc("board-ea-workflows").get();
+        shouldSeedFirestore = !existingDoc.exists;
+        if (shouldSeedFirestore) {
+          await db.collection("folders").doc("fold-ea-manual").set(
+            { name: "Domän: EA Metamodeller & Processer", parentId: null },
+            { merge: true }
+          );
+        }
+      } catch (fsErr) {
+        console.warn("[SEEDING] Could not check Firestore for board-ea-workflows, seeding local memory only:", fsErr);
+      }
     }
+
+    for (const spec of workflowSpecs) {
+      await SpecBuilder.applySpec(spec, boardsDb, shouldSeedFirestore ? db : undefined);
+    }
+    console.log(`Seeded ${workflowSpecs.length} workflow pages successfully (Firestore write: ${shouldSeedFirestore}).`);
+  } catch (err) {
+    console.error("Failed to seed workflow specs:", err);
   }
-  console.log(`Seeded ${workflowSpecs.length} workflow pages successfully.`);
 })();
 
-// Active Sessions Map (keeps track of who is logged in and their profile details)
+// Active Sessions Map + Stateless HMAC-signed tokens (supports Cloud Run multi-instance SSO)
 interface UserSession {
   name: string;
   email: string;
   picture?: string;
+  exp?: number;
 }
 
 const ACTIVE_SESSIONS = new Map<string, UserSession>();
 
 const APP_SHARED_PASSWORD = process.env.APP_SHARED_PASSWORD || "labb-ea-2026";
 const ALLOWED_DOMAINS = (process.env.ALLOWED_DOMAINS || "forefront.se").split(",").map(d => d.trim().toLowerCase());
+const MCP_API_KEY = process.env.MCP_API_KEY || "";
 
 // Pre-seed the team-password token session so standard logins work
 const expectedPasswordToken = crypto.createHash("sha256").update(APP_SHARED_PASSWORD).digest("hex");
 ACTIVE_SESSIONS.set(expectedPasswordToken, { name: "Team Medlem", email: "labb@forefront.se" });
+
+const SESSION_SECRET = process.env.SESSION_SECRET || expectedPasswordToken;
+
+function createSignedSessionToken(session: UserSession): string {
+  const payload: UserSession = {
+    name: session.name,
+    email: session.email,
+    picture: session.picture,
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sigB64 = crypto.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
+  return `${payloadB64}.${sigB64}`;
+}
+
+function verifySessionToken(token?: string | null): UserSession | null {
+  if (!token) return null;
+  if (ACTIVE_SESSIONS.has(token)) {
+    return ACTIVE_SESSIONS.get(token)!;
+  }
+  const parts = token.split(".");
+  if (parts.length === 2) {
+    const [payloadB64, sigB64] = parts;
+    const expectedSig = crypto.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
+    try {
+      const a = Buffer.from(sigB64);
+      const b = Buffer.from(expectedSig);
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        const parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as UserSession;
+        if (!parsed.exp || parsed.exp > Date.now()) {
+          return parsed;
+        }
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function isAuthorizedMcp(req: express.Request): boolean {
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const apiKeyHeader = typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"].trim() : "";
+
+  if (MCP_API_KEY && (bearerToken === MCP_API_KEY || apiKeyHeader === MCP_API_KEY)) {
+    return true;
+  }
+  if (verifySessionToken(bearerToken)) {
+    return true;
+  }
+  return false;
+}
 
 // 1. Password Login Route (Fallback)
 app.post("/api/auth/login", (req, res) => {
@@ -144,6 +239,16 @@ app.post("/api/auth/google", async (req, res) => {
     }
 
     const payload: any = await googleRes.json();
+
+    // Verify audience (Client ID) if configured and email_verified
+    const configuredClientId = process.env.GOOGLE_CLIENT_ID;
+    if (configuredClientId && payload.aud !== configuredClientId) {
+      return res.status(401).json({ success: false, error: "Ogiltig Google-klient (audience mismatch)." });
+    }
+    if (payload.email_verified !== true && payload.email_verified !== "true") {
+      return res.status(401).json({ success: false, error: "Google-kontots e-postadress är inte verifierad." });
+    }
+
     const email = payload.email || "";
     const domain = email.substring(email.lastIndexOf("@") + 1).toLowerCase();
 
@@ -156,13 +261,13 @@ app.post("/api/auth/google", async (req, res) => {
       });
     }
 
-    // Generate a secure session token for this specific user
-    const sessionToken = crypto.randomUUID();
+    // Generate a stateless HMAC-signed session token for multi-instance Cloud Run support
     const userSession: UserSession = {
       name: payload.name || "Namnlös användare",
       email: email,
       picture: payload.picture
     };
+    const sessionToken = createSignedSessionToken(userSession);
 
     ACTIVE_SESSIONS.set(sessionToken, userSession);
     console.log(`[AUTH GOOGLE] Successful SSO login. Email: ${email}, Name: ${userSession.name}`);
@@ -179,24 +284,37 @@ app.post("/api/auth/google", async (req, res) => {
 });
 
 const authMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
-  // Allow healthcheck, logins, config, mcp and static frontend assets freely
+  // Allow healthcheck, logins, config, MCP discovery GET, and static frontend assets freely
   if (
     req.path === "/healthz" ||
     req.path === "/api/auth/login" ||
     req.path === "/api/auth/google" ||
     req.path === "/api/config" ||
-    req.path.startsWith("/api/mcp") ||
+    (req.path === "/api/mcp" && req.method === "GET") ||
     !req.path.startsWith("/api/")
   ) {
     return next();
   }
-  
+
+  // Dedicated auth check for MCP JSON-RPC POST (supports session token or MCP_API_KEY)
+  if (req.path.startsWith("/api/mcp")) {
+    if (isAuthorizedMcp(req)) {
+      return next();
+    }
+    console.warn(`[AUTH FAIL MCP] Path: ${req.path}`);
+    return res.status(401).json({
+      jsonrpc: "2.0",
+      id: req.body?.id || null,
+      error: { code: -32001, message: "Oauktoriserad MCP-åtkomst. Ange giltig Bearer-token eller x-mcp-api-key." }
+    });
+  }
+
   const authHeader = req.headers.authorization;
   const token = authHeader && authHeader.split(" ")[1];
-  
-  if (token && ACTIVE_SESSIONS.has(token)) {
-    // Inject user details into request context
-    (req as any).user = ACTIVE_SESSIONS.get(token);
+  const session = verifySessionToken(token);
+
+  if (session) {
+    (req as any).user = session;
     next();
   } else {
     console.warn(`[AUTH FAIL] Path: ${req.path}, Token: ${token ? token.substring(0, 10) + "..." : "none"}`);
@@ -213,32 +331,37 @@ app.get("/api/config", (req, res) => {
   });
 });
 
-// Initialize Neo4j Driver (Primary Graph Database)
-const neo4jUri = process.env.NEO4J_URI || "bolt://localhost:7687";
+// Initialize Neo4j Driver (Primary Graph Database) — skip placeholder or unconfigured URIs
+const neo4jUri = process.env.NEO4J_URI || "";
 const neo4jUser = process.env.NEO4J_USER || "neo4j";
 const neo4jPassword = process.env.NEO4J_PASSWORD || "password";
 
 let driver: any;
-try {
-  driver = neo4j.driver(neo4jUri, neo4j.auth.basic(neo4jUser, neo4jPassword));
-} catch (err) {
-  console.log("Could not initialize Neo4j driver, running in hybrid/mock fallback mode.");
+if (neo4jUri && !neo4jUri.includes("placeholder")) {
+  try {
+    driver = neo4j.driver(neo4jUri, neo4j.auth.basic(neo4jUser, neo4jPassword));
+  } catch (err) {
+    console.log("Could not initialize Neo4j driver, running in hybrid/mock fallback mode.");
+  }
+} else {
+  console.log("Neo4j URI unconfigured or placeholder; running graph endpoints in bimodal in-memory mode.");
 }
 
-// Healthcheck Route
+// Healthcheck Route (stays 200 OK in bimodal fallback mode)
 app.get("/healthz", async (req, res) => {
-  try {
-    if (driver) {
-      const session = driver.session();
+  if (driver) {
+    const session = driver.session();
+    try {
       await session.run("RETURN 1");
+      return res.status(200).json({ status: "OK", database: "Connected to Graph DB" });
+    } catch (error: any) {
+      console.warn("[/healthz] Neo4j ping failed, reporting degraded bimodal fallback:", error.message);
+      return res.status(200).json({ status: "OK", database: "Mock Fallback (Neo4j unreachable)", degraded: true });
+    } finally {
       await session.close();
-      res.status(200).json({ status: "OK", database: "Connected to Graph DB" });
-    } else {
-      res.status(200).json({ status: "OK", database: "Mock Fallback (Offline)" });
     }
-  } catch (error: any) {
-    res.status(500).json({ status: "Error", message: error.message });
   }
+  res.status(200).json({ status: "OK", database: "Mock Fallback (Offline)" });
 });
 
 // Mock Systems State for Backend Logic (representing an anonymous baseline)
@@ -479,38 +602,47 @@ app.post("/api/seams/:seamId/action", (req, res) => {
     seam.drag = "Synkronisera";
     seam.kontrakt = "Embedded Team Agreement";
   } else if (action === "Klyva") {
-    // Split the target node (e.g. split Betalningsmotor)
-    // Remove old seam, insert split nodes
-    if (tgt.name === "Betalningsmotor") {
-      // Create new split noder in our systems
-      const splitNode1 = { id: "sys-2a", name: "Betalningsdialog (Snabb)", tempo: 1, tempoBehov: 1, criticality: "High", security: "Internal" };
-      const splitNode2 = { id: "sys-2b", name: "Betalningskärna (Långsam)", tempo: 60, tempoBehov: 60, criticality: "Critical", security: "Restricted" };
-      
-      mockSystems = mockSystems.filter(s => s.id !== "sys-2");
-      mockSystems.push(splitNode1, splitNode2);
-      
-      // Replace old seam with two new seams
-      mockSeams = mockSeams.filter(s => s.id !== "seam-1" && s.id !== "seam-2");
-      
-      // Seam A: Kundportal (1) -> Betalningsdialog (1) [Delta = 0, no shear]
-      mockSeams.push({
-        id: "seam-1a",
-        sourceId: "sys-1",
-        targetId: "sys-2a",
-        coupling: 0.50,
-        drag: "Klyvd",
-        kontrakt: "Direct UI Integration"
-      });
-      // Seam B: Betalningsdialog (1) -> Betalningskärna (60) [Isolated internal seam]
-      mockSeams.push({
-        id: "seam-1b",
-        sourceId: "sys-2a",
-        targetId: "sys-2b",
-        coupling: 0.10, // isolated out-of-box
-        drag: "Klyvd",
-        kontrakt: "Out-of-Process API Contract"
-      });
-    }
+    // Split the target node into fast & core segments
+    const fastId = `${tgt.id}-fast`;
+    const coreId = `${tgt.id}-core`;
+    const isBetalning = tgt.name === "Betalningsmotor";
+    const splitNode1 = {
+      id: fastId,
+      name: isBetalning ? "Betalningsdialog (Snabb)" : `${tgt.name} (Snabb)`,
+      tempo: 1,
+      tempoBehov: 1,
+      criticality: "High",
+      security: tgt.security || "Internal"
+    };
+    const splitNode2 = {
+      id: coreId,
+      name: isBetalning ? "Betalningskärna (Långsam)" : `${tgt.name} (Kärna)`,
+      tempo: Math.max(tgt.tempo, 24),
+      tempoBehov: tgt.tempoBehov || tgt.tempo,
+      criticality: tgt.criticality || "Critical",
+      security: tgt.security || "Restricted"
+    };
+
+    mockSystems = mockSystems.filter(s => s.id !== tgt.id);
+    mockSystems.push(splitNode1, splitNode2);
+
+    mockSeams = mockSeams.filter(s => s.id !== seamId);
+    mockSeams.push({
+      id: `${seamId}-a`,
+      sourceId: src.id,
+      targetId: fastId,
+      coupling: 0.50,
+      drag: "Klyvd",
+      kontrakt: "Direct UI Integration"
+    });
+    mockSeams.push({
+      id: `${seamId}-b`,
+      sourceId: fastId,
+      targetId: coreId,
+      coupling: 0.10,
+      drag: "Klyvd",
+      kontrakt: "Out-of-Process API Contract"
+    });
   } else if (action === "Sammanfoga") {
     // Merges old converged seam
     mockSeams = mockSeams.filter(s => s.id !== seamId);
@@ -783,6 +915,68 @@ const initialSeededData = generateDecoupledLandscape();
 let graphNodesDb: EANode[] = [...initialSeededData.nodes];
 let graphEdgesDb: EAEdge[] = [...initialSeededData.edges];
 
+// Shared bimodal graph helpers (Neo4j with automatic in-memory fallback)
+async function getActiveGraphData(): Promise<{ nodes: EANode[]; edges: EAEdge[] }> {
+  if (driver) {
+    const session = driver.session();
+    try {
+      const nodesRes = await session.run(`
+        MATCH (n)
+        RETURN n {.*, id: n.id, type: labels(n)[0]} AS node
+      `);
+      const edgesRes = await session.run(`
+        MATCH (s)-[r]->(t)
+        RETURN {
+          id: r.id,
+          sourceId: s.id,
+          targetId: t.id,
+          type: type(r),
+          coupling: r.coupling,
+          kontrakt: r.kontrakt,
+          drag: r.drag
+        } AS edge
+      `);
+      return {
+        nodes: nodesRes.records.map((row: any) => row.get("node")),
+        edges: edgesRes.records.map((row: any) => row.get("edge"))
+      };
+    } catch (neoErr) {
+      console.warn("[getActiveGraphData] Neo4j read failed. Dynamic failover to in-memory fallback.", neoErr);
+    } finally {
+      await session.close();
+    }
+  }
+  return { nodes: graphNodesDb, edges: graphEdgesDb };
+}
+
+async function upsertGraphNode(node: EANode): Promise<EANode> {
+  if (driver) {
+    const session = driver.session();
+    try {
+      const { id, type, ...properties } = node;
+      const cleanType = type.replace(/[^a-zA-Z0-9_]/g, "");
+      await session.run(`
+        MERGE (n:${cleanType} {id: $id})
+        SET n = $properties
+        SET n.id = $id
+        RETURN n
+      `, { id, properties });
+      return node;
+    } catch (neoErr) {
+      console.warn("[upsertGraphNode] Neo4j write failed. Dynamic failover to in-memory fallback.", neoErr);
+    } finally {
+      await session.close();
+    }
+  }
+  const idx = graphNodesDb.findIndex(n => n.id === node.id);
+  if (idx !== -1) {
+    graphNodesDb[idx] = { ...graphNodesDb[idx], ...node };
+  } else {
+    graphNodesDb.push(node);
+  }
+  return graphNodesDb.find(n => n.id === node.id) || node;
+}
+
 // 1. Get Nodes
 app.get("/api/graph/nodes", async (req, res) => {
   console.log(`[GET /api/graph/nodes] Request received. Neo4j active: ${!!driver}`);
@@ -856,33 +1050,8 @@ app.post("/api/graph/nodes", async (req, res) => {
   console.log(`[POST /api/graph/nodes] Node: ${node.name} (${node.type}). Neo4j active: ${!!driver}`);
 
   try {
-    if (driver) {
-      const session = driver.session();
-      try {
-        const { id, type, ...properties } = node;
-        const cleanType = type.replace(/[^a-zA-Z0-9_]/g, "");
-
-        await session.run(`
-          MERGE (n:${cleanType} {id: $id})
-          SET n = $properties
-          SET n.id = $id
-          RETURN n
-        `, { id, properties });
-        
-        console.log(`[POST /api/graph/nodes] Merged node in Neo4j: ${node.id}`);
-        return res.json(node);
-      } finally {
-        await session.close();
-      }
-    }
-
-    const idx = graphNodesDb.findIndex(n => n.id === node.id);
-    if (idx !== -1) {
-      graphNodesDb[idx] = node;
-    } else {
-      graphNodesDb.push(node);
-    }
-    res.json(node);
+    const saved = await upsertGraphNode(node);
+    res.json(saved);
   } catch (err: any) {
     console.error("[POST /api/graph/nodes] Error:", err);
     res.status(500).json({ error: err.message });
@@ -904,6 +1073,8 @@ app.delete("/api/graph/nodes/:id", async (req, res) => {
         `, { id });
         console.log(`[DELETE /api/graph/nodes] Detach deleted node in Neo4j: ${id}`);
         return res.json({ success: true });
+      } catch (neoErr) {
+        console.warn("[DELETE /api/graph/nodes] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
       } finally {
         await session.close();
       }
@@ -950,6 +1121,8 @@ app.post("/api/graph/edges", async (req, res) => {
         });
         console.log(`[POST /api/graph/edges] Merged edge in Neo4j: ${edge.id}`);
         return res.json(edge);
+      } catch (neoErr) {
+        console.warn("[POST /api/graph/edges] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
       } finally {
         await session.close();
       }
@@ -983,6 +1156,8 @@ app.delete("/api/graph/edges/:id", async (req, res) => {
         `, { id });
         console.log(`[DELETE /api/graph/edges] Deleted edge in Neo4j: ${id}`);
         return res.json({ success: true });
+      } catch (neoErr) {
+        console.warn("[DELETE /api/graph/edges] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
       } finally {
         await session.close();
       }
@@ -1039,6 +1214,8 @@ app.post("/api/graph/seed", async (req, res) => {
         }
         console.log(`[SEED] Neo4j seeded with ${data.edges.length} edges.`);
         return res.json({ success: true, message: `Neo4j databasen rensades och fylldes med ${data.nodes.length} noder och ${data.edges.length} relationer!` });
+      } catch (neoErr) {
+        console.warn("[POST /api/graph/seed] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
       } finally {
         await session.close();
       }
@@ -1069,7 +1246,6 @@ app.post("/api/graph/bulk-import", async (req, res) => {
         let importedNodes = 0;
         let importedEdges = 0;
 
-        // Använd transaktioner för att snabba upp bulk-importen
         await session.executeWrite(async (tx: any) => {
           for (const n of nodes) {
             const { id, type, ...properties } = n;
@@ -1108,6 +1284,8 @@ app.post("/api/graph/bulk-import", async (req, res) => {
         
         console.log(`[BULK-IMPORT] Neo4j successfully merged ${importedNodes} nodes and ${importedEdges} edges.`);
         return res.json({ success: true, message: `Neo4j uppdaterades (merge) med ${importedNodes} noder och ${importedEdges} kopplingar.` });
+      } catch (neoErr) {
+        console.warn("[POST /api/graph/bulk-import] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
       } finally {
         await session.close();
       }
@@ -1162,12 +1340,19 @@ app.get("/api/graph/blast-radius/:nodeId", async (req, res) => {
         }
         const startNode = startResult.records[0].get("node");
 
-        // Cypher to find connected nodes and edges up to 3 hops
+        // Cypher to find connected nodes and edges up to 3 hops with domain node IDs
         const pathResult = await session.run(`
           MATCH (start {id: $nodeId})
           MATCH path = (start)-[r*1..3]-(affected)
           RETURN affected {.*, id: affected.id, type: labels(affected)[0]} AS node, 
-                 r AS relationships,
+                 [rel IN relationships(path) | {
+                   id: coalesce(rel.id, elementId(rel)),
+                   sourceId: startNode(rel).id,
+                   targetId: endNode(rel).id,
+                   type: type(rel),
+                   coupling: rel.coupling,
+                   kontrakt: rel.kontrakt
+                 }] AS relationships,
                  length(path) AS distance
         `, { nodeId });
 
@@ -1184,15 +1369,7 @@ app.get("/api/graph/blast-radius/:nodeId", async (req, res) => {
           }
 
           rels.forEach((rel: any) => {
-            const edgeId = rel.properties.id || `edge-${rel.elementId}`;
-            affectedEdgesMap.set(edgeId, {
-              id: edgeId,
-              sourceId: rel.startNodeElementId || rel.start,
-              targetId: rel.endNodeElementId || rel.end,
-              type: rel.type,
-              coupling: rel.properties.coupling,
-              kontrakt: rel.properties.kontrakt
-            });
+            affectedEdgesMap.set(rel.id, rel);
           });
         });
 
@@ -1301,16 +1478,19 @@ app.get("/api/graph/blast-radius/:nodeId", async (req, res) => {
 
 // 9. AI Copilot Chat (Fas 4 Generative AI SDK)
 app.post("/api/copilot/chat", async (req, res) => {
-  const { message, query } = req.body;
-  console.log(`[POST /api/copilot/chat] Request received. Message: "${message}"`);
-  
+  const { message, query } = req.body || {};
+  const promptInput = String(message ?? query ?? "").trim();
+  if (!promptInput) {
+    return res.status(400).json({ error: "Meddelande eller fråga saknas." });
+  }
+  console.log(`[POST /api/copilot/chat] Request received. Prompt: "${promptInput}"`);
+
   try {
     const projectId = process.env.GOOGLE_CLOUD_PROJECT || "joakim-hansson-lab";
     const region = process.env.GCP_REGION || "europe-west1";
 
-    // Collect context from graph database (Neo4j or mock fallback!)
-    const currentNodes = graphNodesDb;
-    const currentEdges = graphEdgesDb;
+    // Collect context from active graph database (Neo4j or mock fallback!)
+    const { nodes: currentNodes, edges: currentEdges } = await getActiveGraphData();
     
     const nodesSummary = currentNodes.map(n => `- ${n.name} (Typ: ${n.type}, Status: ${n.state || "AsIs"}, Kritikalitet: ${n.criticality || "Medium"}, Skuld: ${n.techDebt || "Low"})`).join("\n");
     const edgesSummary = currentEdges.map(e => {
@@ -1333,7 +1513,6 @@ ${edgesSummary.substring(0, 3000)}
 
 Svara på användarens frågor på svenska. Håll dina svar fokuserade, professionella och konkreta (max 5 meningar, om inte kod, Cypher-frågor eller tabeller efterfrågas). Ge alltid djupgående råd baserat på grafstrukturen, till exempel skjuvning (shearing), bimodala tempo-klyftor (tau-skillnader) och spridningsrisk (Blast Radius).`;
 
-    // To allow local development fallback, if GOOGLE_APPLICATION_CREDENTIALS or GOOGLE_CLOUD_PROJECT or NODE_ENV === production is true, we try to run via Vertex AI
     const useVertex = process.env.NODE_ENV === "production" || process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GOOGLE_CLOUD_PROJECT;
 
     if (useVertex) {
@@ -1348,7 +1527,7 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
           }
         });
 
-        const promptText = `${systemInstructions}\n\nAnvändarens fråga: "${message}"\nSvara nu:`;
+        const promptText = `${systemInstructions}\n\nAnvändarens fråga: "${promptInput}"\nSvara nu:`;
         
         const response = await generativeModel.generateContent({
           contents: [
@@ -1367,20 +1546,20 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
       }
     }
 
-    // In-Memory fallback AI response generator (extremely realistic, custom Swedish architect analyzer)
+    // In-Memory fallback AI response generator
     console.log("[COPILOT] Using local fallback architect analyzer...");
     let responseText = "";
-    const lower = message.toLowerCase();
+    const lower = promptInput.toLowerCase();
 
     if (lower.includes("skjuv") || lower.includes("shear") || lower.includes("söm")) {
-      responseText = "AURA: Jag ser att du letar efter kritiska skjuvsömmar i landskapet. Baserat på grafens tidsfaktorer har vi en klyfta mellan Mina Sidor Portal (tempo 1) och Kundreskontra System (tempo 60). Detta skapar en spridningsrisk. Rekommendationen är att klyva eller frikoppla dessa via ett Out-of-Process API-kontrakt för att undvika spridningsrisk och minska den tekniska skulden.";
+      responseText = "AURA: Jag ser att du letar efter kritiska skjuvsömmar i landskapet. Baserat på grafens tidsfaktorer har vi en klyfta mellan snabba frontends (tempo 1) och tunga kärnsystem (tempo 24–60). Rekommendationen är att isolera eller klyva kopplingen via ett Out-of-Process API-kontrakt för att hålla skjuvningen under S_max = 0.35.";
     } else if (lower.includes("blast") || lower.includes("konsekvens") || lower.includes("radie")) {
-      responseText = "AURA: Enligt mina graf-analyser har 'Mainframe Billing Engine' det absolut högsta Blast Indexet i hela organisationen på grund av dess många POINT-TO-POINT-integrationer. Om vi förändrar eller avvecklar denna, slår effekten direkt downstream mot 'Payment Broker Gateway' och 'Automatisk Fakturering'. Förändringen bör därför koordineras med Team Billing Hub.";
+      responseText = "AURA: Enligt graf-analysen har kärnsystem med många POINT-TO-POINT-integrationer högst Blast Index. Förändringar i sådana nav bör först verifieras med Blast Radius-traversering och koordineras med ansvarigt ägarteam.";
     } else if (lower.includes("gdpr") || lower.includes("personuppgift")) {
       const gdprCount = currentNodes.filter(n => (n as any).gdpr).length;
-      responseText = `AURA: Det finns för närvarande ${gdprCount} informationsnoder i grafen som bär personuppgifter (GDPR-klassade). De mest kritiska är 'Customer Profiles' och 'Transaction Vault'. Säkerhetsavdelningen har satt restriktioner för Okta-integrationer, och rekommendationen är att Okta OAuth Adapter granskas innan 2027.`;
+      responseText = `AURA: Det finns för närvarande ${gdprCount} informationsnoder i grafen som bär personuppgifter (GDPR-klassade). Kontrollera MASTERED_BY-kopplingarna i Dataklassning för att säkerställa entydig master och skyddsklassning.`;
     } else {
-      responseText = `AURA: Det är ett komplext systemlandskap med totalt ${currentNodes.length} arkitekturtillgångar och ${currentEdges.length} relationer. Jag rekommenderar att titta på vår pågående "Betalningskonsolidering"-utredning där vi utvärderar att ersätta Betalningsmotorn med en molnbaserad mikrotjänst (CloudPay v2). Det beslutet skulle sänka den genomsnittliga tekniska skulden med 20% och stabilisera integrationerna väsentligt.`;
+      responseText = `AURA: Det aktuella systemlandskapet innehåller totalt ${currentNodes.length} arkitekturtillgångar och ${currentEdges.length} relationer. Jag rekommenderar att granska scenariot för betalningskonsolidering samt utvärdera aktiva förslag i granskningskön för att sänka den tekniska skulden.`;
     }
 
     res.json({ response: responseText });
@@ -1388,6 +1567,397 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
     console.error("[POST /api/copilot/chat] Error:", err);
     res.status(500).json({ error: err.message });
   }
+});
+
+// ==================== APM PROPOSALS & PORTFOLIO LIFECYCLE ENDPOINTS (Issues #44, #23) ====================
+
+interface ProposalRecord {
+  id: string;
+  title: string;
+  agentSource: string;
+  targetId: string;
+  targetEntity: string;
+  targetType: string;
+  field: string;
+  currentValue: string;
+  proposedValue: string;
+  source?: string;
+  confidence: number;
+  rationale: string;
+  status: "pending" | "accepted" | "rejected";
+  timestamp: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewComment?: string;
+}
+
+let proposalsDb: ProposalRecord[] = [
+  {
+    id: "prop-1",
+    title: "Uppdatera SLO-mål för Kundportal",
+    agentSource: "Codebase Scanner Agent",
+    targetId: "sys-1",
+    targetEntity: "Kundportal",
+    targetType: "Applikation",
+    field: "slaAvailability",
+    currentValue: "99.9%",
+    proposedValue: "99.95%",
+    source: "Terraform / Cloud Run SLA config",
+    confidence: 94,
+    rationale: "Observerad multi-region failover och redundant Cloud Run-konfiguration stödjer 99.95% tillgänglighet.",
+    status: "pending",
+    timestamp: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+  },
+  {
+    id: "prop-2",
+    title: "Justera teknisk skuld för Betalningsmotor",
+    agentSource: "Repo & Runtime Analyzer",
+    targetId: "sys-2",
+    targetEntity: "Betalningsmotor",
+    targetType: "Applikation",
+    field: "techDebt",
+    currentValue: "Medium",
+    proposedValue: "High",
+    source: "Dependency Audit / SBOM",
+    confidence: 89,
+    rationale: "Flera beroenden närmar sig EOL och synkron koppling mot Gamla Reskontran ökar förändringskostnaden.",
+    status: "pending",
+    timestamp: new Date(Date.now() - 5 * 3600 * 1000).toISOString()
+  },
+  {
+    id: "prop-3",
+    title: "Rekommendera TIME-åtgärd Migrate för Gamla Reskontran",
+    agentSource: "AURA Portfolio Agent",
+    targetId: "sys-3",
+    targetEntity: "Gamla Reskontran",
+    targetType: "Applikation",
+    field: "action",
+    currentValue: "Tolerate",
+    proposedValue: "Eliminate",
+    source: "Scenario ADR & TCO-kalkyl",
+    confidence: 91,
+    rationale: "Hög underhållskostnad och 60-månaders releasecykel motiverar avveckling efter CloudPay v2-migrering.",
+    status: "accepted",
+    timestamp: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
+    reviewedBy: "Chefsarkitekt",
+    reviewedAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString()
+  }
+];
+
+let obsolescenceDb = [
+  {
+    id: "obs-1",
+    name: "Node.js 16 LTS",
+    category: "Runtime",
+    version: "16.20.2",
+    eolDate: "2023-09-11",
+    status: "EOL_PASSED",
+    affectedSystems: [{ id: "sys-1", name: "Kundportal" }],
+    suggestedUpgrade: "Uppgradera till Node.js 22 LTS"
+  },
+  {
+    id: "obs-2",
+    name: "PostgreSQL 13",
+    category: "Databas",
+    version: "13.14",
+    eolDate: "2025-11-13",
+    status: "EOL_PASSED",
+    affectedSystems: [{ id: "sys-2", name: "Betalningsmotor" }, { id: "sys-4", name: "CRM Core" }],
+    suggestedUpgrade: "Migrera till PostgreSQL 16 / Cloud SQL"
+  },
+  {
+    id: "obs-3",
+    name: "COBOL Batch Runtime",
+    category: "Runtime",
+    version: "v4.2",
+    eolDate: "2026-12-31",
+    status: "EOL_APPROACHING",
+    affectedSystems: [{ id: "sys-3", name: "Gamla Reskontran" }],
+    suggestedUpgrade: "Avveckla via CloudPay v2 / Event-driven reskontra"
+  },
+  {
+    id: "obs-4",
+    name: "React 19",
+    category: "Ramverk",
+    version: "19.3.1",
+    eolDate: "2028-12-31",
+    status: "SUPPORTED",
+    affectedSystems: [{ id: "sys-1", name: "Kundportal" }],
+    suggestedUpgrade: "Löpande patchuppdatering"
+  }
+];
+
+let replacementsDb = [
+  {
+    id: "rep-1",
+    targetId: "sys-3",
+    name: "Gamla Reskontran",
+    domain: "Ekonomi & Bokföring",
+    currentCost: 1850,
+    techDebtYears: 12,
+    criticality: "High",
+    replacementSystemId: "sys-6",
+    replacementSystemName: "CloudPay v2",
+    targetCost: 620,
+    status: "Beslutad",
+    rationale: "Hög TCO och lång releasecykel (60 mån). Konsolidering till CloudPay v2 beräknas spara 1 230 kSEK/år."
+  },
+  {
+    id: "rep-2",
+    targetId: "sys-2",
+    name: "Betalningsmotor",
+    domain: "Ekonomi & Bokföring",
+    currentCost: 1420,
+    techDebtYears: 7,
+    criticality: "Critical",
+    replacementSystemId: "sys-6",
+    replacementSystemName: "CloudPay v2",
+    targetCost: 790,
+    status: "Analyseras",
+    rationale: "Synkrona skjuvsömmar mot Kundportal kan elimineras genom uppdelning och event-driven betalningshubb."
+  },
+  {
+    id: "rep-3",
+    targetId: "sys-4",
+    name: "CRM Core",
+    domain: "Kund & Marknad",
+    currentCost: 980,
+    techDebtYears: 4,
+    criticality: "Medium",
+    replacementSystemId: "sys-1",
+    replacementSystemName: "Kundportal",
+    targetCost: 650,
+    status: "Analyseras",
+    rationale: "Dubbellagring av kundprofiler medför integrationskostnad."
+  }
+];
+
+async function createProposalRecord(input: {
+  objectId: string;
+  fieldName: string;
+  proposedValue: string;
+  source?: string;
+  rationale?: string;
+  confidence?: number;
+  agentSource?: string;
+  title?: string;
+}): Promise<ProposalRecord> {
+  const { nodes } = await getActiveGraphData();
+  const targetNode = nodes.find(n => n.id === input.objectId || n.name.toLowerCase() === input.objectId.toLowerCase());
+  const currentValue = targetNode ? String((targetNode as any)[input.fieldName] ?? "Ej angivet") : "Ej angivet";
+
+  const record: ProposalRecord = {
+    id: `prop-${crypto.randomUUID().split("-")[0]}`,
+    title: input.title || `Föreslå ${input.fieldName} på ${targetNode?.name || input.objectId}`,
+    agentSource: input.agentSource || "Systemägare / Crowdsource",
+    targetId: targetNode?.id || input.objectId,
+    targetEntity: targetNode?.name || input.objectId,
+    targetType: targetNode?.type || "System",
+    field: input.fieldName,
+    currentValue,
+    proposedValue: input.proposedValue,
+    source: input.source || "Manuell berikning",
+    confidence: input.confidence ?? 85,
+    rationale: input.rationale || `Uppdateringsförslag för fältet '${input.fieldName}'.`,
+    status: "pending",
+    timestamp: new Date().toISOString()
+  };
+
+  if (db) {
+    try {
+      await db.collection("proposals").doc(record.id).set(record);
+    } catch (fsErr) {
+      console.warn("[createProposalRecord] Firestore failed, using in-memory proposalsDb:", fsErr);
+    }
+  }
+  proposalsDb.unshift(record);
+  return record;
+}
+
+app.get("/api/proposals", async (req, res) => {
+  try {
+    if (db) {
+      try {
+        let snapshot = await db.collection("proposals").get();
+        if (snapshot.empty) {
+          for (const p of proposalsDb) {
+            await db.collection("proposals").doc(p.id).set(p);
+          }
+          snapshot = await db.collection("proposals").get();
+        }
+        const list = snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
+        return res.json(list);
+      } catch (fsErr) {
+        console.warn("[GET /api/proposals] Firestore failover to proposalsDb:", fsErr);
+      }
+    }
+    res.json(proposalsDb);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/proposals", async (req, res) => {
+  try {
+    const { objectId, fieldName, proposedValue, source, rationale, confidence, agentSource, title } = req.body || {};
+    if (!objectId || !fieldName || proposedValue === undefined) {
+      return res.status(400).json({ error: "objectId, fieldName och proposedValue krävs." });
+    }
+    const created = await createProposalRecord({
+      objectId: String(objectId),
+      fieldName: String(fieldName),
+      proposedValue: String(proposedValue),
+      source,
+      rationale,
+      confidence,
+      agentSource,
+      title
+    });
+    res.json(created);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/proposals/:id/decide", async (req, res) => {
+  const { id } = req.params;
+  const { decision, comment, reviewerName } = req.body || {};
+  if (decision !== "accepted" && decision !== "rejected") {
+    return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
+  }
+
+  try {
+    let proposal: ProposalRecord | undefined = proposalsDb.find(p => p.id === id);
+    if (db) {
+      try {
+        const doc = await db.collection("proposals").doc(id).get();
+        if (doc.exists) proposal = { id: doc.id, ...doc.data() } as ProposalRecord;
+      } catch (fsErr) {
+        console.warn("[POST /api/proposals/:id/decide] Firestore read failover:", fsErr);
+      }
+    }
+
+    if (!proposal) {
+      return res.status(404).json({ error: "Förslag hittades inte." });
+    }
+
+    const reviewer = reviewerName || (req as any).user?.name || "Arkitekt";
+    const updated: ProposalRecord = {
+      ...proposal,
+      status: decision,
+      reviewedBy: reviewer,
+      reviewedAt: new Date().toISOString(),
+      reviewComment: comment
+    };
+
+    if (decision === "accepted") {
+      const { nodes } = await getActiveGraphData();
+      const targetNode = nodes.find(n => n.id === proposal!.targetId);
+      if (targetNode) {
+        let nextVal: any = proposal.proposedValue;
+        if (proposal.field === "tempo") {
+          const num = Number(proposal.proposedValue);
+          if (!Number.isNaN(num)) nextVal = num;
+        } else if (proposal.field === "gdpr") {
+          nextVal = proposal.proposedValue === "true";
+        }
+        await upsertGraphNode({ ...targetNode, [proposal.field]: nextVal });
+      }
+    }
+
+    if (db) {
+      try {
+        await db.collection("proposals").doc(id).set(updated, { merge: true });
+      } catch (fsErr) {
+        console.warn("[POST /api/proposals/:id/decide] Firestore write failover:", fsErr);
+      }
+    }
+    const idx = proposalsDb.findIndex(p => p.id === id);
+    if (idx !== -1) proposalsDb[idx] = updated;
+    else proposalsDb.unshift(updated);
+
+    res.json({ success: true, proposal: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/portfolio/obsolescence", async (req, res) => {
+  try {
+    if (db) {
+      try {
+        let snapshot = await db.collection("obsolescence").get();
+        if (snapshot.empty) {
+          for (const item of obsolescenceDb) {
+            await db.collection("obsolescence").doc(item.id).set(item);
+          }
+          snapshot = await db.collection("obsolescence").get();
+        }
+        return res.json(snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() })));
+      } catch (fsErr) {
+        console.warn("[GET /api/portfolio/obsolescence] Firestore failover:", fsErr);
+      }
+    }
+    res.json(obsolescenceDb);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/portfolio/obsolescence", async (req, res) => {
+  const item = req.body;
+  if (!item?.name) return res.status(400).json({ error: "Komponentnamn saknas." });
+  const record = { ...item, id: item.id || `obs-${crypto.randomUUID().split("-")[0]}` };
+  if (db) {
+    try {
+      await db.collection("obsolescence").doc(record.id).set(record, { merge: true });
+    } catch (fsErr) {
+      console.warn("[POST /api/portfolio/obsolescence] Firestore failover:", fsErr);
+    }
+  }
+  const idx = obsolescenceDb.findIndex(o => o.id === record.id);
+  if (idx !== -1) obsolescenceDb[idx] = record;
+  else obsolescenceDb.push(record);
+  res.json(record);
+});
+
+app.get("/api/portfolio/replacements", async (req, res) => {
+  try {
+    if (db) {
+      try {
+        let snapshot = await db.collection("replacements").get();
+        if (snapshot.empty) {
+          for (const item of replacementsDb) {
+            await db.collection("replacements").doc(item.id).set(item);
+          }
+          snapshot = await db.collection("replacements").get();
+        }
+        return res.json(snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() })));
+      } catch (fsErr) {
+        console.warn("[GET /api/portfolio/replacements] Firestore failover:", fsErr);
+      }
+    }
+    res.json(replacementsDb);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/portfolio/replacements", async (req, res) => {
+  const item = req.body;
+  if (!item?.id && !item?.name) return res.status(400).json({ error: "Ogiltig ersättningskandidat." });
+  const record = { ...item, id: item.id || `rep-${crypto.randomUUID().split("-")[0]}` };
+  if (db) {
+    try {
+      await db.collection("replacements").doc(record.id).set(record, { merge: true });
+    } catch (fsErr) {
+      console.warn("[POST /api/portfolio/replacements] Firestore failover:", fsErr);
+    }
+  }
+  const idx = replacementsDb.findIndex(r => r.id === record.id);
+  if (idx !== -1) replacementsDb[idx] = { ...replacementsDb[idx], ...record };
+  else replacementsDb.push(record);
+  res.json(record);
 });
 
 // ==================== WORKSPACE CATALOG ENDPOINTS ====================
@@ -1640,7 +2210,13 @@ app.get("/api/mcp", (req, res) => {
 
 app.post("/api/mcp", async (req, res) => {
   try {
-    const response = await handleMcpJsonRpc(req.body, { boardsDb, db });
+    const response = await handleMcpJsonRpc(req.body, {
+      boardsDb,
+      db,
+      getGraph: getActiveGraphData,
+      createProposal: createProposalRecord,
+      onPageUpdated: pushPageUpdateToYjs
+    });
     res.json(response);
   } catch (err: any) {
     res.status(500).json({
@@ -1681,11 +2257,24 @@ wss.on("connection", (ws, req) => {
   setupWSConnection(ws, req, { gc: true });
 });
 
-// 3. Handle HTTP Connection Upgrade to WebSockets
+// 3. Handle HTTP Connection Upgrade to WebSockets (with session token verification)
 server.on("upgrade", (request, socket, head) => {
-  const pathname = new URL(request.url || "", `http://${request.headers.host}`).pathname;
-  
+  const url = new URL(request.url || "", `http://${request.headers.host || "localhost"}`);
+  const pathname = url.pathname;
+
   if (pathname.startsWith("/ws/")) {
+    const authHeader = request.headers.authorization;
+    const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const queryToken = url.searchParams.get("token") || "";
+    const session = verifySessionToken(queryToken || bearerToken);
+
+    if (!session) {
+      console.warn(`[WS AUTH FAIL] Rejected upgrade on ${pathname}`);
+      socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit("connection", ws, request);
     });

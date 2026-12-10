@@ -3,9 +3,11 @@ import { CanvasSpec } from "./mcp/specBuilder";
 export const workflowSpecs: CanvasSpec[] = [
   // FLIK 1: Informationsmodell (Metamodell) - Speglar exakt vår free_apm_app datamodell
   {
+    boardId: "board-ea-workflows",
     board: "EA Studio & APM Lens - Arbetsflöden och Metamodell",
     folderId: "fold-ea-manual",
     page: {
+      id: "wf-page-1",
       name: "1. Informationsmodell (metamodell)",
       description: "Fullständig metamodell som visar APM-Lens som master till vänster och EA Studio som ritmiljö till höger, med exakta kardinaliteter och kriterier.",
       architectureState: "target",
@@ -155,9 +157,11 @@ export const workflowSpecs: CanvasSpec[] = [
 
   // FLIK 2: Initiativ & Förändringsspårning
   {
+    boardId: "board-ea-workflows",
     board: "EA Studio & APM Lens - Arbetsflöden och Metamodell",
     folderId: "fold-ea-manual",
     page: {
+      id: "wf-page-2",
       name: "2. Initiativ & Förändringsspårning",
       description: "Arbetsflöde för hur man skapar initiativ (Omställning) och utvärderar scenarios (ADR).",
       architectureState: "transition",
@@ -201,9 +205,11 @@ export const workflowSpecs: CanvasSpec[] = [
 
   // FLIK 3: Informationsarkitektens Flöde
   {
+    boardId: "board-ea-workflows",
     board: "EA Studio & APM Lens - Arbetsflöden och Metamodell",
     folderId: "fold-ea-manual",
     page: {
+      id: "wf-page-3",
       name: "3. Informationsarkitektens flöde (Datakarta)",
       description: "Process för inhämtning, strukturering och ägarskap av informationsmängder.",
       architectureState: "current",
@@ -253,9 +259,11 @@ export const workflowSpecs: CanvasSpec[] = [
 
   // FLIK 4: Människa & AI-Agent samarbete
   {
+    boardId: "board-ea-workflows",
     board: "EA Studio & APM Lens - Arbetsflöden och Metamodell",
     folderId: "fold-ea-manual",
     page: {
+      id: "wf-page-4",
       name: "4. Människa & AI-Agent Samarbete",
       description: "Hur företagets arkitekter samarbetar med AI-Copilot i realtid över MCP-protokollet.",
       architectureState: "target",
