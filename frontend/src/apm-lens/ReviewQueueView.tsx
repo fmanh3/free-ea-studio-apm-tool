@@ -1,68 +1,53 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
+
+const getApiUrl = (path: string) => {
+  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
+  return `${isDev ? "http://localhost:8080" : ""}${path}`;
+};
 
 export interface AgentProposalItem {
   id: string;
   title: string;
   agentSource: string;
+  targetId?: string;
   targetEntity: string;
   targetType: string;
   field: string;
   currentValue: string;
   proposedValue: string;
+  source?: string;
   confidence: number;
   rationale: string;
   status: "pending" | "accepted" | "rejected";
   timestamp: string;
+  reviewedBy?: string;
 }
 
-const DEFAULT_PROPOSALS: AgentProposalItem[] = [
-  {
-    id: "prop-1",
-    title: "Höjning av dataskyddsnivå till Restricted",
-    agentSource: "GDPR Säkerhetsagent (MCP)",
-    targetEntity: "Kundprofil & Kontaktuppgifter",
-    targetType: "Information",
-    field: "Dataklassning",
-    currentValue: "Confidential",
-    proposedValue: "Restricted",
-    confidence: 94,
-    rationale: "Fritextfält i kundärenden innehåller känsliga personuppgifter (hälsa och facklig tillhörighet) som omfattas av GDPR artikel 9.",
-    status: "pending",
-    timestamp: "Idag 11:20"
-  },
-  {
-    id: "prop-2",
-    title: "Nytt kanoniskt beroende: Kundportal -> Betalningsmotor",
-    agentSource: "EA-Studio Arkitekturagent",
-    targetEntity: "Kundportal",
-    targetType: "Applikation",
-    field: "Beroenderelation (dependsOn)",
-    currentValue: "Ej kopplad i registret",
-    proposedValue: "Kritiskt beroende till Betalningsmotor",
-    confidence: 98,
-    rationale: "Analys av loggar och transaktionsflöden visar att utcheckning i Kundportalen blockeras vid driftstopp i Betalningsmotorn.",
-    status: "pending",
-    timestamp: "Idag 09:45"
-  },
-  {
-    id: "prop-3",
-    title: "Uppdatering av årlig driftkostnad (TCO) för CRM Core",
-    agentSource: "Finansiell Kostnadsskannare",
-    targetEntity: "CRM Core",
-    targetType: "Applikation",
-    field: "Årlig TCO",
-    currentValue: "150 kSEK / år",
-    proposedValue: "280 kSEK / år",
-    confidence: 89,
-    rationale: "Nya licenser för avancerad behörighetsstyrning och ökad användarvolym har tillkommit under Q4.",
-    status: "pending",
-    timestamp: "Igår 16:30"
-  }
-];
-
-export function ReviewQueueView() {
-  const [proposals, setProposals] = useState<AgentProposalItem[]>(DEFAULT_PROPOSALS);
+export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: () => void }) {
+  const [proposals, setProposals] = useState<AgentProposalItem[]>([]);
   const [filterStatus, setFilterStatus] = useState<"ALL" | "pending" | "accepted" | "rejected">("pending");
+  const [loading, setLoading] = useState(true);
+
+  const loadProposals = useCallback(async () => {
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const res = await fetch(getApiUrl("/api/proposals"), {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setProposals(data);
+      }
+    } catch (err) {
+      console.error("Kunde inte hämta förslagskön:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProposals();
+  }, [loadProposals]);
 
   const filtered = useMemo(() => {
     if (filterStatus === "ALL") return proposals;
@@ -71,8 +56,32 @@ export function ReviewQueueView() {
 
   const pendingCount = useMemo(() => proposals.filter(p => p.status === "pending").length, [proposals]);
 
-  const handleDecision = (id: string, decision: "accepted" | "rejected") => {
-    setProposals(prev => prev.map(p => p.id === id ? { ...p, status: decision } : p));
+  const handleDecision = async (id: string, decision: "accepted" | "rejected") => {
+    setProposals(prev => prev.map(p => (p.id === id ? { ...p, status: decision } : p)));
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const userRaw = localStorage.getItem("labb_user");
+      const reviewerName = userRaw ? JSON.parse(userRaw).name : "Arkitekt";
+      const res = await fetch(getApiUrl(`/api/proposals/${id}/decide`), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ decision, reviewerName })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.proposal) {
+          setProposals(prev => prev.map(p => (p.id === id ? data.proposal : p)));
+        }
+        if (decision === "accepted" && onProposalAccepted) {
+          onProposalAccepted();
+        }
+      }
+    } catch (err) {
+      console.error("Kunde inte spara beslut för förslag:", err);
+    }
   };
 
   return (
@@ -123,7 +132,11 @@ export function ReviewQueueView() {
 
       {/* Proposals List */}
       <div className="space-y-3.5">
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="p-12 text-center bg-slate-900/40 rounded-2xl border border-slate-800 text-slate-400 text-xs">
+            Läser in granskningskön från backend...
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="p-12 text-center bg-slate-900/40 rounded-2xl border border-slate-800 text-slate-500 text-xs">
             Inga förslag matchar det valda filtret. Granskningskön är tom!
           </div>

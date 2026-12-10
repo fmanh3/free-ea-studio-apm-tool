@@ -45,9 +45,11 @@ export interface SpecNote {
 }
 
 export interface CanvasSpec {
+  boardId?: string;
   board: string;
   folderId?: string;
   page: {
+    id?: string;
     name: string;
     description?: string;
     architectureState?: "current" | "transition" | "target";
@@ -83,7 +85,19 @@ interface UndoEntry {
 }
 
 // In-memory undo ledger for agent transactions (valid for 15 minutes)
+const UNDO_TTL_MS = 15 * 60 * 1000;
 export const UNDO_STACK = new Map<string, UndoEntry>();
+
+function pruneUndoStack(): void {
+  const now = Date.now();
+  for (const [key, entry] of UNDO_STACK.entries()) {
+    if (now - entry.timestamp > UNDO_TTL_MS) {
+      UNDO_STACK.delete(key);
+    }
+  }
+}
+
+const shortUid = () => crypto.randomUUID().split("-")[0];
 
 // Kind to ReactFlow node type mapping
 const KIND_TO_TYPE: Record<string, string> = {
@@ -119,24 +133,43 @@ const KIND_TO_TYPE: Record<string, string> = {
   businessObject: "businessObjectNode"
 };
 
+export interface ApplySpecOptions {
+  apmNodes?: Array<{ id: string; tempo?: number; criticality?: string; description?: string }>;
+  onPageUpdated?: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void;
+}
+
 export class SpecBuilder {
+  private static yjsSyncHandler?: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void;
+
+  public static setYjsSyncHandler(
+    handler: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void
+  ): void {
+    SpecBuilder.yjsSyncHandler = handler;
+  }
+
   public static async applySpec(
     spec: CanvasSpec,
     boardsDb: any[],
-    db?: any
+    db?: any,
+    options?: ApplySpecOptions
   ): Promise<SpecResult> {
     if (!spec.board || !spec.page || !spec.page.name) {
       throw new Error("CanvasSpec kräver både 'board' och 'page.name'.");
     }
 
+    pruneUndoStack();
+
     // 1. Locate or create board
     let board = boardsDb.find(
-      b => b.name.toLowerCase() === spec.board.toLowerCase() || b.id === spec.board
+      b =>
+        (spec.boardId && b.id === spec.boardId) ||
+        b.name.toLowerCase() === spec.board.toLowerCase() ||
+        b.id === spec.board
     );
 
     if (!board) {
       board = {
-        id: `board-${Date.now()}`,
+        id: spec.boardId || `board-${shortUid()}`,
         name: spec.board,
         folderId: spec.folderId || null,
         pages: []
@@ -148,13 +181,15 @@ export class SpecBuilder {
 
     // 2. Locate or create page
     let page = board.pages.find(
-      (p: any) => p.name.toLowerCase() === spec.page.name.toLowerCase()
+      (p: any) =>
+        (spec.page.id && p.id === spec.page.id) ||
+        p.name.toLowerCase() === spec.page.name.toLowerCase()
     );
 
     const isNewPage = !page;
     if (isNewPage) {
       page = {
-        id: `page-${Date.now()}`,
+        id: spec.page.id || `page-${shortUid()}`,
         name: spec.page.name,
         nodes: [],
         edges: [],
@@ -188,7 +223,7 @@ export class SpecBuilder {
 
     // 3. Render Lanes (Swimlanes)
     (spec.lanes || []).forEach((lane, idx) => {
-      const laneId = `lane-${Date.now()}-${idx}`;
+      const laneId = `lane-${shortUid()}-${idx}`;
       generatedNodes.push({
         id: laneId,
         type: "swimlaneNode",
@@ -205,7 +240,7 @@ export class SpecBuilder {
 
     // 4. Render Groups
     (spec.groups || []).forEach((grp, idx) => {
-      const grpId = `grp-${Date.now()}-${idx}`;
+      const grpId = `grp-${shortUid()}-${idx}`;
       generatedNodes.push({
         id: grpId,
         type: "groupNode",
@@ -222,7 +257,7 @@ export class SpecBuilder {
 
     // 5. Render Notes (Post-its)
     (spec.notes || []).forEach((note, idx) => {
-      const noteId = `note-${Date.now()}-${idx}`;
+      const noteId = `note-${shortUid()}-${idx}`;
       generatedNodes.push({
         id: noteId,
         type: "stickyNode",
@@ -238,19 +273,21 @@ export class SpecBuilder {
 
     // 6. Render Architectural Nodes
     (spec.nodes || []).forEach((n, idx) => {
-      const nodeId = `node-mcp-${Date.now()}-${idx}`;
+      const nodeId = `node-mcp-${shortUid()}-${idx}`;
       keyToId.set(n.key, nodeId);
 
-      const isApm = n.kind === "apmRef" || (n.kind === "application" && n.apm);
-      const rfType = n.kind === "apmRef" 
-        ? "apmRefNode" 
+      const rfType = n.kind === "apmRef"
+        ? "apmRefNode"
         : KIND_TO_TYPE[n.kind] || (n.kind.endsWith("Node") ? n.kind : `${n.kind}Node`);
       const posX = n.x ?? 80 + (idx % 4) * 220;
       const posY = n.y ?? 80 + Math.floor(idx / 4) * 120;
 
-      // Auto-fallback metadata from pseudo-catalog if an APM reference is set
-      const derivedTempo = n.tempo || (n.apm === "sys-1" ? 1 : n.apm === "sys-2" ? 24 : n.apm === "sys-3" ? 60 : n.apm === "sys-4" ? 12 : undefined);
-      const derivedCrit = n.criticality || (n.apm === "sys-2" ? "Critical" : n.apm === "sys-1" ? "High" : undefined);
+      // Lookup metadata from active APM graph when available
+      const apmMatch = n.apm && options?.apmNodes
+        ? options.apmNodes.find(a => a.id === n.apm)
+        : undefined;
+      const derivedTempo = n.tempo ?? apmMatch?.tempo ?? (n.apm === "sys-1" ? 1 : n.apm === "sys-2" ? 24 : n.apm === "sys-3" ? 60 : n.apm === "sys-4" ? 12 : undefined);
+      const derivedCrit = n.criticality ?? apmMatch?.criticality ?? (n.apm === "sys-2" ? "Critical" : n.apm === "sys-1" ? "High" : undefined);
 
       generatedNodes.push({
         id: nodeId,
@@ -258,10 +295,11 @@ export class SpecBuilder {
         position: { x: posX, y: posY },
         data: {
           label: n.name,
-          description: n.description || "",
+          description: n.description || apmMatch?.description || "",
           reference: n.apm || undefined,
           tempo: derivedTempo,
           criticality: derivedCrit,
+          color: n.color || undefined,
           tint: n.color ? "custom" : "default",
           createdBy: "AI-Agent (MCP)",
           createdAt: new Date().toLocaleString("sv-SE")
@@ -274,7 +312,7 @@ export class SpecBuilder {
     (spec.edges || []).forEach((e, idx) => {
       const srcId = keyToId.get(e.from) || e.from;
       const tgtId = keyToId.get(e.to) || e.to;
-      const edgeId = `edge-mcp-${Date.now()}-${idx}`;
+      const edgeId = `edge-mcp-${shortUid()}-${idx}`;
 
       const relType = e.kind || "association";
       const isCritical = relType === "dependsOn";
@@ -346,6 +384,16 @@ export class SpecBuilder {
       }
     }
 
+    // Bridge to live Yjs room if active
+    const syncHandler = options?.onPageUpdated || SpecBuilder.yjsSyncHandler;
+    if (syncHandler) {
+      try {
+        syncHandler(board.id, page.id, generatedNodes, generatedEdges);
+      } catch (err) {
+        console.error("Kunde inte synka applySpec till aktivt Yjs-rum:", err);
+      }
+    }
+
     return {
       changeId,
       boardId: board.id,
@@ -359,7 +407,13 @@ export class SpecBuilder {
     };
   }
 
-  public static async undo(changeId: string, boardsDb: any[], db?: any): Promise<{ success: boolean; message: string }> {
+  public static async undo(
+    changeId: string,
+    boardsDb: any[],
+    db?: any,
+    options?: ApplySpecOptions
+  ): Promise<{ success: boolean; message: string }> {
+    pruneUndoStack();
     const entry = UNDO_STACK.get(changeId);
     if (!entry) {
       return { success: false, message: `Ändrings-ID '${changeId}' hittades inte eller har passerat giltighetstiden (15 min).` };
@@ -384,6 +438,15 @@ export class SpecBuilder {
         await db.collection("boards").doc(board.id).set(board, { merge: true });
       } catch (err) {
         console.error("Firestore sync error under undo:", err);
+      }
+    }
+
+    const syncHandler = options?.onPageUpdated || SpecBuilder.yjsSyncHandler;
+    if (syncHandler) {
+      try {
+        syncHandler(board.id, page.id, page.nodes, page.edges);
+      } catch (err) {
+        console.error("Kunde inte synka undo till aktivt Yjs-rum:", err);
       }
     }
 

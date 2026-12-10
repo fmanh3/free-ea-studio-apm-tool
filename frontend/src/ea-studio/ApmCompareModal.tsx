@@ -1,5 +1,10 @@
-import { useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import type { Node, Edge } from "reactflow";
+
+const getApiUrl = (path: string) => {
+  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
+  return `${isDev ? "http://localhost:8080" : ""}${path}`;
+};
 
 export interface ApmCompareModalProps {
   isOpen: boolean;
@@ -9,12 +14,12 @@ export interface ApmCompareModalProps {
   onAddMissingRelation: (sourceId: string, targetId: string, relationType: string) => void;
 }
 
-// Canonical truths from APM catalog relations
-const CANONICAL_APM_RELATIONS = [
+// Canonical truths fallback from APM catalog relations
+const DEFAULT_CANONICAL_RELATIONS = [
   { sourceApmId: "sys-1", targetApmId: "sys-2", type: "dependsOn", label: "Kundportal -> Betalningsmotor" },
   { sourceApmId: "sys-2", targetApmId: "sys-3", type: "dependsOn", label: "Betalningsmotor -> Gamla Reskontran" },
   { sourceApmId: "sys-1", targetApmId: "sys-4", type: "dataFlow", label: "Kundportal -> CRM Core" },
-  { sourceApmId: "sys-2", targetApmId: "sys-6", type: "dependsOn", label: "Betalningsmotor -> Utbetalningsmotor Core" }
+  { sourceApmId: "sys-2", targetApmId: "sys-5", type: "dependsOn", label: "Betalningsmotor -> Identity Service" }
 ];
 
 export function ApmCompareModal({
@@ -24,6 +29,51 @@ export function ApmCompareModal({
   edges,
   onAddMissingRelation
 }: ApmCompareModalProps) {
+  const [canonicalRelations, setCanonicalRelations] = useState(DEFAULT_CANONICAL_RELATIONS);
+  const [isLoadingCanonical, setIsLoadingCanonical] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const loadLiveRelations = async () => {
+      setIsLoadingCanonical(true);
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const [edgesRes, nodesRes] = await Promise.all([
+          fetch(getApiUrl("/api/graph/edges"), { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(getApiUrl("/api/graph/nodes"), { headers: { Authorization: `Bearer ${token}` } })
+        ]);
+
+        if (edgesRes.ok) {
+          const edgeData = await edgesRes.json();
+          const nodesData = nodesRes.ok ? await nodesRes.json() : [];
+          const nodeNameMap = new Map<string, string>();
+          nodesData.forEach((n: any) => nodeNameMap.set(n.id, n.name));
+
+          if (Array.isArray(edgeData) && edgeData.length > 0) {
+            const mapped = edgeData.map((e: any) => {
+              const srcId = e.sourceId || e.source;
+              const tgtId = e.targetId || e.target;
+              const srcName = nodeNameMap.get(srcId) || srcId;
+              const tgtName = nodeNameMap.get(tgtId) || tgtId;
+              return {
+                sourceApmId: srcId,
+                targetApmId: tgtId,
+                type: e.type || "dependsOn",
+                label: e.kontrakt || `${srcName} -> ${tgtName}`
+              };
+            });
+            setCanonicalRelations(mapped);
+          }
+        }
+      } catch (err) {
+        console.warn("[APM COMPARE] Kunde inte hämta live-kanter från graf, använder fallback:", err);
+      } finally {
+        setIsLoadingCanonical(false);
+      }
+    };
+    loadLiveRelations();
+  }, [isOpen]);
+
   // Compute comparison between canvas and APM truth
   const comparison = useMemo(() => {
     const apmIdToNodeMap = new Map<string, Node>();
@@ -60,7 +110,7 @@ export function ApmCompareModal({
         const pairKey = `${srcRef}->${tgtRef}`;
         drawnPairs.add(pairKey);
 
-        const isCanonical = CANONICAL_APM_RELATIONS.some(
+        const isCanonical = canonicalRelations.some(
           r => r.sourceApmId === srcRef && r.targetApmId === tgtRef
         );
 
@@ -81,7 +131,7 @@ export function ApmCompareModal({
     });
 
     // Check canonical relations where both nodes exist on canvas
-    CANONICAL_APM_RELATIONS.forEach(rel => {
+    canonicalRelations.forEach(rel => {
       const srcNode = apmIdToNodeMap.get(rel.sourceApmId);
       const tgtNode = apmIdToNodeMap.get(rel.targetApmId);
 
@@ -105,7 +155,7 @@ export function ApmCompareModal({
       missingOnPage,
       unlinkedNodes
     };
-  }, [nodes, edges]);
+  }, [nodes, edges, canonicalRelations]);
 
   if (!isOpen) return null;
 
@@ -122,6 +172,11 @@ export function ApmCompareModal({
             </span>
             <h2 className="text-base font-extrabold text-white flex items-center gap-2">
               ⚖️ Jämför ritytan med APM-registret
+              {isLoadingCanonical && (
+                <span className="text-[10px] text-purple-400 font-mono font-normal animate-pulse">
+                  (Läser in live-data...)
+                </span>
+              )}
             </h2>
           </div>
           <button
