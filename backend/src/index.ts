@@ -682,29 +682,161 @@ app.post("/api/scenarios/:scenarioId/decide", async (req, res) => {
 
 // ==================== NEO4J GRAPH DB ENDPOINTS ====================
 
-interface EANode {
+export type EAObjectType = 
+  | "Verksamhetsprodukt" 
+  | "Applikation" 
+  | "Produkt" 
+  | "System" 
+  | "Service" 
+  | "Information" 
+  | "Team" 
+  | "Leverantor" 
+  | "Person" 
+  | "Integration"
+  | "Komponent"
+  | "Formaga";
+
+export interface EANode {
   id: string;
   type: string;
   name: string;
   description: string;
-  tempo?: number;
-  criticality?: string;
-  techDebt?: string;
-  state?: string;
-  action?: string;
-  security?: string;
-  ownerTeamId?: string;
-  vendorId?: string;
-  gdpr?: boolean;
-  slaAvailability?: string;
-  contractUrl?: string;
+
+  // Grund- och livscykel
+  tempo?: number;             // För Applikation / System / Integration (\tau i månader)
+  criticality?: string;      // För Verksamhetsprodukt / Applikation / System (Low, Medium, High, Critical)
+  techDebt?: string;         // För Applikation / System (Low, Medium, High, Critical)
+  state?: string;            // AsIs, Transition, Target
+  action?: string;           // TIME: Tolerate, Invest, Migrate, Eliminate
+  security?: string;         // Public, Internal, Confidential, Restricted
+
+  // Multi-team ansvarsroller (Issue #65)
+  ownerTeamId?: string;       // Primärt huvudansvarigt team (Issue #59 / #65)
+  developedByTeamId?: string; // Utvecklingsansvarigt team
+  operatedByTeamId?: string;  // Drifts- och plattformsansvarigt team (SRE/Ops)
+  securedByTeamId?: string;   // Säkerhetsansvarigt team (SecOps)
+  integratedByTeamId?: string;// Integrationsansvarigt team (ICC / API Platform)
+  supportedByTeamId?: string; // Service Desk / incidentmottagare
+
+  // Team (Issue #61)
+  teamType?: "Stream-aligned" | "Platform" | "Enabling" | "Complicated-subsystem";
+  slackChannel?: string;
+  wikiUrl?: string;
+  costCenter?: string;
+  department?: string;
+  deliveryModel?: string;     // Inhouse, Konsult, Hybrid, Offshore (eller SaaS, PaaS_Cloud, OnPremise etc för System)
+  leadPersonId?: string;
+  productOwnerId?: string;
+  externalIds?: Record<string, string>;
+
+  // Person (Issue #62)
   email?: string;
   roleTitle?: string;
+  employmentType?: "Anställd" | "Konsult" | "Partner";
+  entraId?: string;
+  githubUsername?: string;
+
+  // Information (Issue #63)
+  gdpr?: boolean;
+  dataOwnerPersonId?: string;
+  domain?: string;
+  formatType?: "Structured" | "SemiStructured" | "Unstructured";
+  confidentiality?: "K1" | "K2" | "K3" | "K4";
+  integrity?: "R1" | "R2" | "R3" | "R4";
+  availability?: "T1" | "T2" | "T3" | "T4";
+  article9Sensitive?: boolean;
+  hasFreeTextFields?: boolean;
+  retentionRequirement?: string;
+  purgingCapability?: "Automated" | "Manual" | "NotSupported";
+  dataResidency?: "EU_EEA" | "ThirdCountry";
+  nis2Scope?: boolean;
+  rpoHours?: number;
+  rtoHours?: number;
+  encryptionAtRest?: boolean;
+  encryptionInTransit?: boolean;
+  auditLoggingRequired?: boolean;
+
+  // System (Issue #64)
+  aliases?: string[];
+  systemOwnerPersonId?: string;
+  systemManagerPersonId?: string;
+  hostingLocation?: string;
+  targetAvailabilitySlo?: string;
+  targetLatencyP99Ms?: number;
+  serviceWindow?: string;
+  operationalStatus?: string;
+  decommissionTargetYear?: string;
+  annualTcoSek?: number;
+  documentationUrl?: string;
+
+  // Applikation (Issue #66)
+  gitRepoUrl?: string;
+  subpath?: string;
+  defaultBranch?: string;
+  ciPipelineUrl?: string;
+  primaryLanguage?: string;
+  runtimeFramework?: string;
+  runtimeEnvironment?: string;
+  containerImage?: string;
+  deploymentFrequency?: string;
+  techDebtDescription?: string;
+  sbomArtifactUrl?: string;
+
+  // Integration (Issue #67)
   protocol?: string;
   integrationType?: string;
+  integrationPattern?: string;
+  dataFormat?: string;
+  version?: string;
+  hasBreakingChanges?: boolean;
+  couplingFactor?: number;
+  networkExposure?: string;
+  authMethod?: string;
+  avgThroughputRps?: number;
+  peakThroughputRps?: number;
+
+  // Komponent (Issue #68)
+  componentType?: string;
+  vendorOrSource?: string;
+  endOfLifeDate?: string;
+  techRadarStatus?: string;
+  licenseType?: string;
+  hasKnownVulnerabilities?: boolean;
+  cveSeverityMax?: string;
+  purl?: string;
+  hostingEnvironment?: string;
+
+  // Produkt & Leverantör (Issue #69)
+  vendorId?: string;
+  slaAvailability?: string;
+  contractUrl?: string;
+  externalContractRef?: string;
+  productCategory?: string;
+  licenseModel?: string;
+  supportTier?: string;
+  orgNumber?: string;
+  countryOfOrigin?: string;
+  supplierRiskLevel?: string;
+  dpaSigned?: boolean;
+  nis2Audited?: boolean;
+
+  // Förmåga (Issue #71)
+  level?: number;             // 1, 2, 3
+  parentId?: string;
+  domainCategory?: string;
+  strategicType?: string;
+  maturityNow?: number;
+  maturityTarget?: number;
+  businessOwnerPersonId?: string;
+
+  // Verksamhetsprodukt (Issue #72)
+  customerSegment?: string;
+  lifecycleStage?: string;
+  revenueImpactPerHourSek?: number;
+  productManagerPersonId?: string;
 }
 
-interface EAEdge {
+export interface EAEdge {
   id: string;
   sourceId: string;
   targetId: string;
@@ -718,86 +850,216 @@ const generateDecoupledLandscape = () => {
   const seedNodes: EANode[] = [];
   const seedEdges: EAEdge[] = [];
 
-  // Teams
-  const teams = ["Team Customer Portal", "Team Billing Hub", "Team Logistics Core", "Team Finance Ledger", "Team HR Master", "Team Security", "Team BI Analytics"];
-  teams.forEach((t, i) => {
-    seedNodes.push({ id: `team-${i}`, type: "Team", name: t, description: `Ansvarigt team för ${t.toLowerCase()} domänen.` });
-  });
-
-  // Vendors
-  const vendors = ["SAP AG", "Microsoft Corp", "Salesforce Inc", "Okta Inc", "Logistics Partners AB", "AWS Europe"];
-  vendors.forEach((v, i) => {
-    seedNodes.push({ id: `vendor-${i}`, type: "Leverantor", name: v, description: `Strategisk IT-leverantör för ${v}.`, contractUrl: "https://contracts.internal.org/ref" });
-  });
-
-  // Business Products
-  const businessProducts = [
-    { name: "Kundresekonsolidering", crit: "High" },
-    { name: "Automatisk Fakturering", crit: "Critical" },
-    { name: "Lagertransparens", crit: "High" },
-    { name: "Finansiell Bokslutskonsolidering", crit: "Critical" },
-    { name: "Medarbetarresa & Löner", crit: "Medium" },
-    { name: "Säker Identitetsverifiering", crit: "Critical" },
-    { name: "Affärsanalys & Prediktion", crit: "Low" }
+  // 1. Teams (Issue #61, #65)
+  const teams = [
+    { id: "team-0", name: "Team Customer Portal", type: "Stream-aligned" as const, slack: "#team-portal", cc: "CC-1010", dept: "Digital Kundupplevelse" },
+    { id: "team-1", name: "Team Billing Hub", type: "Stream-aligned" as const, slack: "#team-billing", cc: "CC-1020", dept: "Finans & Betalning" },
+    { id: "team-2", name: "Team Logistics Core", type: "Stream-aligned" as const, slack: "#team-logistics", cc: "CC-1030", dept: "Supply Chain" },
+    { id: "team-3", name: "Team Finance Ledger", type: "Complicated-subsystem" as const, slack: "#team-ledger", cc: "CC-1040", dept: "Koncernekonomi" },
+    { id: "team-4", name: "Team HR Master", type: "Stream-aligned" as const, slack: "#team-hr", cc: "CC-1050", dept: "People & Culture" },
+    { id: "team-5", name: "Team Security & SecOps", type: "Enabling" as const, slack: "#team-secops", cc: "CC-1060", dept: "CISO Office" },
+    { id: "team-6", name: "Team Cloud Platform", type: "Platform" as const, slack: "#team-cloud-platform", cc: "CC-1070", dept: "Infrastruktur & Drift" }
   ];
-  businessProducts.forEach((bp, i) => {
+  teams.forEach(t => {
     seedNodes.push({
-      id: `vp-${i}`,
-      type: "Verksamhetsprodukt",
-      name: bp.name,
-      description: `Verksamhetsprodukt som stödjer ${bp.name.toLowerCase()} förmågan.`,
-      criticality: bp.crit
+      id: t.id,
+      type: "Team",
+      name: t.name,
+      description: `Agilt team (${t.type}) för ${t.name.toLowerCase()} domänen.`,
+      teamType: t.type,
+      slackChannel: t.slack,
+      wikiUrl: `https://wiki.internal.org/teams/${t.id}`,
+      costCenter: t.cc,
+      department: t.dept,
+      deliveryModel: "Inhouse",
+      leadPersonId: "person-1",
+      externalIds: { jiraTeam: `JIRA-${t.id.toUpperCase()}`, targetProcess: `TP-${t.id}` }
     });
   });
 
-  // Products
-  const commercialProducts = [
-    { name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%" },
-    { name: "SAP ERP License Pack", vendor: "vendor-0", sla: "99.95%" },
-    { name: "Azure Container Suite", vendor: "vendor-1", sla: "99.99%" },
-    { name: "Okta Identity API Standard", vendor: "vendor-3", sla: "99.99%" },
-    { name: "Microsoft 365 Enterprise", vendor: "vendor-1", sla: "99.5%" }
+  // 2. Vendors (Issue #69)
+  const vendors = [
+    { id: "vendor-0", name: "SAP Svenska AB", country: "Tyskland", org: "556000-0001", risk: "Low" },
+    { id: "vendor-1", name: "Microsoft Corporation", country: "USA", org: "US-91-1144442", risk: "Low" },
+    { id: "vendor-2", name: "Salesforce Inc", country: "USA", org: "US-94-3320693", risk: "Medium" },
+    { id: "vendor-3", name: "Okta Inc", country: "USA", org: "US-26-4179438", risk: "Low" },
+    { id: "vendor-4", name: "Logistics Partners Nordic AB", country: "Sverige", org: "556789-1234", risk: "Medium" },
+    { id: "vendor-5", name: "Amazon Web Services EMEA", country: "Irland", org: "IE-9672880W", risk: "Low" }
   ];
-  commercialProducts.forEach((cp, i) => {
-    const ownerTeam = `team-${(i + 2) % teams.length}`;
+  vendors.forEach(v => {
     seedNodes.push({
-      id: `prod-${i}`,
+      id: v.id,
+      type: "Leverantor",
+      name: v.name,
+      description: `Strategisk IT- och molnleverantör: ${v.name}.`,
+      contractUrl: `https://procurement.internal.org/vendors/${v.id}`,
+      externalContractRef: `DEAL-${v.id.toUpperCase()}`,
+      countryOfOrigin: v.country,
+      orgNumber: v.org,
+      supplierRiskLevel: v.risk,
+      dpaSigned: true,
+      nis2Audited: true
+    });
+  });
+
+  // 3. Förmågor (Issue #71)
+  const formagor = [
+    // L1
+    { id: "cap-0", name: "Kundrelationer & Försäljning", level: 1, type: "Core_Operational" },
+    { id: "cap-1", name: "Fakturering & Transaktion", level: 1, type: "Core_Operational" },
+    { id: "cap-2", name: "Supply Chain & Logistik", level: 1, type: "Core_Operational" },
+    { id: "cap-3", name: "Finansiell Redovisning", level: 1, type: "Core_Operational" },
+    { id: "cap-4", name: "Digital Plattform & Identitet", level: 1, type: "Core_Operational" },
+    // L2
+    { id: "cap-10", name: "Kreditbedömning & Scoring", level: 2, parent: "cap-0", type: "Differentiating", now: 3, tgt: 5 },
+    { id: "cap-11", name: "Realtidsbetalningar", level: 2, parent: "cap-1", type: "Differentiating", now: 4, tgt: 5 },
+    { id: "cap-12", name: "Automatiserad Fakturering", level: 2, parent: "cap-1", type: "Core_Operational", now: 2, tgt: 4 },
+    { id: "cap-13", name: "Identitets- & Åtkomsthantering", level: 2, parent: "cap-4", type: "Core_Operational", now: 4, tgt: 5 }
+  ];
+  formagor.forEach(f => {
+    seedNodes.push({
+      id: f.id,
+      type: "Formaga",
+      name: f.name,
+      description: `Arkitektonisk förmåga (Nivå ${f.level}) inom verksamheten.`,
+      level: f.level,
+      parentId: f.parent,
+      strategicType: f.type,
+      maturityNow: f.now || 3,
+      maturityTarget: f.tgt || 5,
+      businessOwnerPersonId: "person-2"
+    });
+    if (f.parent) {
+      seedEdges.push({ id: `edge-${f.id}-child-${f.parent}`, sourceId: f.id, targetId: f.parent, type: "CHILD_OF" });
+    }
+  });
+
+  // 4. Verksamhetsprodukter (Issue #72)
+  const businessProducts = [
+    { id: "vp-0", name: "Självbetjäning Kund", crit: "High", seg: "B2C_Consumers", stage: "Mature", revH: 250000, cap: "cap-10" },
+    { id: "vp-1", name: "Automatisk Fakturering & Betalning", crit: "Critical", seg: "B2B_Corporate", stage: "Growth", revH: 500000, cap: "cap-11" },
+    { id: "vp-2", name: "Lagertransparens & Order", crit: "High", seg: "B2B_Corporate", stage: "Growth", revH: 150000, cap: "cap-2" },
+    { id: "vp-3", name: "Finansiell Bokslutskonsolidering", crit: "Critical", seg: "Internal_Employees", stage: "Mature", revH: 300000, cap: "cap-3" },
+    { id: "vp-4", name: "Medarbetarresa & Löner", crit: "Medium", seg: "Internal_Employees", stage: "Mature", revH: 80000, cap: "cap-3" },
+    { id: "vp-5", name: "Säker Identitetsverifiering", crit: "Critical", seg: "Public_Citizens", stage: "Mature", revH: 400000, cap: "cap-13" },
+    { id: "vp-6", name: "Affärsanalys & Prediktion", crit: "Low", seg: "Internal_Employees", stage: "Discovery", revH: 30000, cap: "cap-0" }
+  ];
+  businessProducts.forEach(bp => {
+    seedNodes.push({
+      id: bp.id,
+      type: "Verksamhetsprodukt",
+      name: bp.name,
+      description: `Kunderbjudande och värdeström för ${bp.name.toLowerCase()}.`,
+      criticality: bp.crit,
+      customerSegment: bp.seg,
+      lifecycleStage: bp.stage,
+      revenueImpactPerHourSek: bp.revH,
+      productManagerPersonId: "person-3",
+      ownerTeamId: "team-0"
+    });
+    if (bp.cap) {
+      seedEdges.push({ id: `edge-${bp.id}-req-${bp.cap}`, sourceId: bp.id, targetId: bp.cap, type: "REQUIRES" });
+    }
+  });
+
+  // 5. Komponenter (Issue #68)
+  const components = [
+    { id: "comp-0", name: "PostgreSQL Aurora Kluster", type: "Database_RDBMS", ver: "16.2", radar: "Adopt", host: "AWS RDS eu-north-1", team: "team-6" },
+    { id: "comp-1", name: "Kafka Event Broker", type: "MessageBroker", ver: "3.6.0", radar: "Adopt", host: "Confluent Cloud AWS", team: "team-6" },
+    { id: "comp-2", name: "Corporate Auth SDK", type: "SharedLibrary", ver: "2.1.0", radar: "Adopt", host: "GitHub Package Registry", team: "team-5" },
+    { id: "comp-3", name: "IBM DB2 Z/OS Mainframe Engine", type: "Database_RDBMS", ver: "12.0", radar: "Hold", host: "OnPrem Hall A", team: "team-3" }
+  ];
+  components.forEach(c => {
+    seedNodes.push({
+      id: c.id,
+      type: "Komponent",
+      name: c.name,
+      description: `Återanvändbar infrastruktur/mjukvarukomponent: ${c.name}.`,
+      componentType: c.type,
+      version: c.ver,
+      techRadarStatus: c.radar,
+      hostingEnvironment: c.host,
+      vendorOrSource: c.name.includes("Corporate") ? "InHouse_Internal" : "OpenSource",
+      licenseType: c.name.includes("IBM") ? "Commercial" : "Apache-2.0",
+      purl: `pkg:system/${c.id}@${c.ver}`,
+      ownerTeamId: c.team,
+      operatedByTeamId: "team-6"
+    });
+    seedEdges.push({ id: `edge-${c.id}-team`, sourceId: c.id, targetId: c.team, type: "OPERATED_BY" });
+  });
+
+  // 6. Products (Issue #69)
+  const commercialProducts = [
+    { id: "prod-0", name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 1200000 },
+    { id: "prod-1", name: "SAP ERP License Pack", vendor: "vendor-0", sla: "99.95%", cat: "COTS_Software", lic: "Enterprise_Flat", cost: 3500000 },
+    { id: "prod-2", name: "Azure Container Suite", vendor: "vendor-1", sla: "99.99%", cat: "Platform_PaaS", lic: "Consumption_Usage", cost: 800000 },
+    { id: "prod-3", name: "Okta Identity API Standard", vendor: "vendor-3", sla: "99.99%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 450000 },
+    { id: "prod-4", name: "Microsoft 365 Enterprise", vendor: "vendor-1", sla: "99.5%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 1800000 }
+  ];
+  commercialProducts.forEach(cp => {
+    seedNodes.push({
+      id: cp.id,
       type: "Produkt",
       name: cp.name,
       description: `Kommersiell produktlicens för ${cp.name}.`,
       vendorId: cp.vendor,
       slaAvailability: cp.sla,
+      productCategory: cp.cat,
+      licenseModel: cp.lic,
       contractUrl: "https://procurement.internal.org/ref",
-      ownerTeamId: ownerTeam
+      externalContractRef: `DEAL-${cp.id.toUpperCase()}`,
+      ownerTeamId: "team-1"
     });
-    seedEdges.push({ id: `edge-prod-sup-${i}`, sourceId: `prod-${i}`, targetId: cp.vendor, type: "SUPPLIED_BY" });
-    seedEdges.push({ id: `edge-prod-team-${i}`, sourceId: `prod-${i}`, targetId: ownerTeam, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${cp.id}-sup`, sourceId: cp.id, targetId: cp.vendor, type: "SUPPLIED_BY" });
+    seedEdges.push({ id: `edge-${cp.id}-team`, sourceId: cp.id, targetId: "team-1", type: "OWNED_BY" });
   });
 
-  // Systems
-  const systems = ["Mina Sidor Portal", "Kundreskontra System", "Utbetalningsmotor Core", "Lönehantering ERP", "Säkerhetsboxen", "Rapportering BI"];
-  systems.forEach((sys, i) => {
+  // 7. Systems (Issue #64, #65)
+  const systems = [
+    { id: "sys-0", name: "Mina Sidor Portal", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-0", prod: "prod-2", slo: "99.9%" },
+    { id: "sys-1", name: "Kundreskontra System", model: "Hybrid", loc: "AWS + OnPrem", team: "team-1", prod: "prod-1", slo: "99.95%" },
+    { id: "sys-2", name: "Utbetalningsmotor Core", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-1", prod: "prod-2", slo: "99.99%" },
+    { id: "sys-3", name: "Lönehantering ERP", model: "SaaS", loc: "SAP Cloud Tyskland", team: "team-4", prod: "prod-1", slo: "99.9%" },
+    { id: "sys-4", name: "Säkerhetsboxen", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-5", prod: "prod-3", slo: "99.99%" },
+    { id: "sys-5", name: "Rapportering BI", model: "SaaS", loc: "Azure Nordirland", team: "team-6", prod: "prod-1", slo: "99.5%" }
+  ];
+  systems.forEach(sys => {
     seedNodes.push({
-      id: `sys-${i}`,
+      id: sys.id,
       type: "System",
-      name: sys,
-      description: `Logiskt förvaltat system som grupperar ${sys.toLowerCase()} applikationer.`,
+      name: sys.name,
+      description: `Logiskt förvaltat system som grupperar ${sys.name.toLowerCase()} applikationer.`,
       state: "AsIs",
-      ownerTeamId: `team-${i % teams.length}`
+      deliveryModel: sys.model,
+      hostingLocation: sys.loc,
+      targetAvailabilitySlo: sys.slo,
+      targetLatencyP99Ms: 400,
+      serviceWindow: "24/7",
+      operationalStatus: "Active",
+      systemOwnerPersonId: "person-1",
+      systemManagerPersonId: "person-3",
+      ownerTeamId: sys.team,
+      operatedByTeamId: "team-6",
+      securedByTeamId: "team-5"
     });
-    seedEdges.push({ id: `edge-sys-team-${i}`, sourceId: `sys-${i}`, targetId: `team-${i % teams.length}`, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${sys.id}-team`, sourceId: sys.id, targetId: sys.team, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${sys.id}-ops`, sourceId: sys.id, targetId: "team-6", type: "OPERATED_BY" });
+    seedEdges.push({ id: `edge-${sys.id}-sec`, sourceId: sys.id, targetId: "team-5", type: "SECURED_BY" });
+    if (sys.prod) {
+      seedEdges.push({ id: `edge-${sys.id}-prod`, sourceId: sys.id, targetId: sys.prod, type: "USES_PRODUCT" });
+    }
   });
 
-  // Applications
+  // 8. Applications (Issue #66)
   const applikationer = [
-    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0" },
-    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0" },
-    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical", team: "team-1" },
-    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical", team: "team-3" },
-    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical", team: "team-1" },
-    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High", team: "team-2" },
-    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical", team: "team-5" },
-    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low", team: "team-6" }
+    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0", lang: "TypeScript", fw: "React/Next.js", comp: "comp-0" },
+    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0", lang: "Kotlin/Swift", fw: "React Native", comp: "comp-0" },
+    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical", team: "team-1", lang: "Java 21", fw: "Spring Boot 3", comp: "comp-1" },
+    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical", team: "team-3", lang: "ABAP", fw: "SAP NetWeaver", comp: "comp-1" },
+    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical", team: "team-1", lang: "COBOL", fw: "CICS/ZOS", comp: "comp-3" },
+    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High", team: "team-2", lang: "Go", fw: "Gin", comp: "comp-1" },
+    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical", team: "team-5", lang: "TypeScript", fw: "Node.js Express", comp: "comp-2" },
+    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low", team: "team-6", lang: "Python", fw: "Pandas/FastAPI", comp: "comp-0" }
   ];
   applikationer.forEach((app, i) => {
     const appId = `app-${i}`;
@@ -811,16 +1073,26 @@ const generateDecoupledLandscape = () => {
       techDebt: app.debt,
       state: "AsIs",
       action: app.debt === "Critical" ? "Eliminate" : "Invest",
-      ownerTeamId: app.team
+      primaryLanguage: app.lang,
+      runtimeFramework: app.fw,
+      runtimeEnvironment: app.lang === "COBOL" ? "Mainframe Z/OS" : "Kubernetes (EKS)",
+      gitRepoUrl: `https://github.com/corp-org/${app.name.toLowerCase().replace(/ /g, "-")}`,
+      defaultBranch: "main",
+      deploymentFrequency: app.tempo === 1 ? "Weekly" : app.tempo <= 6 ? "Sprint" : "Annual",
+      ownerTeamId: app.team,
+      operatedByTeamId: "team-6",
+      developedByTeamId: app.team
     });
-    seedEdges.push({ id: `edge-app-sys-${i}`, sourceId: appId, targetId: app.sys, type: "BELONGS_TO" });
-    seedEdges.push({ id: `edge-app-vp-${i}`, sourceId: appId, targetId: app.vp, type: "REALISES" });
-    if (app.team) {
-      seedEdges.push({ id: `edge-app-team-${i}`, sourceId: appId, targetId: app.team, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${appId}-sys`, sourceId: appId, targetId: app.sys, type: "BELONGS_TO" });
+    seedEdges.push({ id: `edge-${appId}-vp`, sourceId: appId, targetId: app.vp, type: "REALISES" });
+    seedEdges.push({ id: `edge-${appId}-team`, sourceId: appId, targetId: app.team, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${appId}-ops`, sourceId: appId, targetId: "team-6", type: "OPERATED_BY" });
+    if (app.comp) {
+      seedEdges.push({ id: `edge-${appId}-comp`, sourceId: appId, targetId: app.comp, type: "DEPENDS_ON" });
     }
   });
 
-  // Services
+  // 9. Services
   const services = [
     { name: "REST customerProfileAPI", app: "app-0" },
     { name: "gRPC processPaymentSync", app: "app-2" },
@@ -833,72 +1105,94 @@ const generateDecoupledLandscape = () => {
     seedEdges.push({ id: `edge-srv-app-${i}`, sourceId: sId, targetId: s.app, type: "BELONGS_TO" });
   });
 
-  // Information
+  // 10. Information (Issue #63)
   const informationNodes = [
-    { name: "Customer Profiles", appMaster: "app-0", gdpr: true, sec: "Confidential" },
-    { name: "Transaction Vault", appMaster: "app-4", gdpr: true, sec: "Restricted" },
-    { name: "Employee Ledger", appMaster: "app-2", gdpr: true, sec: "Confidential" },
-    { name: "System Access Audits", appMaster: "app-6", gdpr: false, sec: "Internal" }
+    { id: "info-0", name: "Customer Profiles", appMaster: "app-0", gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T3" as const, comp: "comp-0" },
+    { id: "info-1", name: "Transaction Vault", appMaster: "app-4", gdpr: true, art9: true, sec: "Restricted", k: "K4" as const, r: "R4" as const, t: "T4" as const, comp: "comp-3" },
+    { id: "info-2", name: "Employee Ledger", appMaster: "app-2", gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T2" as const, comp: "comp-0" },
+    { id: "info-3", name: "System Access Audits", appMaster: "app-6", gdpr: false, art9: false, sec: "Internal", k: "K2" as const, r: "R4" as const, t: "T2" as const, comp: "comp-1" }
   ];
-  informationNodes.forEach((info, i) => {
-    const infoId = `info-${i}`;
+  informationNodes.forEach(info => {
     seedNodes.push({
-      id: infoId,
+      id: info.id,
       type: "Information",
       name: info.name,
-      description: `Logiskt informationslandskap för ${info.name.toLowerCase()}.`,
+      description: `Auktoritär informationsdomän för ${info.name.toLowerCase()}.`,
       gdpr: info.gdpr,
-      security: info.sec
+      article9Sensitive: info.art9,
+      security: info.sec,
+      confidentiality: info.k,
+      integrity: info.r,
+      availability: info.t,
+      dataResidency: "EU_EEA",
+      nis2Scope: true,
+      dataOwnerPersonId: "person-2",
+      formatType: "Structured",
+      retentionRequirement: "7 år (Bokföringslagen)",
+      purgingCapability: "Automated",
+      encryptionAtRest: true,
+      encryptionInTransit: true,
+      auditLoggingRequired: true
     });
-    seedEdges.push({ id: `edge-info-app-${i}`, sourceId: infoId, targetId: info.appMaster, type: "MASTERED_BY" });
+    seedEdges.push({ id: `edge-${info.id}-master`, sourceId: info.appMaster, targetId: info.id, type: "MASTER_OF" });
+    if (info.comp) {
+      seedEdges.push({ id: `edge-${info.comp}-persist-${info.id}`, sourceId: info.comp, targetId: info.id, type: "PERSISTS" });
+    }
   });
 
-  // People (Key Stakeholders / Owners)
+  // 11. People (Issue #62)
   const people = [
-    { name: "Anna Lindqvist", role: "Chief Information Security Officer (CISO)", email: "anna.lindqvist@forefront.se", team: "team-5" },
-    { name: "Erik Bergström", role: "Lead Enterprise Architect", email: "erik.bergstrom@forefront.se", team: "team-0" },
-    { name: "Karin Holmberg", role: "Informationsägare Kund", email: "karin.holmberg@forefront.se", team: "team-0" },
-    { name: "Mikael Ek", role: "Product Owner Core Ledger", email: "mikael.ek@forefront.se", team: "team-3" }
+    { id: "person-0", name: "Anna Lindqvist", role: "Chief Information Security Officer (CISO)", email: "anna.lindqvist@forefront.se", team: "team-5", gh: "annal-sec" },
+    { id: "person-1", name: "Erik Bergström", role: "Lead Enterprise Architect", email: "erik.bergstrom@forefront.se", team: "team-0", gh: "erikb-ea" },
+    { id: "person-2", name: "Karin Holmberg", role: "Informationsägare Kund", email: "karin.holmberg@forefront.se", team: "team-0", gh: "karinh-data" },
+    { id: "person-3", name: "Mikael Ek", role: "Product Owner Core Ledger", email: "mikael.ek@forefront.se", team: "team-3", gh: "mikaele-po" }
   ];
-  people.forEach((p, i) => {
-    const pId = `person-${i}`;
+  people.forEach(p => {
     seedNodes.push({
-      id: pId,
+      id: p.id,
       type: "Person",
       name: p.name,
       description: `${p.role} inom organisationen.`,
       roleTitle: p.role,
-      email: p.email
+      email: p.email,
+      employmentType: "Anställd",
+      githubUsername: p.gh,
+      entraId: `usr-entra-${p.id}`
     });
-    seedEdges.push({ id: `edge-pers-team-${i}`, sourceId: pId, targetId: p.team, type: "MEMBER_OF" });
+    seedEdges.push({ id: `edge-${p.id}-team`, sourceId: p.id, targetId: p.team, type: "MEMBER_OF" });
   });
 
-  // Integration Nodes (First-class architectural integrations: APIs, Brokers, Pipelines)
+  // 12. Integration Nodes (Issue #67)
   const integrationNodes = [
-    { name: "Payment Gateway REST API v2", type: "REST API", protocol: "HTTPS/JSON", app: "app-2", sec: "Restricted", tempo: 6, team: "team-1" },
-    { name: "Billing Events Kafka Topic", type: "Event Stream", protocol: "Kafka/Avro", app: "app-4", sec: "Confidential", tempo: 24, team: "team-1" },
-    { name: "Customer Sync Webhook", type: "Webhook", protocol: "HTTPS", app: "app-0", sec: "Internal", tempo: 1, team: "team-0" }
+    { id: "integ-0", name: "Payment Gateway REST API v2", pattern: "Sync_REST_API", protocol: "HTTPS/JSON", app: "app-2", sec: "Restricted", tempo: 6, team: "team-1", k: 0.65, info: "info-1" },
+    { id: "integ-1", name: "Billing Events Kafka Topic", pattern: "Async_EventStream", protocol: "Kafka/Avro", app: "app-4", sec: "Confidential", tempo: 24, team: "team-1", k: 0.20, info: "info-1" },
+    { id: "integ-2", name: "Customer Sync Webhook", pattern: "Webhook", protocol: "HTTPS", app: "app-0", sec: "Internal", tempo: 1, team: "team-0", k: 0.15, info: "info-0" }
   ];
-  integrationNodes.forEach((integ, i) => {
-    const integId = `integ-${i}`;
+  integrationNodes.forEach(integ => {
     seedNodes.push({
-      id: integId,
+      id: integ.id,
       type: "Integration",
       name: integ.name,
-      description: `Integrationsgränssnitt (${integ.type}) med protokoll ${integ.protocol}.`,
+      description: `Integrationsgränssnitt (${integ.pattern}) med protokoll ${integ.protocol}.`,
       protocol: integ.protocol,
-      integrationType: integ.type,
+      integrationPattern: integ.pattern,
+      integrationType: integ.pattern,
       security: integ.sec,
       tempo: integ.tempo,
-      ownerTeamId: integ.team
+      couplingFactor: integ.k,
+      networkExposure: "Internal_Private",
+      authMethod: "OAuth2_mTLS",
+      ownerTeamId: integ.team,
+      integratedByTeamId: "team-1"
     });
-    seedEdges.push({ id: `edge-integ-app-exp-${i}`, sourceId: integId, targetId: integ.app, type: "EXPOSED_BY" });
-    if (integ.team) {
-      seedEdges.push({ id: `edge-integ-team-${i}`, sourceId: integId, targetId: integ.team, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${integ.app}-exp-${integ.id}`, sourceId: integ.app, targetId: integ.id, type: "EXPOSED_BY" });
+    seedEdges.push({ id: `edge-${integ.id}-team`, sourceId: integ.id, targetId: integ.team, type: "OWNED_BY" });
+    if (integ.info) {
+      seedEdges.push({ id: `edge-${integ.id}-transp-${integ.info}`, sourceId: integ.id, targetId: integ.info, type: "TRANSPORTS" });
     }
   });
 
-  // Extra Integrates edges to showcase seams and shearing
+  // 13. Extra Integrates edges for Shearing Seams
   const integrations = [
     { src: "app-0", tgt: "app-2", coupling: 0.65, contract: "REST Call - Direct Coupling (Mina Sidor -> Betalningar)" },
     { src: "app-2", tgt: "app-4", coupling: 0.45, contract: "Direct TCP Socket Connection (Betalningar -> Mainframe)" },
