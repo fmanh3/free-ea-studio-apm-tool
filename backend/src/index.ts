@@ -129,6 +129,14 @@ SpecBuilder.setYjsSyncHandler(pushPageUpdateToYjs);
     for (const spec of workflowSpecs) {
       await SpecBuilder.applySpec(spec, boardsDb, db || undefined);
     }
+    const workflowBoard = boardsDb.find(b => b.id === "board-ea-workflows");
+    if (workflowBoard && workflowBoard.pages) {
+      const b1 = boardsDb.find(b => b.id === "board-1");
+      if (b1) {
+        b1.name = "6. Upphandlingsflöde & Make-vs-Buy (Hypotes till Beslut)";
+        b1.pages = JSON.parse(JSON.stringify(workflowBoard.pages));
+      }
+    }
     console.log(`Seeded ${workflowSpecs.length} workflow pages successfully (Firestore write: ${Boolean(db)}).`);
   } catch (err) {
     console.error("Failed to seed workflow specs:", err);

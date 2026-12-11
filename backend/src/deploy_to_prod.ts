@@ -81,6 +81,22 @@ async function deployToProduction() {
   const saveJson = await saveRes.json();
   console.log("[REST] Save response:", saveJson.id ? `SUCCESS! Saved board '${saveJson.name}' with ${saveJson.pages.length} pages` : saveJson);
 
+  // 3b. Also update default board 'board-1' to guarantee immediate display no matter which board is clicked
+  console.log("[REST] Also updating default board 'board-1' to ensure instant preview...");
+  await fetch(`${prodUrl}/api/boards`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      id: "board-1",
+      name: "6. Upphandlingsflöde & Make-vs-Buy (Hypotes till Beslut)",
+      folderId: null,
+      pages: generatedBoard.pages
+    })
+  });
+
   // 4. Verify by reading back from production
   console.log("[REST] Verifying board from production GET /api/boards/:id...");
   const verifyRes = await fetch(`${prodUrl}/api/boards/${boardId}`, {
