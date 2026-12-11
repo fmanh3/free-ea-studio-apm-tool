@@ -1,4 +1,6 @@
 import crypto from "crypto";
+import { AutoLayout, AutoLayoutOptions } from "./autoLayout";
+import { LayoutValidator, LayoutValidationResult } from "./layoutValidator";
 
 export interface SpecNode {
   key: string;
@@ -56,6 +58,9 @@ export interface CanvasSpec {
     reviewStatus?: "draft" | "review" | "reviewed";
   };
   workspace?: string;
+  autoLayout?: boolean;
+  layoutDirection?: "TB" | "BT" | "LR" | "RL";
+  layoutOptions?: AutoLayoutOptions;
   nodes?: SpecNode[];
   edges?: SpecEdge[];
   lanes?: SpecGroup[];
@@ -73,6 +78,7 @@ export interface SpecResult {
   edgesCount: number;
   groupsCount: number;
   notesCount: number;
+  layoutValidation?: LayoutValidationResult;
 }
 
 interface UndoEntry {
@@ -216,6 +222,15 @@ export class SpecBuilder {
       previousNodes: JSON.parse(JSON.stringify(page.nodes || [])),
       previousEdges: JSON.parse(JSON.stringify(page.edges || []))
     });
+
+    // Check if auto-layout is requested or if nodes lack explicit coordinates
+    const needsAutoLayout = spec.autoLayout || (spec.nodes && spec.nodes.length > 0 && spec.nodes.some(n => n.x === undefined || n.y === undefined));
+    if (needsAutoLayout) {
+      spec = AutoLayout.layoutSpec(spec, {
+        direction: spec.layoutDirection || spec.layoutOptions?.direction || "TB",
+        ...spec.layoutOptions
+      });
+    }
 
     const keyToId = new Map<string, string>();
     const generatedNodes: any[] = [];
@@ -394,6 +409,9 @@ export class SpecBuilder {
       }
     }
 
+    // Run geometric layout validation
+    const layoutValidation = LayoutValidator.validate(spec);
+
     return {
       changeId,
       boardId: board.id,
@@ -403,7 +421,8 @@ export class SpecBuilder {
       nodesCount: generatedNodes.length,
       edgesCount: generatedEdges.length,
       groupsCount: (spec.lanes?.length || 0) + (spec.groups?.length || 0),
-      notesCount: spec.notes?.length || 0
+      notesCount: spec.notes?.length || 0,
+      layoutValidation
     };
   }
 

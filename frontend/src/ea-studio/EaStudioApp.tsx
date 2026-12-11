@@ -26,9 +26,19 @@ import { TraceabilityMatrixModal } from "./TraceabilityMatrixModal";
 import { ApmCompareModal } from "./ApmCompareModal";
 import { ApmChildrenModal, type ApmChildTemplate } from "./ApmChildrenModal";
 import { generateSvg, downloadSvg } from "./svgExporter";
+import { layoutCanvasNodes } from "./autoLayout";
 import { activeYjsRef, sanitizeNodeForYjs, sanitizeEdgeForYjs } from "./yjsBridge";
 
 // ==================== INLINE SVG ICONS ====================
+const Sparkles = () => (
+  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+    <path d="M5 3v4" />
+    <path d="M19 17v4" />
+    <path d="M3 5h4" />
+    <path d="M17 19h4" />
+  </svg>
+);
 const Save = () => (
   <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
@@ -416,33 +426,43 @@ const ApmStatusBadge = ({ data, kind }: { data?: any; kind?: string }) => {
   );
 };
 
-// ==================== MULTI-SIDE ANCHOR HANDLES (3 Ports per side = 12 total) ====================
+// ==================== MULTI-SIDE ANCHOR HANDLES (Both Source & Target on all 4 sides) ====================
 const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: string }) => {
   const handleBase = `${handleColor} !w-2.5 !h-2.5 border border-slate-900 transition-all cursor-crosshair`;
 
   return (
     <>
-      {/* Primary default handles (Bottom for outgoing/source, Top for incoming/target) */}
-      <Handle id="bottom" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
+      {/* ==================== TOP SIDE (Target & Source) ==================== */}
       <Handle id="top" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
-
-      {/* ==================== TOP SIDE (3 Ports) ==================== */}
+      <Handle id="top" type="source" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
       <Handle id="top:0.25" type="target" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
+      <Handle id="top:0.25" type="source" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
       <Handle id="top:0.75" type="target" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
+      <Handle id="top:0.75" type="source" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
 
-      {/* ==================== RIGHT SIDE (3 Ports) ==================== */}
-      <Handle id="right:0.25" type="source" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
+      {/* ==================== RIGHT SIDE (Source & Target) ==================== */}
       <Handle id="right" type="source" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="right" type="target" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="right:0.25" type="source" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
+      <Handle id="right:0.25" type="target" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
       <Handle id="right:0.75" type="source" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
+      <Handle id="right:0.75" type="target" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
 
-      {/* ==================== BOTTOM SIDE (3 Ports) ==================== */}
+      {/* ==================== BOTTOM SIDE (Source & Target) ==================== */}
+      <Handle id="bottom" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
+      <Handle id="bottom" type="target" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
       <Handle id="bottom:0.25" type="source" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
+      <Handle id="bottom:0.25" type="target" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
       <Handle id="bottom:0.75" type="source" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
+      <Handle id="bottom:0.75" type="target" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
 
-      {/* ==================== LEFT SIDE (3 Ports) ==================== */}
-      <Handle id="left:0.25" type="target" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
+      {/* ==================== LEFT SIDE (Target & Source) ==================== */}
       <Handle id="left" type="target" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="left" type="source" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
+      <Handle id="left:0.25" type="target" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
+      <Handle id="left:0.25" type="source" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
       <Handle id="left:0.75" type="target" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
+      <Handle id="left:0.75" type="source" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
     </>
   );
 };
@@ -2143,6 +2163,24 @@ function EaStudioAppContent() {
     }
   };
 
+  const handleAutoLayout = (direction: "TB" | "LR" = "TB") => {
+    try {
+      const res = layoutCanvasNodes(nodes, edges, { direction });
+      setNodes(res.nodes);
+      setEdges(res.edges);
+      const yNodes = activeYjsRef.nodes;
+      if (yNodes) {
+        res.nodes.forEach(n => yNodes.set(n.id, sanitizeNodeForYjs(n)));
+      }
+      const yEdges = activeYjsRef.edges;
+      if (yEdges) {
+        res.edges.forEach(e => yEdges.set(e.id, sanitizeEdgeForYjs(e)));
+      }
+    } catch (err) {
+      console.error("Auto-layout misslyckades:", err);
+    }
+  };
+
   const handleCreateNewBoard = async (folderId: string | null) => {
     const name = prompt("Vad ska din nya rittavla (board) heta?", "Ny Rittavla");
     if (!name) return;
@@ -3745,6 +3783,14 @@ function EaStudioAppContent() {
                   title="Exportera aktiv flik som vektoriserad SVG-grafik"
                 >
                   <DownloadCloud /> SVG
+                </button>
+
+                <button
+                  onClick={() => handleAutoLayout("TB")}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                  title="Organisera canvas-noder automatiskt med korsningsfri hierarkisk layout (Dagre)"
+                >
+                  <Sparkles /> Auto-Layout
                 </button>
 
                 <button

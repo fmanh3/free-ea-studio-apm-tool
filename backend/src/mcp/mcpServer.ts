@@ -1,5 +1,8 @@
 import { AGENT_GUIDE, MODEL_GUIDE } from "./guides";
 import { SpecBuilder, type CanvasSpec } from "./specBuilder";
+import { AutoLayout } from "./autoLayout";
+import { LayoutValidator } from "./layoutValidator";
+import { generateCanvasSvg } from "../canvasRenderer";
 
 export interface McpContext {
   boardsDb: any[];
@@ -238,6 +241,45 @@ export const MCP_TOOLS = [
         confidence: { type: "number", description: "Konfidensgrad 0–100 (standard 85)" }
       },
       required: ["objectId", "fieldName", "proposedValue"]
+    }
+  },
+  {
+    name: "validate_canvas_layout",
+    description: "Geometrisk layout-validator. Kontrollerar om noder krockar, om pilar skär genom noder, eller om etiketter överlappar text.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string", description: "Tavlans ID (eller namn)" },
+        pageId: { type: "string", description: "Flikens ID (eller namn)" },
+        spec: { type: "object", description: "Valfri CanvasSpec att validera direkt utan att spara" }
+      }
+    }
+  },
+  {
+    name: "auto_layout_canvas",
+    description: "Automatisk hierarkisk layout (Dagre) för en rittavla eller CanvasSpec. Beräknar optimala korsningsfria koordinater och ankarriktningar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string", description: "Tavlans ID (eller namn)" },
+        pageId: { type: "string", description: "Flikens ID (eller namn)" },
+        direction: { type: "string", enum: ["TB", "LR", "BT", "RL"], description: "Layoutriktning (TB = Top to Bottom, LR = Left to Right)" },
+        nodeSpacing: { type: "number", description: "Minsta avstånd mellan noder i samma lager (standard 80)" },
+        layerSpacing: { type: "number", description: "Minsta avstånd mellan hierarkiska lager (standard 140)" }
+      },
+      required: ["boardId", "pageId"]
+    }
+  },
+  {
+    name: "get_canvas_preview",
+    description: "Hämta en visuell vektorbild (SVG) av en specifik rittavla/flik så att multimodala AI-agenter kan granska den visuella layouten.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string", description: "Tavlans ID eller namn" },
+        pageId: { type: "string", description: "Flikens ID eller namn" }
+      },
+      required: ["boardId"]
     }
   }
 ];
@@ -549,6 +591,128 @@ export async function handleMcpJsonRpc(
             agentSource: "MCP Agent (propose_field_value)"
           });
           resultText = JSON.stringify(created, null, 2);
+          break;
+        }
+
+        case "validate_canvas_layout": {
+          if (args.spec) {
+            const validation = LayoutValidator.validate(args.spec);
+            resultText = JSON.stringify(validation, null, 2);
+            break;
+          }
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
+
+          const specFromPage: CanvasSpec = {
+            board: board.name,
+            page: { name: page.name },
+            nodes: (page.nodes || []).map((n: any) => ({
+              key: n.id,
+              kind: n.type,
+              name: n.data?.label || n.id,
+              x: n.position?.x ?? 0,
+              y: n.position?.y ?? 0,
+              width: n.width || n.style?.width || 200,
+              height: n.height || n.style?.height || 80
+            })),
+            edges: (page.edges || []).map((e: any) => ({
+              from: e.source,
+              to: e.target,
+              kind: e.data?.relationType || e.kind || "association",
+              label: e.data?.label || e.label || "",
+              anchors: [e.sourceHandle || "bottom", e.targetHandle || "top"]
+            }))
+          };
+
+          const validation = LayoutValidator.validate(specFromPage);
+          resultText = JSON.stringify(validation, null, 2);
+          break;
+        }
+
+        case "auto_layout_canvas": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
+
+          const specToLayout: CanvasSpec = {
+            board: board.name,
+            boardId: board.id,
+            folderId: board.folderId,
+            page: {
+              id: page.id,
+              name: page.name,
+              architectureState: page.architectureState,
+              reviewStatus: page.reviewStatus
+            },
+            autoLayout: true,
+            layoutDirection: args.direction || "TB",
+            layoutOptions: {
+              direction: args.direction || "TB",
+              nodeSpacing: args.nodeSpacing,
+              layerSpacing: args.layerSpacing
+            },
+            nodes: (page.nodes || []).map((n: any) => ({
+              key: n.id,
+              kind: n.type,
+              name: n.data?.label || n.id,
+              description: n.data?.description,
+              apm: n.data?.reference,
+              color: n.data?.color,
+              width: n.width || n.style?.width,
+              height: n.height || n.style?.height
+            })),
+            edges: (page.edges || []).map((e: any) => ({
+              from: e.source,
+              to: e.target,
+              kind: e.data?.relationType || e.kind || "association",
+              label: e.data?.label || e.label || ""
+            }))
+          };
+
+          const graphData = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG, edges: DEFAULT_CANONICAL_EDGES };
+          const specResult = await SpecBuilder.applySpec(specToLayout, context.boardsDb, context.db, {
+            apmNodes: graphData.nodes,
+            onPageUpdated: context.onPageUpdated
+          });
+          resultText = JSON.stringify(specResult, null, 2);
+          break;
+        }
+
+        case "get_canvas_preview": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
+
+          const svg = generateCanvasSvg(page.nodes || [], page.edges || [], page.name || "Canvas Preview");
+          resultText = JSON.stringify({
+            boardId: board.id,
+            boardName: board.name,
+            pageId: page.id,
+            pageName: page.name,
+            nodesCount: page.nodes?.length || 0,
+            edgesCount: page.edges?.length || 0,
+            svgLength: svg.length,
+            svg
+          }, null, 2);
           break;
         }
 
