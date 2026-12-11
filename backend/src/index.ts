@@ -12,6 +12,7 @@ import * as Y from "yjs";
 import { handleMcpJsonRpc, MCP_TOOLS } from "./mcp/mcpServer";
 import { SpecBuilder } from "./mcp/specBuilder";
 import { workflowSpecs } from "./workflows";
+import { generateCanvasSvg } from "./canvasRenderer";
 
 const { setupWSConnection, docs: yjsDocs } = require("y-websocket/bin/utils");
 
@@ -2135,6 +2136,49 @@ app.get("/api/boards/:id", async (req, res) => {
     const board = boardsDb.find(b => b.id === id);
     if (!board) return res.status(404).json({ error: "Board hittades inte." });
     res.json(board);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/boards/:id/pages/:pageId/preview", async (req, res) => {
+  const { id, pageId } = req.params;
+  try {
+    let board: any = null;
+    if (db) {
+      try {
+        const doc = await db.collection("boards").doc(id).get();
+        if (doc.exists) board = { id: doc.id, ...doc.data() };
+      } catch (firestoreErr) {
+        console.warn(`[GET /api/boards/${id}/preview] Firestore operation failed. Dynamic failover to in-memory fallback.`, firestoreErr);
+      }
+    }
+    if (!board) board = boardsDb.find(b => b.id === id || b.name.toLowerCase() === id.toLowerCase());
+    if (!board) return res.status(404).json({ error: "Board hittades inte." });
+
+    const page = (board.pages || []).find(
+      (p: any) => p.id === pageId || p.name.toLowerCase() === pageId.toLowerCase()
+    ) || board.pages?.[0];
+
+    if (!page) return res.status(404).json({ error: "Flik hittades inte." });
+
+    const svg = generateCanvasSvg(page.nodes || [], page.edges || [], page.name || "Whiteboard");
+
+    const format = String(req.query.format || "svg").toLowerCase();
+    if (format === "json") {
+      return res.json({
+        boardId: board.id,
+        boardName: board.name,
+        pageId: page.id,
+        pageName: page.name,
+        nodesCount: page.nodes?.length || 0,
+        edgesCount: page.edges?.length || 0,
+        svg
+      });
+    }
+
+    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+    res.send(svg);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
