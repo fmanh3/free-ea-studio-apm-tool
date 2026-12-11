@@ -3,7 +3,7 @@ import { workflowSpecs } from "./workflows";
 import { SpecBuilder } from "./mcp/specBuilder";
 
 async function deployToProduction() {
-  const prodUrl = process.env.PROD_URL || "https://free-apm-app-625737625145.europe-west1.run.app";
+  const prodUrl = process.env.PROD_URL || "https://free-apm-app-w7fsmra4yq-ew.a.run.app";
   const sharedPassword = process.env.APP_SHARED_PASSWORD;
   const token =
     process.env.APP_TOKEN ||
