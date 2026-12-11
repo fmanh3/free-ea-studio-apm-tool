@@ -114,26 +114,21 @@ SpecBuilder.setYjsSyncHandler(pushPageUpdateToYjs);
 // Seed EA Studio Manual workflows once without creating duplicates on Cloud Run restarts
 (async () => {
   try {
-    let shouldSeedFirestore = false;
     if (db) {
       try {
-        const existingDoc = await db.collection("boards").doc("board-ea-workflows").get();
-        shouldSeedFirestore = !existingDoc.exists;
-        if (shouldSeedFirestore) {
-          await db.collection("folders").doc("fold-ea-manual").set(
-            { name: "Domän: EA Metamodeller & Processer", parentId: null },
-            { merge: true }
-          );
-        }
+        await db.collection("folders").doc("fold-ea-manual").set(
+          { name: "Domän: EA Metamodeller & Processer", parentId: null },
+          { merge: true }
+        );
       } catch (fsErr) {
-        console.warn("[SEEDING] Could not check Firestore for board-ea-workflows, seeding local memory only:", fsErr);
+        console.warn("[SEEDING] Could not ensure fold-ea-manual folder in Firestore:", fsErr);
       }
     }
 
     for (const spec of workflowSpecs) {
-      await SpecBuilder.applySpec(spec, boardsDb, shouldSeedFirestore ? db : undefined);
+      await SpecBuilder.applySpec(spec, boardsDb, db || undefined);
     }
-    console.log(`Seeded ${workflowSpecs.length} workflow pages successfully (Firestore write: ${shouldSeedFirestore}).`);
+    console.log(`Seeded ${workflowSpecs.length} workflow pages successfully (Firestore write: ${Boolean(db)}).`);
   } catch (err) {
     console.error("Failed to seed workflow specs:", err);
   }
