@@ -610,18 +610,21 @@ export async function handleMcpJsonRpc(
             : board.pages[0];
           if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
 
+          const isContainer = (type?: string) => type === "groupNode" || type === "swimlaneNode" || type === "group" || type === "swimlane";
           const specFromPage: CanvasSpec = {
             board: board.name,
             page: { name: page.name },
-            nodes: (page.nodes || []).map((n: any) => ({
-              key: n.id,
-              kind: n.type,
-              name: n.data?.label || n.id,
-              x: n.position?.x ?? 0,
-              y: n.position?.y ?? 0,
-              width: n.width || n.style?.width || 200,
-              height: n.height || n.style?.height || 80
-            })),
+            nodes: (page.nodes || [])
+              .filter((n: any) => !isContainer(n.type))
+              .map((n: any) => ({
+                key: n.id,
+                kind: n.type,
+                name: n.data?.label || n.id,
+                x: n.position?.x ?? 0,
+                y: n.position?.y ?? 0,
+                width: n.width || n.style?.width || 200,
+                height: n.height || n.style?.height || 80
+              })),
             edges: (page.edges || []).map((e: any) => ({
               from: e.source,
               to: e.target,

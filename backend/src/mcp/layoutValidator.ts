@@ -103,22 +103,33 @@ function getNodeAnchorPoint(node: Rect, anchorSide: string): Point {
 export class LayoutValidator {
   public static validate(spec: CanvasSpec): LayoutValidationResult {
     const violations: LayoutViolation[] = [];
-    const nodes: Rect[] = (spec.nodes || []).map(n => ({
+    const isContainer = (n: any) =>
+      n.kind === "group" ||
+      n.kind === "swimlane" ||
+      n.type === "groupNode" ||
+      n.type === "swimlaneNode" ||
+      String(n.key).startsWith("grp-") ||
+      String(n.key).startsWith("lane-");
+
+    const nodes: (Rect & { isContainer: boolean })[] = (spec.nodes || []).map(n => ({
       key: n.key,
       x: n.x ?? 0,
       y: n.y ?? 0,
       width: n.width ?? 200,
-      height: n.height ?? 80
+      height: n.height ?? 80,
+      isContainer: isContainer(n)
     }));
 
-    const nodeMap = new Map<string, Rect>();
+    const nodeMap = new Map<string, Rect & { isContainer: boolean }>();
     nodes.forEach(n => nodeMap.set(n.key, n));
 
-    // 1. Check for overlapping nodes
+    // 1. Check for overlapping nodes (containers are excluded from collision with contained nodes)
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {
         const a = nodes[i];
         const b = nodes[j];
+        if (a.isContainer !== b.isContainer) continue; // Skip container vs child collision!
+
         if (doBoxesOverlap(a, b, 15)) {
           violations.push({
             type: "node_overlap",
@@ -155,6 +166,7 @@ export class LayoutValidator {
 
       // Check if straight line segment passes through any intermediate node
       nodes.forEach(interNode => {
+        if (interNode.isContainer) return; // Skip container background
         if (interNode.key === srcNode.key || interNode.key === tgtNode.key) return;
 
         if (segmentIntersectsRect(p1, p2, interNode)) {
