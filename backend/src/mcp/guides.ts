@@ -63,7 +63,8 @@ Allt digitalt stöd ska klassas enligt följande principer:
 
 ## Tillåtna Relationstyper
 - \`precedes\`: Processordning (före -> efter)
-- \`serves\`: En tjänst/applikation betjänar en process eller roll
+- \`serves\`: En tjänst/applikation betjänar en process eller roll, eller Team förvaltar portföljobjekt
+- \`ownedBy\` / \`OWNED_BY\`: Direkt förvaltnings- och ägaransvar från Team till godtyckligt portföljobjekt (System, Applikation, Integration, Komponent, Produkt)
 - \`realizes\`: En komponent/applikation realiserar en tjänst eller förmåga
 - \`supports\`: Stödjande relation
 - \`dependsOn\`: Kritiskt arkitekturberoende (används för Blast Radius-analys)

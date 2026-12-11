@@ -759,6 +759,7 @@ const generateDecoupledLandscape = () => {
     { name: "Microsoft 365 Enterprise", vendor: "vendor-1", sla: "99.5%" }
   ];
   commercialProducts.forEach((cp, i) => {
+    const ownerTeam = `team-${(i + 2) % teams.length}`;
     seedNodes.push({
       id: `prod-${i}`,
       type: "Produkt",
@@ -766,9 +767,11 @@ const generateDecoupledLandscape = () => {
       description: `Kommersiell produktlicens för ${cp.name}.`,
       vendorId: cp.vendor,
       slaAvailability: cp.sla,
-      contractUrl: "https://procurement.internal.org/ref"
+      contractUrl: "https://procurement.internal.org/ref",
+      ownerTeamId: ownerTeam
     });
     seedEdges.push({ id: `edge-prod-sup-${i}`, sourceId: `prod-${i}`, targetId: cp.vendor, type: "SUPPLIED_BY" });
+    seedEdges.push({ id: `edge-prod-team-${i}`, sourceId: `prod-${i}`, targetId: ownerTeam, type: "OWNED_BY" });
   });
 
   // Systems
@@ -787,14 +790,14 @@ const generateDecoupledLandscape = () => {
 
   // Applications
   const applikationer = [
-    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High" },
-    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High" },
-    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical" },
-    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical" },
-    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical" },
-    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High" },
-    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical" },
-    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low" }
+    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0" },
+    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0" },
+    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical", team: "team-1" },
+    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical", team: "team-3" },
+    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical", team: "team-1" },
+    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High", team: "team-2" },
+    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical", team: "team-5" },
+    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low", team: "team-6" }
   ];
   applikationer.forEach((app, i) => {
     const appId = `app-${i}`;
@@ -807,10 +810,14 @@ const generateDecoupledLandscape = () => {
       criticality: app.crit,
       techDebt: app.debt,
       state: "AsIs",
-      action: app.debt === "Critical" ? "Eliminate" : "Invest"
+      action: app.debt === "Critical" ? "Eliminate" : "Invest",
+      ownerTeamId: app.team
     });
     seedEdges.push({ id: `edge-app-sys-${i}`, sourceId: appId, targetId: app.sys, type: "BELONGS_TO" });
     seedEdges.push({ id: `edge-app-vp-${i}`, sourceId: appId, targetId: app.vp, type: "REALISES" });
+    if (app.team) {
+      seedEdges.push({ id: `edge-app-team-${i}`, sourceId: appId, targetId: app.team, type: "OWNED_BY" });
+    }
   });
 
   // Services
@@ -868,9 +875,9 @@ const generateDecoupledLandscape = () => {
 
   // Integration Nodes (First-class architectural integrations: APIs, Brokers, Pipelines)
   const integrationNodes = [
-    { name: "Payment Gateway REST API v2", type: "REST API", protocol: "HTTPS/JSON", app: "app-2", sec: "Restricted", tempo: 6 },
-    { name: "Billing Events Kafka Topic", type: "Event Stream", protocol: "Kafka/Avro", app: "app-4", sec: "Confidential", tempo: 24 },
-    { name: "Customer Sync Webhook", type: "Webhook", protocol: "HTTPS", app: "app-0", sec: "Internal", tempo: 1 }
+    { name: "Payment Gateway REST API v2", type: "REST API", protocol: "HTTPS/JSON", app: "app-2", sec: "Restricted", tempo: 6, team: "team-1" },
+    { name: "Billing Events Kafka Topic", type: "Event Stream", protocol: "Kafka/Avro", app: "app-4", sec: "Confidential", tempo: 24, team: "team-1" },
+    { name: "Customer Sync Webhook", type: "Webhook", protocol: "HTTPS", app: "app-0", sec: "Internal", tempo: 1, team: "team-0" }
   ];
   integrationNodes.forEach((integ, i) => {
     const integId = `integ-${i}`;
@@ -882,9 +889,13 @@ const generateDecoupledLandscape = () => {
       protocol: integ.protocol,
       integrationType: integ.type,
       security: integ.sec,
-      tempo: integ.tempo
+      tempo: integ.tempo,
+      ownerTeamId: integ.team
     });
     seedEdges.push({ id: `edge-integ-app-exp-${i}`, sourceId: integId, targetId: integ.app, type: "EXPOSED_BY" });
+    if (integ.team) {
+      seedEdges.push({ id: `edge-integ-team-${i}`, sourceId: integId, targetId: integ.team, type: "OWNED_BY" });
+    }
   });
 
   // Extra Integrates edges to showcase seams and shearing

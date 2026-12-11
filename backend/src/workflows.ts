@@ -25,7 +25,7 @@ export const workflowSpecs: CanvasSpec[] = [
     nodes: [
       // ==================== ZON 1: VERKSAMHET & ORGANISATION (y: 95) ====================
       { key: "person", kind: "person", name: "Person / Roll", x: 80, y: 95, width: 200, height: 80, description: "CISO, Informationsägare, Systemägare, PO" },
-      { key: "team", kind: "team", name: "Team (Ansvarig part)", x: 440, y: 95, width: 200, height: 80, description: "Agilt team med system- och förvaltningsansvar" },
+      { key: "team", kind: "team", name: "Team (Ansvarig part)", x: 440, y: 95, width: 200, height: 80, description: "Agilt team med förvaltningsansvar för system, appar & integrationer" },
       { key: "vp", kind: "capability", name: "Produktområde (VP)", x: 800, y: 95, width: 220, height: 80, description: "Verksamhetsdomän som styr affärsvärde" },
       { key: "cap", kind: "capability", name: "Förmåga (Capability)", x: 1180, y: 95, width: 200, height: 80, description: "Vad verksamheten kan och behöver göra" },
       { key: "process", kind: "process", name: "Process", x: 1540, y: 95, width: 200, height: 80, description: "Operativt arbetsflöde som nyttjar IT-stöd" },
@@ -62,8 +62,8 @@ export const workflowSpecs: CanvasSpec[] = [
       { from: "vp", to: "cap", kind: "composition", label: "omfattar (1:N)", routing: "straight", anchors: ["right", "left"] },
       { from: "cap", to: "process", kind: "realizes", label: "realiseras via (1:N)", routing: "straight", anchors: ["right", "left"] },
 
-      // 2. Vertikal koppling Zon 1 -> Zon 2
-      { from: "team", to: "sys", kind: "serves", label: "äger system (1:N)", routing: "straight", anchors: ["bottom", "top"] },
+      // 2. Vertikal koppling Zon 1 -> Zon 2 (Team förvaltar portföljens objekt)
+      { from: "team", to: "sys", kind: "serves", label: "förvaltar portföljobjekt (1:N)", routing: "straight", anchors: ["bottom", "top"] },
       { from: "vp", to: "app", kind: "realizes", label: "realiseras av (1:N)", routing: "straight", anchors: ["bottom", "top"] },
 
       // 3. Portfölj & Applikation (Horisontellt Zon 2)
@@ -98,7 +98,7 @@ export const workflowSpecs: CanvasSpec[] = [
         y: 980,
         width: 500,
         height: 170,
-        text: "METAMODELL: APM-LENS SOM MASTER\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• System är logisk förvaltnings- och TIME-vy.\n• Applikation är den körbara enheten (\u03C4 = 1..60, teknisk skuld).\n• Alla applikationer och system ägs av exakt ett Team.",
+        text: "METAMODELL: APM-LENS SOM MASTER\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• Team: Har direkt förvaltnings- och ägaransvar för portföljobjekt (system, appar, integrationer, licenser).\n• System är logisk förvaltnings- och TIME-vy.\n• Applikation är den körbara enheten (\u03C4 = 1..60, teknisk skuld).",
         color: "blue"
       },
       {
