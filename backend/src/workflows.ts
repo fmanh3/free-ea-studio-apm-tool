@@ -25,26 +25,25 @@ export const workflowSpecs: CanvasSpec[] = [
     nodes: [
       // ==================== ZON 1: VERKSAMHET & ORGANISATION (y: 95) ====================
       { key: "person", kind: "person", name: "Person / Roll", x: 80, y: 95, width: 200, height: 80, description: "CISO, Informationsägare, Systemägare, PO" },
-      { key: "team", kind: "team", name: "Team (Ansvarig part)", x: 440, y: 95, width: 200, height: 80, description: "Agilt team med förvaltningsansvar för system, appar & integrationer" },
-      { key: "vp", kind: "capability", name: "Produktområde (VP)", x: 800, y: 95, width: 220, height: 80, description: "Verksamhetsdomän som styr affärsvärde" },
-      { key: "cap", kind: "capability", name: "Förmåga (Capability)", x: 1180, y: 95, width: 200, height: 80, description: "Vad verksamheten kan och behöver göra" },
-      { key: "process", kind: "process", name: "Process", x: 1540, y: 95, width: 200, height: 80, description: "Operativt arbetsflöde som nyttjar IT-stöd" },
+      { key: "team", kind: "team", name: "Team (Topologi)", x: 440, y: 95, width: 200, height: 80, description: "Stream-aligned, platform, enabling eller com-sub med kontakt och multi-roller" },
+      { key: "vp", kind: "capability", name: "Verksamhetsprodukt", x: 800, y: 95, width: 220, height: 80, description: "Slutkundsprodukt med kundsegment, livscykel och intäktspåverkan/h" },
+      { key: "cap", kind: "capability", name: "Förmåga (L1-L3)", x: 1180, y: 95, width: 200, height: 80, description: "Affärs- eller plattformsförmåga med mognad (nu/mål) och strategisk typ" },
+      { key: "process", kind: "process", name: "Process", x: 1540, y: 95, width: 200, height: 80, description: "Operativt arbetsflöde som realiserar förmågor" },
 
       // ==================== ZON 2: APPLIKATIONSPORTFÖLJ & INTEGRATION (y: 330-335) ====================
-      { key: "product", kind: "resource", name: "Produkt / Licens", x: 80, y: 285, width: 200, height: 70, description: "Kommersiell programvara / SaaS-licens" },
-      { key: "vendor", kind: "actor", name: "Leverantör", x: 80, y: 395, width: 200, height: 70, description: "SaaS-leverantör eller driftpartner" },
-      { key: "sys", kind: "technology", name: "System (TIME-vy)", x: 440, y: 335, width: 200, height: 80, description: "Logisk förvaltningsenhet för TIME-klassning" },
-      { key: "app", kind: "application", name: "Applikation", x: 800, y: 330, width: 220, height: 85, description: "Körbar driftsatt container/API (\u03C4 = 1..60)", color: "true" },
-      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 1180, y: 330, width: 200, height: 85, description: "Integrationsnod med eget tempo och kontrakt" },
-      { key: "comp", kind: "component", name: "Komponent", x: 1540, y: 335, width: 200, height: 80, description: "Återanvändbar modul, ramverk, SBOM" },
+      { key: "product", kind: "resource", name: "Produkt / Licens", x: 80, y: 285, width: 200, height: 70, description: "Kommersiell SW/SaaS med EOL, supportmodell och geopolitisk risk" },
+      { key: "vendor", kind: "actor", name: "Leverantör", x: 80, y: 395, width: 200, height: 70, description: "SaaS/moln-partner, leverantörskedjerisk och certifieringar" },
+      { key: "sys", kind: "technology", name: "System (TIME & SLO)", x: 440, y: 335, width: 200, height: 80, description: "Logisk förvaltningsenhet, ontologi, hosting och SLO-krav" },
+      { key: "app", kind: "application", name: "Applikation", x: 800, y: 330, width: 220, height: 85, description: "Körbar artefakt med repo, stack, deploy-tempo (\u03C4) och teknisk skuld", color: "true" },
+      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 1180, y: 330, width: 200, height: 85, description: "Kopplingsgrad K, protokoll, mönster, nätverksexponering och data" },
+      { key: "comp", kind: "component", name: "Komponent", x: 1540, y: 335, width: 200, height: 80, description: "Databas, middleware, modul, teknikradar och SBOM" },
 
       // ==================== ZON 3: DATA & INFORMATION (y: 615) ====================
-      { key: "info", kind: "information", name: "Informationsobjekt", x: 800, y: 615, width: 220, height: 80, description: "Dataentitet (Kund, Faktura). Exakt 1 Master (SoR)" },
-      { key: "dataclass", kind: "information", name: "Dataklassning & GDPR", x: 1180, y: 615, width: 200, height: 80, description: "Konfidentialitet, Integritet, GDPR Art. 9" },
+      { key: "info", kind: "information", name: "Informationsobjekt", x: 800, y: 615, width: 300, height: 80, description: "Dataentitet (Kund, Order) med K-R-T (C-I-A), GDPR Art 9, NIS2, Lagringstid & SoR" },
 
       // ==================== ZON 4: OMSTÄLLNING & BESLUT (y: 815) ====================
-      { key: "scenario", kind: "process", name: "Omställning (Scenario)", x: 440, y: 815, width: 200, height: 80, description: "Migrationsinitiativ och TIME-övergång" },
-      { key: "decision", kind: "decision", name: "Beslut (ADR / Mål)", x: 800, y: 815, width: 220, height: 80, description: "Arkitekturbeslut som ankrar målbilder" },
+      { key: "scenario", kind: "process", name: "Scenario (Make/Buy / TIME)", x: 440, y: 815, width: 220, height: 80, description: "Hypotestestning, utvärdering av alternativ (bygga vs SaaS) och TCO" },
+      { key: "decision", kind: "decision", name: "Beslut (ADR / Mål)", x: 800, y: 815, width: 220, height: 80, description: "Arkitekturbeslut med vald option, konsekvensanalys och datum" },
 
       // ==================== EA-STUDIO: RITMILJÖ (x: 1810–2360) ====================
       { key: "ea_workspace", kind: "technology", name: "Workspace", x: 1840, y: 95, width: 190, height: 75, description: "Övergripande arkitekturmiljö" },
@@ -58,13 +57,14 @@ export const workflowSpecs: CanvasSpec[] = [
     edges: [
       // 1. Organisation & Styrning (Horisontellt Zon 1)
       { from: "person", to: "team", kind: "assignedTo", label: "medlem i (M:N)", routing: "straight", anchors: ["right", "left"] },
-      { from: "team", to: "vp", kind: "serves", label: "ansvarar för (1:N)", routing: "straight", anchors: ["right", "left"] },
-      { from: "vp", to: "cap", kind: "composition", label: "omfattar (1:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "team", to: "vp", kind: "serves", label: "levererar (1:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "vp", to: "cap", kind: "composition", label: "kräver förmåga (M:N)", routing: "straight", anchors: ["right", "left"] },
       { from: "cap", to: "process", kind: "realizes", label: "realiseras via (1:N)", routing: "straight", anchors: ["right", "left"] },
 
-      // 2. Vertikal koppling Zon 1 -> Zon 2 (Team förvaltar portföljens objekt)
-      { from: "team", to: "sys", kind: "serves", label: "förvaltar portföljobjekt (1:N)", routing: "straight", anchors: ["bottom", "top"] },
-      { from: "vp", to: "app", kind: "realizes", label: "realiseras av (1:N)", routing: "straight", anchors: ["bottom", "top"] },
+      // 2. Vertikal koppling Zon 1 -> Zon 2 & Förmågerealisering
+      { from: "team", to: "sys", kind: "serves", label: "förvaltar/driftar (1:N)", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "sys", to: "cap", kind: "realizes", label: "realiserar förmåga (M:N)", routing: "straight", anchors: ["top", "bottom"] },
+      { from: "app", to: "cap", kind: "realizes", label: "stödjer förmåga (M:N)", routing: "straight", anchors: ["top", "bottom"] },
 
       // 3. Portfölj & Applikation (Horisontellt Zon 2)
       { from: "product", to: "vendor", kind: "serves", label: "levereras av (N:1)", routing: "straight", anchors: ["bottom", "top"] },
@@ -75,7 +75,8 @@ export const workflowSpecs: CanvasSpec[] = [
 
       // 4. Data & Informationsarkitektur (Vertikalt & Horisontellt Zon 2 -> Zon 3)
       { from: "app", to: "info", kind: "creates", label: "master SoR (1:N)", routing: "straight", anchors: ["bottom", "top"] },
-      { from: "info", to: "dataclass", kind: "association", label: "klassificering (1:1)", routing: "straight", anchors: ["right", "left"] },
+      { from: "integration", to: "info", kind: "serves", label: "transporterar (M:N)", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "info", to: "comp", kind: "serves", label: "persisteras i (M:N)", routing: "orthogonal", anchors: ["right", "bottom"] },
 
       // 5. Livscykel & Beslut (Vertikalt & Horisontellt Zon 2 -> Zon 4)
       { from: "sys", to: "scenario", kind: "serves", label: "omfattas av TIME (1:N)", routing: "straight", anchors: ["bottom", "top"] },
@@ -106,7 +107,7 @@ export const workflowSpecs: CanvasSpec[] = [
         y: 980,
         width: 500,
         height: 170,
-        text: "DATA & INFORMATIONSMODELL\n\n• Varje Informationsobjekt (ex Kund, Faktura) har exakt 1 utsedd Master (System of Record).\n• Exakt 1 person är formell informationsägare.\n• Dataklassning bär C-I-A skyddsklass samt GDPR Art. 9.",
+        text: "DATA & INFORMATIONSMODELL (ZON 3)\n\n• Varje Informationsobjekt (ex Kund, Faktura) har exakt 1 utsedd Master (System of Record).\n• Skyddsklassificering är inbäddad: K-R-T (C-I-A skyddsklass), GDPR Art. 9 känslighet, NIS2-kritikalitet och lagringstid (retention).\n• Transporteras via Integrationer och persisteras i Komponenter (databaser).",
         color: "yellow"
       },
       {

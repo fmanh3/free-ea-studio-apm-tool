@@ -171,7 +171,7 @@ const Activity = ({ className = "w-4 h-4" }) => (
 
 // ==================== COMPREHENSIVE DECOUPLED DATA MODEL ====================
 
-type EAObjectType = 
+export type EAObjectType = 
   | "Verksamhetsprodukt" 
   | "Applikation" 
   | "Produkt" 
@@ -181,36 +181,181 @@ type EAObjectType =
   | "Team" 
   | "Leverantor"
   | "Person"
-  | "Integration";
+  | "Integration"
+  | "Komponent"
+  | "Formaga";
 
-interface EANode {
+export interface EANode {
   id: string;
   type: EAObjectType;
   name: string;
   description: string;
-  // Dynamic typed fields to support complete decoupling
-  tempo?: number;             // For Applikation / System / Integration
-  criticality?: string;      // For Verksamhetsprodukt / Applikation / System
-  techDebt?: string;         // For Applikation / System
+
+  // Grund- och livscykel
+  tempo?: number;             // För Applikation / System / Integration (\tau i månader)
+  criticality?: string;      // För Verksamhetsprodukt / Applikation / System (Low, Medium, High, Critical)
+  techDebt?: string;         // För Applikation / System (Low, Medium, High, Critical)
   state?: string;            // AsIs, Transition, Target
-  action?: string;           // Tolerate, Invest, Migrate, Eliminate (TIME)
+  action?: string;           // TIME: Tolerate, Invest, Migrate, Eliminate
   security?: string;         // Public, Internal, Confidential, Restricted
-  ownerTeamId?: string;      // Relational ownership link
-  vendorId?: string;         // Relational product vendor link
-  gdpr?: boolean;            // For Information
-  slaAvailability?: string;  // For Produkt
-  contractUrl?: string;      // For Produkt / Leverantor
-  email?: string;            // For Person
-  roleTitle?: string;        // For Person
-  protocol?: string;         // For Integration
-  integrationType?: string;  // For Integration
+
+  // Multi-team ansvarsroller (Issue #65)
+  ownerTeamId?: string;       // Primärt huvudansvarigt team (Issue #59 / #65)
+  developedByTeamId?: string; // Utvecklingsansvarigt team
+  operatedByTeamId?: string;  // Drifts- och plattformsansvarigt team (SRE/Ops)
+  securedByTeamId?: string;   // Säkerhetsansvarigt team (SecOps)
+  integratedByTeamId?: string;// Integrationsansvarigt team (ICC / API Platform)
+  supportedByTeamId?: string; // Service Desk / incidentmottagare
+
+  // Team (Issue #61)
+  teamType?: "Stream-aligned" | "Platform" | "Enabling" | "Complicated-subsystem";
+  slackChannel?: string;
+  wikiUrl?: string;
+  costCenter?: string;
+  department?: string;
+  deliveryModel?: string;     // Inhouse, Konsult, Hybrid, Offshore (eller SaaS, PaaS_Cloud, OnPremise etc för System)
+  leadPersonId?: string;
+  productOwnerId?: string;
+  externalIds?: Record<string, string>;
+
+  // Person (Issue #62)
+  email?: string;
+  roleTitle?: string;
+  employmentType?: "Anställd" | "Konsult" | "Partner";
+  entraId?: string;
+  githubUsername?: string;
+
+  // Information (Issue #63)
+  gdpr?: boolean;
+  dataOwnerPersonId?: string;
+  domain?: string;
+  formatType?: "Structured" | "SemiStructured" | "Unstructured";
+  confidentiality?: "K1" | "K2" | "K3" | "K4";
+  integrity?: "R1" | "R2" | "R3" | "R4";
+  availability?: "T1" | "T2" | "T3" | "T4";
+  article9Sensitive?: boolean;
+  hasFreeTextFields?: boolean;
+  retentionRequirement?: string;
+  purgingCapability?: "Automated" | "Manual" | "NotSupported";
+  dataResidency?: "EU_EEA" | "ThirdCountry";
+  nis2Scope?: boolean;
+  rpoHours?: number;
+  rtoHours?: number;
+  encryptionAtRest?: boolean;
+  encryptionInTransit?: boolean;
+  auditLoggingRequired?: boolean;
+
+  // System (Issue #64)
+  aliases?: string[];
+  systemOwnerPersonId?: string;
+  systemManagerPersonId?: string;
+  hostingLocation?: string;
+  targetAvailabilitySlo?: string;
+  targetLatencyP99Ms?: number;
+  serviceWindow?: string;
+  operationalStatus?: string;
+  decommissionTargetYear?: string;
+  annualTcoSek?: number;
+  documentationUrl?: string;
+
+  // Applikation (Issue #66)
+  gitRepoUrl?: string;
+  subpath?: string;
+  defaultBranch?: string;
+  ciPipelineUrl?: string;
+  primaryLanguage?: string;
+  runtimeFramework?: string;
+  runtimeEnvironment?: string;
+  containerImage?: string;
+  deploymentFrequency?: string;
+  techDebtDescription?: string;
+  sbomArtifactUrl?: string;
+
+  // Integration (Issue #67)
+  protocol?: string;
+  integrationType?: string;
+  integrationPattern?: string;
+  dataFormat?: string;
+  version?: string;
+  hasBreakingChanges?: boolean;
+  couplingFactor?: number;
+  networkExposure?: string;
+  authMethod?: string;
+  avgThroughputRps?: number;
+  peakThroughputRps?: number;
+
+  // Komponent (Issue #68)
+  componentType?: string;
+  vendorOrSource?: string;
+  endOfLifeDate?: string;
+  techRadarStatus?: string;
+  licenseType?: string;
+  hasKnownVulnerabilities?: boolean;
+  cveSeverityMax?: string;
+  purl?: string;
+  hostingEnvironment?: string;
+
+  // Produkt & Leverantör (Issue #69)
+  vendorId?: string;
+  slaAvailability?: string;
+  contractUrl?: string;
+  externalContractRef?: string;
+  productCategory?: string;
+  licenseModel?: string;
+  supportTier?: string;
+  orgNumber?: string;
+  countryOfOrigin?: string;
+  supplierRiskLevel?: string;
+  dpaSigned?: boolean;
+  nis2Audited?: boolean;
+
+  // Förmåga (Issue #71)
+  level?: number;             // 1, 2, 3
+  parentId?: string;
+  domainCategory?: string;
+  strategicType?: string;
+  maturityNow?: number;
+  maturityTarget?: number;
+  businessOwnerPersonId?: string;
+
+  // Verksamhetsprodukt (Issue #72)
+  customerSegment?: string;
+  lifecycleStage?: string;
+  revenueImpactPerHourSek?: number;
+  productManagerPersonId?: string;
 }
 
-interface EAEdge {
+export interface EAEdge {
   id: string;
   sourceId: string;
   targetId: string;
-  type: "REALISES" | "BELONGS_TO" | "COMMERCIALIZED_AS" | "INTEGRATES" | "MASTERED_BY" | "OWNED_BY" | "SUPPLIED_BY" | "MEMBER_OF" | "EXPOSED_BY" | "HOLDS_ROLE";
+  type: 
+    | "REALISES" 
+    | "BELONGS_TO" 
+    | "COMMERCIALIZED_AS" 
+    | "INTEGRATES" 
+    | "MASTERED_BY" 
+    | "OWNED_BY" 
+    | "SUPPLIED_BY" 
+    | "MEMBER_OF" 
+    | "EXPOSED_BY" 
+    | "HOLDS_ROLE"
+    | "CHILD_OF"
+    | "REQUIRES"
+    | "DEPENDS_ON"
+    | "HOSTED_ON"
+    | "TRANSPORTS"
+    | "MASTER_OF"
+    | "READS"
+    | "WRITES"
+    | "PERSISTS"
+    | "BACKS_UP"
+    | "USES_PRODUCT"
+    | "OPERATED_BY"
+    | "DEVELOPED_BY"
+    | "SECURED_BY"
+    | "INTEGRATED_BY"
+    | "SUPPORTED_BY";
   coupling?: number;        // Explicit for INTEGRATES edges (shearing calculation)
   kontrakt?: string;
   drag?: string;
@@ -248,89 +393,216 @@ const generateDecoupledLandscape = () => {
   const seedNodes: EANode[] = [];
   const seedEdges: EAEdge[] = [];
 
-  // 1. Seed Teams
-  const teams = ["Team Customer Portal", "Team Billing Hub", "Team Logistics Core", "Team Finance Ledger", "Team HR Master", "Team Security", "Team BI Analytics"];
-  teams.forEach((t, i) => {
-    seedNodes.push({ id: `team-${i}`, type: "Team", name: t, description: `Ansvarigt team för ${t.toLowerCase()} domänen.` });
-  });
-
-  // 2. Seed Leverantörer (Vendors)
-  const vendors = ["SAP AG", "Microsoft Corp", "Salesforce Inc", "Okta Inc", "Logistics Partners AB", "AWS Europe"];
-  vendors.forEach((v, i) => {
-    seedNodes.push({ id: `vendor-${i}`, type: "Leverantor", name: v, description: `Strategisk IT-leverantör för ${v}.`, contractUrl: "https://contracts.internal.org/ref" });
-  });
-
-  // 3. Seed Verksamhetsprodukter (Business Products - Business capability anchor)
-  const businessProducts = [
-    { name: "Kundresekonsolidering", crit: "High" },
-    { name: "Automatisk Fakturering", crit: "Critical" },
-    { name: "Lagertransparens", crit: "High" },
-    { name: "Finansiell Bokslutskonsolidering", crit: "Critical" },
-    { name: "Medarbetarresa & Löner", crit: "Medium" },
-    { name: "Säker Identitetsverifiering", crit: "Critical" },
-    { name: "Affärsanalys & Prediktion", crit: "Low" }
+  // 1. Teams (Issue #61, #65)
+  const teams = [
+    { id: "team-0", name: "Team Customer Portal", type: "Stream-aligned" as const, slack: "#team-portal", cc: "CC-1010", dept: "Digital Kundupplevelse" },
+    { id: "team-1", name: "Team Billing Hub", type: "Stream-aligned" as const, slack: "#team-billing", cc: "CC-1020", dept: "Finans & Betalning" },
+    { id: "team-2", name: "Team Logistics Core", type: "Stream-aligned" as const, slack: "#team-logistics", cc: "CC-1030", dept: "Supply Chain" },
+    { id: "team-3", name: "Team Finance Ledger", type: "Complicated-subsystem" as const, slack: "#team-ledger", cc: "CC-1040", dept: "Koncernekonomi" },
+    { id: "team-4", name: "Team HR Master", type: "Stream-aligned" as const, slack: "#team-hr", cc: "CC-1050", dept: "People & Culture" },
+    { id: "team-5", name: "Team Security & SecOps", type: "Enabling" as const, slack: "#team-secops", cc: "CC-1060", dept: "CISO Office" },
+    { id: "team-6", name: "Team Cloud Platform", type: "Platform" as const, slack: "#team-cloud-platform", cc: "CC-1070", dept: "Infrastruktur & Drift" }
   ];
-  businessProducts.forEach((bp, i) => {
+  teams.forEach(t => {
     seedNodes.push({
-      id: `vp-${i}`,
-      type: "Verksamhetsprodukt",
-      name: bp.name,
-      description: `Verksamhetsprodukt som stödjer ${bp.name.toLowerCase()} förmågan.`,
-      criticality: bp.crit
+      id: t.id,
+      type: "Team",
+      name: t.name,
+      description: `Agilt team (${t.type}) för ${t.name.toLowerCase()} domänen.`,
+      teamType: t.type,
+      slackChannel: t.slack,
+      wikiUrl: `https://wiki.internal.org/teams/${t.id}`,
+      costCenter: t.cc,
+      department: t.dept,
+      deliveryModel: "Inhouse",
+      leadPersonId: "person-1",
+      externalIds: { jiraTeam: `JIRA-${t.id.toUpperCase()}`, targetProcess: `TP-${t.id}` }
     });
   });
 
-  // 4. Seed Produkter (Commercial COTS/SaaS/Licenses)
-  const commercialProducts = [
-    { name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%" },
-    { name: "SAP ERP License Pack", vendor: "vendor-0", sla: "99.95%" },
-    { name: "Azure Container Suite", vendor: "vendor-1", sla: "99.99%" },
-    { name: "Okta Identity API Standard", vendor: "vendor-3", sla: "99.99%" },
-    { name: "Microsoft 365 Enterprise", vendor: "vendor-1", sla: "99.5%" }
+  // 2. Vendors (Issue #69)
+  const vendors = [
+    { id: "vendor-0", name: "SAP Svenska AB", country: "Tyskland", org: "556000-0001", risk: "Low" },
+    { id: "vendor-1", name: "Microsoft Corporation", country: "USA", org: "US-91-1144442", risk: "Low" },
+    { id: "vendor-2", name: "Salesforce Inc", country: "USA", org: "US-94-3320693", risk: "Medium" },
+    { id: "vendor-3", name: "Okta Inc", country: "USA", org: "US-26-4179438", risk: "Low" },
+    { id: "vendor-4", name: "Logistics Partners Nordic AB", country: "Sverige", org: "556789-1234", risk: "Medium" },
+    { id: "vendor-5", name: "Amazon Web Services EMEA", country: "Irland", org: "IE-9672880W", risk: "Low" }
   ];
-  commercialProducts.forEach((cp, i) => {
-    const ownerTeam = `team-${(i + 2) % teams.length}`;
+  vendors.forEach(v => {
     seedNodes.push({
-      id: `prod-${i}`,
+      id: v.id,
+      type: "Leverantor",
+      name: v.name,
+      description: `Strategisk IT- och molnleverantör: ${v.name}.`,
+      contractUrl: `https://procurement.internal.org/vendors/${v.id}`,
+      externalContractRef: `DEAL-${v.id.toUpperCase()}`,
+      countryOfOrigin: v.country,
+      orgNumber: v.org,
+      supplierRiskLevel: v.risk,
+      dpaSigned: true,
+      nis2Audited: true
+    });
+  });
+
+  // 3. Förmågor (Issue #71)
+  const formagor = [
+    // L1
+    { id: "cap-0", name: "Kundrelationer & Försäljning", level: 1, type: "Core_Operational" },
+    { id: "cap-1", name: "Fakturering & Transaktion", level: 1, type: "Core_Operational" },
+    { id: "cap-2", name: "Supply Chain & Logistik", level: 1, type: "Core_Operational" },
+    { id: "cap-3", name: "Finansiell Redovisning", level: 1, type: "Core_Operational" },
+    { id: "cap-4", name: "Digital Plattform & Identitet", level: 1, type: "Core_Operational" },
+    // L2
+    { id: "cap-10", name: "Kreditbedömning & Scoring", level: 2, parent: "cap-0", type: "Differentiating", now: 3, tgt: 5 },
+    { id: "cap-11", name: "Realtidsbetalningar", level: 2, parent: "cap-1", type: "Differentiating", now: 4, tgt: 5 },
+    { id: "cap-12", name: "Automatiserad Fakturering", level: 2, parent: "cap-1", type: "Core_Operational", now: 2, tgt: 4 },
+    { id: "cap-13", name: "Identitets- & Åtkomsthantering", level: 2, parent: "cap-4", type: "Core_Operational", now: 4, tgt: 5 }
+  ];
+  formagor.forEach(f => {
+    seedNodes.push({
+      id: f.id,
+      type: "Formaga",
+      name: f.name,
+      description: `Arkitektonisk förmåga (Nivå ${f.level}) inom verksamheten.`,
+      level: f.level,
+      parentId: f.parent,
+      strategicType: f.type,
+      maturityNow: f.now || 3,
+      maturityTarget: f.tgt || 5,
+      businessOwnerPersonId: "person-2"
+    });
+    if (f.parent) {
+      seedEdges.push({ id: `edge-${f.id}-child-${f.parent}`, sourceId: f.id, targetId: f.parent, type: "CHILD_OF" });
+    }
+  });
+
+  // 4. Verksamhetsprodukter (Issue #72)
+  const businessProducts = [
+    { id: "vp-0", name: "Självbetjäning Kund", crit: "High", seg: "B2C_Consumers", stage: "Mature", revH: 250000, cap: "cap-10" },
+    { id: "vp-1", name: "Automatisk Fakturering & Betalning", crit: "Critical", seg: "B2B_Corporate", stage: "Growth", revH: 500000, cap: "cap-11" },
+    { id: "vp-2", name: "Lagertransparens & Order", crit: "High", seg: "B2B_Corporate", stage: "Growth", revH: 150000, cap: "cap-2" },
+    { id: "vp-3", name: "Finansiell Bokslutskonsolidering", crit: "Critical", seg: "Internal_Employees", stage: "Mature", revH: 300000, cap: "cap-3" },
+    { id: "vp-4", name: "Medarbetarresa & Löner", crit: "Medium", seg: "Internal_Employees", stage: "Mature", revH: 80000, cap: "cap-3" },
+    { id: "vp-5", name: "Säker Identitetsverifiering", crit: "Critical", seg: "Public_Citizens", stage: "Mature", revH: 400000, cap: "cap-13" },
+    { id: "vp-6", name: "Affärsanalys & Prediktion", crit: "Low", seg: "Internal_Employees", stage: "Discovery", revH: 30000, cap: "cap-0" }
+  ];
+  businessProducts.forEach(bp => {
+    seedNodes.push({
+      id: bp.id,
+      type: "Verksamhetsprodukt",
+      name: bp.name,
+      description: `Kunderbjudande och värdeström för ${bp.name.toLowerCase()}.`,
+      criticality: bp.crit,
+      customerSegment: bp.seg,
+      lifecycleStage: bp.stage,
+      revenueImpactPerHourSek: bp.revH,
+      productManagerPersonId: "person-3",
+      ownerTeamId: "team-0"
+    });
+    if (bp.cap) {
+      seedEdges.push({ id: `edge-${bp.id}-req-${bp.cap}`, sourceId: bp.id, targetId: bp.cap, type: "REQUIRES" });
+    }
+  });
+
+  // 5. Komponenter (Issue #68)
+  const components = [
+    { id: "comp-0", name: "PostgreSQL Aurora Kluster", type: "Database_RDBMS", ver: "16.2", radar: "Adopt", host: "AWS RDS eu-north-1", team: "team-6" },
+    { id: "comp-1", name: "Kafka Event Broker", type: "MessageBroker", ver: "3.6.0", radar: "Adopt", host: "Confluent Cloud AWS", team: "team-6" },
+    { id: "comp-2", name: "Corporate Auth SDK", type: "SharedLibrary", ver: "2.1.0", radar: "Adopt", host: "GitHub Package Registry", team: "team-5" },
+    { id: "comp-3", name: "IBM DB2 Z/OS Mainframe Engine", type: "Database_RDBMS", ver: "12.0", radar: "Hold", host: "OnPrem Hall A", team: "team-3" }
+  ];
+  components.forEach(c => {
+    seedNodes.push({
+      id: c.id,
+      type: "Komponent",
+      name: c.name,
+      description: `Återanvändbar infrastruktur/mjukvarukomponent: ${c.name}.`,
+      componentType: c.type,
+      version: c.ver,
+      techRadarStatus: c.radar,
+      hostingEnvironment: c.host,
+      vendorOrSource: c.name.includes("Corporate") ? "InHouse_Internal" : "OpenSource",
+      licenseType: c.name.includes("IBM") ? "Commercial" : "Apache-2.0",
+      purl: `pkg:system/${c.id}@${c.ver}`,
+      ownerTeamId: c.team,
+      operatedByTeamId: "team-6"
+    });
+    seedEdges.push({ id: `edge-${c.id}-team`, sourceId: c.id, targetId: c.team, type: "OPERATED_BY" });
+  });
+
+  // 6. Products (Issue #69)
+  const commercialProducts = [
+    { id: "prod-0", name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 1200000 },
+    { id: "prod-1", name: "SAP ERP License Pack", vendor: "vendor-0", sla: "99.95%", cat: "COTS_Software", lic: "Enterprise_Flat", cost: 3500000 },
+    { id: "prod-2", name: "Azure Container Suite", vendor: "vendor-1", sla: "99.99%", cat: "Platform_PaaS", lic: "Consumption_Usage", cost: 800000 },
+    { id: "prod-3", name: "Okta Identity API Standard", vendor: "vendor-3", sla: "99.99%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 450000 },
+    { id: "prod-4", name: "Microsoft 365 Enterprise", vendor: "vendor-1", sla: "99.5%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 1800000 }
+  ];
+  commercialProducts.forEach(cp => {
+    seedNodes.push({
+      id: cp.id,
       type: "Produkt",
       name: cp.name,
       description: `Kommersiell produktlicens för ${cp.name}.`,
       vendorId: cp.vendor,
       slaAvailability: cp.sla,
+      productCategory: cp.cat,
+      licenseModel: cp.lic,
       contractUrl: "https://procurement.internal.org/ref",
-      ownerTeamId: ownerTeam
+      externalContractRef: `DEAL-${cp.id.toUpperCase()}`,
+      ownerTeamId: "team-1"
     });
-    // Link Product to Supplier
-    seedEdges.push({ id: `edge-prod-sup-${i}`, sourceId: `prod-${i}`, targetId: cp.vendor, type: "SUPPLIED_BY" });
-    // Link Product to Owner Team (Polymorphic Ownership)
-    seedEdges.push({ id: `edge-prod-team-${i}`, sourceId: `prod-${i}`, targetId: ownerTeam, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${cp.id}-sup`, sourceId: cp.id, targetId: cp.vendor, type: "SUPPLIED_BY" });
+    seedEdges.push({ id: `edge-${cp.id}-team`, sourceId: cp.id, targetId: "team-1", type: "OWNED_BY" });
   });
 
-  // 5. Seed System (Logical Technical Groups)
-  const systems = ["Mina Sidor Portal", "Kundreskontra System", "Utbetalningsmotor Core", "Lönehantering ERP", "Säkerhetsboxen", "Rapportering BI"];
-  systems.forEach((sys, i) => {
+  // 7. Systems (Issue #64, #65)
+  const systems = [
+    { id: "sys-0", name: "Mina Sidor Portal", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-0", prod: "prod-2", slo: "99.9%" },
+    { id: "sys-1", name: "Kundreskontra System", model: "Hybrid", loc: "AWS + OnPrem", team: "team-1", prod: "prod-1", slo: "99.95%" },
+    { id: "sys-2", name: "Utbetalningsmotor Core", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-1", prod: "prod-2", slo: "99.99%" },
+    { id: "sys-3", name: "Lönehantering ERP", model: "SaaS", loc: "SAP Cloud Tyskland", team: "team-4", prod: "prod-1", slo: "99.9%" },
+    { id: "sys-4", name: "Säkerhetsboxen", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-5", prod: "prod-3", slo: "99.99%" },
+    { id: "sys-5", name: "Rapportering BI", model: "SaaS", loc: "Azure Nordirland", team: "team-6", prod: "prod-1", slo: "99.5%" }
+  ];
+  systems.forEach(sys => {
     seedNodes.push({
-      id: `sys-${i}`,
+      id: sys.id,
       type: "System",
-      name: sys,
-      description: `Logiskt förvaltat system som grupperar ${sys.toLowerCase()} applikationer.`,
+      name: sys.name,
+      description: `Logiskt förvaltat system som grupperar ${sys.name.toLowerCase()} applikationer.`,
       state: "AsIs",
-      ownerTeamId: `team-${i % teams.length}`
+      deliveryModel: sys.model,
+      hostingLocation: sys.loc,
+      targetAvailabilitySlo: sys.slo,
+      targetLatencyP99Ms: 400,
+      serviceWindow: "24/7",
+      operationalStatus: "Active",
+      systemOwnerPersonId: "person-1",
+      systemManagerPersonId: "person-3",
+      ownerTeamId: sys.team,
+      operatedByTeamId: "team-6",
+      securedByTeamId: "team-5"
     });
-    // Link System to OwnerTeam
-    seedEdges.push({ id: `edge-sys-team-${i}`, sourceId: `sys-${i}`, targetId: `team-${i % teams.length}`, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${sys.id}-team`, sourceId: sys.id, targetId: sys.team, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${sys.id}-ops`, sourceId: sys.id, targetId: "team-6", type: "OPERATED_BY" });
+    seedEdges.push({ id: `edge-${sys.id}-sec`, sourceId: sys.id, targetId: "team-5", type: "SECURED_BY" });
+    if (sys.prod) {
+      seedEdges.push({ id: `edge-${sys.id}-prod`, sourceId: sys.id, targetId: sys.prod, type: "USES_PRODUCT" });
+    }
   });
 
-  // 6. Seed Applikationer (Concrete Deployables - with Tempo & Polymorphic Team Ownership!)
+  // 8. Applications (Issue #66)
   const applikationer = [
-    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0" },
-    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0" },
-    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical", team: "team-1" },
-    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical", team: "team-3" },
-    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical", team: "team-1" },
-    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High", team: "team-2" },
-    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical", team: "team-5" },
-    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low", team: "team-6" }
+    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0", lang: "TypeScript", fw: "React/Next.js", comp: "comp-0" },
+    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0", lang: "Kotlin/Swift", fw: "React Native", comp: "comp-0" },
+    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical", team: "team-1", lang: "Java 21", fw: "Spring Boot 3", comp: "comp-1" },
+    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical", team: "team-3", lang: "ABAP", fw: "SAP NetWeaver", comp: "comp-1" },
+    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical", team: "team-1", lang: "COBOL", fw: "CICS/ZOS", comp: "comp-3" },
+    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High", team: "team-2", lang: "Go", fw: "Gin", comp: "comp-1" },
+    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical", team: "team-5", lang: "TypeScript", fw: "Node.js Express", comp: "comp-2" },
+    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low", team: "team-6", lang: "Python", fw: "Pandas/FastAPI", comp: "comp-0" }
   ];
   applikationer.forEach((app, i) => {
     const appId = `app-${i}`;
@@ -344,19 +616,26 @@ const generateDecoupledLandscape = () => {
       techDebt: app.debt,
       state: "AsIs",
       action: app.debt === "Critical" ? "Eliminate" : "Invest",
-      ownerTeamId: app.team
+      primaryLanguage: app.lang,
+      runtimeFramework: app.fw,
+      runtimeEnvironment: app.lang === "COBOL" ? "Mainframe Z/OS" : "Kubernetes (EKS)",
+      gitRepoUrl: `https://github.com/corp-org/${app.name.toLowerCase().replace(/ /g, "-")}`,
+      defaultBranch: "main",
+      deploymentFrequency: app.tempo === 1 ? "Weekly" : app.tempo <= 6 ? "Sprint" : "Annual",
+      ownerTeamId: app.team,
+      operatedByTeamId: "team-6",
+      developedByTeamId: app.team
     });
-    // Link Application to System (BELONGS_TO)
-    seedEdges.push({ id: `edge-app-sys-${i}`, sourceId: appId, targetId: app.sys, type: "BELONGS_TO" });
-    // Link Application to Business Product (REALISES)
-    seedEdges.push({ id: `edge-app-vp-${i}`, sourceId: appId, targetId: app.vp, type: "REALISES" });
-    // Link Application to Owner Team (Polymorphic Ownership OWNED_BY)
-    if (app.team) {
-      seedEdges.push({ id: `edge-app-team-${i}`, sourceId: appId, targetId: app.team, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${appId}-sys`, sourceId: appId, targetId: app.sys, type: "BELONGS_TO" });
+    seedEdges.push({ id: `edge-${appId}-vp`, sourceId: appId, targetId: app.vp, type: "REALISES" });
+    seedEdges.push({ id: `edge-${appId}-team`, sourceId: appId, targetId: app.team, type: "OWNED_BY" });
+    seedEdges.push({ id: `edge-${appId}-ops`, sourceId: appId, targetId: "team-6", type: "OPERATED_BY" });
+    if (app.comp) {
+      seedEdges.push({ id: `edge-${appId}-comp`, sourceId: appId, targetId: app.comp, type: "DEPENDS_ON" });
     }
   });
 
-  // 7. Seed Services (Technical Interfaces)
+  // 9. Services
   const services = [
     { name: "REST customerProfileAPI", app: "app-0" },
     { name: "gRPC processPaymentSync", app: "app-2" },
@@ -366,40 +645,101 @@ const generateDecoupledLandscape = () => {
   services.forEach((s, i) => {
     const sId = `srv-${i}`;
     seedNodes.push({ id: sId, type: "Service", name: s.name, description: `Exponerad teknisk tjänst: ${s.name}.` });
-    // Link Service to Application
     seedEdges.push({ id: `edge-srv-app-${i}`, sourceId: sId, targetId: s.app, type: "BELONGS_TO" });
   });
 
-  // 8. Seed Information (Data Domains)
+  // 10. Information (Issue #63)
   const informationNodes = [
-    { name: "Customer Profiles", appMaster: "app-0", gdpr: true, sec: "Confidential" },
-    { name: "Transaction Vault", appMaster: "app-4", gdpr: true, sec: "Restricted" },
-    { name: "Employee Ledger", appMaster: "app-2", gdpr: true, sec: "Confidential" },
-    { name: "System Access Audits", appMaster: "app-6", gdpr: false, sec: "Internal" }
+    { id: "info-0", name: "Customer Profiles", appMaster: "app-0", gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T3" as const, comp: "comp-0" },
+    { id: "info-1", name: "Transaction Vault", appMaster: "app-4", gdpr: true, art9: true, sec: "Restricted", k: "K4" as const, r: "R4" as const, t: "T4" as const, comp: "comp-3" },
+    { id: "info-2", name: "Employee Ledger", appMaster: "app-2", gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T2" as const, comp: "comp-0" },
+    { id: "info-3", name: "System Access Audits", appMaster: "app-6", gdpr: false, art9: false, sec: "Internal", k: "K2" as const, r: "R4" as const, t: "T2" as const, comp: "comp-1" }
   ];
-  informationNodes.forEach((info, i) => {
-    const infoId = `info-${i}`;
+  informationNodes.forEach(info => {
     seedNodes.push({
-      id: infoId,
+      id: info.id,
       type: "Information",
       name: info.name,
       description: `Auktoritär informationsdomän för ${info.name.toLowerCase()}.`,
       gdpr: info.gdpr,
-      security: info.sec
+      article9Sensitive: info.art9,
+      security: info.sec,
+      confidentiality: info.k,
+      integrity: info.r,
+      availability: info.t,
+      dataResidency: "EU_EEA",
+      nis2Scope: true,
+      dataOwnerPersonId: "person-2",
+      formatType: "Structured",
+      retentionRequirement: "7 år (Bokföringslagen)",
+      purgingCapability: "Automated",
+      encryptionAtRest: true,
+      encryptionInTransit: true,
+      auditLoggingRequired: true
     });
-    // Link Information to Master Application
-    seedEdges.push({ id: `edge-info-app-${i}`, sourceId: infoId, targetId: info.appMaster, type: "MASTERED_BY" });
+    seedEdges.push({ id: `edge-${info.id}-master`, sourceId: info.appMaster, targetId: info.id, type: "MASTER_OF" });
+    if (info.comp) {
+      seedEdges.push({ id: `edge-${info.comp}-persist-${info.id}`, sourceId: info.comp, targetId: info.id, type: "PERSISTS" });
+    }
   });
 
-  // 9. Seed ~12 typed INTEGRATES edges between Applications (creating classic shearing seams)
+  // 11. People (Issue #62)
+  const people = [
+    { id: "person-0", name: "Anna Lindqvist", role: "Chief Information Security Officer (CISO)", email: "anna.lindqvist@forefront.se", team: "team-5", gh: "annal-sec" },
+    { id: "person-1", name: "Erik Bergström", role: "Lead Enterprise Architect", email: "erik.bergstrom@forefront.se", team: "team-0", gh: "erikb-ea" },
+    { id: "person-2", name: "Karin Holmberg", role: "Informationsägare Kund", email: "karin.holmberg@forefront.se", team: "team-0", gh: "karinh-data" },
+    { id: "person-3", name: "Mikael Ek", role: "Product Owner Core Ledger", email: "mikael.ek@forefront.se", team: "team-3", gh: "mikaele-po" }
+  ];
+  people.forEach(p => {
+    seedNodes.push({
+      id: p.id,
+      type: "Person",
+      name: p.name,
+      description: `${p.role} inom organisationen.`,
+      roleTitle: p.role,
+      email: p.email,
+      employmentType: "Anställd",
+      githubUsername: p.gh,
+      entraId: `usr-entra-${p.id}`
+    });
+    seedEdges.push({ id: `edge-${p.id}-team`, sourceId: p.id, targetId: p.team, type: "MEMBER_OF" });
+  });
+
+  // 12. Integration Nodes (Issue #67)
+  const integrationNodes = [
+    { id: "integ-0", name: "Payment Gateway REST API v2", pattern: "Sync_REST_API", protocol: "HTTPS/JSON", app: "app-2", sec: "Restricted", tempo: 6, team: "team-1", k: 0.65, info: "info-1" },
+    { id: "integ-1", name: "Billing Events Kafka Topic", pattern: "Async_EventStream", protocol: "Kafka/Avro", app: "app-4", sec: "Confidential", tempo: 24, team: "team-1", k: 0.20, info: "info-1" },
+    { id: "integ-2", name: "Customer Sync Webhook", pattern: "Webhook", protocol: "HTTPS", app: "app-0", sec: "Internal", tempo: 1, team: "team-0", k: 0.15, info: "info-0" }
+  ];
+  integrationNodes.forEach(integ => {
+    seedNodes.push({
+      id: integ.id,
+      type: "Integration",
+      name: integ.name,
+      description: `Integrationsgränssnitt (${integ.pattern}) med protokoll ${integ.protocol}.`,
+      protocol: integ.protocol,
+      integrationPattern: integ.pattern,
+      integrationType: integ.pattern,
+      security: integ.sec,
+      tempo: integ.tempo,
+      couplingFactor: integ.k,
+      networkExposure: "Internal_Private",
+      authMethod: "OAuth2_mTLS",
+      ownerTeamId: integ.team,
+      integratedByTeamId: "team-1"
+    });
+    seedEdges.push({ id: `edge-${integ.app}-exp-${integ.id}`, sourceId: integ.app, targetId: integ.id, type: "EXPOSED_BY" });
+    seedEdges.push({ id: `edge-${integ.id}-team`, sourceId: integ.id, targetId: integ.team, type: "OWNED_BY" });
+    if (integ.info) {
+      seedEdges.push({ id: `edge-${integ.id}-transp-${integ.info}`, sourceId: integ.id, targetId: integ.info, type: "TRANSPORTS" });
+    }
+  });
+
+  // 13. Extra Integrates edges for Shearing Seams
   const integrations = [
-    { src: "app-0", tgt: "app-2", coupling: 0.65, contract: "REST API (Hård synk)" },
-    { src: "app-1", tgt: "app-2", coupling: 0.50, contract: "JSON REST Link" },
-    { src: "app-2", tgt: "app-4", coupling: 0.75, contract: "Direct COBOL Link (Skjuvningsrisk)" },
-    { src: "app-3", tgt: "app-4", coupling: 0.45, contract: "FTP Batch Sync" },
-    { src: "app-2", tgt: "app-3", coupling: 0.35, contract: "JSON API Link" },
-    { src: "app-6", tgt: "app-0", coupling: 0.15, contract: "OAuth2 adapter (Isolerad)" },
-    { src: "app-6", tgt: "app-2", coupling: 0.20, contract: "Token adapter" }
+    { src: "app-0", tgt: "app-2", coupling: 0.65, contract: "REST Call - Direct Coupling (Mina Sidor -> Betalningar)" },
+    { src: "app-2", tgt: "app-4", coupling: 0.45, contract: "Direct TCP Socket Connection (Betalningar -> Mainframe)" },
+    { src: "app-6", tgt: "app-0", coupling: 0.20, contract: "OAuth2 Token Validation Interface" }
   ];
   integrations.forEach((integ, i) => {
     seedEdges.push({
@@ -1015,7 +1355,9 @@ export default function ApmLensApp() {
     Team: true,
     Leverantor: true,
     Person: true,
-    Integration: true
+    Integration: true,
+    Komponent: true,
+    Formaga: true
   });
 
   // Dynamic calculated seams using the decoupled node list
@@ -1301,7 +1643,9 @@ export default function ApmLensApp() {
       Team: "Teams",
       Leverantor: "Leverantörer",
       Person: "Personer",
-      Integration: "Integrationer"
+      Integration: "Integrationer",
+      Komponent: "Komponenter",
+      Formaga: "Förmågor"
     };
 
     Object.entries(exportSelections).forEach(([type, isSelected]) => {
@@ -1365,7 +1709,9 @@ export default function ApmLensApp() {
           "Teams": "Team",
           "Leverantörer": "Leverantor",
           "Personer": "Person",
-          "Integrationer": "Integration"
+          "Integrationer": "Integration",
+          "Komponenter": "Komponent",
+          "Förmågor": "Formaga"
         };
 
         workbook.SheetNames.forEach(sheetName => {
@@ -2270,15 +2616,17 @@ export default function ApmLensApp() {
                     className="bg-slate-950 border border-slate-800 text-xs text-purple-300 font-bold rounded-lg p-2 outline-none focus:border-purple-500"
                   >
                     <option value="Verksamhetsprodukt">Verksamhetsprodukter</option>
-                    <option value="Applikation">Applikationer</option>
-                    <option value="Produkt">Produkter</option>
+                    <option value="Formaga">Förmågor (Capabilities)</option>
                     <option value="System">System</option>
+                    <option value="Applikation">Applikationer</option>
+                    <option value="Integration">Integrationer (API/Event)</option>
+                    <option value="Komponent">Komponenter (Byggstenar/SBOM)</option>
+                    <option value="Produkt">Produkter (COTS/SaaS)</option>
                     <option value="Service">Services</option>
                     <option value="Information">Information (Data)</option>
                     <option value="Team">Teams</option>
                     <option value="Leverantor">Leverantörer</option>
                     <option value="Person">Personer (Roller/Ägare)</option>
-                    <option value="Integration">Integrationer (API/Event)</option>
                   </select>
                 </div>
 
@@ -2318,15 +2666,17 @@ export default function ApmLensApp() {
                           <td className="py-3 px-3 font-extrabold text-white">{node.name}</td>
                           <td className="py-3 px-3 text-slate-400 line-clamp-1 max-w-[200px]">{node.description}</td>
                           <td className="py-3 px-3 font-mono text-[10px]">
-                            {node.type === "Applikation" && `\u03C4 = ${node.tempo || 1} m, ${node.criticality}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
-                            {node.type === "Information" && `GDPR: ${node.gdpr ? "Ja" : "Nej"}, ${node.security}`}
-                            {node.type === "Produkt" && `SLA: ${node.slaAvailability || "-"}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
-                            {node.type === "Verksamhetsprodukt" && `Kritikalitet: ${node.criticality}`}
-                            {node.type === "Team" && `Team-Id: ${node.id}`}
-                            {node.type === "Leverantor" && `Avtal: ${node.contractUrl ? "Länkat" : "Standard"}`}
-                            {node.type === "Person" && `Roll: ${node.roleTitle || "-"}, E-post: ${node.email || "-"}`}
-                            {node.type === "Integration" && `Typ: ${node.integrationType || "-"}, Prot: ${node.protocol || "-"}, \u03C4 = ${node.tempo || 1}m${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
-                            {node.type === "System" && `Logisk Vy${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
+                            {node.type === "Applikation" && `${node.primaryLanguage || "App"} | \u03C4 = ${node.tempo || 1} m, ${node.criticality}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
+                            {node.type === "Formaga" && `L${node.level || 1} | Mognad: ${node.maturityNow || 3}/5 -> ${node.maturityTarget || 5}/5 | ${node.strategicType || "Core"}`}
+                            {node.type === "Komponent" && `${node.componentType || "Byggsten"} | v${node.version || "1.0"} | Radar: ${node.techRadarStatus || "Adopt"}`}
+                            {node.type === "Information" && `GDPR: ${node.gdpr ? "Ja" : "Nej"}, ${node.confidentiality || node.security || "K2"}, NIS2: ${node.nis2Scope ? "Ja" : "Nej"}`}
+                            {node.type === "Produkt" && `SLA: ${node.slaAvailability || "-"}, ${node.productCategory || "Licens"}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
+                            {node.type === "Verksamhetsprodukt" && `${node.customerSegment || "B2C"}, Krit: ${node.criticality || "Medium"}${node.revenueImpactPerHourSek ? ` (${node.revenueImpactPerHourSek.toLocaleString()} SEK/h)` : ""}`}
+                            {node.type === "Team" && `${node.teamType || "Agilt Team"} | Slack: ${node.slackChannel || "-"} | Kostnad: ${node.costCenter || "-"}`}
+                            {node.type === "Leverantor" && `${node.countryOfOrigin || "Sverige"} | Org: ${node.orgNumber || "-"} | Risk: ${node.supplierRiskLevel || "Low"}`}
+                            {node.type === "Person" && `Roll: ${node.roleTitle || "-"}, E-post: ${node.email || "-"} (${node.employmentType || "Anställd"})`}
+                            {node.type === "Integration" && `${node.integrationPattern || node.integrationType || "API"}, Prot: ${node.protocol || "-"}, \u03C4 = ${node.tempo || 1}m${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
+                            {node.type === "System" && `${node.deliveryModel || "PaaS"} | SLO: ${node.targetAvailabilitySlo || "99.9%"}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
                             {node.type === "Service" && "Tekniskt API"}
                           </td>
                           <td className="py-3 px-3 text-center">
@@ -2500,13 +2850,18 @@ export default function ApmLensApp() {
                               </div>
                             ) : (
                               <div>
-                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Objekttyp</label>
-                                <input
-                                  type="text"
-                                  disabled
-                                  value="System (Logisk Grupp)"
-                                  className="w-full bg-slate-950/50 border border-slate-800/80 rounded p-2 text-slate-500 text-xs font-bold"
-                                />
+                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Leveransmodell (Hosting)</label>
+                                <select
+                                  value={editingNode.deliveryModel || "PaaS_Cloud"}
+                                  onChange={e => setEditingNode(prev => ({ ...prev, deliveryModel: e.target.value }))}
+                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                                >
+                                  <option value="PaaS_Cloud">PaaS / Public Cloud</option>
+                                  <option value="SaaS">SaaS (Externt moln)</option>
+                                  <option value="OnPremise">On-Premise (Datacenter)</option>
+                                  <option value="Hybrid">Hybrid</option>
+                                  <option value="IaaS_Cloud">IaaS Cloud VM</option>
+                                </select>
                               </div>
                             )}
                             <div>
@@ -2523,6 +2878,55 @@ export default function ApmLensApp() {
                               </select>
                             </div>
                           </div>
+
+                          {(editingNode.type || selectedCatalogType) === "Applikation" ? (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Programmeringsspråk</label>
+                                <input
+                                  type="text"
+                                  placeholder="TypeScript, Java 21, COBOL..."
+                                  value={editingNode.primaryLanguage || ""}
+                                  onChange={e => setEditingNode(prev => ({ ...prev, primaryLanguage: e.target.value }))}
+                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Ramverk</label>
+                                <input
+                                  type="text"
+                                  placeholder="React, Spring Boot, FastAPI..."
+                                  value={editingNode.runtimeFramework || ""}
+                                  onChange={e => setEditingNode(prev => ({ ...prev, runtimeFramework: e.target.value }))}
+                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLO Målupptid</label>
+                                <input
+                                  type="text"
+                                  placeholder="99.9%, 99.95%..."
+                                  value={editingNode.targetAvailabilitySlo || ""}
+                                  onChange={e => setEditingNode(prev => ({ ...prev, targetAvailabilitySlo: e.target.value }))}
+                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Datacenter / Region</label>
+                                <input
+                                  type="text"
+                                  placeholder="AWS eu-north-1, OnPrem Hall 1..."
+                                  value={editingNode.hostingLocation || ""}
+                                  onChange={e => setEditingNode(prev => ({ ...prev, hostingLocation: e.target.value }))}
+                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                                />
+                              </div>
+                            </div>
+                          )}
+
                           <div className="grid grid-cols-2 gap-2">
                             <div>
                               <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Teknisk Skuld</label>
@@ -2570,21 +2974,49 @@ export default function ApmLensApp() {
 
                       {(editingNode.type || selectedCatalogType) === "Information" && (
                         <>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-3 gap-2">
                             <div>
-                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Säkerhetsklass</label>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Konfidentialitet (K)</label>
                               <select
-                                value={editingNode.security || "Internal"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, security: e.target.value }))}
+                                value={editingNode.confidentiality || "K2"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, confidentiality: e.target.value as any }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
-                                <option value="Public">Public</option>
-                                <option value="Internal">Internal</option>
-                                <option value="Confidential">Confidential</option>
-                                <option value="Restricted">Restricted</option>
+                                <option value="K1">K1 - Öppen</option>
+                                <option value="K2">K2 - Intern</option>
+                                <option value="K3">K3 - Konfidentiell</option>
+                                <option value="K4">K4 - Strikt konfidentiell</option>
                               </select>
                             </div>
-                            <div className="flex items-center gap-2 pt-4">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Riktighet (R)</label>
+                              <select
+                                value={editingNode.integrity || "R2"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, integrity: e.target.value as any }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value="R1">R1 - Låg</option>
+                                <option value="R2">R2 - Normal</option>
+                                <option value="R3">R3 - Hög</option>
+                                <option value="R4">R4 - Kritisk</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Tillgänglighet (T)</label>
+                              <select
+                                value={editingNode.availability || "T2"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, availability: e.target.value as any }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value="T1">T1 - Låg</option>
+                                <option value="T2">T2 - Normal</option>
+                                <option value="T3">T3 - Hög</option>
+                                <option value="T4">T4 - Kritisk</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 pt-2">
+                            <div className="flex items-center gap-2">
                               <input
                                 type="checkbox"
                                 id="gdpr"
@@ -2594,6 +3026,190 @@ export default function ApmLensApp() {
                               />
                               <label htmlFor="gdpr" className="text-[10px] uppercase font-bold text-slate-300">Personuppgifter (GDPR)</label>
                             </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                id="art9"
+                                checked={editingNode.article9Sensitive || false}
+                                onChange={e => setEditingNode(prev => ({ ...prev, article9Sensitive: e.target.checked }))}
+                                className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 bg-slate-950 border-slate-800"
+                              />
+                              <label htmlFor="art9" className="text-[10px] uppercase font-bold text-slate-300">Känsliga PII (Art. 9)</label>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 pt-1">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                id="nis2"
+                                checked={editingNode.nis2Scope || false}
+                                onChange={e => setEditingNode(prev => ({ ...prev, nis2Scope: e.target.checked }))}
+                                className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 bg-slate-950 border-slate-800"
+                              />
+                              <label htmlFor="nis2" className="text-[10px] uppercase font-bold text-slate-300">NIS2 Samhällsviktig</label>
+                            </div>
+                            <div>
+                              <input
+                                type="text"
+                                placeholder="Gallringskrav (ex: 7 år)"
+                                value={editingNode.retentionRequirement || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, retentionRequirement: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white text-[10px]"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {(editingNode.type || selectedCatalogType) === "Komponent" && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Komponenttyp</label>
+                              <select
+                                value={editingNode.componentType || "Database_RDBMS"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, componentType: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value="Database_RDBMS">Databas (RDBMS/SQL)</option>
+                                <option value="Database_NoSQL">Databas (NoSQL/Dokument)</option>
+                                <option value="MessageBroker">Meddelandebroker (Kafka/Queue)</option>
+                                <option value="SharedLibrary">Internt Bibliotek / SDK</option>
+                                <option value="Framework">Ramverk / Runtime</option>
+                                <option value="ApiGateway">API Gateway / Proxy</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Teknikradar Status</label>
+                              <select
+                                value={editingNode.techRadarStatus || "Adopt"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, techRadarStatus: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value="Adopt">Adopt (Standard)</option>
+                                <option value="Trial">Trial (Testas)</option>
+                                <option value="Assess">Assess (Utreds)</option>
+                                <option value="Hold">Hold (Fasa ut!)</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Version</label>
+                              <input
+                                type="text"
+                                placeholder="16.2, 3.1.0..."
+                                value={editingNode.version || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, version: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Hosting / Driftmiljö</label>
+                              <input
+                                type="text"
+                                placeholder="AWS RDS, OnPrem..."
+                                value={editingNode.hostingEnvironment || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, hostingEnvironment: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {(editingNode.type || selectedCatalogType) === "Formaga" && (
+                        <>
+                          <div className="grid grid-cols-3 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Nivå</label>
+                              <select
+                                value={editingNode.level || 1}
+                                onChange={e => setEditingNode(prev => ({ ...prev, level: Number(e.target.value) }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value={1}>L1 (Område)</option>
+                                <option value={2}>L2 (Kärnförmåga)</option>
+                                <option value={3}>L3 (Detalj)</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Mognad Nu (1-5)</label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={5}
+                                value={editingNode.maturityNow || 3}
+                                onChange={e => setEditingNode(prev => ({ ...prev, maturityNow: Number(e.target.value) }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Målmognad (1-5)</label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={5}
+                                value={editingNode.maturityTarget || 5}
+                                onChange={e => setEditingNode(prev => ({ ...prev, maturityTarget: Number(e.target.value) }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Strategisk Typ</label>
+                            <select
+                              value={editingNode.strategicType || "Core_Operational"}
+                              onChange={e => setEditingNode(prev => ({ ...prev, strategicType: e.target.value }))}
+                              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                            >
+                              <option value="Differentiating">Differentiating (Konkurrensfördel)</option>
+                              <option value="Core_Operational">Core Operational (Krävs för drift)</option>
+                              <option value="Commodity">Commodity (Standardvara)</option>
+                            </select>
+                          </div>
+                        </>
+                      )}
+
+                      {(editingNode.type || selectedCatalogType) === "Verksamhetsprodukt" && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kundsegment</label>
+                              <select
+                                value={editingNode.customerSegment || "B2C_Consumers"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, customerSegment: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value="B2C_Consumers">B2C Privatkunder</option>
+                                <option value="B2B_Corporate">B2B Företagskunder</option>
+                                <option value="Public_Citizens">Medborgare / Offentligt</option>
+                                <option value="Internal_Employees">Interna Medarbetare</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Livscykelfas</label>
+                              <select
+                                value={editingNode.lifecycleStage || "Mature"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, lifecycleStage: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value="Discovery">Discovery (Pilot)</option>
+                                <option value="Growth">Growth (Expansiv)</option>
+                                <option value="Mature">Mature (Mogen)</option>
+                                <option value="Retiring">Retiring (Avveckling)</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Intäktsbortfall vid driftstopp (SEK/h)</label>
+                            <input
+                              type="number"
+                              placeholder="ex: 250000"
+                              value={editingNode.revenueImpactPerHourSek || 0}
+                              onChange={e => setEditingNode(prev => ({ ...prev, revenueImpactPerHourSek: Number(e.target.value) }))}
+                              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
+                            />
                           </div>
                         </>
                       )}
