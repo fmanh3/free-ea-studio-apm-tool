@@ -289,6 +289,7 @@ const generateDecoupledLandscape = () => {
     { name: "Microsoft 365 Enterprise", vendor: "vendor-1", sla: "99.5%" }
   ];
   commercialProducts.forEach((cp, i) => {
+    const ownerTeam = `team-${(i + 2) % teams.length}`;
     seedNodes.push({
       id: `prod-${i}`,
       type: "Produkt",
@@ -296,10 +297,13 @@ const generateDecoupledLandscape = () => {
       description: `Kommersiell produktlicens för ${cp.name}.`,
       vendorId: cp.vendor,
       slaAvailability: cp.sla,
-      contractUrl: "https://procurement.internal.org/ref"
+      contractUrl: "https://procurement.internal.org/ref",
+      ownerTeamId: ownerTeam
     });
     // Link Product to Supplier
     seedEdges.push({ id: `edge-prod-sup-${i}`, sourceId: `prod-${i}`, targetId: cp.vendor, type: "SUPPLIED_BY" });
+    // Link Product to Owner Team (Polymorphic Ownership)
+    seedEdges.push({ id: `edge-prod-team-${i}`, sourceId: `prod-${i}`, targetId: ownerTeam, type: "OWNED_BY" });
   });
 
   // 5. Seed System (Logical Technical Groups)
@@ -317,16 +321,16 @@ const generateDecoupledLandscape = () => {
     seedEdges.push({ id: `edge-sys-team-${i}`, sourceId: `sys-${i}`, targetId: `team-${i % teams.length}`, type: "OWNED_BY" });
   });
 
-  // 6. Seed Applikationer (Concrete Deployables - with Tempo!)
+  // 6. Seed Applikationer (Concrete Deployables - with Tempo & Polymorphic Team Ownership!)
   const applikationer = [
-    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High" },
-    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High" },
-    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical" },
-    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical" },
-    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical" },
-    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High" },
-    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical" },
-    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low" }
+    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0" },
+    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0" },
+    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical", team: "team-1" },
+    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical", team: "team-3" },
+    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical", team: "team-1" },
+    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High", team: "team-2" },
+    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical", team: "team-5" },
+    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low", team: "team-6" }
   ];
   applikationer.forEach((app, i) => {
     const appId = `app-${i}`;
@@ -339,12 +343,17 @@ const generateDecoupledLandscape = () => {
       criticality: app.crit,
       techDebt: app.debt,
       state: "AsIs",
-      action: app.debt === "Critical" ? "Eliminate" : "Invest"
+      action: app.debt === "Critical" ? "Eliminate" : "Invest",
+      ownerTeamId: app.team
     });
     // Link Application to System (BELONGS_TO)
     seedEdges.push({ id: `edge-app-sys-${i}`, sourceId: appId, targetId: app.sys, type: "BELONGS_TO" });
     // Link Application to Business Product (REALISES)
     seedEdges.push({ id: `edge-app-vp-${i}`, sourceId: appId, targetId: app.vp, type: "REALISES" });
+    // Link Application to Owner Team (Polymorphic Ownership OWNED_BY)
+    if (app.team) {
+      seedEdges.push({ id: `edge-app-team-${i}`, sourceId: appId, targetId: app.team, type: "OWNED_BY" });
+    }
   });
 
   // 7. Seed Services (Technical Interfaces)
@@ -1174,43 +1183,81 @@ export default function ApmLensApp() {
       "Authorization": `Bearer ${token}`
     };
 
+    const targetNodeId = editingNode.id || `node-custom-${Date.now()}`;
+    const savedNode: EANode = editingNode.id ? (editingNode as EANode) : {
+      ...(editingNode as EANode),
+      id: targetNodeId,
+      state: editingNode.state || "AsIs",
+      action: editingNode.action || "Tolerate"
+    };
+
     if (editingNode.id) {
-      setNodes(prev => prev.map(n => n.id === editingNode.id ? (editingNode as EANode) : n));
+      setNodes(prev => prev.map(n => n.id === editingNode.id ? savedNode : n));
       setChatHistory(prev => [
         ...prev,
-        { sender: "ai", text: `Tillgång uppdaterad i katalogen: ${editingNode.name} (${editingNode.type}).` }
+        { sender: "ai", text: `Tillgång uppdaterad i katalogen: ${savedNode.name} (${savedNode.type}).` }
       ]);
       try {
         await fetch(getApiUrl("/api/graph/nodes"), {
           method: "POST",
           headers,
-          body: JSON.stringify(editingNode)
+          body: JSON.stringify(savedNode)
         });
       } catch (err) {
         console.error("Failed to persist node update to backend", err);
       }
     } else {
-      const newNode: EANode = {
-        ...(editingNode as EANode),
-        id: `node-custom-${Date.now()}`,
-        state: editingNode.state || "AsIs",
-        action: editingNode.action || "Tolerate"
-      };
-      setNodes(prev => [...prev, newNode]);
+      setNodes(prev => [...prev, savedNode]);
       setChatHistory(prev => [
         ...prev,
-        { sender: "ai", text: `Ny tillgång skapad i katalogen: ${newNode.name} (${newNode.type}).` }
+        { sender: "ai", text: `Ny tillgång skapad i katalogen: ${savedNode.name} (${savedNode.type}).` }
       ]);
       try {
         await fetch(getApiUrl("/api/graph/nodes"), {
           method: "POST",
           headers,
-          body: JSON.stringify(newNode)
+          body: JSON.stringify(savedNode)
         });
       } catch (err) {
         console.error("Failed to persist node creation to backend", err);
       }
     }
+
+    // Synchronize OWNED_BY relation in edges state and backend
+    const existingOwnershipEdge = edges.find(e => e.sourceId === targetNodeId && e.type === "OWNED_BY");
+    if (savedNode.ownerTeamId) {
+      if (existingOwnershipEdge) {
+        if (existingOwnershipEdge.targetId !== savedNode.ownerTeamId) {
+          const updatedOwnershipEdge: EAEdge = { ...existingOwnershipEdge, targetId: savedNode.ownerTeamId };
+          setEdges(prev => prev.map(e => e.id === existingOwnershipEdge.id ? updatedOwnershipEdge : e));
+          fetch(getApiUrl("/api/graph/edges"), {
+            method: "POST",
+            headers,
+            body: JSON.stringify(updatedOwnershipEdge)
+          }).catch(err => console.error("Failed to update ownership edge:", err));
+        }
+      } else {
+        const newOwnershipEdge: EAEdge = {
+          id: `edge-owned-${targetNodeId}-${Date.now()}`,
+          sourceId: targetNodeId,
+          targetId: savedNode.ownerTeamId,
+          type: "OWNED_BY"
+        };
+        setEdges(prev => [...prev, newOwnershipEdge]);
+        fetch(getApiUrl("/api/graph/edges"), {
+          method: "POST",
+          headers,
+          body: JSON.stringify(newOwnershipEdge)
+        }).catch(err => console.error("Failed to create ownership edge:", err));
+      }
+    } else if (existingOwnershipEdge) {
+      setEdges(prev => prev.filter(e => e.id !== existingOwnershipEdge.id));
+      fetch(getApiUrl(`/api/graph/edges/${existingOwnershipEdge.id}`), {
+        method: "DELETE",
+        headers: { "Authorization": `Bearer ${token}` }
+      }).catch(err => console.error("Failed to delete ownership edge:", err));
+    }
+
     setEditingNode(null);
   };
 
@@ -2271,15 +2318,15 @@ export default function ApmLensApp() {
                           <td className="py-3 px-3 font-extrabold text-white">{node.name}</td>
                           <td className="py-3 px-3 text-slate-400 line-clamp-1 max-w-[200px]">{node.description}</td>
                           <td className="py-3 px-3 font-mono text-[10px]">
-                            {node.type === "Applikation" && `\u03C4 = ${node.tempo || 1} m, ${node.criticality}`}
+                            {node.type === "Applikation" && `\u03C4 = ${node.tempo || 1} m, ${node.criticality}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
                             {node.type === "Information" && `GDPR: ${node.gdpr ? "Ja" : "Nej"}, ${node.security}`}
-                            {node.type === "Produkt" && `SLA: ${node.slaAvailability || "-"}`}
+                            {node.type === "Produkt" && `SLA: ${node.slaAvailability || "-"}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
                             {node.type === "Verksamhetsprodukt" && `Kritikalitet: ${node.criticality}`}
                             {node.type === "Team" && `Team-Id: ${node.id}`}
                             {node.type === "Leverantor" && `Avtal: ${node.contractUrl ? "Länkat" : "Standard"}`}
                             {node.type === "Person" && `Roll: ${node.roleTitle || "-"}, E-post: ${node.email || "-"}`}
-                            {node.type === "Integration" && `Typ: ${node.integrationType || "-"}, Prot: ${node.protocol || "-"}, \u03C4 = ${node.tempo || 1}m`}
-                            {node.type === "System" && "Logisk Vy"}
+                            {node.type === "Integration" && `Typ: ${node.integrationType || "-"}, Prot: ${node.protocol || "-"}, \u03C4 = ${node.tempo || 1}m${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
+                            {node.type === "System" && `Logisk Vy${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
                             {node.type === "Service" && "Tekniskt API"}
                           </td>
                           <td className="py-3 px-3 text-center">
@@ -2408,6 +2455,23 @@ export default function ApmLensApp() {
                           className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white outline-none focus:border-purple-500"
                         />
                       </div>
+
+                      {/* Polymorphic Team Ownership for Portfolio Objects */}
+                      {["Applikation", "System", "Produkt", "Integration", "Service"].includes(editingNode.type || selectedCatalogType) && (
+                        <div>
+                          <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Förvaltande Team (Organisatoriskt Ägarskap)</label>
+                          <select
+                            value={editingNode.ownerTeamId || ""}
+                            onChange={e => setEditingNode(prev => ({ ...prev, ownerTeamId: e.target.value || undefined }))}
+                            className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                          >
+                            <option value="">-- Inget team tilldelat --</option>
+                            {nodes.filter(n => n.type === "Team").map(t => (
+                              <option key={t.id} value={t.id}>{t.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
 
                       <div>
                         <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Beskrivning</label>

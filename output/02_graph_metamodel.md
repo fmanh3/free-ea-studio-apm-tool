@@ -118,7 +118,7 @@ These nodes carry standard metadata, and map to organizational, data, integratio
 | `Applikation` | `REALISES` | `Verksamhetsprodukt` | Connects applications to business products |
 | `Applikation` | `BELONGS_TO` | `System` | Inner technical decomposition |
 | `Applikation` | `COMMERCIALIZED_AS` | `Produkt` | Connects deployable app to commercial license/SLA |
-| `System` | `OWNED_BY` | `Team` | Direct IT ownership |
+| `System` / `Applikation` / `Integration` / `Komponent` / `Produkt` | `OWNED_BY` | `Team` | Direct IT / DevSecOps ownership (polymorphic) |
 | `Verksamhetsprodukt` | `OWNED_BY` | `Team` | Business/product ownership |
 | `Scenario` | `AFFECTS_SYSTEM` | `System` | The systems slated for decommission/avveckling |
 | `Scenario` | `HAS_DECISION` | `Decision` | Ties decisions (ADR) to transition scenarios |
