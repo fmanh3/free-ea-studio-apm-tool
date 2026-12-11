@@ -121,51 +121,119 @@ export const workflowSpecs: CanvasSpec[] = [
     ]
   },
 
-  // FLIK 2: Initiativ & Förändringsspårning
+  // FLIK 2: Initiativ, Upphandling & Make-vs-Buy (Realiserad från skiss 6. upphandling)
   {
     boardId: "board-ea-workflows",
     board: "EA Studio & APM Lens - Arbetsflöden och Metamodell",
     folderId: "fold-ea-manual",
     page: {
       id: "wf-page-2",
-      name: "2. Initiativ & Förändringsspårning",
-      description: "Arbetsflöde för hur man skapar initiativ (Omställning) och utvärderar scenarios (ADR).",
+      name: "2. Initiativ, Upphandling & Make-vs-Buy",
+      description: "Fullständigt processflöde för initiativ, hypotestestning, marknadssondering, RFI och Make-vs-Buy beslut.",
       architectureState: "transition",
       reviewStatus: "draft"
     },
     lanes: [
-      { name: "Behov & TIME-analys", roleKind: "process", x: 40, y: 40, width: 500, height: 700 },
-      { name: "Alternativutredning (Scenarios)", roleKind: "process", x: 580, y: 40, width: 700, height: 700 },
-      { name: "Beslut & Arkitekturövergång", roleKind: "process", x: 1320, y: 40, width: 500, height: 700 }
+      { name: "Initiativägare (verksamhet)", roleKind: "role", x: 40, y: 40, width: 2420, height: 160 },
+      { name: "Arkitekt", roleKind: "role", x: 40, y: 220, width: 2420, height: 160 },
+      { name: "Agent (Copilot / MCP)", roleKind: "role", x: 40, y: 400, width: 2420, height: 160, tint: "purple" },
+      { name: "Upphandlare", roleKind: "role", x: 40, y: 580, width: 2420, height: 140 },
+      { name: "Leverantörer", roleKind: "role", x: 40, y: 740, width: 2420, height: 140 }
+    ],
+    groups: [
+      { name: "Artefakter, Masterdata & Registrering (APM Lens / EA Studio)", x: 40, y: 900, width: 2420, height: 170, tint: "blue" }
     ],
     nodes: [
-      { key: "drv", kind: "driver", name: "Modernisering av Reskontra", x: 80, y: 120 },
-      { key: "sys-old", kind: "apmRef", name: "Gamla Reskontran", apm: "sys-3", x: 80, y: 260 },
-      { key: "time", kind: "decision", name: "TIME-Analys: Eliminate", x: 300, y: 260 },
-      
-      { key: "scene", kind: "process", name: "Omställning: Ny Reskontra", x: 620, y: 120 },
-      { key: "alt1", kind: "application", name: "Alternativ A: Moln-SaaS", x: 620, y: 260, color: "true" },
-      { key: "alt2", kind: "application", name: "Alternativ B: Egen mikrotjänst", x: 840, y: 260, color: "true" },
-      { key: "matrix", kind: "businessObject", name: "Bedömningsmatris", x: 730, y: 420 },
-      
-      { key: "adr", kind: "decision", name: "Beslut (ADR): Val av Alt B", x: 1360, y: 260 },
-      { key: "sys-new", kind: "application", name: "Target: Ny Reskontra MS", x: 1360, y: 420, color: "true" }
+      // Lane 1: Initiativägare
+      { key: "init_behov", kind: "action", name: "Behov av förändring / Hypotes", x: 80, y: 80, width: 170, height: 70, description: "Verksamhetsbehov eller arkitekturdriven hypotes" },
+      { key: "init_reg", kind: "process", name: "Registrerar initiativet", x: 280, y: 80, width: 170, height: 70, description: "Registreras i portföljverktyg (TargetProcess / Jira)" },
+      { key: "init_coord", kind: "process", name: "Samordnar med berörda", x: 890, y: 80, width: 170, height: 70, description: "Stämmer av med andra domänägare vid krock" },
+      { key: "init_decide", kind: "decision", name: "Beslutar inriktning (Make/Buy)", x: 2070, y: 80, width: 180, height: 70, description: "Väljer vinnande alternativ baserat på matris" },
+      { key: "init_done", kind: "action", name: "Tilldelad lösning tar över", x: 2270, y: 80, width: 170, height: 70, description: "Lösningen realiseras och tas i operativ drift" },
+
+      // Lane 2: Arkitekt
+      { key: "arch_mod", kind: "process", name: "Modellerar påverkan", x: 480, y: 260, width: 170, height: 70, description: "Ritar nästa läge på canvasen i EA Studio" },
+      { key: "arch_conflict", kind: "decision", name: "Krock med annat initiativ?", x: 890, y: 260, width: 170, height: 70, description: "Identifierar överlapp och tidsmässiga konflikter" },
+      { key: "arch_lib", kind: "process", name: "Väljer krav ur bibliotek", x: 1300, y: 260, width: 170, height: 70, description: "Väljer relevanta förmågekrav ur standardbibliotek" },
+      { key: "arch_shortlist", kind: "decision", name: "Godkänner kortlista", x: 1500, y: 260, width: 180, height: 70, description: "Arkitekt validerar kandidater innan RFI skickas" },
+      { key: "arch_eval", kind: "process", name: "Grovutvärderar (Make vs Buy)", x: 2070, y: 260, width: 180, height: 70, description: "Utvärderar TCO, GDPR, teknisk skuld och tempo" },
+
+      // Lane 3: Agent (Copilot)
+      { key: "ai_points", kind: "process", name: "Tar fram skärningspunkter", x: 680, y: 440, width: 180, height: 70, description: "Analyserar blast radius och beroenden mot APM-grafen" },
+      { key: "ai_req", kind: "process", name: "Härleder kravbild & förmågor", x: 1090, y: 440, width: 180, height: 70, description: "Bygger kravprofil ur förmågor, process och systemkrav" },
+      { key: "ai_scan", kind: "process", name: "Sonderar marknad & internt", x: 1500, y: 440, width: 180, height: 70, description: "Scannar marknaden (SaaS) samt interna återanvändbara moduler" },
+      { key: "ai_rfi_pkg", kind: "process", name: "Sätter ihop RFI-paket", x: 1710, y: 440, width: 170, height: 70, description: "Genererar RFI-underlag baserat på fryst kravbild" },
+      { key: "ai_read", kind: "process", name: "Läser in svaren", x: 1890, y: 440, width: 160, height: 70, description: "Automatisk parsing och strukturering av leverantörssvar" },
+
+      // Lane 4: Upphandlare
+      { key: "proc_send", kind: "process", name: "Skickar RFI", x: 1710, y: 615, width: 160, height: 70, description: "Upphandlare distribuerar RFI till valda leverantörer" },
+      { key: "proc_formal", kind: "process", name: "Genomför formell upphandling", x: 2270, y: 615, width: 170, height: 70, description: "Avtalsförhandling, SLA-krav och leverantörskontrakt" },
+
+      // Lane 5: Leverantörer
+      { key: "sup_resp", kind: "process", name: "Besvarar RFI", x: 1890, y: 775, width: 160, height: 70, description: "Leverantörer lämnar priser, SLA och compliance-data" },
+
+      // Bottom Row: Artefakter & Masterdata
+      { key: "art_tp", kind: "businessObject", name: "TargetProcess Initiativ (portfölj)", x: 280, y: 940, width: 180, height: 75, description: "Master för initiativets existens och budget" },
+      { key: "art_ea", kind: "businessObject", name: "EA-Studio Nästa läge", x: 480, y: 940, width: 170, height: 75, description: "Arbetsyta med planerade förändringar och markeringar" },
+      { key: "art_apm", kind: "dataStore", name: "APM-Lens Initiativ & Påverkan", x: 680, y: 940, width: 180, height: 75, description: "Masterdata för system, beroenden och blast radius" },
+      { key: "art_req", kind: "information", name: "Kravbild (fryst baslinje)", x: 1090, y: 940, width: 180, height: 75, description: "Gemensam baslinje som alla kandidater mäts emot" },
+      { key: "art_lib", kind: "information", name: "Kravbibliotek & Förmågor", x: 1300, y: 940, width: 170, height: 75, description: "Företagsgemensamma kravmallar och förmågor L1-L3" },
+      { key: "art_rfi", kind: "businessObject", name: "RFI-logg & Leverantörsspår", x: 1710, y: 940, width: 170, height: 75, description: "Spårbarhet för utskickade frågor och svar" },
+      { key: "art_matrix", kind: "businessObject", name: "Jämförelsematris (Bygg vs Köp)", x: 2070, y: 940, width: 180, height: 75, description: "Poängsättning av Option A (Bygg) vs Option B (Köp SaaS)" },
+      { key: "art_decision", kind: "decision", name: "Beslut (ADR i Zon 4)", x: 2270, y: 940, width: 170, height: 75, description: "Arkitekturbeslut som propagerar till Target Architecture" }
     ],
     edges: [
-      { from: "drv", to: "sys-old", kind: "association", routing: "orthogonal" },
-      { from: "sys-old", to: "time", kind: "precedes", routing: "straight" },
-      { from: "time", to: "scene", kind: "precedes", routing: "orthogonal" },
-      { from: "scene", to: "alt1", kind: "composition", routing: "straight" },
-      { from: "scene", to: "alt2", kind: "composition", routing: "straight" },
-      { from: "alt1", to: "matrix", kind: "serves", routing: "straight" },
-      { from: "alt2", to: "matrix", kind: "serves", routing: "straight" },
-      { from: "matrix", to: "adr", kind: "precedes", routing: "straight" },
-      { from: "adr", to: "sys-new", kind: "realizes", routing: "straight" }
+      { from: "init_behov", to: "init_reg", kind: "precedes", routing: "straight" },
+      { from: "init_reg", to: "art_tp", kind: "dataFlow", routing: "orthogonal" },
+      { from: "init_reg", to: "arch_mod", kind: "precedes", routing: "orthogonal" },
+      { from: "arch_mod", to: "art_ea", kind: "dataFlow", routing: "orthogonal" },
+      { from: "arch_mod", to: "ai_points", kind: "precedes", routing: "orthogonal" },
+      { from: "ai_points", to: "art_apm", kind: "dataFlow", routing: "orthogonal" },
+      { from: "ai_points", to: "init_coord", kind: "precedes", routing: "orthogonal" },
+      { from: "init_coord", to: "arch_conflict", kind: "precedes", routing: "orthogonal" },
+      { from: "arch_conflict", to: "ai_req", kind: "precedes", routing: "orthogonal", label: "Nej (vidare)" },
+      { from: "ai_req", to: "art_req", kind: "dataFlow", routing: "orthogonal" },
+      { from: "ai_req", to: "arch_lib", kind: "precedes", routing: "orthogonal" },
+      { from: "arch_lib", to: "art_lib", kind: "dataFlow", routing: "orthogonal" },
+      { from: "arch_lib", to: "ai_scan", kind: "precedes", routing: "orthogonal" },
+      { from: "ai_scan", to: "arch_shortlist", kind: "precedes", routing: "orthogonal" },
+      { from: "arch_shortlist", to: "ai_rfi_pkg", kind: "precedes", routing: "orthogonal", label: "Godkänd" },
+      { from: "ai_rfi_pkg", to: "proc_send", kind: "precedes", routing: "orthogonal" },
+      { from: "proc_send", to: "art_rfi", kind: "dataFlow", routing: "orthogonal" },
+      { from: "proc_send", to: "sup_resp", kind: "precedes", routing: "orthogonal" },
+      { from: "sup_resp", to: "ai_read", kind: "precedes", routing: "orthogonal" },
+      { from: "ai_read", to: "arch_eval", kind: "precedes", routing: "orthogonal" },
+      { from: "arch_eval", to: "art_matrix", kind: "dataFlow", routing: "orthogonal" },
+      { from: "arch_eval", to: "init_decide", kind: "precedes", routing: "orthogonal" },
+      { from: "init_decide", to: "art_decision", kind: "dataFlow", routing: "orthogonal" },
+      { from: "init_decide", to: "proc_formal", kind: "precedes", routing: "orthogonal", label: "Köp SaaS" },
+      { from: "proc_formal", to: "init_done", kind: "precedes", routing: "orthogonal" }
     ],
     notes: [
-      { x: 80, y: 400, width: 240, height: 160, text: "TIME-Analys i APM-Lens\n\nTolerate, Invest, Migrate, Eliminate. Gamla Reskontran är satt till Eliminate pga kritisk teknisk skuld.", color: "pink" },
-      { x: 1040, y: 260, width: 220, height: 160, text: "Parallella Spår\n\nI EA Studio kan vi utreda flera grenar i trädet samtidigt (Alt A, Alt B) och poängsätta dem i matrisen (Kostnad, GDPR).", color: "blue" },
-      { x: 1580, y: 260, width: 220, height: 160, text: "Fastställd Arkitektur\n\nNär beslutet tas sätts flikens status till 'reviewed' (Låst). Detta propagerar Target-noder in till APM-Lens Target Architecture!", color: "green" }
+      {
+        x: 80,
+        y: 1110,
+        width: 480,
+        height: 180,
+        text: "PRINCIPER (FRÅN SKISS 6. UPPHANDLING)\n\n• Agenten föreslår, människan beslutar. Inget går till marknaden utan godkänd kortlista.\n• APM-Lens skickar ingenting. Upphandlaren skickar RFI:n, appen loggar.\n• Kravbild och kravurval fryses, så alla kandidater bedöms mot samma baslinje.\n• RFI:n ger en marknadsbild. Leverantören väljs i den formella upphandlingen.",
+        color: "blue"
+      },
+      {
+        x: 600,
+        y: 1110,
+        width: 480,
+        height: 180,
+        text: "FÖRBÄTTRAD MAKE-VS-BUY PLACERING\n\n• Beslutet 'Köpa på marknaden vs Bygga själv' flyttas in i bedömningsmatrisen.\n• Istället för att gissa i förväg sonderas marknaden och interna byggblock parallellt.\n• Jämförelsematrisen ställer Option A (Bygg mikrotjänst) mot Option B (Köp SaaS) baserat på faktisk TCO, GDPR och Time-to-Market.",
+        color: "green"
+      },
+      {
+        x: 1120,
+        y: 1110,
+        width: 480,
+        height: 180,
+        text: "HYPOTESTESTNING & MÅLARKITEKTUR\n\n• Flödet fungerar både för formella ärenden och fria 'Vad händer om?'-hypoteser.\n• När beslutet tas genereras ett formellt ADR i Zon 4.\n• När fliken godkänns (status: 'reviewed') propageras den vinnande lösningen till Target Architecture i APM Lens!",
+        color: "yellow"
+      }
     ]
   },
 

@@ -1518,8 +1518,8 @@ function EaStudioAppContent() {
   const [folders, setFolders] = useState<Array<{ id: string; name: string }>>([]);
   const [boards, setBoards] = useState<Array<{ id: string; name: string; folderId: string | null; pageCount: number }>>([]);
   
-  const [activeBoardId, setActiveBoardId] = useState<string | null>("board-1");
-  const [activeBoardName, setActiveBoardName] = useState<string>("Kundcenter Onboarding-flow");
+  const [activeBoardId, setActiveBoardId] = useState<string | null>("board-ea-workflows");
+  const [activeBoardName, setActiveBoardName] = useState<string>("EA Studio & APM Lens - Arbetsflöden och Metamodell");
   
   const [apmCatalog, setApmCatalog] = useState(DEFAULT_APM_CATALOG);
   const [isApmLoading, setIsApmLoading] = useState(false);
@@ -1875,7 +1875,7 @@ function EaStudioAppContent() {
 
         // Auto-load the EA Metamodel board on initial startup
         const defaultBoard = list.find((b: any) => b.id === "board-ea-workflows") || list[0];
-        if (defaultBoard && defaultBoard.id !== activeBoardId) {
+        if (defaultBoard) {
           handleLoadBoard(defaultBoard.id);
         }
       }
