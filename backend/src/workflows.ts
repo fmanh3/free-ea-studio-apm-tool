@@ -61,16 +61,9 @@ export const workflowSpecs: CanvasSpec[] = [
       { from: "vp", to: "cap", kind: "composition", label: "kräver förmåga (M:N)", routing: "straight", anchors: ["right", "left"] },
       { from: "cap", to: "process", kind: "realizes", label: "realiseras via (1:N)", routing: "straight", anchors: ["right", "left"] },
 
-      // 2. Vertikal koppling Zon 1 -> Zon 2 (Polymorft Teamansvar över HELA Zon 2)
-      { from: "team", to: "sys", kind: "serves", label: "förvaltar/driftar (1:N)", routing: "straight", anchors: ["bottom", "top"] },
-      { from: "team", to: "app", kind: "serves", label: "utvecklar/driftar (M:N)", routing: "orthogonal", anchors: ["bottom", "top"] },
-      { from: "team", to: "integration", kind: "serves", label: "integrationsansvar (M:N)", routing: "orthogonal", anchors: ["bottom", "top"] },
-      { from: "team", to: "comp", kind: "serves", label: "komponentdrift (M:N)", routing: "orthogonal", anchors: ["bottom", "top"] },
-      { from: "team", to: "product", kind: "serves", label: "produkt-/licensansvar (M:N)", routing: "orthogonal", anchors: ["left", "top"] },
-
-      // Förmågerealisering från Zon 2 till Zon 1
-      { from: "sys", to: "cap", kind: "realizes", label: "realiserar förmåga (M:N)", routing: "straight", anchors: ["top", "bottom"] },
-      { from: "app", to: "cap", kind: "realizes", label: "stödjer förmåga (M:N)", routing: "straight", anchors: ["top", "bottom"] },
+      // 2. Vertikal koppling Zon 1 -> Zon 2 (Parallella raka korridorer utan korsande pilar)
+      { from: "team", to: "sys", kind: "serves", label: "multi-team ansvar över Zon 2 (1:N)", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "vp", to: "app", kind: "realizes", label: "realiseras av (1:N)", routing: "straight", anchors: ["bottom", "top"] },
 
       // 3. Portfölj & Applikation (Horisontellt Zon 2)
       { from: "product", to: "vendor", kind: "serves", label: "levereras av (N:1)", routing: "straight", anchors: ["bottom", "top"] },
@@ -105,7 +98,7 @@ export const workflowSpecs: CanvasSpec[] = [
         y: 980,
         width: 500,
         height: 170,
-        text: "METAMODELL: APM-LENS SOM MASTER\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• Team (Multi-team ansvar): Äger och förvaltar ALLA portföljobjekt i Zon 2 polymorft (System, Applikation, Integration, Komponent, Produkt/Licens) via rollerna DEVELOPED_BY, OPERATED_BY, SECURED_BY, INTEGRATED_BY och SUPPORTED_BY.\n• System är logisk förvaltnings- och TIME-vy.\n• Applikation är den körbara enheten (\u03C4 = 1..60, teknisk skuld).",
+        text: "METAMODELL: APM-LENS SOM MASTER\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• Team (Multi-team ansvar): Äger och förvaltar Zon 2 polymorft (System, Applikation, Integration, Komponent, Produkt/Licens) via rollerna DEVELOPED_BY, OPERATED_BY, SECURED_BY, INTEGRATED_BY och SUPPORTED_BY.\n• System är logisk förvaltnings- och TIME-vy som samlar applikationer.\n• Applikation är den körbara enheten (\u03C4 = 1..60, teknisk skuld) som realiserar Verksamhetsprodukten.",
         color: "blue"
       },
       {
