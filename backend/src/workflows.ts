@@ -25,7 +25,7 @@ export const workflowSpecs: CanvasSpec[] = [
     nodes: [
       // ==================== ZON 1: VERKSAMHET & ORGANISATION (y: 95) ====================
       { key: "person", kind: "person", name: "Person / Roll", x: 80, y: 95, width: 200, height: 80, description: "CISO, Informationsägare, Systemägare, PO" },
-      { key: "team", kind: "team", name: "Team (Topologi)", x: 440, y: 95, width: 200, height: 80, description: "Stream-aligned, platform, enabling eller com-sub med kontakt och multi-roller" },
+      { key: "team", kind: "team", name: "Team (Topologi)", x: 440, y: 95, width: 200, height: 80, description: "Stream-aligned/Platform med multi-team ansvar över alla portföljobjekt i Zon 2" },
       { key: "vp", kind: "capability", name: "Verksamhetsprodukt", x: 800, y: 95, width: 220, height: 80, description: "Slutkundsprodukt med kundsegment, livscykel och intäktspåverkan/h" },
       { key: "cap", kind: "capability", name: "Förmåga (L1-L3)", x: 1180, y: 95, width: 200, height: 80, description: "Affärs- eller plattformsförmåga med mognad (nu/mål) och strategisk typ" },
       { key: "process", kind: "process", name: "Process", x: 1540, y: 95, width: 200, height: 80, description: "Operativt arbetsflöde som realiserar förmågor" },
@@ -61,8 +61,14 @@ export const workflowSpecs: CanvasSpec[] = [
       { from: "vp", to: "cap", kind: "composition", label: "kräver förmåga (M:N)", routing: "straight", anchors: ["right", "left"] },
       { from: "cap", to: "process", kind: "realizes", label: "realiseras via (1:N)", routing: "straight", anchors: ["right", "left"] },
 
-      // 2. Vertikal koppling Zon 1 -> Zon 2 & Förmågerealisering
+      // 2. Vertikal koppling Zon 1 -> Zon 2 (Polymorft Teamansvar över HELA Zon 2)
       { from: "team", to: "sys", kind: "serves", label: "förvaltar/driftar (1:N)", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "team", to: "app", kind: "serves", label: "utvecklar/driftar (M:N)", routing: "orthogonal", anchors: ["bottom", "top"] },
+      { from: "team", to: "integration", kind: "serves", label: "integrationsansvar (M:N)", routing: "orthogonal", anchors: ["bottom", "top"] },
+      { from: "team", to: "comp", kind: "serves", label: "komponentdrift (M:N)", routing: "orthogonal", anchors: ["bottom", "top"] },
+      { from: "team", to: "product", kind: "serves", label: "produkt-/licensansvar (M:N)", routing: "orthogonal", anchors: ["left", "top"] },
+
+      // Förmågerealisering från Zon 2 till Zon 1
       { from: "sys", to: "cap", kind: "realizes", label: "realiserar förmåga (M:N)", routing: "straight", anchors: ["top", "bottom"] },
       { from: "app", to: "cap", kind: "realizes", label: "stödjer förmåga (M:N)", routing: "straight", anchors: ["top", "bottom"] },
 
@@ -99,7 +105,7 @@ export const workflowSpecs: CanvasSpec[] = [
         y: 980,
         width: 500,
         height: 170,
-        text: "METAMODELL: APM-LENS SOM MASTER\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• Team: Har direkt förvaltnings- och ägaransvar för portföljobjekt (system, appar, integrationer, licenser).\n• System är logisk förvaltnings- och TIME-vy.\n• Applikation är den körbara enheten (\u03C4 = 1..60, teknisk skuld).",
+        text: "METAMODELL: APM-LENS SOM MASTER\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• Team (Multi-team ansvar): Äger och förvaltar ALLA portföljobjekt i Zon 2 polymorft (System, Applikation, Integration, Komponent, Produkt/Licens) via rollerna DEVELOPED_BY, OPERATED_BY, SECURED_BY, INTEGRATED_BY och SUPPORTED_BY.\n• System är logisk förvaltnings- och TIME-vy.\n• Applikation är den körbara enheten (\u03C4 = 1..60, teknisk skuld).",
         color: "blue"
       },
       {
