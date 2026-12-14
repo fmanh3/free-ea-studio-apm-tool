@@ -9,6 +9,7 @@ import { MatrixExplorerView } from "./MatrixExplorerView";
 import { LifecycleHorizonView } from "./LifecycleHorizonView";
 import { MyStewardshipView } from "./MyStewardshipView";
 import { InitiativesHubView } from "./InitiativesHubView";
+import { ProductDomainView } from "./ProductDomainView";
 import {
   type EAObjectType,
   type EANode,
@@ -1432,6 +1433,20 @@ export default function ApmLensApp() {
             <ShieldCheck className="w-4 h-4 text-sky-400" />
             <span className="flex-1 text-left font-bold text-sky-300">Dataklassning & GDPR</span>
             <span className="bg-sky-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">GDPR</span>
+          </button>
+
+          {/* Issue #117 & #118: Produktområden & Tvärdomän-sömmar (A8) */}
+          <button
+            onClick={() => setActiveTab("product_domains" as any)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === ("product_domains" as any)
+                ? "bg-sky-600/20 text-sky-300 border border-sky-500/30 shadow-sm"
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <Layers className="w-4 h-4 text-sky-400" />
+            <span className="flex-1 text-left font-bold text-sky-300">Produktområden (A8)</span>
+            <span className="bg-sky-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Domän</span>
           </button>
 
           {/* Issue #90: Generell Matrismotor */}
@@ -3862,6 +3877,11 @@ export default function ApmLensApp() {
           {/* TAB: ZON 4 INITIATIV, HOTSPOTS, KRAVBIBLIOTEK & FRYST KRAVBILD/P25 (Issues #83–#88) */}
           {activeTab === "initiatives_zon4" && (
             <InitiativesHubView nodes={nodes} onDataChanged={loadGraphData} />
+          )}
+
+          {/* TAB: PRODUKTOMRÅDEN & TVÄRDOMÄN-SÖMMAR (Issues #117–#118) */}
+          {activeTab === ("product_domains" as any) && (
+            <ProductDomainView onGraphUpdated={loadGraphData} />
           )}
         </main>
 

@@ -8,6 +8,7 @@ export type LensId =
   | "seal"
   | "dataclass"
   | "deviation"
+  | "domain"
   | "initiative";
 
 export interface LensBucket {
@@ -54,6 +55,7 @@ export const LENS_OPTIONS: Array<{ id: LensId; label: string }> = [
   { id: "seal", label: "🛡️ Kvalitetssigill-lins" },
   { id: "dataclass", label: "🔐 Dataklassningslins (K-R-T • Härledd)" },
   { id: "deviation", label: "🔍 Avvikelselins (Canvas vs APM)" },
+  { id: "domain", label: "🏢 Produktområdeslins (Domängränser)" },
   { id: "initiative", label: "🎯 Initiativlins (Parametriserad)" }
 ];
 

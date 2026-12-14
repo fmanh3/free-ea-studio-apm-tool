@@ -86,6 +86,11 @@ import {
   scanAndIngestVersions,
   SAMPLE_MANIFEST_PRESETS
 } from "./services/versionDiscoveryEngine";
+import {
+  buildProductDomainPortfolio,
+  buildCrossDomainSeamsAndOverlap,
+  assignProductDomainBulk
+} from "./services/productDomainEngine";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -2741,6 +2746,39 @@ app.post("/api/ingest/version-scan", async (req, res) => {
       dryRun
     });
     res.json(report);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== ETAPP 2 (SPÅR C #117, #118): PRODUKTOMRÅDESVY & TVÄRDOMÄN-SÖMMAR ====================
+
+app.get("/api/product-domains", async (req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
+    const includeDescendants = req.query.includeDescendants !== "false";
+    res.json(buildProductDomainPortfolio(nodes, edges, { domainId, includeDescendants }));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/product-domains/cross-seams", async (req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
+    res.json(buildCrossDomainSeamsAndOverlap(nodes, edges, domainId));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/product-domains/assign", async (req, res) => {
+  try {
+    const assignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+    const result = await assignProductDomainBulk(graphStoreAdapter, assignments);
+    res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
