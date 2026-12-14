@@ -22,20 +22,22 @@ export interface McpContext {
 
 // Fallback APM Catalog when no live graph provider is attached (e.g. standalone stdio)
 const DEFAULT_APM_CATALOG = [
-  { id: "sys-1", name: "Kundportal", type: "Applikation", tempo: 1, criticality: "High", description: "Mina Sidor webbgränssnitt." },
-  { id: "sys-2", name: "Betalningsmotor", type: "Applikation", tempo: 24, criticality: "Critical", description: "Kärnmotor för transaktioner." },
-  { id: "sys-3", name: "Gamla Reskontran", type: "Applikation", tempo: 60, criticality: "High", description: "COBOL-baserad bokföring." },
-  { id: "sys-4", name: "CRM Core", type: "Applikation", tempo: 12, criticality: "Medium", description: "Salesforce CRM-kundregister." },
-  { id: "sys-5", name: "Identity Service", type: "Applikation", tempo: 12, criticality: "Critical", description: "Central SSO / OIDC-tjänst." },
-  { id: "team-0", name: "Team Customer Portal", type: "Team", tempo: 1, criticality: "High", description: "Ansvarigt produktteam för kundportalen och webbappar." },
-  { id: "team-1", name: "Team Billing Hub", type: "Team", tempo: 6, criticality: "Critical", description: "Team som förvaltar betalnings- och fakturamotorer." },
-  { id: "info-1", name: "Customer Profiles", type: "Information", description: "Auktoritär kundinformationsdomän (GDPR-klassad C3)." }
+  { id: "app-0", name: "Customer Web Portal", type: "Applikation", tempo: 1, criticality: "High", description: "Självbetjäningsportal i Kund & Digitala Kanaler." },
+  { id: "app-2", name: "Payment Broker Gateway", type: "Applikation", tempo: 3, criticality: "Critical", description: "Transaktionsgateway för betalningsclearing." },
+  { id: "app-3", name: "SAP Invoice Scheduler", type: "Applikation", tempo: 24, criticality: "Critical", description: "Faktureringsmotor under migrering." },
+  { id: "app-4", name: "Mainframe Billing Engine", type: "Applikation", tempo: 60, criticality: "Critical", description: "COBOL-baserad reskontrakärna under avveckling." },
+  { id: "srv-1", name: "Payment Clearing gRPC Contract", type: "Service", tempo: 12, criticality: "Critical", description: "Exponerat betalningskontrakt (glidlager)." },
+  { id: "comp-1", name: "Kafka Event Broker", type: "Komponent", tempo: 12, criticality: "High", description: "Delad händelsebuss i molnplattformen." },
+  { id: "dom-1", name: "Betalning & Fakturering", type: "Produktomrade", description: "Produktområde (domain:payments-billing)." },
+  { id: "cap-11", name: "Realtidsbetalningar", type: "Formaga", criticality: "Critical", description: "L2-förmåga med 500 kSEK/h avbrottskonsekvens." },
+  { id: "team-1", name: "Team Billing Hub", type: "Team", tempo: 3, criticality: "Critical", description: "Stream-aligned team för betalning och faktura." },
+  { id: "info-1", name: "Transaction Vault", type: "Information", description: "Auktoritär transaktionsdata (K4/R4/T4)." }
 ];
 
 const DEFAULT_CANONICAL_EDGES = [
-  { id: "edge-def-1", sourceId: "sys-1", targetId: "sys-2", type: "INTEGRATES", kontrakt: "Kundportal -> Betalningsmotor" },
-  { id: "edge-def-2", sourceId: "sys-2", targetId: "sys-3", type: "INTEGRATES", kontrakt: "Betalningsmotor -> Gamla Reskontran" },
-  { id: "edge-def-3", sourceId: "sys-1", targetId: "sys-4", type: "INTEGRATES", kontrakt: "Kundportal -> CRM Core" }
+  { id: "edge-def-1", sourceId: "app-0", targetId: "app-3", type: "INTEGRATES", kontrakt: "Customer Web Portal -> SAP Invoice Scheduler" },
+  { id: "edge-def-2", sourceId: "app-2", targetId: "app-4", type: "INTEGRATES", kontrakt: "Payment Broker Gateway -> Mainframe Billing Engine" },
+  { id: "edge-def-3", sourceId: "app-0", targetId: "srv-1", type: "CONSUMES_SERVICE", kontrakt: "proto://payments.clearing.v1" }
 ];
 
 async function getActiveBoards(context: McpContext): Promise<any[]> {
@@ -401,6 +403,7 @@ export async function handleMcpJsonRpc(
               { kind: "component", label: "Komponent", layer: "application" },
               { kind: "information", label: "Informationsobjekt", layer: "business" },
               { kind: "technology", label: "Tekniknod", layer: "technology" },
+              { kind: "productArea", label: "Produktområde (Domän)", layer: "strategy" },
               { kind: "capability", label: "Förmåga", layer: "strategy" },
               { kind: "goal", label: "Mål", layer: "strategy" },
               { kind: "outcome", label: "Utfall", layer: "strategy" }

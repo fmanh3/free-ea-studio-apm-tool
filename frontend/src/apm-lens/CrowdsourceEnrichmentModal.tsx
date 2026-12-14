@@ -28,11 +28,11 @@ export function CrowdsourceEnrichmentModal({
   onSubmitted?: () => void;
 }) {
   const selectableSystems = useMemo(() => {
-    const filtered = nodes.filter(n => n.type === "Applikation" || n.type === "System" || n.type === "Produkt" || n.type === "Service");
-    return filtered.length > 0 ? filtered : [{ id: "sys-1", name: "Kundportal", type: "Applikation" }];
+    const filtered = nodes.filter(n => n.type === "Applikation" || n.type === "Service" || n.type === "Komponent" || n.type === "Produkt");
+    return filtered.length > 0 ? filtered : [{ id: "app-0", name: "Customer Web Portal", type: "Applikation" }];
   }, [nodes]);
 
-  const [selectedId, setSelectedId] = useState<string>(initialSystemId || selectableSystems[0]?.id || "sys-1");
+  const [selectedId, setSelectedId] = useState<string>(initialSystemId || selectableSystems[0]?.id || "app-0");
   const selectedNode = useMemo(
     () => selectableSystems.find(s => s.id === selectedId) || selectableSystems[0],
     [selectableSystems, selectedId]
@@ -48,8 +48,8 @@ export function CrowdsourceEnrichmentModal({
 
   if (!isOpen) return null;
 
-  const systemId = selectedNode?.id || "sys-1";
-  const systemName = selectedNode?.name || "System";
+  const systemId = selectedNode?.id || "app-0";
+  const systemName = selectedNode?.name || "Applikation";
   const shareableUrl = `${window.location.origin}/enrich?sys=${systemId}`;
 
   const handleCopyLink = () => {

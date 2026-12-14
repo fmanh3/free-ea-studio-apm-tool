@@ -75,7 +75,7 @@ export function DataClassificationView({
   }, [nodes]);
 
   const systemMappings = useMemo(() => {
-    const appNodes = nodes.filter(n => n.type === "Applikation" || n.type === "System");
+    const appNodes = nodes.filter(n => n.type === "Applikation");
     const infoIds = new Set(infoObjects.map(i => i.id));
     return appNodes.map(sys => {
       const linkedIds = new Set<string>();

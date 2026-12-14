@@ -1,182 +1,79 @@
-# Enterprise Architecture Graph Metamodel Specification
+# Enterprise Architecture Graph Metamodel Specification (Beslut 1A & 1B)
 
-This document details the Graph Metamodel (Nodes, Edges, Properties) for our Enterprise Architecture Management Tool. The metamodel is designed to answer our **Question-Driven Views** while mirroring the semantics of the source Jira Asset sandbox data model and our advanced local planning capabilities.
-
----
-
-## 1. Core Principles of the Graph Metamodel
-1. **Directional Semantics:** All relationships (edges) are strongly typed and directional. Traversal can be done in both directions to calculate blast radius, overlaps, and redundancy.
-2. **Metadata Wrapper (for AI & Trust):** Every single node and edge has auditability metadata.
-   * `source_of_truth` (Enum: Pipeline, Manual, Import, Discovery)
-   * `evidence_level` (Enum: Observed, Declared, Inferred)
-   * `confidence` (Integer: 0-100)
-   * `last_verified_at` (DateTime)
-3. **Hierarchy Representation:** Self-referential edges (e.g., `PARENT_OF`) represent hierarchical breakdowns (e.g., Capability L1 -> L2 -> L3, Information Overdomain -> Subdomain, Verksamhetsprodukt Overproduct -> Subproduct).
+Detta dokument specificerar den kanoniska grafmetamodellen (Noder, Relationer, Kriterier) för **APM Lens** och **EA Studio**.
+Enligt **Beslut 1A (#94)** och **Beslut 1B (#98)** är de tidigare objekttyperna `System` och `Verksamhetsprodukt` permanent avvecklade till förmån för entydiga, maskinsorterbara korgar:
+- **Zon 1:** `Formaga` (L1–L3 med direkt kritikalitet, avbrottskonsekvens och uppåthärledning) samt `Produktomrade` (Domän med molntagg och kostnadsställe).
+- **Zon 2:** Platt treklöver `Applikation`, `Service` (kontrakt/glidlager) och `Komponent` (endast delade $\ge 2$ konsumenter eller livscykelstyrda ramverk/runtimes) med polymorf skjuvning ($S = K \cdot |\log_{10}\tau_a - \log_{10}\tau_b|$).
 
 ---
 
-## 2. Node Types (Labels)
-
-### 2.1 Verksamhetsprodukt (Business Product)
-Represents the primary logical layer of business functionality and capabilities.
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `key`: Human-readable key (e.g., `VP-1.1`)
-    *   `name`: String
-    *   `description`: Text
-    *   `product_owner`: String (Email or Name)
-    *   `business_criticality`: Enum (Low, Medium, High, Critical)
-    *   `delivery_role`: Enum (Core, Support, Enabler, Governance)
-    *   `lifecycle_state`: Enum (Candidate, Active, Consolidating, Retired)
-
-### 2.2 Förmåga (Capability)
-Represents business and platform capabilities with unified L1-L3 hierarchy.
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `key`: Short key (e.g., `CAP-01`)
-    *   `name`: String
-    *   `capability_type`: Enum (core, supporting, generic)
-    *   `level`: Integer (1, 2, 3)
-    *   `parent_capability_id`: String (Self-reference)
-    *   `maturity_now`: Integer (1-5)
-    *   `maturity_target_2028`: Integer (1-5)
-
-### 2.3 System
-Represents a logical management unit and TIME governance view under a commercial Product or standalone.
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `key`: Short key (e.g., `SYS-101`)
-    *   `name`: String
-    *   `description`: Text
-    *   `architecture_state`: Enum (AsIs, Transition, Target)
-    *   `operational_state`: Enum (Active, Inactive, Closed)
-    *   `portfolio_action`: Enum (Tolerate, Invest, Migrate, Eliminate) [TIME model]
-    *   `tech_debt_level`: Enum (Low, Medium, High, Critical)
-    *   `slo`: String (e.g., "99.95%")
-    *   `hosting_model`: Enum (cloud_gcp, cloud_aws, cloud_azure, onprem, hybrid, saas)
-    *   `ontology_domain`: String
-    *   `security_classification`: Enum (Public, Internal, Confidential, Restricted)
-    *   `target_date`: DateTime
-
-### 2.4 Applikation (Application)
-Represents the deployable, runtime software entity.
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `key`: String
-    *   `name`: String
-    *   `description`: Text
-    *   `application_type`: Enum (API, Worker, Frontend, Batch, Function, ContainerApp, Other)
-    *   `runtime`: String (e.g., "Node.js 20", "Go 1.22", "Java 21")
-    *   `framework`: String (e.g., "Express", "Spring Boot", "React")
-    *   `repo_url`: String (Git repository URL)
-    *   `deploy_model`: Enum (AppService, Functions, ContainerApp, VM, SaaS, Other)
-    *   `deploy_frequency_days`: Integer (tau: 1..60 days)
-    *   `environment_scope`: List of Enums (dev, test, prod)
-
-### 2.5 Produkt (Commercial Product)
-Tracks commercial contracts, licensing models, and supplier relationships.
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `name`: String
-    *   `lifecycle_state`: Enum (Planned, Live, Sunset, Retired)
-    *   `business_owner`: String (Jira User AccountId)
-    *   `contract_ref`: URL
-    *   `sla_availability`: String (e.g., "99.9%")
-    *   `sla_support_hours`: Enum (24/7, OfficeHours, BestEffort)
-
-### 2.6 Scenario (Omställning)
-Logical workspace representing a migration, transition, or campaign.
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `name`: String
-    *   `background`: Text
-    *   `status`: Enum (Identifierad, UnderUtredning, Beslutad, Paende, Genomford, Avbruten)
-    *   `start_date`: DateTime
-    *   `target_date`: DateTime
-
-### 2.7 Decision (Beslut / ADR)
-Architectural decision registry node associated with a Scenario.
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `title`: String
-    *   `question`: Text
-    *   `background`: Text
-    *   `status`: Enum (Förslag, UnderUtredning, Beslutat, Genomfört, Avbrutet)
-
-### 2.8 Komponent (Component)
-Represents reusable modules, databases, brokers, or framework dependencies.
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `name`: String
-    *   `component_type`: Enum (database, broker, framework, library, middleware)
-    *   `tech_radar_status`: Enum (adopt, trial, assess, hold)
-    *   `version`: String
-    *   `eol_date`: DateTime
-    *   `sbom_license`: String (e.g., "MIT", "Apache-2.0", "GPL-3.0")
-
-### 2.9 Information (Informationsobjekt)
-Represents canonical data entities (GDPR, Security, NIS2, System of Record).
-*   **Attributes:**
-    *   `id`: Unique Identifier
-    *   `name`: String
-    *   `description`: Text
-    *   `confidentiality`: Integer (1-3, K)
-    *   `integrity`: Integer (1-3, R)
-    *   `availability`: Integer (1-3, T)
-    *   `gdpr_sensitive_art9`: Boolean
-    *   `nis2_critical`: Boolean
-    *   `retention_period_months`: Integer
-    *   `master_app_id`: String (System of Record)
-
-### 2.10 Team & Person
-*   **Team:** Bär Team Topologies (`stream-aligned`, `platform`, `enabling`, `complicated-subsystem`), kontaktvägar och multi-ansvarsroller (`OPERATED_BY`, `DEVELOPED_BY`, `SECURED_BY`, `INTEGRATED_BY`, `SUPPORTED_BY`).
-*   **Person:** Begränsad till governance-roller (CISO, Informationsägare, Systemägare).
+## 1. Grundprinciper i Grafmetamodellen
+1. **Riktningssemantik:** Alla relationer är typade och riktade för deterministisk traversering (Blast Radius, härledd påverkan i 1–3 led, skärningspunkter).
+2. **Ingen nästlad Applikationshierarki:** `Applikation -> Applikation` är förbjudet. Organisatorisk/teknisk gruppering sker mot `Produktomrade` (`BELONGS_TO_DOMAIN`).
+3. **Exkluderingsregel för 1:1-resurser:** En privat databas eller intern kö som endast tillhör en enda applikation är del av applikationens inre kapsling och modelleras aldrig som en fristående `Komponent`-nod.
+4. **Uppåthärledning på Förmåga:** `REALISES` mot en L3-förmåga ärvs automatiskt uppåt längs `CHILD_OF` (L3 $\to$ L2 $\to$ L1) vid läsning utan dubbla kanter.
 
 ---
 
-## 3. Relationships (Edges)
+## 2. Objekttyper (Labels)
 
-| Source Node | Edge (Relationship) | Target Node | Description |
+### 2.1 Produktomrade (Domain)
+Organisatorisk och teknisk portföljdomän för spårbarhet mot molntaggar och ekonomistyrning.
+- `id`, `name`, `description`
+- `cloudDomainTag` (ex: `domain:payments-billing`), `costCenter`, `parentDomainId`, `domainOwnerPersonId`, `externalIds`
+
+### 2.2 Formaga (Capability L1–L3)
+Vad verksamheten kan och behöver göra, oberoende av teknisk implementation.
+- `id`, `name`, `level` (1, 2, 3), `parentId`
+- `strategicType` (`Differentiating`, `Core_Operational`, `Commodity`)
+- `maturityNow` (1–5), `maturityTarget` (1–5)
+- `criticality` (`Low`, `Medium`, `High`, `Critical`)
+- `downtimeImpactPerHourSek` (avbrottskonsekvens i SEK/h), `impactNote`
+
+### 2.3 Applikation (Deployable Application)
+Självständigt driftsatt exekveringsenhet (container, API-workload, mobilapp, COTS-instans eller SaaS-tenant) med egen livscykel och eget ägarteam.
+- `id`, `name`, `description`, `domainId`
+- `tempo` ($\tau$ i månader), `criticality`, `techDebt`
+- `state` (`AsIs`, `Transition`, `Target`), `action` (`Tolerate`, `Invest`, `Migrate`, `Eliminate`)
+- `deliveryModel`, `hostingLocation`, `targetAvailabilitySlo`, `annualTcoSek`, `gitRepoUrl`, `primaryLanguage`, `runtimeFramework`
+
+### 2.4 Service (Contractual Interface / Glidlager)
+Exponerat, namngivet gränssnitt/kontrakt med externa konsumenter. Fungerar som arkitektoniskt glidlager i skjuvningsanalysen.
+- `id`, `name`, `serviceType` (`REST_API`, `gRPC`, `GraphQL`, `SOAP`, `EventTopic`, `BatchQueue`, `MCP_Tool`)
+- `contractRef`, `targetAvailabilitySlo`, `tempo` ($\tau$ i månader), `exposedByAppId`
+
+### 2.5 Komponent (Shared Platform Service or Governed Framework/Runtime)
+Delad plattformstjänst ($\ge 2$ konsumenter) eller livscykelstyrd byggsten kopplad till `Komponentversion` och `endoflife.date`.
+- `id`, `name`, `componentType`, `version`, `eolProductSlug`, `endOfLifeDate`, `trackLifecycle`
+- `tempo` ($\tau$ i månader), `techRadarStatus` (`Adopt`, `Trial`, `Assess`, `Hold`), `sharedConsumerCount`
+
+### 2.6 Integration
+Konkret anrops- och dataflöde med protokoll, kopplingsgrad $K$, initieringsmönster och ordnade mellanled (`viaComponentIds`).
+
+### 2.7 Information (Informationsobjekt)
+Kanonisk informationsmängd med K-R-T (`K1..K4`, `R1..R4`, `T1..T4`), GDPR/Art. 9, NIS2 och S/L/Ä-kvalificerad åtkomst (Master härleds ur `creates = true`).
+
+### 2.8 Produkt, Leverantor, Team & Person
+- **Produkt & Leverantor:** Licensavtal, SLA och motpartstyp (`Myndighet`, `Leverantor`, `Kund`, `Partner`, `Koncernintern`).
+- **Team & Person:** Team Topologies med multi-team ansvar (`OWNED_BY`, `DEVELOPED_BY`, `OPERATED_BY`, `SECURED_BY`, `INTEGRATED_BY`, `SUPPORTED_BY`) samt styrroller.
+
+---
+
+## 3. Kärnrelationer (Edges)
+
+| Källa | Relation | Mål | Beskrivning |
 | :--- | :--- | :--- | :--- |
-| `Verksamhetsprodukt` | `CHILD_OF` | `Verksamhetsprodukt` | Hierarchical breakdown of business products |
-| `Verksamhetsprodukt` | `REQUIRES` | `Förmåga` | Business product capability requirements |
-| `Förmåga` | `CHILD_OF` | `Förmåga` | Capability hierarchy (L1 -> L2 -> L3) |
-| `System` / `Applikation` | `REALISES` | `Förmåga` | Systems and applications realizing capabilities |
-| `Applikation` | `BELONGS_TO` | `System` | Inner technical decomposition |
-| `Integration` | `TRANSPORTS` | `Information` | Data transmitted over integration contracts |
-| `Applikation` | `MASTER_OF` | `Information` | System of Record designation |
-| `Information` | `PERSISTS` | `Komponent` | Physical storage in databases/datastores |
-| `System` / `Applikation` / `Komponent` | `OWNED_BY` | `Team` | Primary operational ownership |
-| `System` | `OPERATED_BY` / `DEVELOPED_BY` | `Team` | Multi-team ITIL / enterprise responsibility |
-| `Scenario` | `AFFECTS_SYSTEM` | `System` | The systems slated for transition/avveckling |
-| `Scenario` | `HAS_DECISION` | `Decision` | Ties decisions (ADR) to transition scenarios |
-| `Decision` | `CONSIDERS_ALTERNATIVE` | `Alternative` | Connects options (including Make vs Buy) to decisions |
-| `System` | `TRANSITION_TARGET` | `System` | Set once `Alternative` is approved (committed path) |
-
----
-
-## 4. Scenario Planning Graph Traversal (Cypher Example)
-
-### 4.1 Side-by-Side Alternative Comparison
-How to fetch and display all parallel alternatives for a decision, alongside their criteria scores:
-```cypher
-MATCH (d:Decision {id: "D-101"})-[:CONSIDERS_ALTERNATIVE]->(a:Alternative)
-OPTIONAL MATCH (a)-[e:EVALUATED_AGAINST]->(criterion)
-RETURN a.name AS AlternativeName, a.is_recommended AS Recommended, 
-       criterion.name AS Criterion, e.score AS Score, e.motivering AS Motivering
-ORDER BY AlternativeName, Score DESC
-```
-
-### 4.2 Activating the Chosen Path
-When a decision is approved, the `TRANSITION_TARGET` and `PortfolioAction` properties are propagated across the graph:
-```cypher
-MATCH (d:Decision {id: "D-101"})-[:HAS_ALTERNATIVE]->(a:Alternative {id: "ALT-2"})
-SET d.status = "Beslutat"
-SET a.is_approved = true
-WITH a
-MATCH (s:System)-[:PART_OF_SCENARIO]->(sc:Scenario)<-[:HAS_DECISION]-(d)
-MATCH (target:System {name: "CloudPay (Mål)"})
-CREATE (s)-[:TRANSITION_TARGET {target_date: date("2027-03-01")}]->(target)
-SET s.portfolio_action = "Migrate"
-RETURN s.name, s.portfolio_action, target.name
-```
+| `Formaga` | `CHILD_OF` | `Formaga` | Förmågehierarki (L3 $\to$ L2 $\to$ L1) |
+| `Applikation` / `Team` / `Formaga` | `BELONGS_TO_DOMAIN` | `Produktomrade` | Domäntillhörighet |
+| `Applikation` / `Service` / `Komponent` | `REALISES` | `Formaga` | Direkt förmågerealisering (ärvs uppåt) |
+| `Applikation` | `EXPOSES_SERVICE` | `Service` | Applikation exponerar tjänstekontrakt |
+| `Applikation` | `CONSUMES_SERVICE` | `Service` | Applikation konsumerar tjänstekontrakt (glidlager) |
+| `Applikation` | `INTEGRATES` | `Applikation` | Direktintegration med kopplingsgrad $K$ |
+| `Applikation` / `Service` | `DEPENDS_ON` | `Komponent` | Beroende till delad plattformskomponent / ramverk |
+| `Applikation` / `Komponent` | `RUNS_ON_VERSION` | `Komponentversion` | Exakt livscykelspårad runtime-/databasversion |
+| `Applikation` | `MASTER_OF` / `READS` / `WRITES` | `Information` | Informationsåtkomst med S/L/Ä (`creates`, `reads`, `updates`) |
+| `Integration` | `TRANSPORTS` | `Information` | Data som flödar över integrationen |
+| `Komponent` | `PERSISTS` | `Information` | Fysisk lagring i delad databas |
+| `Applikation` | `USES_PRODUCT` | `Produkt` | Kommersiell licensnyttjande |
+| `Produkt` | `SUPPLIED_BY` | `Leverantor` | Leverantörsavtal |
+| `Zon 2-objekt` | `OWNED_BY` / `OPERATED_BY` m.fl. | `Team` | Polymorft multi-team ansvar |

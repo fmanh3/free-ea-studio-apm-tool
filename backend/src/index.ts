@@ -13,6 +13,12 @@ import { handleMcpJsonRpc, MCP_TOOLS } from "./mcp/mcpServer";
 import { SpecBuilder } from "./mcp/specBuilder";
 import { workflowSpecs } from "./workflows";
 import { generateCanvasSvg } from "./canvasRenderer";
+import { EAObjectType, EANode, EAEdge, GraphStoreAdapter } from "./types/coreTypes";
+import { generateDecoupledLandscape } from "./services/seedLandscape";
+import { calculatePolymorphicSeams, applyPolymorphicSeamMove, SEAM_BUDGET_S_MAX, SeamMoveAction } from "./services/seamsEngine";
+import { computeCapabilityCoverage } from "./services/capabilityRealisation";
+
+export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
 const { setupWSConnection, docs: yjsDocs } = require("y-websocket/bin/utils");
 
@@ -368,52 +374,14 @@ app.get("/healthz", async (req, res) => {
   res.status(200).json({ status: "OK", database: "Mock Fallback (Offline)" });
 });
 
-// Mock Systems State for Backend Logic (representing an anonymous baseline)
-let mockSystems = [
-  { id: "sys-1", name: "Kundportal", tempo: 1, tempoBehov: 1, criticality: "High", security: "Internal" },
-  { id: "sys-2", name: "Betalningsmotor", tempo: 24, tempoBehov: 2, criticality: "Critical", security: "Restricted" },
-  { id: "sys-3", name: "Gamla Reskontran", tempo: 60, tempoBehov: 60, criticality: "High", security: "Confidential" },
-  { id: "sys-4", name: "CRM Core", tempo: 12, tempoBehov: 12, criticality: "Medium", security: "Internal" },
-  { id: "sys-5", name: "Identity Service", tempo: 12, tempoBehov: 12, criticality: "Critical", security: "Restricted" },
-  { id: "sys-6", name: "CloudPay v2 (Mål)", tempo: 2, tempoBehov: 2, criticality: "Critical", security: "Restricted" }
-];
-
-// Mock Seams representing coupling and tempo gap between systems
-let mockSeams = [
-  {
-    id: "seam-1",
-    sourceId: "sys-1", // Kundportal (tempo 1)
-    targetId: "sys-2", // Betalningsmotor (tempo 24)
-    coupling: 0.65, // high change coupling
-    drag: "Ingen",
-    kontrakt: "Saknas"
-  },
-  {
-    id: "seam-2",
-    sourceId: "sys-2", // Betalningsmotor (tempo 24)
-    targetId: "sys-3", // Gamla Reskontran (tempo 60)
-    coupling: 0.40,
-    drag: "Ingen",
-    kontrakt: "Saknas"
-  },
-  {
-    id: "seam-3",
-    sourceId: "sys-5", // Identity Service (tempo 12)
-    targetId: "sys-1", // Kundportal (tempo 1)
-    coupling: 0.20,
-    drag: "Ingen",
-    kontrakt: "OAuth2"
-  }
-];
-
 // Mock Scenarios (Omställningar)
 let mockScenarios = [
   {
     id: "sc-1",
-    name: "Avveckling av Gamla Reskontran (Mainframe Core)",
-    background: "Vår 35 år gamla stordatorbaserade reskontra (COBOL) bär kritisk data men har enorm teknisk skuld. Vi måste hitta ett alternativ för att avveckla och migrera den innan 2027.",
+    name: "Avveckling av Mainframe Billing Engine (COBOL Core)",
+    background: "Vår 35 år gamla stordatorbaserade reskontra (Mainframe Billing Engine) bär kritisk data och skapar hög plattforms- och kontrakts-skjuvning. Vi måste avveckla och migrera den till CloudPay Target Ledger innan 2027.",
     status: "Under utredning",
-    affectedSystems: ["Kundreskontra System", "Utbetalningsmotor Core"],
+    affectedSystems: ["Mainframe Billing Engine", "SAP Invoice Scheduler", "Payment Broker Gateway"],
     decisions: [
       {
         id: "dec-1",
@@ -551,108 +519,45 @@ let mockScenarios = [
   }
 ];
 
-// Endpoint: Hämta alla sömmar och beräkna skjuvning (S = K * Delta)
-app.get("/api/seams", (req, res) => {
-  const result = mockSeams.map(seam => {
-    const src = mockSystems.find(s => s.id === seam.sourceId);
-    const tgt = mockSystems.find(s => s.id === seam.targetId);
-    
-    if (!src || !tgt) return { ...seam, delta: 0, shear: 0, srcName: "Okänt", tgtName: "Okänt" };
-    
-    // Calculate Delta = |log10(tau_a) - log10(tau_b)|
-    const delta = Math.abs(Math.log10(src.tempo) - Math.log10(tgt.tempo));
-    const shear = seam.coupling * delta;
-    
-    return {
-      ...seam,
-      srcName: src.name,
-      srcTempo: src.tempo,
-      tgtName: tgt.name,
-      tgtTempo: tgt.tempo,
-      delta: Number(delta.toFixed(2)),
-      shear: Number(shear.toFixed(2))
-    };
-  });
-  
-  res.json({ seams: result, S_max: 0.35 });
+// Endpoint: Hämta alla polymorfa sömmar ur skarp graf och beräkna skjuvning (S = K * Delta) (Issue #96)
+app.get("/api/seams", async (req, res) => {
+  try {
+    const category = typeof req.query.category === "string" ? req.query.category : undefined;
+    const { nodes, edges } = await getActiveGraphData();
+    const seams = calculatePolymorphicSeams(nodes, edges, category);
+    res.json({ seams, S_max: SEAM_BUDGET_S_MAX });
+  } catch (err: any) {
+    console.error("[GET /api/seams] Error:", err);
+    res.status(500).json({ error: err.message });
+  }
 });
 
-// Endpoint: Genomför ett av de fyra dragen på en söm (Isolera, Synkronisera, Klyv, Sammanfoga)
-app.post("/api/seams/:seamId/action", (req, res) => {
+// Endpoint: Genomför ett av de fyra arkitekturdragen på skarp graf (Isolera, Synkronisera, Klyva, Sammanfoga)
+app.post("/api/seams/:seamId/action", async (req, res) => {
   const { seamId } = req.params;
-  const { action } = req.body; // "Isolera" | "Synkronisera" | "Klyva" | "Sammanfoga"
-  
-  const seamIdx = mockSeams.findIndex(s => s.id === seamId);
-  if (seamIdx === -1) {
-    return res.status(404).json({ error: "Sömmen hittades inte." });
+  const { action } = req.body as { action: SeamMoveAction };
+  if (!["Isolera", "Synkronisera", "Klyva", "Sammanfoga"].includes(action)) {
+    return res.status(400).json({ error: "Ogiltigt arkitekturdrag." });
   }
-  
-  const seam = mockSeams[seamIdx];
-  const src = mockSystems.find(s => s.id === seam.sourceId);
-  const tgt = mockSystems.find(s => s.id === seam.targetId);
-  
-  if (!src || !tgt) {
-    return res.status(400).json({ error: "Kopplade system saknas." });
+  try {
+    const result = await applyPolymorphicSeamMove(graphStoreAdapter, seamId, action);
+    res.json(result);
+  } catch (err: any) {
+    console.error(`[POST /api/seams/${seamId}/action] Error:`, err);
+    res.status(err.message?.includes("hittades inte") ? 404 : 400).json({ error: err.message });
   }
+});
 
-  if (action === "Isolera") {
-    // Lower coupling to 0.15
-    seam.coupling = 0.15;
-    seam.drag = "Isolera";
-    seam.kontrakt = "Anti-Corruption API / Event Queue";
-  } else if (action === "Synkronisera") {
-    // Synchronize tempo by bringing slower node closer
-    tgt.tempo = 3; // Accelerated to 3 months (embedded delivery/legal)
-    seam.drag = "Synkronisera";
-    seam.kontrakt = "Embedded Team Agreement";
-  } else if (action === "Klyva") {
-    // Split the target node into fast & core segments
-    const fastId = `${tgt.id}-fast`;
-    const coreId = `${tgt.id}-core`;
-    const isBetalning = tgt.name === "Betalningsmotor";
-    const splitNode1 = {
-      id: fastId,
-      name: isBetalning ? "Betalningsdialog (Snabb)" : `${tgt.name} (Snabb)`,
-      tempo: 1,
-      tempoBehov: 1,
-      criticality: "High",
-      security: tgt.security || "Internal"
-    };
-    const splitNode2 = {
-      id: coreId,
-      name: isBetalning ? "Betalningskärna (Långsam)" : `${tgt.name} (Kärna)`,
-      tempo: Math.max(tgt.tempo, 24),
-      tempoBehov: tgt.tempoBehov || tgt.tempo,
-      criticality: tgt.criticality || "Critical",
-      security: tgt.security || "Restricted"
-    };
-
-    mockSystems = mockSystems.filter(s => s.id !== tgt.id);
-    mockSystems.push(splitNode1, splitNode2);
-
-    mockSeams = mockSeams.filter(s => s.id !== seamId);
-    mockSeams.push({
-      id: `${seamId}-a`,
-      sourceId: src.id,
-      targetId: fastId,
-      coupling: 0.50,
-      drag: "Klyvd",
-      kontrakt: "Direct UI Integration"
-    });
-    mockSeams.push({
-      id: `${seamId}-b`,
-      sourceId: fastId,
-      targetId: coreId,
-      coupling: 0.10,
-      drag: "Klyvd",
-      kontrakt: "Out-of-Process API Contract"
-    });
-  } else if (action === "Sammanfoga") {
-    // Merges old converged seam
-    mockSeams = mockSeams.filter(s => s.id !== seamId);
+// Endpoint: Förmågetäckning med automatisk uppåthärledning L3 -> L2 -> L1 (Issue #99)
+app.get("/api/capabilities/coverage", async (_req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const coverage = computeCapabilityCoverage(nodes, edges);
+    res.json({ coverage });
+  } catch (err: any) {
+    console.error("[GET /api/capabilities/coverage] Error:", err);
+    res.status(500).json({ error: err.message });
   }
-  
-  res.json({ success: true, message: `Åtgärd ${action} slutförd.` });
 });
 
 // Endpoint: Hämta transitionsscenarier och förslag
@@ -690,536 +595,6 @@ app.post("/api/scenarios/:scenarioId/decide", async (req, res) => {
 
 // ==================== NEO4J GRAPH DB ENDPOINTS ====================
 
-export type EAObjectType = 
-  | "Verksamhetsprodukt" 
-  | "Applikation" 
-  | "Produkt" 
-  | "System" 
-  | "Service" 
-  | "Information" 
-  | "Team" 
-  | "Leverantor" 
-  | "Person" 
-  | "Integration"
-  | "Komponent"
-  | "Formaga";
-
-export interface EANode {
-  id: string;
-  type: string;
-  name: string;
-  description: string;
-
-  // Grund- och livscykel
-  tempo?: number;             // För Applikation / System / Integration (\tau i månader)
-  criticality?: string;      // För Verksamhetsprodukt / Applikation / System (Low, Medium, High, Critical)
-  techDebt?: string;         // För Applikation / System (Low, Medium, High, Critical)
-  state?: string;            // AsIs, Transition, Target
-  action?: string;           // TIME: Tolerate, Invest, Migrate, Eliminate
-  security?: string;         // Public, Internal, Confidential, Restricted
-
-  // Multi-team ansvarsroller (Issue #65)
-  ownerTeamId?: string;       // Primärt huvudansvarigt team (Issue #59 / #65)
-  developedByTeamId?: string; // Utvecklingsansvarigt team
-  operatedByTeamId?: string;  // Drifts- och plattformsansvarigt team (SRE/Ops)
-  securedByTeamId?: string;   // Säkerhetsansvarigt team (SecOps)
-  integratedByTeamId?: string;// Integrationsansvarigt team (ICC / API Platform)
-  supportedByTeamId?: string; // Service Desk / incidentmottagare
-
-  // Team (Issue #61)
-  teamType?: "Stream-aligned" | "Platform" | "Enabling" | "Complicated-subsystem";
-  slackChannel?: string;
-  wikiUrl?: string;
-  costCenter?: string;
-  department?: string;
-  deliveryModel?: string;     // Inhouse, Konsult, Hybrid, Offshore (eller SaaS, PaaS_Cloud, OnPremise etc för System)
-  leadPersonId?: string;
-  productOwnerId?: string;
-  externalIds?: Record<string, string>;
-
-  // Person (Issue #62)
-  email?: string;
-  roleTitle?: string;
-  employmentType?: "Anställd" | "Konsult" | "Partner";
-  entraId?: string;
-  githubUsername?: string;
-
-  // Information (Issue #63)
-  gdpr?: boolean;
-  dataOwnerPersonId?: string;
-  domain?: string;
-  formatType?: "Structured" | "SemiStructured" | "Unstructured";
-  confidentiality?: "K1" | "K2" | "K3" | "K4";
-  integrity?: "R1" | "R2" | "R3" | "R4";
-  availability?: "T1" | "T2" | "T3" | "T4";
-  article9Sensitive?: boolean;
-  hasFreeTextFields?: boolean;
-  retentionRequirement?: string;
-  purgingCapability?: "Automated" | "Manual" | "NotSupported";
-  dataResidency?: "EU_EEA" | "ThirdCountry";
-  nis2Scope?: boolean;
-  rpoHours?: number;
-  rtoHours?: number;
-  encryptionAtRest?: boolean;
-  encryptionInTransit?: boolean;
-  auditLoggingRequired?: boolean;
-
-  // System (Issue #64)
-  aliases?: string[];
-  systemOwnerPersonId?: string;
-  systemManagerPersonId?: string;
-  hostingLocation?: string;
-  targetAvailabilitySlo?: string;
-  targetLatencyP99Ms?: number;
-  serviceWindow?: string;
-  operationalStatus?: string;
-  decommissionTargetYear?: string;
-  annualTcoSek?: number;
-  documentationUrl?: string;
-
-  // Applikation (Issue #66)
-  gitRepoUrl?: string;
-  subpath?: string;
-  defaultBranch?: string;
-  ciPipelineUrl?: string;
-  primaryLanguage?: string;
-  runtimeFramework?: string;
-  runtimeEnvironment?: string;
-  containerImage?: string;
-  deploymentFrequency?: string;
-  techDebtDescription?: string;
-  sbomArtifactUrl?: string;
-
-  // Integration (Issue #67)
-  protocol?: string;
-  integrationType?: string;
-  integrationPattern?: string;
-  dataFormat?: string;
-  version?: string;
-  hasBreakingChanges?: boolean;
-  couplingFactor?: number;
-  networkExposure?: string;
-  authMethod?: string;
-  avgThroughputRps?: number;
-  peakThroughputRps?: number;
-
-  // Komponent (Issue #68)
-  componentType?: string;
-  vendorOrSource?: string;
-  endOfLifeDate?: string;
-  techRadarStatus?: string;
-  licenseType?: string;
-  hasKnownVulnerabilities?: boolean;
-  cveSeverityMax?: string;
-  purl?: string;
-  hostingEnvironment?: string;
-
-  // Produkt & Leverantör (Issue #69)
-  vendorId?: string;
-  slaAvailability?: string;
-  contractUrl?: string;
-  externalContractRef?: string;
-  productCategory?: string;
-  licenseModel?: string;
-  supportTier?: string;
-  orgNumber?: string;
-  countryOfOrigin?: string;
-  supplierRiskLevel?: string;
-  dpaSigned?: boolean;
-  nis2Audited?: boolean;
-
-  // Förmåga (Issue #71)
-  level?: number;             // 1, 2, 3
-  parentId?: string;
-  domainCategory?: string;
-  strategicType?: string;
-  maturityNow?: number;
-  maturityTarget?: number;
-  businessOwnerPersonId?: string;
-
-  // Verksamhetsprodukt (Issue #72)
-  customerSegment?: string;
-  lifecycleStage?: string;
-  revenueImpactPerHourSek?: number;
-  productManagerPersonId?: string;
-}
-
-export interface EAEdge {
-  id: string;
-  sourceId: string;
-  targetId: string;
-  type: string;
-  coupling?: number;
-  kontrakt?: string;
-  drag?: string;
-}
-
-const generateDecoupledLandscape = () => {
-  const seedNodes: EANode[] = [];
-  const seedEdges: EAEdge[] = [];
-
-  // 1. Teams (Issue #61, #65)
-  const teams = [
-    { id: "team-0", name: "Team Customer Portal", type: "Stream-aligned" as const, slack: "#team-portal", cc: "CC-1010", dept: "Digital Kundupplevelse" },
-    { id: "team-1", name: "Team Billing Hub", type: "Stream-aligned" as const, slack: "#team-billing", cc: "CC-1020", dept: "Finans & Betalning" },
-    { id: "team-2", name: "Team Logistics Core", type: "Stream-aligned" as const, slack: "#team-logistics", cc: "CC-1030", dept: "Supply Chain" },
-    { id: "team-3", name: "Team Finance Ledger", type: "Complicated-subsystem" as const, slack: "#team-ledger", cc: "CC-1040", dept: "Koncernekonomi" },
-    { id: "team-4", name: "Team HR Master", type: "Stream-aligned" as const, slack: "#team-hr", cc: "CC-1050", dept: "People & Culture" },
-    { id: "team-5", name: "Team Security & SecOps", type: "Enabling" as const, slack: "#team-secops", cc: "CC-1060", dept: "CISO Office" },
-    { id: "team-6", name: "Team Cloud Platform", type: "Platform" as const, slack: "#team-cloud-platform", cc: "CC-1070", dept: "Infrastruktur & Drift" }
-  ];
-  teams.forEach(t => {
-    seedNodes.push({
-      id: t.id,
-      type: "Team",
-      name: t.name,
-      description: `Agilt team (${t.type}) för ${t.name.toLowerCase()} domänen.`,
-      teamType: t.type,
-      slackChannel: t.slack,
-      wikiUrl: `https://wiki.internal.org/teams/${t.id}`,
-      costCenter: t.cc,
-      department: t.dept,
-      deliveryModel: "Inhouse",
-      leadPersonId: "person-1",
-      externalIds: { jiraTeam: `JIRA-${t.id.toUpperCase()}`, targetProcess: `TP-${t.id}` }
-    });
-  });
-
-  // 2. Vendors (Issue #69)
-  const vendors = [
-    { id: "vendor-0", name: "SAP Svenska AB", country: "Tyskland", org: "556000-0001", risk: "Low" },
-    { id: "vendor-1", name: "Microsoft Corporation", country: "USA", org: "US-91-1144442", risk: "Low" },
-    { id: "vendor-2", name: "Salesforce Inc", country: "USA", org: "US-94-3320693", risk: "Medium" },
-    { id: "vendor-3", name: "Okta Inc", country: "USA", org: "US-26-4179438", risk: "Low" },
-    { id: "vendor-4", name: "Logistics Partners Nordic AB", country: "Sverige", org: "556789-1234", risk: "Medium" },
-    { id: "vendor-5", name: "Amazon Web Services EMEA", country: "Irland", org: "IE-9672880W", risk: "Low" }
-  ];
-  vendors.forEach(v => {
-    seedNodes.push({
-      id: v.id,
-      type: "Leverantor",
-      name: v.name,
-      description: `Strategisk IT- och molnleverantör: ${v.name}.`,
-      contractUrl: `https://procurement.internal.org/vendors/${v.id}`,
-      externalContractRef: `DEAL-${v.id.toUpperCase()}`,
-      countryOfOrigin: v.country,
-      orgNumber: v.org,
-      supplierRiskLevel: v.risk,
-      dpaSigned: true,
-      nis2Audited: true
-    });
-  });
-
-  // 3. Förmågor (Issue #71)
-  const formagor = [
-    // L1
-    { id: "cap-0", name: "Kundrelationer & Försäljning", level: 1, type: "Core_Operational" },
-    { id: "cap-1", name: "Fakturering & Transaktion", level: 1, type: "Core_Operational" },
-    { id: "cap-2", name: "Supply Chain & Logistik", level: 1, type: "Core_Operational" },
-    { id: "cap-3", name: "Finansiell Redovisning", level: 1, type: "Core_Operational" },
-    { id: "cap-4", name: "Digital Plattform & Identitet", level: 1, type: "Core_Operational" },
-    // L2
-    { id: "cap-10", name: "Kreditbedömning & Scoring", level: 2, parent: "cap-0", type: "Differentiating", now: 3, tgt: 5 },
-    { id: "cap-11", name: "Realtidsbetalningar", level: 2, parent: "cap-1", type: "Differentiating", now: 4, tgt: 5 },
-    { id: "cap-12", name: "Automatiserad Fakturering", level: 2, parent: "cap-1", type: "Core_Operational", now: 2, tgt: 4 },
-    { id: "cap-13", name: "Identitets- & Åtkomsthantering", level: 2, parent: "cap-4", type: "Core_Operational", now: 4, tgt: 5 }
-  ];
-  formagor.forEach(f => {
-    seedNodes.push({
-      id: f.id,
-      type: "Formaga",
-      name: f.name,
-      description: `Arkitektonisk förmåga (Nivå ${f.level}) inom verksamheten.`,
-      level: f.level,
-      parentId: f.parent,
-      strategicType: f.type,
-      maturityNow: f.now || 3,
-      maturityTarget: f.tgt || 5,
-      businessOwnerPersonId: "person-2"
-    });
-    if (f.parent) {
-      seedEdges.push({ id: `edge-${f.id}-child-${f.parent}`, sourceId: f.id, targetId: f.parent, type: "CHILD_OF" });
-    }
-  });
-
-  // 4. Verksamhetsprodukter (Issue #72)
-  const businessProducts = [
-    { id: "vp-0", name: "Självbetjäning Kund", crit: "High", seg: "B2C_Consumers", stage: "Mature", revH: 250000, cap: "cap-10" },
-    { id: "vp-1", name: "Automatisk Fakturering & Betalning", crit: "Critical", seg: "B2B_Corporate", stage: "Growth", revH: 500000, cap: "cap-11" },
-    { id: "vp-2", name: "Lagertransparens & Order", crit: "High", seg: "B2B_Corporate", stage: "Growth", revH: 150000, cap: "cap-2" },
-    { id: "vp-3", name: "Finansiell Bokslutskonsolidering", crit: "Critical", seg: "Internal_Employees", stage: "Mature", revH: 300000, cap: "cap-3" },
-    { id: "vp-4", name: "Medarbetarresa & Löner", crit: "Medium", seg: "Internal_Employees", stage: "Mature", revH: 80000, cap: "cap-3" },
-    { id: "vp-5", name: "Säker Identitetsverifiering", crit: "Critical", seg: "Public_Citizens", stage: "Mature", revH: 400000, cap: "cap-13" },
-    { id: "vp-6", name: "Affärsanalys & Prediktion", crit: "Low", seg: "Internal_Employees", stage: "Discovery", revH: 30000, cap: "cap-0" }
-  ];
-  businessProducts.forEach(bp => {
-    seedNodes.push({
-      id: bp.id,
-      type: "Verksamhetsprodukt",
-      name: bp.name,
-      description: `Kunderbjudande och värdeström för ${bp.name.toLowerCase()}.`,
-      criticality: bp.crit,
-      customerSegment: bp.seg,
-      lifecycleStage: bp.stage,
-      revenueImpactPerHourSek: bp.revH,
-      productManagerPersonId: "person-3",
-      ownerTeamId: "team-0"
-    });
-    if (bp.cap) {
-      seedEdges.push({ id: `edge-${bp.id}-req-${bp.cap}`, sourceId: bp.id, targetId: bp.cap, type: "REQUIRES" });
-    }
-  });
-
-  // 5. Komponenter (Issue #68)
-  const components = [
-    { id: "comp-0", name: "PostgreSQL Aurora Kluster", type: "Database_RDBMS", ver: "16.2", radar: "Adopt", host: "AWS RDS eu-north-1", team: "team-6" },
-    { id: "comp-1", name: "Kafka Event Broker", type: "MessageBroker", ver: "3.6.0", radar: "Adopt", host: "Confluent Cloud AWS", team: "team-6" },
-    { id: "comp-2", name: "Corporate Auth SDK", type: "SharedLibrary", ver: "2.1.0", radar: "Adopt", host: "GitHub Package Registry", team: "team-5" },
-    { id: "comp-3", name: "IBM DB2 Z/OS Mainframe Engine", type: "Database_RDBMS", ver: "12.0", radar: "Hold", host: "OnPrem Hall A", team: "team-3" }
-  ];
-  components.forEach(c => {
-    seedNodes.push({
-      id: c.id,
-      type: "Komponent",
-      name: c.name,
-      description: `Återanvändbar infrastruktur/mjukvarukomponent: ${c.name}.`,
-      componentType: c.type,
-      version: c.ver,
-      techRadarStatus: c.radar,
-      hostingEnvironment: c.host,
-      vendorOrSource: c.name.includes("Corporate") ? "InHouse_Internal" : "OpenSource",
-      licenseType: c.name.includes("IBM") ? "Commercial" : "Apache-2.0",
-      purl: `pkg:system/${c.id}@${c.ver}`,
-      ownerTeamId: c.team,
-      operatedByTeamId: "team-6"
-    });
-    seedEdges.push({ id: `edge-${c.id}-team`, sourceId: c.id, targetId: c.team, type: "OPERATED_BY" });
-  });
-
-  // 6. Products (Issue #69)
-  const commercialProducts = [
-    { id: "prod-0", name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 1200000 },
-    { id: "prod-1", name: "SAP ERP License Pack", vendor: "vendor-0", sla: "99.95%", cat: "COTS_Software", lic: "Enterprise_Flat", cost: 3500000 },
-    { id: "prod-2", name: "Azure Container Suite", vendor: "vendor-1", sla: "99.99%", cat: "Platform_PaaS", lic: "Consumption_Usage", cost: 800000 },
-    { id: "prod-3", name: "Okta Identity API Standard", vendor: "vendor-3", sla: "99.99%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 450000 },
-    { id: "prod-4", name: "Microsoft 365 Enterprise", vendor: "vendor-1", sla: "99.5%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 1800000 }
-  ];
-  commercialProducts.forEach(cp => {
-    seedNodes.push({
-      id: cp.id,
-      type: "Produkt",
-      name: cp.name,
-      description: `Kommersiell produktlicens för ${cp.name}.`,
-      vendorId: cp.vendor,
-      slaAvailability: cp.sla,
-      productCategory: cp.cat,
-      licenseModel: cp.lic,
-      contractUrl: "https://procurement.internal.org/ref",
-      externalContractRef: `DEAL-${cp.id.toUpperCase()}`,
-      ownerTeamId: "team-1"
-    });
-    seedEdges.push({ id: `edge-${cp.id}-sup`, sourceId: cp.id, targetId: cp.vendor, type: "SUPPLIED_BY" });
-    seedEdges.push({ id: `edge-${cp.id}-team`, sourceId: cp.id, targetId: "team-1", type: "OWNED_BY" });
-  });
-
-  // 7. Systems (Issue #64, #65)
-  const systems = [
-    { id: "sys-0", name: "Mina Sidor Portal", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-0", prod: "prod-2", slo: "99.9%" },
-    { id: "sys-1", name: "Kundreskontra System", model: "Hybrid", loc: "AWS + OnPrem", team: "team-1", prod: "prod-1", slo: "99.95%" },
-    { id: "sys-2", name: "Utbetalningsmotor Core", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-1", prod: "prod-2", slo: "99.99%" },
-    { id: "sys-3", name: "Lönehantering ERP", model: "SaaS", loc: "SAP Cloud Tyskland", team: "team-4", prod: "prod-1", slo: "99.9%" },
-    { id: "sys-4", name: "Säkerhetsboxen", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-5", prod: "prod-3", slo: "99.99%" },
-    { id: "sys-5", name: "Rapportering BI", model: "SaaS", loc: "Azure Nordirland", team: "team-6", prod: "prod-1", slo: "99.5%" }
-  ];
-  systems.forEach(sys => {
-    seedNodes.push({
-      id: sys.id,
-      type: "System",
-      name: sys.name,
-      description: `Logiskt förvaltat system som grupperar ${sys.name.toLowerCase()} applikationer.`,
-      state: "AsIs",
-      deliveryModel: sys.model,
-      hostingLocation: sys.loc,
-      targetAvailabilitySlo: sys.slo,
-      targetLatencyP99Ms: 400,
-      serviceWindow: "24/7",
-      operationalStatus: "Active",
-      systemOwnerPersonId: "person-1",
-      systemManagerPersonId: "person-3",
-      ownerTeamId: sys.team,
-      operatedByTeamId: "team-6",
-      securedByTeamId: "team-5"
-    });
-    seedEdges.push({ id: `edge-${sys.id}-team`, sourceId: sys.id, targetId: sys.team, type: "OWNED_BY" });
-    seedEdges.push({ id: `edge-${sys.id}-ops`, sourceId: sys.id, targetId: "team-6", type: "OPERATED_BY" });
-    seedEdges.push({ id: `edge-${sys.id}-sec`, sourceId: sys.id, targetId: "team-5", type: "SECURED_BY" });
-    if (sys.prod) {
-      seedEdges.push({ id: `edge-${sys.id}-prod`, sourceId: sys.id, targetId: sys.prod, type: "USES_PRODUCT" });
-    }
-  });
-
-  // 8. Applications (Issue #66)
-  const applikationer = [
-    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0", lang: "TypeScript", fw: "React/Next.js", comp: "comp-0" },
-    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0", lang: "Kotlin/Swift", fw: "React Native", comp: "comp-0" },
-    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical", team: "team-1", lang: "Java 21", fw: "Spring Boot 3", comp: "comp-1" },
-    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical", team: "team-3", lang: "ABAP", fw: "SAP NetWeaver", comp: "comp-1" },
-    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical", team: "team-1", lang: "COBOL", fw: "CICS/ZOS", comp: "comp-3" },
-    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High", team: "team-2", lang: "Go", fw: "Gin", comp: "comp-1" },
-    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical", team: "team-5", lang: "TypeScript", fw: "Node.js Express", comp: "comp-2" },
-    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low", team: "team-6", lang: "Python", fw: "Pandas/FastAPI", comp: "comp-0" }
-  ];
-  applikationer.forEach((app, i) => {
-    const appId = `app-${i}`;
-    seedNodes.push({
-      id: appId,
-      type: "Applikation",
-      name: app.name,
-      description: `Körbar driftsatt container/tjänst för ${app.name.toLowerCase()}.`,
-      tempo: app.tempo,
-      criticality: app.crit,
-      techDebt: app.debt,
-      state: "AsIs",
-      action: app.debt === "Critical" ? "Eliminate" : "Invest",
-      primaryLanguage: app.lang,
-      runtimeFramework: app.fw,
-      runtimeEnvironment: app.lang === "COBOL" ? "Mainframe Z/OS" : "Kubernetes (EKS)",
-      gitRepoUrl: `https://github.com/corp-org/${app.name.toLowerCase().replace(/ /g, "-")}`,
-      defaultBranch: "main",
-      deploymentFrequency: app.tempo === 1 ? "Weekly" : app.tempo <= 6 ? "Sprint" : "Annual",
-      ownerTeamId: app.team,
-      operatedByTeamId: "team-6",
-      developedByTeamId: app.team
-    });
-    seedEdges.push({ id: `edge-${appId}-sys`, sourceId: appId, targetId: app.sys, type: "BELONGS_TO" });
-    seedEdges.push({ id: `edge-${appId}-vp`, sourceId: appId, targetId: app.vp, type: "REALISES" });
-    seedEdges.push({ id: `edge-${appId}-team`, sourceId: appId, targetId: app.team, type: "OWNED_BY" });
-    seedEdges.push({ id: `edge-${appId}-ops`, sourceId: appId, targetId: "team-6", type: "OPERATED_BY" });
-    if (app.comp) {
-      seedEdges.push({ id: `edge-${appId}-comp`, sourceId: appId, targetId: app.comp, type: "DEPENDS_ON" });
-    }
-  });
-
-  // 9. Services
-  const services = [
-    { name: "REST customerProfileAPI", app: "app-0" },
-    { name: "gRPC processPaymentSync", app: "app-2" },
-    { name: "SOAP dispatchInvoice", app: "app-3" },
-    { name: "COBOL batchBillingQueue", app: "app-4" }
-  ];
-  services.forEach((s, i) => {
-    const sId = `srv-${i}`;
-    seedNodes.push({ id: sId, type: "Service", name: s.name, description: `Exponerad teknisk tjänst: ${s.name}.` });
-    seedEdges.push({ id: `edge-srv-app-${i}`, sourceId: sId, targetId: s.app, type: "BELONGS_TO" });
-  });
-
-  // 10. Information (Issue #63)
-  const informationNodes = [
-    { id: "info-0", name: "Customer Profiles", appMaster: "app-0", gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T3" as const, comp: "comp-0" },
-    { id: "info-1", name: "Transaction Vault", appMaster: "app-4", gdpr: true, art9: true, sec: "Restricted", k: "K4" as const, r: "R4" as const, t: "T4" as const, comp: "comp-3" },
-    { id: "info-2", name: "Employee Ledger", appMaster: "app-2", gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T2" as const, comp: "comp-0" },
-    { id: "info-3", name: "System Access Audits", appMaster: "app-6", gdpr: false, art9: false, sec: "Internal", k: "K2" as const, r: "R4" as const, t: "T2" as const, comp: "comp-1" }
-  ];
-  informationNodes.forEach(info => {
-    seedNodes.push({
-      id: info.id,
-      type: "Information",
-      name: info.name,
-      description: `Auktoritär informationsdomän för ${info.name.toLowerCase()}.`,
-      gdpr: info.gdpr,
-      article9Sensitive: info.art9,
-      security: info.sec,
-      confidentiality: info.k,
-      integrity: info.r,
-      availability: info.t,
-      dataResidency: "EU_EEA",
-      nis2Scope: true,
-      dataOwnerPersonId: "person-2",
-      formatType: "Structured",
-      retentionRequirement: "7 år (Bokföringslagen)",
-      purgingCapability: "Automated",
-      encryptionAtRest: true,
-      encryptionInTransit: true,
-      auditLoggingRequired: true
-    });
-    seedEdges.push({ id: `edge-${info.id}-master`, sourceId: info.appMaster, targetId: info.id, type: "MASTER_OF" });
-    if (info.comp) {
-      seedEdges.push({ id: `edge-${info.comp}-persist-${info.id}`, sourceId: info.comp, targetId: info.id, type: "PERSISTS" });
-    }
-  });
-
-  // 11. People (Issue #62)
-  const people = [
-    { id: "person-0", name: "Anna Lindqvist", role: "Chief Information Security Officer (CISO)", email: "anna.lindqvist@forefront.se", team: "team-5", gh: "annal-sec" },
-    { id: "person-1", name: "Erik Bergström", role: "Lead Enterprise Architect", email: "erik.bergstrom@forefront.se", team: "team-0", gh: "erikb-ea" },
-    { id: "person-2", name: "Karin Holmberg", role: "Informationsägare Kund", email: "karin.holmberg@forefront.se", team: "team-0", gh: "karinh-data" },
-    { id: "person-3", name: "Mikael Ek", role: "Product Owner Core Ledger", email: "mikael.ek@forefront.se", team: "team-3", gh: "mikaele-po" }
-  ];
-  people.forEach(p => {
-    seedNodes.push({
-      id: p.id,
-      type: "Person",
-      name: p.name,
-      description: `${p.role} inom organisationen.`,
-      roleTitle: p.role,
-      email: p.email,
-      employmentType: "Anställd",
-      githubUsername: p.gh,
-      entraId: `usr-entra-${p.id}`
-    });
-    seedEdges.push({ id: `edge-${p.id}-team`, sourceId: p.id, targetId: p.team, type: "MEMBER_OF" });
-  });
-
-  // 12. Integration Nodes (Issue #67)
-  const integrationNodes = [
-    { id: "integ-0", name: "Payment Gateway REST API v2", pattern: "Sync_REST_API", protocol: "HTTPS/JSON", app: "app-2", sec: "Restricted", tempo: 6, team: "team-1", k: 0.65, info: "info-1" },
-    { id: "integ-1", name: "Billing Events Kafka Topic", pattern: "Async_EventStream", protocol: "Kafka/Avro", app: "app-4", sec: "Confidential", tempo: 24, team: "team-1", k: 0.20, info: "info-1" },
-    { id: "integ-2", name: "Customer Sync Webhook", pattern: "Webhook", protocol: "HTTPS", app: "app-0", sec: "Internal", tempo: 1, team: "team-0", k: 0.15, info: "info-0" }
-  ];
-  integrationNodes.forEach(integ => {
-    seedNodes.push({
-      id: integ.id,
-      type: "Integration",
-      name: integ.name,
-      description: `Integrationsgränssnitt (${integ.pattern}) med protokoll ${integ.protocol}.`,
-      protocol: integ.protocol,
-      integrationPattern: integ.pattern,
-      integrationType: integ.pattern,
-      security: integ.sec,
-      tempo: integ.tempo,
-      couplingFactor: integ.k,
-      networkExposure: "Internal_Private",
-      authMethod: "OAuth2_mTLS",
-      ownerTeamId: integ.team,
-      integratedByTeamId: "team-1"
-    });
-    seedEdges.push({ id: `edge-${integ.app}-exp-${integ.id}`, sourceId: integ.app, targetId: integ.id, type: "EXPOSED_BY" });
-    seedEdges.push({ id: `edge-${integ.id}-team`, sourceId: integ.id, targetId: integ.team, type: "OWNED_BY" });
-    if (integ.info) {
-      seedEdges.push({ id: `edge-${integ.id}-transp-${integ.info}`, sourceId: integ.id, targetId: integ.info, type: "TRANSPORTS" });
-    }
-  });
-
-  // 13. Extra Integrates edges for Shearing Seams
-  const integrations = [
-    { src: "app-0", tgt: "app-2", coupling: 0.65, contract: "REST Call - Direct Coupling (Mina Sidor -> Betalningar)" },
-    { src: "app-2", tgt: "app-4", coupling: 0.45, contract: "Direct TCP Socket Connection (Betalningar -> Mainframe)" },
-    { src: "app-6", tgt: "app-0", coupling: 0.20, contract: "OAuth2 Token Validation Interface" }
-  ];
-  integrations.forEach((integ, i) => {
-    seedEdges.push({
-      id: `edge-integ-${i}`,
-      sourceId: integ.src,
-      targetId: integ.tgt,
-      type: "INTEGRATES",
-      coupling: integ.coupling,
-      kontrakt: integ.contract
-    });
-  });
-
-  return { nodes: seedNodes, edges: seedEdges };
-};
-
 const initialSeededData = generateDecoupledLandscape();
 let graphNodesDb: EANode[] = [...initialSeededData.nodes];
 let graphEdgesDb: EAEdge[] = [...initialSeededData.edges];
@@ -1242,7 +617,11 @@ async function getActiveGraphData(): Promise<{ nodes: EANode[]; edges: EAEdge[] 
           type: type(r),
           coupling: r.coupling,
           kontrakt: r.kontrakt,
-          drag: r.drag
+          drag: r.drag,
+          creates: r.creates,
+          reads: r.reads,
+          updates: r.updates,
+          viaComponentIds: r.viaComponentIds
         } AS edge
       `);
       return {
@@ -1285,6 +664,96 @@ async function upsertGraphNode(node: EANode): Promise<EANode> {
   }
   return graphNodesDb.find(n => n.id === node.id) || node;
 }
+
+async function deleteGraphNode(id: string): Promise<void> {
+  if (driver) {
+    const session = driver.session();
+    try {
+      await session.run(`
+        MATCH (n {id: $id})
+        DETACH DELETE n
+      `, { id });
+      return;
+    } catch (neoErr) {
+      console.warn("[deleteGraphNode] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
+    } finally {
+      await session.close();
+    }
+  }
+  graphNodesDb = graphNodesDb.filter(n => n.id !== id);
+  graphEdgesDb = graphEdgesDb.filter(e => e.sourceId !== id && e.targetId !== id);
+}
+
+async function upsertGraphEdge(edge: EAEdge): Promise<EAEdge> {
+  if (driver) {
+    const session = driver.session();
+    try {
+      const cleanType = edge.type.replace(/[^a-zA-Z0-9_]/g, "");
+      await session.run(`
+        MATCH (s {id: $sourceId})
+        MATCH (t {id: $targetId})
+        MERGE (s)-[r:${cleanType} {id: $id}]->(t)
+        SET r.coupling = $coupling
+        SET r.kontrakt = $kontrakt
+        SET r.drag = $drag
+        SET r.creates = $creates
+        SET r.reads = $reads
+        SET r.updates = $updates
+        SET r.viaComponentIds = $viaComponentIds
+        RETURN r
+      `, {
+        sourceId: edge.sourceId,
+        targetId: edge.targetId,
+        id: edge.id,
+        coupling: edge.coupling ?? null,
+        kontrakt: edge.kontrakt ?? null,
+        drag: edge.drag ?? null,
+        creates: edge.creates ?? null,
+        reads: edge.reads ?? null,
+        updates: edge.updates ?? null,
+        viaComponentIds: edge.viaComponentIds ?? null
+      });
+      return edge;
+    } catch (neoErr) {
+      console.warn("[upsertGraphEdge] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
+    } finally {
+      await session.close();
+    }
+  }
+  const idx = graphEdgesDb.findIndex(e => e.id === edge.id);
+  if (idx !== -1) {
+    graphEdgesDb[idx] = { ...graphEdgesDb[idx], ...edge };
+  } else {
+    graphEdgesDb.push(edge);
+  }
+  return edge;
+}
+
+async function deleteGraphEdge(id: string): Promise<void> {
+  if (driver) {
+    const session = driver.session();
+    try {
+      await session.run(`
+        MATCH ()-[r {id: $id}]->()
+        DELETE r
+      `, { id });
+      return;
+    } catch (neoErr) {
+      console.warn("[deleteGraphEdge] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
+    } finally {
+      await session.close();
+    }
+  }
+  graphEdgesDb = graphEdgesDb.filter(e => e.id !== id);
+}
+
+const graphStoreAdapter: GraphStoreAdapter = {
+  getGraph: getActiveGraphData,
+  upsertNode: upsertGraphNode,
+  deleteNode: deleteGraphNode,
+  upsertEdge: upsertGraphEdge,
+  deleteEdge: deleteGraphEdge
+};
 
 // 1. Get Nodes
 app.get("/api/graph/nodes", async (req, res) => {
@@ -1903,49 +1372,49 @@ interface ProposalRecord {
 let proposalsDb: ProposalRecord[] = [
   {
     id: "prop-1",
-    title: "Uppdatera SLO-mål för Kundportal",
+    title: "Uppdatera SLO-mål för Customer Web Portal",
     agentSource: "Codebase Scanner Agent",
-    targetId: "sys-1",
-    targetEntity: "Kundportal",
+    targetId: "app-0",
+    targetEntity: "Customer Web Portal",
     targetType: "Applikation",
-    field: "slaAvailability",
-    currentValue: "99.9%",
-    proposedValue: "99.95%",
+    field: "targetAvailabilitySlo",
+    currentValue: "99.95%",
+    proposedValue: "99.99%",
     source: "Terraform / Cloud Run SLA config",
     confidence: 94,
-    rationale: "Observerad multi-region failover och redundant Cloud Run-konfiguration stödjer 99.95% tillgänglighet.",
+    rationale: "Observerad multi-region failover och redundant Cloud Run-konfiguration stödjer 99.99% tillgänglighet.",
     status: "pending",
     timestamp: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
   },
   {
     id: "prop-2",
-    title: "Justera teknisk skuld för Betalningsmotor",
+    title: "Justera teknisk skuld för Payment Broker Gateway",
     agentSource: "Repo & Runtime Analyzer",
-    targetId: "sys-2",
-    targetEntity: "Betalningsmotor",
+    targetId: "app-2",
+    targetEntity: "Payment Broker Gateway",
     targetType: "Applikation",
     field: "techDebt",
     currentValue: "Medium",
     proposedValue: "High",
     source: "Dependency Audit / SBOM",
     confidence: 89,
-    rationale: "Flera beroenden närmar sig EOL och synkron koppling mot Gamla Reskontran ökar förändringskostnaden.",
+    rationale: "Synkron koppling mot Mainframe Billing Engine ökar förändringskostnaden tills glidlagret är infört.",
     status: "pending",
     timestamp: new Date(Date.now() - 5 * 3600 * 1000).toISOString()
   },
   {
     id: "prop-3",
-    title: "Rekommendera TIME-åtgärd Migrate för Gamla Reskontran",
+    title: "Rekommendera TIME-åtgärd Eliminate för Mainframe Billing Engine",
     agentSource: "AURA Portfolio Agent",
-    targetId: "sys-3",
-    targetEntity: "Gamla Reskontran",
+    targetId: "app-4",
+    targetEntity: "Mainframe Billing Engine",
     targetType: "Applikation",
     field: "action",
-    currentValue: "Tolerate",
+    currentValue: "Migrate",
     proposedValue: "Eliminate",
     source: "Scenario ADR & TCO-kalkyl",
     confidence: 91,
-    rationale: "Hög underhållskostnad och 60-månaders releasecykel motiverar avveckling efter CloudPay v2-migrering.",
+    rationale: "Hög underhållskostnad och 60-månaders releasecykel motiverar avveckling efter CloudPay Target Ledger-migrering.",
     status: "accepted",
     timestamp: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
     reviewedBy: "Chefsarkitekt",
@@ -1956,42 +1425,42 @@ let proposalsDb: ProposalRecord[] = [
 let obsolescenceDb = [
   {
     id: "obs-1",
-    name: "Node.js 16 LTS",
-    category: "Runtime",
-    version: "16.20.2",
-    eolDate: "2023-09-11",
+    name: "IBM DB2 z/OS 12.0",
+    category: "Databas",
+    version: "12.0",
+    eolDate: "2025-09-30",
     status: "EOL_PASSED",
-    affectedSystems: [{ id: "sys-1", name: "Kundportal" }],
-    suggestedUpgrade: "Uppgradera till Node.js 22 LTS"
+    affectedSystems: [{ id: "app-4", name: "Mainframe Billing Engine" }, { id: "app-3", name: "SAP Invoice Scheduler" }],
+    suggestedUpgrade: "Migrera data till PostgreSQL Aurora 16 / CloudPay Target Ledger"
   },
   {
     id: "obs-2",
-    name: "PostgreSQL 13",
-    category: "Databas",
-    version: "13.14",
-    eolDate: "2025-11-13",
-    status: "EOL_PASSED",
-    affectedSystems: [{ id: "sys-2", name: "Betalningsmotor" }, { id: "sys-4", name: "CRM Core" }],
-    suggestedUpgrade: "Migrera till PostgreSQL 16 / Cloud SQL"
+    name: "Apache Kafka 3.6",
+    category: "MessageBroker",
+    version: "3.6.0",
+    eolDate: "2026-10-15",
+    status: "EOL_APPROACHING",
+    affectedSystems: [{ id: "app-2", name: "Payment Broker Gateway" }, { id: "app-5", name: "Logistics API Router" }],
+    suggestedUpgrade: "Uppgradera Kafka Event Broker till 3.9 LTS"
   },
   {
     id: "obs-3",
-    name: "COBOL Batch Runtime",
-    category: "Runtime",
-    version: "v4.2",
-    eolDate: "2026-12-31",
+    name: "Corporate Auth OIDC SDK 2.1",
+    category: "Ramverk",
+    version: "2.1.0",
+    eolDate: "2027-04-30",
     status: "EOL_APPROACHING",
-    affectedSystems: [{ id: "sys-3", name: "Gamla Reskontran" }],
-    suggestedUpgrade: "Avveckla via CloudPay v2 / Event-driven reskontra"
+    affectedSystems: [{ id: "app-0", name: "Customer Web Portal" }, { id: "app-6", name: "Okta OIDC Identity Hub" }],
+    suggestedUpgrade: "Planera uppgradering till OIDC SDK v3 (Node.js 22)"
   },
   {
     id: "obs-4",
-    name: "React 19",
-    category: "Ramverk",
-    version: "19.3.1",
-    eolDate: "2028-12-31",
+    name: "PostgreSQL Aurora 16.2",
+    category: "Databas",
+    version: "16.2",
+    eolDate: "2028-11-09",
     status: "SUPPORTED",
-    affectedSystems: [{ id: "sys-1", name: "Kundportal" }],
+    affectedSystems: [{ id: "app-0", name: "Customer Web Portal" }, { id: "app-7", name: "CloudPay Target Ledger" }],
     suggestedUpgrade: "Löpande patchuppdatering"
   }
 ];
@@ -1999,45 +1468,45 @@ let obsolescenceDb = [
 let replacementsDb = [
   {
     id: "rep-1",
-    targetId: "sys-3",
-    name: "Gamla Reskontran",
-    domain: "Ekonomi & Bokföring",
-    currentCost: 1850,
+    targetId: "app-4",
+    name: "Mainframe Billing Engine",
+    domain: "Koncernekonomi & Reskontra",
+    currentCost: 3400,
     techDebtYears: 12,
-    criticality: "High",
-    replacementSystemId: "sys-6",
-    replacementSystemName: "CloudPay v2",
-    targetCost: 620,
+    criticality: "Critical",
+    replacementSystemId: "app-7",
+    replacementSystemName: "CloudPay Target Ledger",
+    targetCost: 790,
     status: "Beslutad",
-    rationale: "Hög TCO och lång releasecykel (60 mån). Konsolidering till CloudPay v2 beräknas spara 1 230 kSEK/år."
+    rationale: "Hög TCO och lång releasecykel (60 mån). Konsolidering till CloudPay Target Ledger beräknas spara 2 610 kSEK/år."
   },
   {
     id: "rep-2",
-    targetId: "sys-2",
-    name: "Betalningsmotor",
-    domain: "Ekonomi & Bokföring",
-    currentCost: 1420,
+    targetId: "app-3",
+    name: "SAP Invoice Scheduler",
+    domain: "Betalning & Fakturering",
+    currentCost: 2100,
     techDebtYears: 7,
     criticality: "Critical",
-    replacementSystemId: "sys-6",
-    replacementSystemName: "CloudPay v2",
+    replacementSystemId: "app-7",
+    replacementSystemName: "CloudPay Target Ledger",
     targetCost: 790,
     status: "Analyseras",
-    rationale: "Synkrona skjuvsömmar mot Kundportal kan elimineras genom uppdelning och event-driven betalningshubb."
+    rationale: "Synkrona SOAP/RFC-skjuvsömmar mot Customer Web Portal elimineras via händelsestyrd fakturamodul."
   },
   {
     id: "rep-3",
-    targetId: "sys-4",
-    name: "CRM Core",
-    domain: "Kund & Marknad",
-    currentCost: 980,
+    targetId: "app-2",
+    name: "Payment Broker Gateway",
+    domain: "Betalning & Fakturering",
+    currentCost: 1420,
     techDebtYears: 4,
-    criticality: "Medium",
-    replacementSystemId: "sys-1",
-    replacementSystemName: "Kundportal",
-    targetCost: 650,
+    criticality: "Critical",
+    replacementSystemId: "app-7",
+    replacementSystemName: "CloudPay Target Ledger",
+    targetCost: 950,
     status: "Analyseras",
-    rationale: "Dubbellagring av kundprofiler medför integrationskostnad."
+    rationale: "Frikoppling från stordatorkön sänker skjuvningen under S_max = 0.35."
   }
 ];
 
@@ -2061,7 +1530,7 @@ async function createProposalRecord(input: {
     agentSource: input.agentSource || "Systemägare / Crowdsource",
     targetId: targetNode?.id || input.objectId,
     targetEntity: targetNode?.name || input.objectId,
-    targetType: targetNode?.type || "System",
+    targetType: targetNode?.type || "Applikation",
     field: input.fieldName,
     currentValue,
     proposedValue: input.proposedValue,

@@ -14,76 +14,76 @@ export const workflowSpecs: CanvasSpec[] = [
       reviewStatus: "draft"
     },
     groups: [
-      // APM-Lens: Fyra strukturerade horisontella zoner
-      { name: "1. Verksamhet, Organisation & Förmåga (Strategy & Business)", x: 40, y: 40, width: 1740, height: 190, tint: "blue" },
-      { name: "2. Applikationsportfölj & Integration (APM Core)", x: 40, y: 250, width: 1740, height: 300, tint: "blue" },
-      { name: "3. Data & Informationsarkitektur (Information Layer)", x: 40, y: 570, width: 1740, height: 180, tint: "blue" },
-      { name: "4. Livscykel, Omställning & Beslut (TIME Governance)", x: 40, y: 770, width: 1740, height: 180, tint: "blue" },
+      // APM-Lens: Fyra strukturerade horisontella zoner med generöst luftutrymme för etiketter
+      { name: "1. Verksamhet, Organisation & Förmåga (Strategy & Business)", x: 40, y: 40, width: 1920, height: 190, tint: "blue" },
+      { name: "2. Applikationsportfölj & Integration (APM Core – Platt Treklöver)", x: 40, y: 340, width: 1920, height: 340, tint: "blue" },
+      { name: "3. Data & Informationsarkitektur (Information Layer)", x: 40, y: 790, width: 1920, height: 180, tint: "blue" },
+      { name: "4. Livscykel, Initiativ & Beslut (TIME Governance)", x: 40, y: 1080, width: 1920, height: 180, tint: "blue" },
       // EA-Studio: Ritmiljö
-      { name: "EA-Studio: Ritmiljö & Canvas-hierarki", x: 1810, y: 40, width: 550, height: 910, tint: "purple" }
+      { name: "EA-Studio: Ritmiljö & Canvas-hierarki", x: 2040, y: 40, width: 620, height: 1220, tint: "purple" }
     ],
     nodes: [
       // ==================== ZON 1: VERKSAMHET & ORGANISATION (y: 95) ====================
-      { key: "person", kind: "person", name: "Person / Roll", x: 80, y: 95, width: 200, height: 80, description: "CISO, Informationsägare, Systemägare, PO" },
-      { key: "team", kind: "team", name: "Team (Topologi)", x: 440, y: 95, width: 200, height: 80, description: "Stream-aligned/Platform med multi-team ansvar över alla portföljobjekt i Zon 2" },
-      { key: "vp", kind: "capability", name: "Verksamhetsprodukt", x: 800, y: 95, width: 220, height: 80, description: "Slutkundsprodukt med kundsegment, livscykel och intäktspåverkan/h" },
-      { key: "cap", kind: "capability", name: "Förmåga (L1-L3)", x: 1180, y: 95, width: 200, height: 80, description: "Affärs- eller plattformsförmåga med mognad (nu/mål) och strategisk typ" },
-      { key: "process", kind: "process", name: "Process", x: 1540, y: 95, width: 200, height: 80, description: "Operativt arbetsflöde som realiserar förmågor" },
+      { key: "person", kind: "person", name: "Person / Roll", x: 80, y: 95, width: 190, height: 80, description: "CISO, Informationsägare, Domänägare, PO" },
+      { key: "team", kind: "team", name: "Team (Topologi)", x: 480, y: 95, width: 190, height: 80, description: "Stream-aligned/Platform med multi-team ansvar över Zon 2" },
+      { key: "domain", kind: "productArea", name: "Produktområde (Domän)", x: 880, y: 95, width: 200, height: 80, description: "Organisatorisk/teknisk domän med molntagg och kostnadsställe" },
+      { key: "cap", kind: "capability", name: "Förmåga (L1-L3)", x: 1290, y: 95, width: 200, height: 80, description: "Verksamhetsförmåga med mognad (1-5), kritikalitet och avbrottskonsekvens/h" },
+      { key: "process", kind: "process", name: "Process", x: 1700, y: 95, width: 200, height: 80, description: "Operativt arbetsflöde som realiserar förmågor" },
 
-      // ==================== ZON 2: APPLIKATIONSPORTFÖLJ & INTEGRATION (y: 330-335) ====================
-      { key: "product", kind: "resource", name: "Produkt / Licens", x: 80, y: 285, width: 200, height: 70, description: "Kommersiell SW/SaaS med EOL, supportmodell och geopolitisk risk" },
-      { key: "vendor", kind: "actor", name: "Leverantör", x: 80, y: 395, width: 200, height: 70, description: "SaaS/moln-partner, leverantörskedjerisk och certifieringar" },
-      { key: "sys", kind: "technology", name: "System (TIME & SLO)", x: 440, y: 335, width: 200, height: 80, description: "Logisk förvaltningsenhet, ontologi, hosting och SLO-krav" },
-      { key: "app", kind: "application", name: "Applikation", x: 800, y: 330, width: 220, height: 85, description: "Körbar artefakt med repo, stack, deploy-tempo (\u03C4) och teknisk skuld", color: "true" },
-      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 1180, y: 330, width: 200, height: 85, description: "Kopplingsgrad K, protokoll, mönster, nätverksexponering och data" },
-      { key: "comp", kind: "component", name: "Komponent", x: 1540, y: 335, width: 200, height: 80, description: "Databas, middleware, modul, teknikradar och SBOM" },
+      // ==================== ZON 2: APPLIKATIONSPORTFÖLJ & INTEGRATION (y: 395) ====================
+      { key: "product", kind: "resource", name: "Produkt / Licens", x: 80, y: 395, width: 190, height: 85, description: "Kommersiell SW/SaaS med avtal, licensmodell och SLA" },
+      { key: "vendor", kind: "actor", name: "Leverantör", x: 80, y: 595, width: 190, height: 70, description: "Motpart (Leverantör/Myndighet/Partner), risk och DPA/NIS2" },
+      { key: "comp", kind: "component", name: "Komponent (Delad)", x: 480, y: 395, width: 190, height: 85, description: "Delad databas/kö (>=2 konsumenter) eller styrt ramverk med EOL & \u03C4" },
+      { key: "app", kind: "application", name: "Applikation (TIME & \u03C4)", x: 880, y: 395, width: 200, height: 85, description: "Självständigt driftsatt enhet med repo, TIME, SLO, \u03C4 och skuld", color: "true" },
+      { key: "service", kind: "applicationService", name: "Service (Glidlager)", x: 1290, y: 395, width: 200, height: 85, description: "Exponerat API-/händelsekontrakt med SLO och eget versionstempo (\u03C4)" },
+      { key: "integration", kind: "integration", name: "Integration (API / Kö)", x: 1700, y: 395, width: 200, height: 85, description: "Kopplingsgrad K, protokoll, mellanled (via) och transporterad data" },
 
-      // ==================== ZON 3: DATA & INFORMATION (y: 615) ====================
-      { key: "info", kind: "information", name: "Informationsobjekt", x: 800, y: 615, width: 300, height: 80, description: "Dataentitet (Kund, Order) med K-R-T (C-I-A), GDPR Art 9, NIS2, Lagringstid & SoR" },
+      // ==================== ZON 3: DATA & INFORMATION (y: 840) ====================
+      { key: "info", kind: "information", name: "Informationsobjekt", x: 850, y: 840, width: 260, height: 80, description: "Dataentitet med K-R-T, GDPR Art 9, NIS2, S/L/Ä och härledd Master (SoR)" },
 
-      // ==================== ZON 4: OMSTÄLLNING & BESLUT (y: 815) ====================
-      { key: "scenario", kind: "process", name: "Scenario (Make/Buy / TIME)", x: 440, y: 815, width: 220, height: 80, description: "Hypotestestning, utvärdering av alternativ (bygga vs SaaS) och TCO" },
-      { key: "decision", kind: "decision", name: "Beslut (ADR / Mål)", x: 800, y: 815, width: 220, height: 80, description: "Arkitekturbeslut med vald option, konsekvensanalys och datum" },
+      // ==================== ZON 4: OMSTÄLLNING & BESLUT (y: 1130) ====================
+      { key: "scenario", kind: "process", name: "Initiativ & Alternativ", x: 480, y: 1130, width: 190, height: 80, description: "Kampanj/Slag, villkorad påverkan, skärningspunkter och Make-vs-Buy" },
+      { key: "decision", kind: "decision", name: "Beslut & Fryst Kravbild", x: 880, y: 1130, width: 200, height: 80, description: "Kravbild ur 3 källor, jävsprövning (P25) och formellt ADR-beslut" },
 
-      // ==================== EA-STUDIO: RITMILJÖ (x: 1810–2360) ====================
-      { key: "ea_workspace", kind: "technology", name: "Workspace", x: 1840, y: 95, width: 190, height: 75, description: "Övergripande arkitekturmiljö" },
-      { key: "ea_folder", kind: "technology", name: "Mapp (Domän)", x: 2130, y: 95, width: 190, height: 75, description: "Nästlad domänhierarki" },
-      { key: "ea_board", kind: "technology", name: "Rittavla (Board)", x: 2130, y: 260, width: 190, height: 75, description: "Whiteboard för projekt/workshop" },
-      { key: "ea_page", kind: "technology", name: "Flik (Canvas)", x: 2130, y: 425, width: 190, height: 75, description: "Current, Transition, Target" },
-      { key: "ea_apmref", kind: "apmRef", name: "APM-referens", x: 1840, y: 335, width: 200, height: 80, description: "Levande spegling av masterobjekt", apm: "sys-2" },
-      { key: "ea_node", kind: "actor", name: "Förekomst (Nod)", x: 2130, y: 590, width: 190, height: 75, description: "Ritat element på canvasen" },
-      { key: "ea_edge", kind: "process", name: "Relation (Edge)", x: 2130, y: 755, width: 190, height: 75, description: "Semantisk pil med riktning och koppling" }
+      // ==================== EA-STUDIO: RITMILJÖ (x: 2070–2620) ====================
+      { key: "ea_workspace", kind: "technology", name: "Workspace", x: 2070, y: 95, width: 180, height: 75, description: "Övergripande arkitekturmiljö" },
+      { key: "ea_folder", kind: "technology", name: "Mapp (Domän)", x: 2420, y: 95, width: 180, height: 75, description: "Nästlad domänhierarki" },
+      { key: "ea_board", kind: "technology", name: "Rittavla (Board)", x: 2420, y: 310, width: 180, height: 75, description: "Whiteboard för projekt/workshop" },
+      { key: "ea_page", kind: "technology", name: "Flik (Canvas)", x: 2420, y: 525, width: 180, height: 75, description: "Current, Transition, Target" },
+      { key: "ea_apmref", kind: "apmRef", name: "APM-referens", x: 2070, y: 395, width: 180, height: 85, description: "Levande spegling av masterobjekt", apm: "app-2" },
+      { key: "ea_node", kind: "actor", name: "Förekomst (Nod)", x: 2420, y: 740, width: 180, height: 75, description: "Ritat element på canvasen" },
+      { key: "ea_edge", kind: "process", name: "Relation (Edge)", x: 2420, y: 955, width: 180, height: 75, description: "Semantisk pil med riktning och koppling" }
     ],
     edges: [
       // 1. Organisation & Styrning (Horisontellt Zon 1)
-      { from: "person", to: "team", kind: "assignedTo", label: "medlem i (M:N)", routing: "straight", anchors: ["right", "left"] },
-      { from: "team", to: "vp", kind: "serves", label: "levererar (1:N)", routing: "straight", anchors: ["right", "left"] },
-      { from: "vp", to: "cap", kind: "composition", label: "kräver förmåga (M:N)", routing: "straight", anchors: ["right", "left"] },
-      { from: "cap", to: "process", kind: "realizes", label: "realiseras via (1:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "person", to: "team", kind: "assignedTo", label: "medlem (M:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "team", to: "domain", kind: "serves", label: "verkar i (M:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "domain", to: "cap", kind: "composition", label: "grupperar (1:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "cap", to: "process", kind: "realizes", label: "realiseras i", routing: "straight", anchors: ["right", "left"] },
 
-      // 2. Vertikal koppling Zon 1 -> Zon 2 (Parallella raka korridorer utan korsande pilar)
-      { from: "team", to: "sys", kind: "serves", label: "multi-team ansvar över Zon 2 (1:N)", routing: "straight", anchors: ["bottom", "top"] },
-      { from: "vp", to: "app", kind: "realizes", label: "realiseras av (1:N)", routing: "straight", anchors: ["bottom", "top"] },
+      // 2. Vertikal koppling Zon 1 <-> Zon 2 (Parallella raka korridorer utan korsande pilar)
+      { from: "team", to: "comp", kind: "serves", label: "ansvar Zon 2", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "app", to: "domain", kind: "composition", label: "domän (N:1)", routing: "straight", anchors: ["top", "bottom"] },
+      { from: "service", to: "cap", kind: "realizes", label: "realiserar (M:N)", routing: "straight", anchors: ["top", "bottom"] },
 
-      // 3. Portfölj & Applikation (Horisontellt Zon 2)
-      { from: "product", to: "vendor", kind: "serves", label: "levereras av (N:1)", routing: "straight", anchors: ["bottom", "top"] },
-      { from: "product", to: "sys", kind: "supports", label: "licens för (M:N)", routing: "straight", anchors: ["right", "left"] },
-      { from: "sys", to: "app", kind: "composition", label: "består av (1:N)", routing: "straight", anchors: ["right", "left"] },
-      { from: "app", to: "integration", kind: "composition", label: "exponerar (1:N)", routing: "straight", anchors: ["right", "left"] },
-      { from: "integration", to: "comp", kind: "composition", label: "använder (1:N)", routing: "straight", anchors: ["right", "left"] },
+      // 3. Portfölj, Treklöver & Glidlager (Horisontellt Zon 2)
+      { from: "product", to: "vendor", kind: "serves", label: "leverantör", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "product", to: "comp", kind: "supports", label: "licens / paket", routing: "orthogonal", anchors: ["right", "left"] },
+      { from: "app", to: "comp", kind: "dependsOn", label: "beror på (M:N)", routing: "straight", anchors: ["left", "right"] },
+      { from: "app", to: "service", kind: "composition", label: "exponerar (1:N)", routing: "straight", anchors: ["right", "left"] },
+      { from: "service", to: "integration", kind: "serves", label: "trafikeras via", routing: "straight", anchors: ["right", "left"] },
 
-      // 4. Data & Informationsarkitektur (Vertikalt & Horisontellt Zon 2 -> Zon 3)
-      { from: "app", to: "info", kind: "creates", label: "master SoR (1:N)", routing: "straight", anchors: ["bottom", "top"] },
-      { from: "integration", to: "info", kind: "serves", label: "transporterar (M:N)", routing: "straight", anchors: ["bottom", "top"] },
-      { from: "info", to: "comp", kind: "serves", label: "persisteras i (M:N)", routing: "orthogonal", anchors: ["right", "bottom"] },
+      // 4. Data & Informationsarkitektur (Vertikalt & Ortogonalt Zon 2 -> Zon 3)
+      { from: "app", to: "info", kind: "creates", label: "master / S-L-Ä", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "integration", to: "info", kind: "serves", label: "transporterar", routing: "orthogonal", anchors: ["bottom", "right"] },
 
-      // 5. Livscykel & Beslut (Vertikalt & Horisontellt Zon 2 -> Zon 4)
-      { from: "sys", to: "scenario", kind: "serves", label: "omfattas av TIME (1:N)", routing: "straight", anchors: ["bottom", "top"] },
-      { from: "scenario", to: "decision", kind: "composition", label: "ankras i beslut (1:N)", routing: "straight", anchors: ["right", "left"] },
+      // 5. Livscykel, Initiativ & Beslut (Vertikalt & Horisontellt Zon 2 -> Zon 4)
+      { from: "comp", to: "scenario", kind: "serves", label: "TIME & risk", routing: "straight", anchors: ["bottom", "top"] },
+      { from: "scenario", to: "decision", kind: "composition", label: "fryst kravbild", routing: "straight", anchors: ["right", "left"] },
 
       // 6. Bryggan mellan APM-Lens och EA-Studio
-      { from: "comp", to: "ea_apmref", kind: "serves", label: "speglas till studio", routing: "straight", anchors: ["right", "left"] },
-      { from: "ea_apmref", to: "ea_node", kind: "realizes", label: "knyts till canvas-nod", routing: "orthogonal", anchors: ["bottom", "left"] },
+      { from: "integration", to: "ea_apmref", kind: "serves", label: "speglas", routing: "straight", anchors: ["right", "left"] },
+      { from: "ea_apmref", to: "ea_node", kind: "realizes", label: "knyts till nod", routing: "orthogonal", anchors: ["bottom", "left"] },
 
       // 7. EA-Studio Intern hierarki
       { from: "ea_workspace", to: "ea_folder", kind: "composition", label: "innehåller", routing: "straight", anchors: ["right", "left"] },
@@ -95,26 +95,26 @@ export const workflowSpecs: CanvasSpec[] = [
     notes: [
       {
         x: 80,
-        y: 980,
-        width: 500,
-        height: 170,
-        text: "METAMODELL: APM-LENS SOM MASTER\n\n• APM-Lens äger sanningen och master-data för alla arkitekturobjekt.\n• Team (Multi-team ansvar): Äger och förvaltar Zon 2 polymorft (System, Applikation, Integration, Komponent, Produkt/Licens) via rollerna DEVELOPED_BY, OPERATED_BY, SECURED_BY, INTEGRATED_BY och SUPPORTED_BY.\n• System är logisk förvaltnings- och TIME-vy som samlar applikationer.\n• Applikation är den körbara enheten (\u03C4 = 1..60, teknisk skuld) som realiserar Verksamhetsprodukten.",
+        y: 1290,
+        width: 560,
+        height: 175,
+        text: "METAMODELL (BESLUT 1A & 1B): RENODLAD TREKLÖVER & FÖRMÅGA\n\n• Zon 1: Verksamhetsprodukt är avvecklad – Förmåga (L1-L3) bär affärskritikalitet & avbrottskonsekvens direkt med uppåthärledning. Produktområde ger maskinspårbar domängruppering.\n• Zon 2: System är avvecklat – platt treklöver Applikation + Service (glidlager) + Komponent (endast delade >=2 konsumenter eller styrda ramverk) med polymorf skjuvning S = K \u00B7 \u0394\u03C4.",
         color: "blue"
       },
       {
-        x: 640,
-        y: 980,
-        width: 500,
-        height: 170,
-        text: "DATA & INFORMATIONSMODELL (ZON 3)\n\n• Varje Informationsobjekt (ex Kund, Faktura) har exakt 1 utsedd Master (System of Record).\n• Skyddsklassificering är inbäddad: K-R-T (C-I-A skyddsklass), GDPR Art. 9 känslighet, NIS2-kritikalitet och lagringstid (retention).\n• Transporteras via Integrationer och persisteras i Komponenter (databaser).",
+        x: 700,
+        y: 1290,
+        width: 560,
+        height: 175,
+        text: "DATA & INFORMATIONSMODELL (ZON 3)\n\n• Varje Informationsobjekt (ex Kund, Faktura) har S/L/Ä-åtkomst (Skapar, Läser, Ändrar) där Master (SoR) härleds ur Skapar.\n• Skyddsklassificering är inbäddad: K-R-T (1–4), GDPR Art. 9 känslighet, NIS2 och lagringstid.\n• Transporteras via Integrationer och persisteras i delade Komponenter.",
         color: "yellow"
       },
       {
-        x: 1200,
-        y: 980,
-        width: 540,
-        height: 170,
-        text: "EA-STUDIO: RITMILJÖ & BRYGGA\n\n• Workspace \u2192 Mapp \u2192 Board \u2192 Flik (Canvas) \u2192 Nod \u2192 Relation.\n• APM-referens: En levande spegling av masterobjekt från APM-Lens.\n• Agenter kan läsa grafen och föreslå arkitekturändringar via MCP.",
+        x: 1320,
+        y: 1290,
+        width: 600,
+        height: 175,
+        text: "EA-STUDIO: RITMILJÖ & BRYGGA\n\n• Workspace \u2192 Mapp \u2192 Board \u2192 Flik (Canvas) \u2192 Nod \u2192 Relation.\n• APM-referens: En levande spegling av masterobjekt från APM-Lens.\n• Agenter läser grafen, inspekterar via describe_page/SVG och föreslår ändringar via MCP.",
         color: "pink"
       }
     ]

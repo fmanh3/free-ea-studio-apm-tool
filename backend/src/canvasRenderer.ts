@@ -95,11 +95,27 @@ function drawNode(n: any) {
   } else if (n.type === "capabilityNode") {
     borderColor = "#9333ea";
     badgeColor = "#c084fc";
-    badgeText = "FÖRMÅGA";
-  } else if (n.type === "integrationNode") {
+    badgeText = n.data?.kind === "productArea" ? "PRODUKTOMRÅDE" : "FÖRMÅGA";
+  } else if (n.type === "appServiceNode") {
+    borderColor = "#0284c7";
+    badgeColor = "#38bdf8";
+    badgeText = "SERVICE / GLIDLAGER";
+  } else if (n.type === "integrationNode" || n.type === "interfaceNode") {
     borderColor = "#0284c7";
     badgeColor = "#38bdf8";
     badgeText = "INTEGRATION";
+  } else if (n.type === "resourceNode") {
+    borderColor = "#9333ea";
+    badgeColor = "#c084fc";
+    badgeText = "PRODUKT / LICENS";
+  } else if (n.type === "techNode") {
+    borderColor = "#059669";
+    badgeColor = "#86efac";
+    badgeText = "TEKNIKNOD";
+  } else if (n.type === "dataStoreNode") {
+    borderColor = "#0891b2";
+    badgeColor = "#22d3ee";
+    badgeText = "DATASTORE";
   } else if (n.type === "componentNode") {
     borderColor = "#475569";
     badgeColor = "#94a3b8";
