@@ -87,8 +87,56 @@ const OFFLINE_EOL_CATALOG: Record<string, Array<{ cycle: string; latest: string;
   "ibm-db2": [
     { cycle: "13.1", latest: "13.1.0", releaseDate: "2022-05-31", eol: "2029-09-30", lts: true },
     { cycle: "12.0", latest: "12.0.0", releaseDate: "2016-10-21", eol: "2025-09-30", lts: true }
+  ],
+  "dotnet": [
+    { cycle: "9.0", latest: "9.0.1", releaseDate: "2024-11-12", eol: "2026-05-12", lts: false },
+    { cycle: "8.0", latest: "8.0.12", releaseDate: "2023-11-14", eol: "2026-11-10", lts: true },
+    { cycle: "6.0", latest: "6.0.36", releaseDate: "2021-11-08", eol: "2024-11-12", lts: true }
+  ],
+  "java": [
+    { cycle: "21", latest: "21.0.5", releaseDate: "2023-09-19", eol: "2031-09-30", lts: true },
+    { cycle: "17", latest: "17.0.13", releaseDate: "2021-09-14", eol: "2029-09-30", lts: true },
+    { cycle: "11", latest: "11.0.25", releaseDate: "2018-09-25", eol: "2026-09-30", lts: true },
+    { cycle: "8", latest: "8u432", releaseDate: "2014-03-18", eol: "2025-03-31", lts: true }
+  ],
+  "python": [
+    { cycle: "3.13", latest: "3.13.1", releaseDate: "2024-10-07", eol: "2029-10-31", lts: false },
+    { cycle: "3.12", latest: "3.12.8", releaseDate: "2023-10-02", eol: "2028-10-31", lts: false },
+    { cycle: "3.9", latest: "3.9.21", releaseDate: "2020-10-05", eol: "2025-10-31", lts: false },
+    { cycle: "3.8", latest: "3.8.20", releaseDate: "2019-10-14", eol: "2024-10-07", lts: false }
+  ],
+  "react": [
+    { cycle: "19", latest: "19.0.0", releaseDate: "2024-12-05", eol: "2028-12-31", lts: true },
+    { cycle: "18", latest: "18.3.1", releaseDate: "2022-03-29", eol: "2027-03-31", lts: true },
+    { cycle: "17", latest: "17.0.2", releaseDate: "2020-10-20", eol: "2025-10-20", lts: false }
+  ],
+  "spring-boot": [
+    { cycle: "3.4", latest: "3.4.1", releaseDate: "2024-11-21", eol: "2026-12-31", lts: false },
+    { cycle: "3.2", latest: "3.2.12", releaseDate: "2023-11-23", eol: "2025-11-23", lts: false },
+    { cycle: "2.7", latest: "2.7.18", releaseDate: "2022-05-19", eol: "2023-11-24", lts: false }
   ]
 };
+
+export function lookupOfflineEolCycle(slug: string, versionCycle: string): {
+  cycle: string;
+  latest: string;
+  releaseDate: string;
+  eolDate?: string;
+  lts?: boolean;
+} | undefined {
+  const entries = OFFLINE_EOL_CATALOG[slug.toLowerCase()];
+  if (!entries) return undefined;
+  const exact = entries.find(e => e.cycle === versionCycle);
+  const prefix = exact || entries.find(e => versionCycle.startsWith(e.cycle) || e.cycle.startsWith(versionCycle.split(".")[0]));
+  if (!prefix) return undefined;
+  return {
+    cycle: prefix.cycle,
+    latest: prefix.latest,
+    releaseDate: prefix.releaseDate,
+    eolDate: typeof prefix.eol === "string" ? prefix.eol : undefined,
+    lts: prefix.lts
+  };
+}
 
 let componentVersionsStore: ComponentVersionRecord[] = [
   {

@@ -77,6 +77,15 @@ import {
   getHorizonAlertsSnapshot,
   acknowledgeHorizonAlert
 } from "./services/horizonEngine";
+import {
+  buildEntraSsoOverview,
+  ingestEntraApplications,
+  SAMPLE_ENTRA_APP_DUMP
+} from "./services/entraIngestEngine";
+import {
+  scanAndIngestVersions,
+  SAMPLE_MANIFEST_PRESETS
+} from "./services/versionDiscoveryEngine";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -2687,6 +2696,54 @@ app.post("/api/horizon/alerts/:id/acknowledge", (req, res) => {
   const reviewer = req.body?.reviewerName || (req as any).user?.name || "Arkitekt";
   const updated = acknowledgeHorizonAlert(req.params.id, reviewer, req.body?.note);
   res.json({ success: true, alert: updated });
+});
+
+// ==================== ETAPP 1 (SPÅR D #119, #120): ENTRA ID/SSO & MANIFEST-/MOLNVERSIONSINGEST ====================
+
+app.get("/api/ingest/entra-overview", async (_req, res) => {
+  try {
+    const { nodes } = await getActiveGraphData();
+    res.json(buildEntraSsoOverview(nodes));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/ingest/entra-apps", async (req, res) => {
+  try {
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries : SAMPLE_ENTRA_APP_DUMP;
+    const dryRun = req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true;
+    const result = await ingestEntraApplications(graphStoreAdapter, entries, {
+      dryRun,
+      agentSource: req.body?.agentSource || "Entra ID Ingest API"
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/ingest/version-presets", (_req, res) => {
+  res.json({ presets: SAMPLE_MANIFEST_PRESETS });
+});
+
+app.post("/api/ingest/version-scan", async (req, res) => {
+  try {
+    const { targetObjectId, artifacts, cloudRuntime } = req.body || {};
+    if (!targetObjectId) {
+      return res.status(400).json({ error: "targetObjectId krävs för versionsskanning." });
+    }
+    const dryRun = req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true;
+    const report = await scanAndIngestVersions(graphStoreAdapter, {
+      targetObjectId,
+      artifacts,
+      cloudRuntime,
+      dryRun
+    });
+    res.json(report);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ==================== MCP (MODEL CONTEXT PROTOCOL) ENDPOINTS (Issue #9) ====================
