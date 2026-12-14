@@ -1,7 +1,15 @@
 import crypto from "crypto";
 import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
 
-export type StructuralProposalKind = "NyRelation" | "TaBortRelation" | "NyttObjekt" | "Paverkan";
+export type StructuralProposalKind =
+  | "NyRelation"
+  | "TaBortRelation"
+  | "NyttObjekt"
+  | "Paverkan"
+  | "Krav"
+  | "Provning"
+  | "Kandidat"
+  | "Sondering";
 
 export interface StructuralProposalRecord {
   id: string;
@@ -34,6 +42,57 @@ export interface StructuralProposalRecord {
     optionIds?: string[];
     replacesObjectId?: string;
   };
+  requirementPayload?: {
+    initiativeId: string;
+    procurementId?: string;
+    reqKey?: string;
+    title: string;
+    area: string;
+    sheet?: "1 Baskrav" | "2 Funktionella krav" | "3 Leverans- & SaaS-krav";
+    requirementText: string;
+    catalogTyp?: "Skall" | "Bör";
+    typ: "Skall" | "Bör" | "Redogör";
+    typMotivering?: string;
+    isDriver?: boolean;
+    acceptanceCriterion?: string;
+    duplicateWarnings?: string[];
+    versionAdvice?: string;
+    conflictImpactNote?: string;
+  };
+  reviewPayload?: {
+    initiativeId: string;
+    procurementId?: string;
+    objectId: string;
+    objectName: string;
+    objectType: string;
+    triggerReason: string;
+  };
+  candidatePayload?: {
+    procurementId?: string;
+    decisionId?: string;
+    optionName?: string;
+    vendorNode?: EANode;
+    productNode?: EANode;
+  };
+  sonderingPayload?: {
+    procurementId: string;
+    decisionId?: string;
+    optionName: string;
+    vendorName: string;
+    legalName?: string;
+    domain: string;
+    parentVendorId?: string;
+    infraOwnerId?: string;
+    assessments: Array<{
+      reqKey: string;
+      varde: "Uppfyllt" | "Delvis" | "Ej uppfyllt" | "Okänt";
+      kalla: string;
+      citat?: string;
+      url?: string;
+      konfidens?: "Hög" | "Medel" | "Låg";
+      kallklass?: "Oberoende" | "Leverantörens" | "Egen";
+    }>;
+  };
 }
 
 let structuralProposalsStore: StructuralProposalRecord[] = [
@@ -54,7 +113,7 @@ let structuralProposalsStore: StructuralProposalRecord[] = [
       sourceId: "app-5",
       targetId: "srv-0",
       type: "CONSUMES_SERVICE",
-      coupling: 0.20,
+      coupling: 0.2,
       kontrakt: "openapi://customer-profile/v2"
     }
   },
@@ -82,8 +141,18 @@ let structuralProposalsStore: StructuralProposalRecord[] = [
   }
 ];
 
-// Avslagna nycklar fungerar som permanent ignoreringslista så agenter inte föreslår samma sak igen
 const rejectedDedupKeys = new Map<string, { rejectedAt: string; rejectedBy: string; reason?: string }>();
+
+// Optional domain hooks registered by procurement/assessment engines to apply accepted proposals without circular imports
+let domainProposalHook:
+  | ((proposal: StructuralProposalRecord, store: GraphStoreAdapter) => Promise<void> | void)
+  | undefined;
+
+export function registerDomainProposalApplyHook(
+  hook: (proposal: StructuralProposalRecord, store: GraphStoreAdapter) => Promise<void> | void
+) {
+  domainProposalHook = hook;
+}
 
 export function listStructuralProposals(statusFilter?: string, batchFilter?: string): {
   proposals: StructuralProposalRecord[];
@@ -125,8 +194,15 @@ export function submitStructuralProposalsBatch(input: {
     targetEdgeId?: string;
     nodePayload?: EANode;
     impactPayload?: StructuralProposalRecord["impactPayload"];
+    requirementPayload?: StructuralProposalRecord["requirementPayload"];
+    reviewPayload?: StructuralProposalRecord["reviewPayload"];
+    candidatePayload?: StructuralProposalRecord["candidatePayload"];
+    sonderingPayload?: StructuralProposalRecord["sonderingPayload"];
   }>;
-  alsoAffectedLookup?: (objectId: string, excludeInitiativeId: string) => Array<{ initiativeId: string; initiativeName: string; changeType: string }>;
+  alsoAffectedLookup?: (
+    objectId: string,
+    excludeInitiativeId: string
+  ) => Array<{ initiativeId: string; initiativeName: string; changeType: string }>;
 }) {
   const batchId = input.batchId || `batch-${crypto.randomUUID().split("-")[0]}`;
   const batchTitle = input.batchTitle || `Agentförslag (${new Date().toISOString().slice(0, 10)})`;
@@ -161,6 +237,23 @@ export function submitStructuralProposalsBatch(input: {
           });
         }
       }
+    } else if (item.proposalKind === "Krav" && item.requirementPayload) {
+      const rp = item.requirementPayload;
+      dedupKey = `Krav:${rp.procurementId || rp.initiativeId}:${(rp.reqKey || rp.title).toLowerCase().trim()}`;
+    } else if (item.proposalKind === "Provning" && item.reviewPayload) {
+      const rv = item.reviewPayload;
+      dedupKey = `Provning:${rv.procurementId || rv.initiativeId}:${rv.objectId}`;
+    } else if (item.proposalKind === "Kandidat" && item.candidatePayload) {
+      const cp = item.candidatePayload;
+      const keyPart =
+        cp.vendorNode?.domain ||
+        cp.productNode?.name?.toLowerCase().trim() ||
+        cp.vendorNode?.name?.toLowerCase().trim() ||
+        "cand";
+      dedupKey = `Kandidat:${cp.procurementId || "global"}:${keyPart}`;
+    } else if (item.proposalKind === "Sondering" && item.sonderingPayload) {
+      const sp = item.sonderingPayload;
+      dedupKey = `Sondering:${sp.procurementId}:${sp.domain.toLowerCase().trim()}:${sp.optionName.toLowerCase().trim()}`;
     }
 
     if (!input.forceOverrideIgnoreList && rejectedDedupKeys.has(dedupKey)) {
@@ -193,7 +286,11 @@ export function submitStructuralProposalsBatch(input: {
       edgePayload: item.edgePayload,
       targetEdgeId: item.targetEdgeId,
       nodePayload: item.nodePayload,
-      impactPayload: item.impactPayload
+      impactPayload: item.impactPayload,
+      requirementPayload: item.requirementPayload,
+      reviewPayload: item.reviewPayload,
+      candidatePayload: item.candidatePayload,
+      sonderingPayload: item.sonderingPayload
     };
     created.push(rec);
   }
@@ -249,6 +346,8 @@ export async function decideStructuralProposal(
       await store.upsertNode(current.nodePayload);
     } else if (current.proposalKind === "Paverkan" && current.impactPayload && applyImpactCallback) {
       applyImpactCallback(current.impactPayload);
+    } else if (domainProposalHook) {
+      await domainProposalHook(current, store);
     }
   }
 

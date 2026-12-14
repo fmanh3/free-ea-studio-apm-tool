@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { ProcurementWorkspacePanel } from "./ProcurementWorkspacePanel";
 
 const getApiUrl = (path: string) => {
   const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
   return `${isDev ? "http://localhost:8080" : ""}${path}`;
 };
 
-type SubTab = "initiatives" | "hotspots" | "library" | "baseline_p25";
+type SubTab = "initiatives" | "hotspots" | "library" | "baseline_p25" | "procurement";
 
 export function InitiativesHubView({
   nodes = [],
@@ -278,7 +279,8 @@ export function InitiativesHubView({
             { id: "initiatives", label: "1. Initiativ & Alternativmatris" },
             { id: "hotspots", label: "2. Skärningspunkter & Överlapp" },
             { id: "library", label: "3. Kravbibliotek & Egna krav" },
-            { id: "baseline_p25", label: "4. Fryst Kravbild & Jäv (P25)" }
+            { id: "baseline_p25", label: "4. Fryst Kravbild & Jäv (P25)" },
+            { id: "procurement", label: "5. Upphandling, Prövning & Kandidater (#111–#112)" }
           ].map(t => (
             <button
               key={t.id}
@@ -826,6 +828,14 @@ export function InitiativesHubView({
             </div>
           </div>
         </div>
+      )}
+
+      {subTab === "procurement" && (
+        <ProcurementWorkspacePanel
+          initiativeId={selectedId}
+          peopleNodes={peopleNodes}
+          onDataChanged={onDataChanged}
+        />
       )}
     </div>
   );
