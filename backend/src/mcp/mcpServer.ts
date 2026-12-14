@@ -3,6 +3,10 @@ import { SpecBuilder, type CanvasSpec } from "./specBuilder";
 import { AutoLayout } from "./autoLayout";
 import { LayoutValidator } from "./layoutValidator";
 import { generateCanvasSvg } from "../canvasRenderer";
+import { buildCrossMatrix, MatrixPresetId } from "../services/matrixEngine";
+import { buildStewardshipAndQualitySummary } from "../services/sealEngine";
+import { buildLifecycleHorizonReport, syncEndOfLifeProducts } from "../services/lifecycleEngine";
+import { analyzeIntegrationsAndExternalFlows } from "../services/integrationAnalysis";
 
 export interface McpContext {
   boardsDb: any[];
@@ -282,6 +286,45 @@ export const MCP_TOOLS = [
         pageId: { type: "string", description: "Flikens ID eller namn" }
       },
       required: ["boardId"]
+    }
+  },
+  {
+    name: "get_matrix",
+    description: "Generera korsmatris över APM-grafen (t.ex. Applikation×Förmåga inkl. uppåthärledning, Applikation×Information S/L/Ä med masterkonflikt-kontroll, Applikation×Komponent EOL, Team×Applikation, Applikation×Leverantör) med luckanalys överst.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        preset: {
+          type: "string",
+          enum: ["app_x_capability", "app_x_information", "app_x_component", "team_x_app", "app_x_vendor", "custom"],
+          description: "Matrisförval"
+        },
+        rowType: { type: "string" },
+        colType: { type: "string" },
+        transpose: { type: "boolean", description: "Transponera rader och kolumner" },
+        gapsFirst: { type: "boolean", description: "Sortera luckor (utan koppling) överst/vänster" },
+        domainId: { type: "string", description: "Valfritt Produktområde-ID" }
+      }
+    }
+  },
+  {
+    name: "get_data_quality",
+    description: "Hämta samlad datakvalitets- och förvaltningsrapport (kvalitetssigill per team, ägarlösa objekt, okända komponentversioner, TIME-avvikelser mot EOL, S/L/Ä-masterkonflikter och externa personuppgiftsflöden).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        teamId: { type: "string", description: "Valfritt Team-ID" }
+      }
+    }
+  },
+  {
+    name: "sync_component_eol",
+    description: "Synkronisera livscykeldatum för Komponentversioner mot endoflife.date (med offline-fallback).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: { type: "string", description: "Valfri produktslug (t.ex. postgresql, nodejs, apache-kafka)" }
+      }
     }
   }
 ];
@@ -719,6 +762,65 @@ export async function handleMcpJsonRpc(
             svgLength: svg.length,
             svg
           }, null, 2);
+          break;
+        }
+
+        case "get_matrix": {
+          const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const matrix = buildCrossMatrix(graph.nodes, graph.edges, {
+            preset: (args.preset || "app_x_capability") as MatrixPresetId,
+            rowType: args.rowType,
+            colType: args.colType,
+            transpose: Boolean(args.transpose),
+            gapsFirst: args.gapsFirst !== false,
+            domainId: args.domainId
+          });
+          resultText = JSON.stringify(matrix, null, 2);
+          break;
+        }
+
+        case "get_data_quality": {
+          const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const stewardship = buildStewardshipAndQualitySummary(graph.nodes, graph.edges, args.teamId);
+          const lifecycle = buildLifecycleHorizonReport(graph.nodes, graph.edges);
+          const infoMatrix = buildCrossMatrix(graph.nodes, graph.edges, { preset: "app_x_information" });
+          const integrations = analyzeIntegrationsAndExternalFlows(graph.nodes, graph.edges);
+
+          resultText = JSON.stringify({
+            stewardship: {
+              totalTracked: stewardship.totalTracked,
+              confirmedCount: stewardship.confirmedCount,
+              needsReviewCount: stewardship.needsReviewCount,
+              unconfirmedCount: stewardship.unconfirmedCount,
+              orphanObjects: stewardship.orphanObjects,
+              byTeam: stewardship.byTeam
+            },
+            lifecycleGaps: {
+              unknownVersionGaps: lifecycle.unknownVersionGaps,
+              timeToReview: lifecycle.timeToReview.map(t => ({
+                appId: t.appId,
+                appName: t.appName,
+                timeAction: t.timeAction,
+                riskLevel: t.riskLevel,
+                governingComponent: t.governingComponent
+              })),
+              alreadyExpiredCount: lifecycle.alreadyExpired.length
+            },
+            informationMasterAnomalies: infoMatrix.anomalies,
+            externalPersonalDataFlows: integrations.externalPersonalDataFlows.map(f => ({
+              id: f.id,
+              name: f.name,
+              counterpartOrgType: f.counterpartOrgType,
+              dpaMissingWarning: f.dpaMissingWarning
+            }))
+          }, null, 2);
+          break;
+        }
+
+        case "sync_component_eol": {
+          const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const synced = await syncEndOfLifeProducts(graph.nodes, args.slug);
+          resultText = JSON.stringify(synced, null, 2);
           break;
         }
 

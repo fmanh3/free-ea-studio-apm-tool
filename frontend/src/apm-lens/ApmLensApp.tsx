@@ -3,9 +3,11 @@ import * as XLSX from "xlsx";
 import { ReplacementAnalysisView } from "./ReplacementAnalysisView";
 import { DataClassificationView } from "./DataClassificationView";
 import { ReviewQueueView } from "./ReviewQueueView";
-import { ComponentObsolescenceView } from "./ComponentObsolescenceView";
 import { CrowdsourceEnrichmentModal } from "./CrowdsourceEnrichmentModal";
 import { AiExecutiveSummaryModal } from "./AiExecutiveSummaryModal";
+import { MatrixExplorerView } from "./MatrixExplorerView";
+import { LifecycleHorizonView } from "./LifecycleHorizonView";
+import { MyStewardshipView } from "./MyStewardshipView";
 import {
   type EAObjectType,
   type EANode,
@@ -311,7 +313,10 @@ function SearchableCombobox({ label, value, onChange, options, placeholder }: Co
 }
 
 export default function ApmLensApp() {
-  const [activeTab, setActiveTab] = useState<"seams" | "catalog" | "lifecycle" | "scenarios" | "wardley" | "replacement" | "classification" | "review_queue" | "obsolescence">("seams");
+  const initialUrlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const [activeTab, setActiveTab] = useState<"seams" | "catalog" | "lifecycle" | "scenarios" | "wardley" | "replacement" | "classification" | "review_queue" | "obsolescence" | "matrices" | "stewardship">(
+    initialUrlParams?.has("matrixPreset") ? "matrices" : "seams"
+  );
   const [showEnrichModal, setShowEnrichModal] = useState(false);
   const [showAiSummaryModal, setShowAiSummaryModal] = useState(false);
   const [selectedWardleyNodeId, setSelectedWardleyNodeId] = useState<string | null>(null);
@@ -1428,6 +1433,48 @@ export default function ApmLensApp() {
             <span className="bg-sky-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">GDPR</span>
           </button>
 
+          {/* Issue #90: Generell Matrismotor */}
+          <button
+            onClick={() => setActiveTab("matrices")}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === "matrices"
+                ? "bg-purple-600/20 text-purple-300 border border-purple-500/30 shadow-sm"
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <Columns className="w-4 h-4 text-purple-400" />
+            <span className="flex-1 text-left font-bold text-purple-300">Matrismotor & S/L/Ä</span>
+            <span className="bg-purple-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Matris</span>
+          </button>
+
+          {/* Issue #92: Komponentversioner & 24-mån EOL-horisont */}
+          <button
+            onClick={() => setActiveTab("obsolescence")}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === "obsolescence"
+                ? "bg-amber-600/20 text-amber-300 border border-amber-500/30 shadow-sm"
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-400" />
+            <span className="flex-1 text-left font-bold text-amber-300">Livscykelhorisont (EOL)</span>
+            <span className="bg-amber-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">24m</span>
+          </button>
+
+          {/* Issue #91 & #93: Min förvaltning, Kvalitetssigill & Mellanled */}
+          <button
+            onClick={() => setActiveTab("stewardship")}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === "stewardship"
+                ? "bg-teal-600/20 text-teal-300 border border-teal-500/30 shadow-sm"
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 text-teal-400" />
+            <span className="flex-1 text-left font-bold text-teal-300">Min förvaltning & Sigill</span>
+            <span className="bg-teal-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Sigill</span>
+          </button>
+
           {/* Issue #23: Human-in-the-Loop Granskningskö */}
           <button 
             onClick={() => setActiveTab("review_queue" as any)}
@@ -1446,11 +1493,11 @@ export default function ApmLensApp() {
             <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[11px] text-slate-400">
               <span className="font-bold text-slate-200 block mb-1 flex items-center gap-1">
                 <Zap className="w-3.5 h-3.5 text-yellow-400" />
-                Söm-Metamodell
+                Renodlad Metamodell (1A/1B)
               </span>
-              • 8 Dekopplade Objekttyper<br />
-              • Cascade Edge Cleaning<br />
-              • Typade Kanter (BelongsTo m.fl)
+              • 11 Maskinspårbara Objekttyper<br />
+              • Polymorf Skjuvning &amp; Glidlager<br />
+              • Kvalitetssigill &amp; Uppåthärledning
             </div>
           </div>
         </aside>
@@ -3782,9 +3829,19 @@ export default function ApmLensApp() {
             <ReviewQueueView onProposalAccepted={loadGraphData} />
           )}
 
-          {/* TAB: FÖRÅLDRINGSRISK & EOL (Issue #25 & #10) */}
+          {/* TAB: GENERELL MATRISMOTOR (Issue #90) */}
+          {activeTab === "matrices" && (
+            <MatrixExplorerView nodes={nodes} onRefreshGraph={loadGraphData} />
+          )}
+
+          {/* TAB: MIN FÖRVALTNING, KVALITETSSIGILL & INTEGRATIONSMELLANLED (Issue #91 & #93) */}
+          {activeTab === "stewardship" && (
+            <MyStewardshipView onGraphUpdated={loadGraphData} />
+          )}
+
+          {/* TAB: KOMPONENTVERSIONER & 24-MÅN LIVSCYKELHORISONT (Issue #92) */}
           {activeTab === "obsolescence" && (
-            <ComponentObsolescenceView />
+            <LifecycleHorizonView onDataMutated={loadGraphData} />
           )}
         </main>
 

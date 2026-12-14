@@ -1,0 +1,488 @@
+import { EANode, EAEdge } from "../types/coreTypes";
+
+export type TechnicalLifecycleRiskLevel =
+  | "Utgången (EOL)"
+  | "Inom 6 mån"
+  | "Inom 12 mån"
+  | "Inom 24 mån"
+  | "Okänd version"
+  | "Aktivt stöd"
+  | "Ej spårad";
+
+export interface ComponentVersionRecord {
+  id: string;
+  componentId: string;
+  componentName: string;
+  eolProductSlug: string;
+  versionCycle: string;
+  fullVersion: string;
+  releaseDate?: string;
+  eolDate?: string;
+  extendedSupportDate?: string;
+  lts?: boolean;
+  source: "endoflife.date" | "manual";
+  lastSyncedAt: string;
+}
+
+export interface AppComponentVersionBinding {
+  id: string;
+  appId: string;
+  componentId: string;
+  versionId?: string; // undefined = Okänd version (lucka!) på livscykelspårad komponent
+  notes?: string;
+}
+
+export interface AppLifecycleComponentDetail {
+  componentId: string;
+  componentName: string;
+  versionId?: string;
+  versionLabel: string;
+  eolDate?: string;
+  daysToEol?: number;
+  riskLevel: TechnicalLifecycleRiskLevel;
+}
+
+export interface AppLifecycleEvaluation {
+  appId: string;
+  appName: string;
+  timeAction: string;
+  criticality: string;
+  riskLevel: TechnicalLifecycleRiskLevel;
+  riskRank: number;
+  governingComponent?: string;
+  governingVersion?: string;
+  governingEolDate?: string;
+  timeMismatchWarning: boolean; // "TIME att se över": Invest/Tolerate men EOL utgången eller <6 mån
+  details: AppLifecycleComponentDetail[];
+}
+
+const RISK_RANK: Record<TechnicalLifecycleRiskLevel, number> = {
+  "Utgången (EOL)": 6,
+  "Inom 6 mån": 5,
+  "Okänd version": 4,
+  "Inom 12 mån": 3,
+  "Inom 24 mån": 2,
+  "Aktivt stöd": 1,
+  "Ej spårad": 0
+};
+
+// Offline-resilient baseline catalog mirroring endoflife.date cycles
+const OFFLINE_EOL_CATALOG: Record<string, Array<{ cycle: string; latest: string; releaseDate: string; eol: string | boolean; lts?: boolean }>> = {
+  "postgresql": [
+    { cycle: "17", latest: "17.2", releaseDate: "2024-09-26", eol: "2029-11-08", lts: true },
+    { cycle: "16", latest: "16.6", releaseDate: "2023-09-14", eol: "2028-11-09", lts: true },
+    { cycle: "14", latest: "14.15", releaseDate: "2021-09-30", eol: "2026-11-12", lts: true },
+    { cycle: "13", latest: "13.18", releaseDate: "2020-09-24", eol: "2025-11-13", lts: true }
+  ],
+  "apache-kafka": [
+    { cycle: "3.9", latest: "3.9.0", releaseDate: "2024-11-05", eol: "2027-11-05", lts: true },
+    { cycle: "3.7", latest: "3.7.1", releaseDate: "2024-02-27", eol: "2027-02-27" },
+    { cycle: "3.6", latest: "3.6.2", releaseDate: "2023-10-04", eol: "2026-10-15" }
+  ],
+  "nodejs": [
+    { cycle: "22", latest: "22.12.0", releaseDate: "2024-04-24", eol: "2027-04-30", lts: true },
+    { cycle: "20", latest: "20.18.1", releaseDate: "2023-04-18", eol: "2026-04-30", lts: true },
+    { cycle: "18", latest: "18.20.5", releaseDate: "2022-04-19", eol: "2025-04-30", lts: true }
+  ],
+  "ibm-db2": [
+    { cycle: "13.1", latest: "13.1.0", releaseDate: "2022-05-31", eol: "2029-09-30", lts: true },
+    { cycle: "12.0", latest: "12.0.0", releaseDate: "2016-10-21", eol: "2025-09-30", lts: true }
+  ]
+};
+
+let componentVersionsStore: ComponentVersionRecord[] = [
+  {
+    id: "cver-pg-16",
+    componentId: "comp-0",
+    componentName: "PostgreSQL Aurora Kluster",
+    eolProductSlug: "postgresql",
+    versionCycle: "16",
+    fullVersion: "16.2",
+    releaseDate: "2023-09-14",
+    eolDate: "2028-11-09",
+    lts: true,
+    source: "endoflife.date",
+    lastSyncedAt: "2026-03-01T08:00:00.000Z"
+  },
+  {
+    id: "cver-pg-14",
+    componentId: "comp-0",
+    componentName: "PostgreSQL Aurora Kluster",
+    eolProductSlug: "postgresql",
+    versionCycle: "14",
+    fullVersion: "14.15",
+    releaseDate: "2021-09-30",
+    eolDate: "2026-11-12",
+    lts: true,
+    source: "endoflife.date",
+    lastSyncedAt: "2026-03-01T08:00:00.000Z"
+  },
+  {
+    id: "cver-kafka-36",
+    componentId: "comp-1",
+    componentName: "Kafka Event Broker",
+    eolProductSlug: "apache-kafka",
+    versionCycle: "3.6",
+    fullVersion: "3.6.0",
+    releaseDate: "2023-10-04",
+    eolDate: "2026-10-15",
+    lts: false,
+    source: "endoflife.date",
+    lastSyncedAt: "2026-03-01T08:00:00.000Z"
+  },
+  {
+    id: "cver-node-22",
+    componentId: "comp-2",
+    componentName: "Corporate Auth OIDC SDK",
+    eolProductSlug: "nodejs",
+    versionCycle: "22",
+    fullVersion: "22.12.0 (SDK 2.1)",
+    releaseDate: "2024-04-24",
+    eolDate: "2027-04-30",
+    lts: true,
+    source: "endoflife.date",
+    lastSyncedAt: "2026-03-01T08:00:00.000Z"
+  },
+  {
+    id: "cver-node-18",
+    componentId: "comp-2",
+    componentName: "Corporate Auth OIDC SDK",
+    eolProductSlug: "nodejs",
+    versionCycle: "18",
+    fullVersion: "18.20.5 (SDK 1.x)",
+    releaseDate: "2022-04-19",
+    eolDate: "2025-04-30",
+    lts: true,
+    source: "endoflife.date",
+    lastSyncedAt: "2026-03-01T08:00:00.000Z"
+  },
+  {
+    id: "cver-db2-12",
+    componentId: "comp-3",
+    componentName: "IBM DB2 z/OS Mainframe Engine",
+    eolProductSlug: "ibm-db2",
+    versionCycle: "12.0",
+    fullVersion: "12.0",
+    releaseDate: "2016-10-21",
+    eolDate: "2025-09-30",
+    lts: true,
+    source: "endoflife.date",
+    lastSyncedAt: "2026-03-01T08:00:00.000Z"
+  }
+];
+
+let appVersionBindingsStore: AppComponentVersionBinding[] = [
+  { id: "bind-app0-pg", appId: "app-0", componentId: "comp-0", versionId: "cver-pg-16" },
+  { id: "bind-app0-sdk", appId: "app-0", componentId: "comp-2", versionId: "cver-node-18", notes: "Äldre SDK-gren i webbportalen (EOL passerad -> TIME att se över!)" },
+  { id: "bind-app1-pg", appId: "app-1", componentId: "comp-0", versionId: undefined, notes: "Databasversion ej verifierad i CMDB (Okänd version-lucka)" },
+  { id: "bind-app2-kafka", appId: "app-2", componentId: "comp-1", versionId: "cver-kafka-36" },
+  { id: "bind-app3-db2", appId: "app-3", componentId: "comp-3", versionId: "cver-db2-12" },
+  { id: "bind-app4-db2", appId: "app-4", componentId: "comp-3", versionId: "cver-db2-12" },
+  { id: "bind-app5-kafka", appId: "app-5", componentId: "comp-1", versionId: undefined, notes: "Klientbiblioteksversion okänd" },
+  { id: "bind-app6-sdk", appId: "app-6", componentId: "comp-2", versionId: "cver-node-22" },
+  { id: "bind-app7-pg", appId: "app-7", componentId: "comp-0", versionId: "cver-pg-16" }
+];
+
+export function getComponentVersions(): ComponentVersionRecord[] {
+  return componentVersionsStore;
+}
+
+export function getAppVersionBindings(): AppComponentVersionBinding[] {
+  return appVersionBindingsStore;
+}
+
+export function upsertComponentVersion(input: Partial<ComponentVersionRecord> & { componentId: string; versionCycle: string }): ComponentVersionRecord {
+  const id = input.id || `cver-${input.componentId}-${input.versionCycle.replace(/[^a-zA-Z0-9]/g, "")}`;
+  const existingIdx = componentVersionsStore.findIndex(v => v.id === id);
+  const record: ComponentVersionRecord = {
+    id,
+    componentId: input.componentId,
+    componentName: input.componentName || input.componentId,
+    eolProductSlug: input.eolProductSlug || "custom",
+    versionCycle: input.versionCycle,
+    fullVersion: input.fullVersion || input.versionCycle,
+    releaseDate: input.releaseDate,
+    eolDate: input.eolDate,
+    extendedSupportDate: input.extendedSupportDate,
+    lts: input.lts,
+    source: input.source || "manual",
+    lastSyncedAt: new Date().toISOString()
+  };
+  if (existingIdx !== -1) componentVersionsStore[existingIdx] = record;
+  else componentVersionsStore.push(record);
+  return record;
+}
+
+export function bindAppToComponentVersion(appId: string, componentId: string, versionId?: string, notes?: string): AppComponentVersionBinding {
+  const existingIdx = appVersionBindingsStore.findIndex(b => b.appId === appId && b.componentId === componentId);
+  const record: AppComponentVersionBinding = {
+    id: existingIdx !== -1 ? appVersionBindingsStore[existingIdx].id : `bind-${appId}-${componentId}`,
+    appId,
+    componentId,
+    versionId: versionId || undefined,
+    notes
+  };
+  if (existingIdx !== -1) appVersionBindingsStore[existingIdx] = record;
+  else appVersionBindingsStore.push(record);
+  return record;
+}
+
+export function classifyEolDateRisk(eolDate?: string, refDate: Date = new Date()): { riskLevel: TechnicalLifecycleRiskLevel; daysToEol?: number } {
+  if (!eolDate) return { riskLevel: "Okänd version" };
+  const parsed = new Date(eolDate);
+  if (Number.isNaN(parsed.getTime())) return { riskLevel: "Okänd version" };
+  const diffDays = Math.round((parsed.getTime() - refDate.getTime()) / (1000 * 3600 * 24));
+  if (diffDays < 0) return { riskLevel: "Utgången (EOL)", daysToEol: diffDays };
+  if (diffDays <= 183) return { riskLevel: "Inom 6 mån", daysToEol: diffDays };
+  if (diffDays <= 365) return { riskLevel: "Inom 12 mån", daysToEol: diffDays };
+  if (diffDays <= 730) return { riskLevel: "Inom 24 mån", daysToEol: diffDays };
+  return { riskLevel: "Aktivt stöd", daysToEol: diffDays };
+}
+
+export function evaluateAllAppsLifecycle(nodes: EANode[], edges: EAEdge[], refDate: Date = new Date()): AppLifecycleEvaluation[] {
+  const apps = nodes.filter(n => n.type === "Applikation");
+  const compMap = new Map(nodes.filter(n => n.type === "Komponent").map(c => [c.id, c]));
+  const verMap = new Map(componentVersionsStore.map(v => [v.id, v]));
+
+  return apps.map(app => {
+    // Collect all component dependencies for this app (both DEPENDS_ON edges and explicit bindings)
+    const depCompIds = new Set<string>();
+    for (const e of edges) {
+      if ((e.type === "DEPENDS_ON" || e.type === "RUNS_ON_VERSION") && e.sourceId === app.id && compMap.has(e.targetId)) {
+        depCompIds.add(e.targetId);
+      }
+    }
+    for (const b of appVersionBindingsStore) {
+      if (b.appId === app.id && compMap.has(b.componentId)) {
+        depCompIds.add(b.componentId);
+      }
+    }
+
+    const details: AppLifecycleComponentDetail[] = [];
+    for (const compId of depCompIds) {
+      const comp = compMap.get(compId)!;
+      if (comp.trackLifecycle === false) {
+        details.push({
+          componentId: comp.id,
+          componentName: comp.name,
+          versionLabel: comp.version || "Ej spårad",
+          riskLevel: "Ej spårad"
+        });
+        continue;
+      }
+
+      const binding = appVersionBindingsStore.find(b => b.appId === app.id && b.componentId === compId);
+      const ver = binding?.versionId ? verMap.get(binding.versionId) : undefined;
+
+      if (!ver) {
+        details.push({
+          componentId: comp.id,
+          componentName: comp.name,
+          versionLabel: "Okänd version (Lucka)",
+          riskLevel: "Okänd version"
+        });
+      } else {
+        const { riskLevel, daysToEol } = classifyEolDateRisk(ver.eolDate, refDate);
+        details.push({
+          componentId: comp.id,
+          componentName: comp.name,
+          versionId: ver.id,
+          versionLabel: ver.fullVersion,
+          eolDate: ver.eolDate,
+          daysToEol,
+          riskLevel
+        });
+      }
+    }
+
+    details.sort((a, b) => RISK_RANK[b.riskLevel] - RISK_RANK[a.riskLevel]);
+    const worst = details[0];
+    const overallRisk: TechnicalLifecycleRiskLevel = worst ? worst.riskLevel : "Aktivt stöd";
+    const timeAction = app.action || "Tolerate";
+    const timeMismatchWarning =
+      (timeAction === "Invest" || timeAction === "Tolerate") &&
+      (overallRisk === "Utgången (EOL)" || overallRisk === "Inom 6 mån");
+
+    return {
+      appId: app.id,
+      appName: app.name,
+      timeAction,
+      criticality: app.criticality || "Medium",
+      riskLevel: overallRisk,
+      riskRank: RISK_RANK[overallRisk],
+      governingComponent: worst?.componentName,
+      governingVersion: worst?.versionLabel,
+      governingEolDate: worst?.eolDate,
+      timeMismatchWarning,
+      details
+    };
+  });
+}
+
+export async function syncEndOfLifeProducts(nodes: EANode[], targetSlug?: string): Promise<{
+  syncedSlugs: string[];
+  updatedCount: number;
+  mode: "live_api" | "offline_catalog";
+  versions: ComponentVersionRecord[];
+}> {
+  const components = nodes.filter(n => n.type === "Komponent" && n.eolProductSlug);
+  const slugs = targetSlug
+    ? [targetSlug]
+    : Array.from(new Set(components.map(c => c.eolProductSlug!).filter(Boolean)));
+
+  let updatedCount = 0;
+  let usedLiveApi = false;
+
+  for (const slug of slugs) {
+    let cycles: Array<{ cycle: string; latest?: string; releaseDate?: string; eol?: string | boolean; lts?: boolean }> | null = null;
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(`https://endoflife.date/api/${encodeURIComponent(slug)}.json`, {
+        signal: controller.signal,
+        headers: { Accept: "application/json" }
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json)) {
+          cycles = json.slice(0, 6);
+          usedLiveApi = true;
+        }
+      }
+    } catch {
+      // Fallback to deterministic offline catalog when running inside network-restricted container/sandbox
+    }
+
+    if (!cycles && OFFLINE_EOL_CATALOG[slug]) {
+      cycles = OFFLINE_EOL_CATALOG[slug];
+    }
+    if (!cycles) continue;
+
+    const matchingComps = components.filter(c => c.eolProductSlug === slug);
+    for (const comp of matchingComps.length > 0 ? matchingComps : [{ id: `comp-${slug}`, name: slug } as EANode]) {
+      for (const c of cycles) {
+        const eolStr = typeof c.eol === "string" ? c.eol : undefined;
+        upsertComponentVersion({
+          componentId: comp.id,
+          componentName: comp.name,
+          eolProductSlug: slug,
+          versionCycle: String(c.cycle),
+          fullVersion: c.latest ? `${c.latest}` : String(c.cycle),
+          releaseDate: c.releaseDate,
+          eolDate: eolStr,
+          lts: Boolean(c.lts),
+          source: "endoflife.date"
+        });
+        updatedCount++;
+      }
+    }
+  }
+
+  return {
+    syncedSlugs: slugs,
+    updatedCount,
+    mode: usedLiveApi ? "live_api" : "offline_catalog",
+    versions: componentVersionsStore
+  };
+}
+
+export function buildLifecycleHorizonReport(nodes: EANode[], edges: EAEdge[], refDate: Date = new Date()) {
+  const appEvaluations = evaluateAllAppsLifecycle(nodes, edges, refDate);
+  const startYear = refDate.getFullYear();
+  const startQuarter = Math.floor(refDate.getMonth() / 3) + 1;
+
+  const quarters: Array<{
+    key: string;
+    startDate: string;
+    endDate: string;
+    expiringVersions: Array<{
+      versionId: string;
+      componentName: string;
+      fullVersion: string;
+      eolDate: string;
+      affectedApps: Array<{ id: string; name: string; action: string }>;
+    }>;
+  }> = [];
+
+  for (let i = 0; i < 8; i++) {
+    const qIndex = (startQuarter - 1 + i);
+    const y = startYear + Math.floor(qIndex / 4);
+    const q = (qIndex % 4) + 1;
+    const qStartMonth = (q - 1) * 3;
+    const start = new Date(Date.UTC(y, qStartMonth, 1));
+    const end = new Date(Date.UTC(y, qStartMonth + 3, 0));
+    quarters.push({
+      key: `${y}-Q${q}`,
+      startDate: start.toISOString().slice(0, 10),
+      endDate: end.toISOString().slice(0, 10),
+      expiringVersions: []
+    });
+  }
+
+  const alreadyExpired: Array<{
+    versionId: string;
+    componentName: string;
+    fullVersion: string;
+    eolDate: string;
+    affectedApps: Array<{ id: string; name: string; action: string }>;
+  }> = [];
+
+  const appMap = new Map(nodes.filter(n => n.type === "Applikation").map(a => [a.id, a]));
+
+  for (const ver of componentVersionsStore) {
+    if (!ver.eolDate) continue;
+    const affectedApps = appVersionBindingsStore
+      .filter(b => b.versionId === ver.id)
+      .map(b => appMap.get(b.appId))
+      .filter((a): a is EANode => Boolean(a))
+      .map(a => ({ id: a.id, name: a.name, action: a.action || "Tolerate" }));
+
+    if (ver.eolDate < quarters[0].startDate) {
+      alreadyExpired.push({
+        versionId: ver.id,
+        componentName: ver.componentName,
+        fullVersion: ver.fullVersion,
+        eolDate: ver.eolDate,
+        affectedApps
+      });
+      continue;
+    }
+
+    const bucket = quarters.find(q => ver.eolDate! >= q.startDate && ver.eolDate! <= q.endDate);
+    if (bucket) {
+      bucket.expiringVersions.push({
+        versionId: ver.id,
+        componentName: ver.componentName,
+        fullVersion: ver.fullVersion,
+        eolDate: ver.eolDate,
+        affectedApps
+      });
+    }
+  }
+
+  const unknownVersionGaps = appEvaluations.flatMap(ev =>
+    ev.details
+      .filter(d => d.riskLevel === "Okänd version")
+      .map(d => ({
+        appId: ev.appId,
+        appName: ev.appName,
+        componentId: d.componentId,
+        componentName: d.componentName
+      }))
+  );
+
+  const timeToReview = appEvaluations.filter(ev => ev.timeMismatchWarning);
+
+  return {
+    generatedAt: refDate.toISOString(),
+    appEvaluations,
+    alreadyExpired,
+    quarters,
+    unknownVersionGaps,
+    timeToReview,
+    versions: componentVersionsStore,
+    bindings: appVersionBindingsStore
+  };
+}

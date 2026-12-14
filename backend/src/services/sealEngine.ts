@@ -1,0 +1,236 @@
+import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import { evaluateAllAppsLifecycle, TechnicalLifecycleRiskLevel } from "./lifecycleEngine";
+
+export type QualitySealStatus = "Bekräftad" | "Behöver kontroll" | "Ej bekräftad";
+
+export const SEAL_FRESHNESS_DAYS = 180;
+
+const MONITORED_SEAL_FIELDS: Array<keyof EANode> = [
+  "tempo",
+  "criticality",
+  "techDebt",
+  "state",
+  "action",
+  "security",
+  "targetAvailabilitySlo",
+  "ownerTeamId",
+  "domainId",
+  "gdpr",
+  "confidentiality",
+  "version",
+  "endOfLifeDate"
+];
+
+export interface NodeQualitySeal {
+  nodeId: string;
+  nodeName: string;
+  nodeType: string;
+  ownerTeamId?: string;
+  ownerTeamName?: string;
+  status: QualitySealStatus;
+  reason: string;
+  confirmedAt?: string;
+  confirmedBy?: string;
+  daysSinceConfirmed?: number;
+  lifecycleRisk?: TechnicalLifecycleRiskLevel;
+}
+
+export function computeNodeQualitySeal(
+  node: EANode,
+  teamMap: Map<string, EANode>,
+  lifecycleRisk?: TechnicalLifecycleRiskLevel,
+  refDate: Date = new Date()
+): NodeQualitySeal {
+  const ownerTeamName = node.ownerTeamId ? teamMap.get(node.ownerTeamId)?.name : undefined;
+
+  if (node.needsReview) {
+    return {
+      nodeId: node.id,
+      nodeName: node.name,
+      nodeType: node.type,
+      ownerTeamId: node.ownerTeamId,
+      ownerTeamName,
+      status: "Behöver kontroll",
+      reason: node.needsReviewReason || "Flaggad för förvaltningskontroll",
+      confirmedAt: node.confirmedAt,
+      confirmedBy: node.confirmedBy,
+      lifecycleRisk
+    };
+  }
+
+  if (lifecycleRisk === "Utgången (EOL)") {
+    return {
+      nodeId: node.id,
+      nodeName: node.name,
+      nodeType: node.type,
+      ownerTeamId: node.ownerTeamId,
+      ownerTeamName,
+      status: "Behöver kontroll",
+      reason: "Sigill brutet automatiskt: Styrande komponentversion har passerat EOL",
+      confirmedAt: node.confirmedAt,
+      confirmedBy: node.confirmedBy,
+      lifecycleRisk
+    };
+  }
+
+  if (node.confirmedAt) {
+    const parsed = new Date(node.confirmedAt);
+    if (!Number.isNaN(parsed.getTime())) {
+      const days = Math.max(0, Math.floor((refDate.getTime() - parsed.getTime()) / (1000 * 3600 * 24)));
+      if (days <= SEAL_FRESHNESS_DAYS) {
+        return {
+          nodeId: node.id,
+          nodeName: node.name,
+          nodeType: node.type,
+          ownerTeamId: node.ownerTeamId,
+          ownerTeamName,
+          status: "Bekräftad",
+          reason: `Bekräftad för ${days} dagar sedan av ${node.confirmedBy || "förvaltningsteam"}`,
+          confirmedAt: node.confirmedAt,
+          confirmedBy: node.confirmedBy,
+          daysSinceConfirmed: days,
+          lifecycleRisk
+        };
+      }
+      return {
+        nodeId: node.id,
+        nodeName: node.name,
+        nodeType: node.type,
+        ownerTeamId: node.ownerTeamId,
+        ownerTeamName,
+        status: "Ej bekräftad",
+        reason: `Bekräftelsen har löpt ut (${days} dagar > ${SEAL_FRESHNESS_DAYS} dagar)`,
+        confirmedAt: node.confirmedAt,
+        confirmedBy: node.confirmedBy,
+        daysSinceConfirmed: days,
+        lifecycleRisk
+      };
+    }
+  }
+
+  return {
+    nodeId: node.id,
+    nodeName: node.name,
+    nodeType: node.type,
+    ownerTeamId: node.ownerTeamId,
+    ownerTeamName,
+    status: "Ej bekräftad",
+    reason: "Saknar aktuell sigillbekräftelse från förvaltande team",
+    lifecycleRisk
+  };
+}
+
+/**
+ * Sigillvakt (Seal-Breaker Guard): om ett tidigare bekräftat objekt får ändrade kärnattribut
+ * bryts sigillet automatiskt till "Behöver kontroll" tills en människa bekräftar posten på nytt.
+ */
+export function applySealGuardOnNodeUpdate(existing: EANode | undefined, incoming: EANode): EANode {
+  if (!existing || !existing.confirmedAt) return incoming;
+
+  const changedFields: string[] = [];
+  for (const field of MONITORED_SEAL_FIELDS) {
+    if (incoming[field] !== undefined && incoming[field] !== existing[field]) {
+      changedFields.push(String(field));
+    }
+  }
+
+  if (changedFields.length > 0 && incoming.confirmedAt === existing.confirmedAt) {
+    return {
+      ...incoming,
+      needsReview: true,
+      needsReviewReason: `Sigillvakt: Fält ändrade (${changedFields.join(", ")}) sedan senaste bekräftelse`
+    };
+  }
+  return incoming;
+}
+
+export async function confirmNodeStewardshipSeal(
+  store: GraphStoreAdapter,
+  nodeId: string,
+  reviewerName: string
+): Promise<EANode> {
+  const { nodes } = await store.getGraph();
+  const target = nodes.find(n => n.id === nodeId);
+  if (!target) throw new Error(`Objektet '${nodeId}' hittades inte.`);
+
+  const updated: EANode = {
+    ...target,
+    confirmedAt: new Date().toISOString(),
+    confirmedBy: reviewerName || "Förvaltningsansvarig",
+    needsReview: false,
+    needsReviewReason: undefined
+  };
+  return store.upsertNode(updated);
+}
+
+export async function flagNodeStewardshipReview(
+  store: GraphStoreAdapter,
+  nodeId: string,
+  reason: string,
+  flaggedBy: string
+): Promise<EANode> {
+  const { nodes } = await store.getGraph();
+  const target = nodes.find(n => n.id === nodeId);
+  if (!target) throw new Error(`Objektet '${nodeId}' hittades inte.`);
+
+  const updated: EANode = {
+    ...target,
+    needsReview: true,
+    needsReviewReason: reason || "Manuellt flaggad för kontroll",
+    flaggedBy: flaggedBy || "Arkitekt",
+    flaggedAt: new Date().toISOString()
+  };
+  return store.upsertNode(updated);
+}
+
+export function buildStewardshipAndQualitySummary(nodes: EANode[], edges: EAEdge[], filterTeamId?: string) {
+  const STEWARDSHIP_TYPES = new Set(["Applikation", "Service", "Komponent", "Integration", "Information", "Formaga", "Produktomrade"]);
+  const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t]));
+  const appLifecycles = new Map(evaluateAllAppsLifecycle(nodes, edges).map(ev => [ev.appId, ev.riskLevel]));
+
+  const relevantNodes = nodes.filter(n => STEWARDSHIP_TYPES.has(n.type));
+  const seals = relevantNodes.map(n => computeNodeQualitySeal(n, teamMap, appLifecycles.get(n.id)));
+
+  const filteredSeals = filterTeamId && filterTeamId !== "ALL"
+    ? seals.filter(s => s.ownerTeamId === filterTeamId)
+    : seals;
+
+  // Sort worklist: "Behöver kontroll" first, then "Ej bekräftad", then "Bekräftad"
+  const statusOrder: Record<QualitySealStatus, number> = {
+    "Behöver kontroll": 0,
+    "Ej bekräftad": 1,
+    "Bekräftad": 2
+  };
+  filteredSeals.sort((a, b) => statusOrder[a.status] - statusOrder[b.status]);
+
+  const byTeam = Array.from(teamMap.values()).map(team => {
+    const teamItems = seals.filter(s => s.ownerTeamId === team.id);
+    const confirmed = teamItems.filter(s => s.status === "Bekräftad").length;
+    const needsReview = teamItems.filter(s => s.status === "Behöver kontroll").length;
+    const unconfirmed = teamItems.filter(s => s.status === "Ej bekräftad").length;
+    const total = teamItems.length;
+    return {
+      teamId: team.id,
+      teamName: team.name,
+      total,
+      confirmed,
+      needsReview,
+      unconfirmed,
+      freshnessPct: total > 0 ? Math.round((confirmed / total) * 100) : 100
+    };
+  });
+
+  const orphanObjects = relevantNodes
+    .filter(n => ["Applikation", "Service", "Komponent", "Produktomrade"].includes(n.type) && !n.ownerTeamId)
+    .map(n => ({ id: n.id, name: n.name, type: n.type }));
+
+  return {
+    totalTracked: seals.length,
+    confirmedCount: seals.filter(s => s.status === "Bekräftad").length,
+    needsReviewCount: seals.filter(s => s.status === "Behöver kontroll").length,
+    unconfirmedCount: seals.filter(s => s.status === "Ej bekräftad").length,
+    orphanObjects,
+    byTeam,
+    worklist: filteredSeals
+  };
+}
