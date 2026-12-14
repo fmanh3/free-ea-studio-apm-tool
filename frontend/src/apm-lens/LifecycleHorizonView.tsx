@@ -151,6 +151,17 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
   const [savingVersion, setSavingVersion] = useState<boolean>(false);
   const [versionSavedMsg, setVersionSavedMsg] = useState<string | null>(null);
 
+  // Manifest- & Molnskanner (#120)
+  const [showScanner, setShowScanner] = useState<boolean>(false);
+  const [presets, setPresets] = useState<Record<string, any>>({});
+  const [selectedPresetKey, setSelectedPresetKey] = useState<string>("node_docker_legacy");
+  const [scanTargetId, setScanTargetId] = useState<string>("app-0");
+  const [scanFileName, setScanFileName] = useState<string>("package.json");
+  const [scanContent, setScanContent] = useState<string>("");
+  const [scanDryRun, setScanDryRun] = useState<boolean>(true);
+  const [scanningManifest, setScanningManifest] = useState<boolean>(false);
+  const [scanResult, setScanResult] = useState<any | null>(null);
+
   const loadHorizon = useCallback(async () => {
     setError(null);
     try {
@@ -174,7 +185,70 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
 
   useEffect(() => {
     loadHorizon();
+    (async () => {
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(getApiUrl("/api/ingest/version-presets"), {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const p = data.presets || {};
+          setPresets(p);
+          const first = p.node_docker_legacy;
+          if (first) {
+            setScanTargetId(first.targetObjectId);
+            setScanFileName(first.artifacts?.[0]?.fileName || "package.json");
+            setScanContent(first.artifacts?.[0]?.content || "");
+          }
+        }
+      } catch {
+        // Ignorera om presets inte laddats ännu
+      }
+    })();
   }, [loadHorizon]);
+
+  const handleSelectScanPreset = (key: string) => {
+    setSelectedPresetKey(key);
+    const p = presets[key];
+    if (p) {
+      setScanTargetId(p.targetObjectId);
+      setScanFileName(p.artifacts?.[0]?.fileName || "package.json");
+      setScanContent(p.artifacts?.[0]?.content || "");
+      setScanResult(null);
+    }
+  };
+
+  const handleRunManifestScan = async () => {
+    setScanningManifest(true);
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const preset = presets[selectedPresetKey];
+      const payload = {
+        targetObjectId: scanTargetId,
+        dryRun: scanDryRun,
+        artifacts: [{ fileName: scanFileName, content: scanContent, sourceRef: `repo://${scanTargetId}/${scanFileName}` }],
+        cloudRuntime: preset?.cloudRuntime
+      };
+      const res = await fetch(getApiUrl("/api/ingest/version-scan"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        const out = await res.json();
+        setScanResult(out);
+        if (!scanDryRun) {
+          await loadHorizon();
+          onDataMutated?.();
+        }
+      }
+    } catch (err) {
+      console.error("Versionsskanning misslyckades:", err);
+    } finally {
+      setScanningManifest(false);
+    }
+  };
 
   // Härled kända komponenter från versioner, gap och utvärderingar
   const knownComponents = useMemo(() => {
@@ -364,6 +438,13 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
+            onClick={() => setShowScanner(v => !v)}
+            className="px-4 py-2 rounded-xl bg-sky-950/90 hover:bg-sky-900 border border-sky-500/70 text-sky-200 text-xs font-extrabold transition-colors shadow-md cursor-pointer"
+          >
+            {showScanner ? "✕ Stäng Manifestskanner" : "📦 Skanna Manifest / Molnruntime (#120)"}
+          </button>
+          <button
+            type="button"
             onClick={handleSyncEndOfLife}
             disabled={syncing}
             className="px-4 py-2 rounded-xl bg-purple-950/90 hover:bg-purple-900 disabled:opacity-60 border border-purple-500/70 text-purple-200 text-xs font-extrabold transition-colors shadow-md cursor-pointer"
@@ -372,6 +453,123 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
           </button>
         </div>
       </div>
+
+      {showScanner && (
+        <div className="p-5 rounded-2xl bg-slate-900/95 border border-sky-500/50 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-extrabold text-white">
+                Deterministisk Manifest- &amp; Molnruntimeskanner (scan_repo_versions)
+              </h3>
+              <p className="text-xs text-slate-400">
+                Läser ut faktiska versioner ur package.json, .csproj, pom.xml, pyproject.toml, Dockerfile och molnresurser, kopplar mot endoflife.date och bryter sigill vid EOL.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scanDryRun}
+                  onChange={e => setScanDryRun(e.target.checked)}
+                  className="accent-sky-500 rounded"
+                />
+                <span>Torrkörning (Dry-run)</span>
+              </label>
+              <button
+                type="button"
+                disabled={scanningManifest || !scanContent.trim()}
+                onClick={handleRunManifestScan}
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+              >
+                {scanningManifest ? "Skannar..." : scanDryRun ? "🔍 Förhandsgranska Skanning" : "⚡ Skanna & Uppdatera Versioner"}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-300 mb-1">Exempel-preset</label>
+              <select
+                value={selectedPresetKey}
+                onChange={e => handleSelectScanPreset(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+              >
+                {Object.entries(presets).map(([k, val]: [string, any]) => (
+                  <option key={k} value={k}>
+                    {val.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-300 mb-1">Målapplikation</label>
+              <select
+                value={scanTargetId}
+                onChange={e => setScanTargetId(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+              >
+                {(report?.appEvaluations || []).map(ev => (
+                  <option key={ev.appId} value={ev.appId}>
+                    {ev.appName} ({ev.appId})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-300 mb-1">Manifest-filnamn</label>
+              <input
+                type="text"
+                value={scanFileName}
+                onChange={e => setScanFileName(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+              />
+            </div>
+          </div>
+
+          <textarea
+            rows={6}
+            value={scanContent}
+            onChange={e => setScanContent(e.target.value)}
+            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono text-slate-200 outline-none focus:border-sky-500"
+          />
+
+          {scanResult && (
+            <div className="p-3.5 rounded-xl bg-slate-950 border border-sky-500/40 text-xs space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="px-2 py-0.5 rounded bg-sky-950 text-sky-200 border border-sky-500/50 font-mono text-[10px] font-bold">
+                  {scanResult.dryRun ? "TORRKÖRNING" : "SPARAD I BESTÅNDET"}
+                </span>
+                <span className="text-slate-200">
+                  Identifierade teknologier: <strong className="text-white font-mono">{scanResult.extractedCount}</strong> •
+                  Bundna komponentversioner: <strong className="text-emerald-300 font-mono">{scanResult.boundVersionsCount}</strong> •
+                  Nya relationsförslag: <strong className="text-amber-300 font-mono">{scanResult.proposalsCreatedCount}</strong>
+                </span>
+                {scanResult.sealBroken && (
+                  <span className="px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/60 font-bold text-[10px]">
+                    ⚠ {scanResult.sealBreakReason}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {(scanResult.extracted || []).map((ex: any, i: number) => (
+                  <div key={i} className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-white">{ex.displayName}</span>{" "}
+                      <span className="font-mono text-sky-300">{ex.fullVersion}</span>
+                      <div className="text-[10px] text-slate-400 font-mono">
+                        Källa: {ex.sourceFile} {ex.eolDate ? `• EOL: ${ex.eolDate}` : ""}
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${getRiskBadgeClasses(ex.riskLevel)}`}>
+                      {ex.riskLevel}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Synkfeedback-banner */}
       {syncFeedback && (

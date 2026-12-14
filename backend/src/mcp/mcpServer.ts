@@ -34,6 +34,12 @@ import {
   deletePageItems
 } from "../services/eaWorkspaceEngine";
 import { runEcosystemHorizonScan } from "../services/horizonEngine";
+import {
+  buildEntraSsoOverview,
+  ingestEntraApplications,
+  SAMPLE_ENTRA_APP_DUMP
+} from "../services/entraIngestEngine";
+import { scanAndIngestVersions } from "../services/versionDiscoveryEngine";
 import type { GraphStoreAdapter } from "../types/coreTypes";
 
 export interface McpContext {
@@ -647,6 +653,63 @@ export const MCP_TOOLS = [
           }
         }
       }
+    }
+  },
+  {
+    name: "get_entra_sso_compliance",
+    description: "Hämta Entra ID-kopplingar (entraAppIds), åtkomstägare (accessOwnerTeamId), utgående certifikat/hemligheter (<60 dgr) och maskinellt härledda oberoende belägg för kravet SAAS-IAM-001.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "ingest_entra_applications",
+    description: "Matcha en dump av Microsoft Entra App Registrations / Enterprise Applications mot Applikation och Service, härled SSO-efterlevnad (SAAS-IAM-001) och skapa granskningsförslag för skugg-IT (dryRun=true som standard).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        dryRun: { type: "boolean", description: "Standard true (torrkörning utan att spara)" },
+        agentSource: { type: "string" },
+        entries: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              appId: { type: "string" },
+              displayName: { type: "string" },
+              ssoMode: { type: "string" },
+              publisherDomain: { type: "string" },
+              assignedGroups: { type: "array", items: { type: "string" } },
+              credentialExpiryDate: { type: "string" },
+              isEnabled: { type: "boolean" }
+            },
+            required: ["appId", "displayName"]
+          }
+        }
+      }
+    }
+  },
+  {
+    name: "scan_repo_versions",
+    description: "Skanna byggmanifester (package.json, .csproj, pom.xml, pyproject.toml, Dockerfile) och/eller molnruntime-JSON för en Applikation/Service, matcha mot Komponentversion/endoflife.date och bryt kvalitetssigill vid EOL (dryRun=true som standard).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        targetObjectId: { type: "string", description: "ID på Applikation eller Service (t.ex. app-0)" },
+        dryRun: { type: "boolean", description: "Standard true (torrkörning utan att mutera)" },
+        artifacts: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              fileName: { type: "string" },
+              content: { type: "string" },
+              sourceRef: { type: "string" }
+            },
+            required: ["fileName", "content"]
+          }
+        },
+        cloudRuntime: { type: "object" }
+      },
+      required: ["targetObjectId"]
     }
   }
 ];
@@ -1496,6 +1559,57 @@ export async function handleMcpJsonRpc(
             customSignals: args.customSignals
           });
           resultText = JSON.stringify(scanReport, null, 2);
+          break;
+        }
+
+        case "get_entra_sso_compliance": {
+          const graph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          resultText = JSON.stringify(buildEntraSsoOverview(graph.nodes), null, 2);
+          break;
+        }
+
+        case "ingest_entra_applications": {
+          const fallbackGraph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const adapter: GraphStoreAdapter = context.graphStoreAdapter || {
+            getGraph: async () => fallbackGraph,
+            upsertNode: async n => n,
+            deleteNode: async () => {},
+            upsertEdge: async e => e,
+            deleteEdge: async () => {}
+          };
+          const entries = Array.isArray(args.entries) && args.entries.length > 0 ? args.entries : SAMPLE_ENTRA_APP_DUMP;
+          const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : true;
+          const res = await ingestEntraApplications(adapter, entries, {
+            dryRun,
+            agentSource: args.agentSource || "MCP Entra Ingest"
+          });
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "scan_repo_versions": {
+          const fallbackGraph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const adapter: GraphStoreAdapter = context.graphStoreAdapter || {
+            getGraph: async () => fallbackGraph,
+            upsertNode: async n => n,
+            deleteNode: async () => {},
+            upsertEdge: async e => e,
+            deleteEdge: async () => {}
+          };
+          const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : true;
+          const res = await scanAndIngestVersions(adapter, {
+            targetObjectId: String(args.targetObjectId),
+            artifacts: args.artifacts,
+            cloudRuntime: args.cloudRuntime,
+            dryRun
+          });
+          resultText = JSON.stringify(res, null, 2);
           break;
         }
 

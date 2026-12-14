@@ -98,6 +98,11 @@ export interface EANode {
   deploymentFrequency?: string;
   techDebtDescription?: string;
   sbomArtifactUrl?: string;
+  // Entra ID & IAM-styrning (Spår D - Issue #119)
+  entraAppIds?: string[];
+  accessOwnerTeamId?: string;
+  ssoStatus?: "VerifiedEntraSso" | "RegisteredNoSso" | "Unlinked";
+  credentialExpiryDate?: string;
 
   // Service / Glidlager (Beslut 1A)
   serviceType?: "REST_API" | "gRPC" | "GraphQL" | "SOAP" | "EventTopic" | "BatchQueue" | "MCP_Tool" | string;
