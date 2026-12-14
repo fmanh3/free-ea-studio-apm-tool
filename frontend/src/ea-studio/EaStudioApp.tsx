@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import ReactFlow, {
   MiniMap,
   Controls,
@@ -28,6 +28,20 @@ import { ApmChildrenModal, type ApmChildTemplate } from "./ApmChildrenModal";
 import { generateSvg, downloadSvg } from "./svgExporter";
 import { layoutCanvasNodes } from "./autoLayout";
 import { activeYjsRef, sanitizeNodeForYjs, sanitizeEdgeForYjs } from "./yjsBridge";
+import {
+  CanvasRoutingContext,
+  routeCanvasEdgesClient,
+  placeEdgeLabelsClient
+} from "./orthogonalRouter";
+import {
+  LensLegendPanel,
+  LENS_OPTIONS,
+  type LensId,
+  type LensEvaluationResult
+} from "./LensLegendPanel";
+import { PageCompareModal } from "./PageCompareModal";
+import { ProposeImpactsModal } from "./ProposeImpactsModal";
+import { WorkspaceToolsModal } from "./WorkspaceToolsModal";
 
 // ==================== INLINE SVG ICONS ====================
 const Sparkles = () => (
@@ -122,6 +136,29 @@ const getBgClass = (
   activeOverlay?: string,
   data?: any
 ) => {
+  const retiredDash = data?.changeStatus === "Avvecklas" ? " border-dashed" : "";
+  const dimmedCls = data?.lensDimmed ? " opacity-25 grayscale" : "";
+
+  if (data?.lensStyle) {
+    const bKey = String(data.lensStyle.bucketKey || "");
+    if (["expired", "Eliminate", "Avvecklas", "k4", "missing_rel", "Ej bekräftad", "glacial"].includes(bKey)) {
+      return `bg-rose-950/85 border-rose-400 text-rose-50 ring-2 ring-rose-500/35${retiredDash}${dimmedCls}`;
+    }
+    if (["imminent", "approaching", "Migrate", "Förändras", "gdpr_k3", "sketch_rel", "Behöver kontroll", "slow"].includes(bKey)) {
+      return `bg-amber-950/85 border-amber-400 text-amber-50 ring-2 ring-amber-500/35${retiredDash}${dimmedCls}`;
+    }
+    if (["Invest", "healthy", "Införs", "verified", "Bekräftad", "medium"].includes(bKey)) {
+      return `bg-emerald-950/85 border-emerald-400 text-emerald-50 ring-2 ring-emerald-500/35${retiredDash}${dimmedCls}`;
+    }
+    if (["Tolerate", "Tar över", "internal", "fast"].includes(bKey)) {
+      return `bg-sky-950/85 border-sky-400 text-sky-50 ring-2 ring-sky-500/35${retiredDash}${dimmedCls}`;
+    }
+    if (["unknown_version", "unlinked", "Ej påverkad"].includes(bKey)) {
+      return `bg-violet-950/85 border-violet-400 text-violet-50 ring-2 ring-violet-500/35${retiredDash}${dimmedCls}`;
+    }
+    return `bg-slate-800/90 border-slate-500 text-slate-200${retiredDash}${dimmedCls}`;
+  }
+
   // If an overlay is active, apply overlay color coding (Issue #24)
   if (activeOverlay === "time") {
     const tempo = Number(data?.tempo || 1);
@@ -150,7 +187,7 @@ const getBgClass = (
   if (t === "green") return "bg-emerald-100 border-emerald-400 text-emerald-950";
   if (t === "purple" || t === "violet") return "bg-violet-100 border-violet-400 text-violet-950";
   if (t === "yellow" || t === "amber") return "bg-amber-100 border-amber-400 text-amber-950";
-  return "bg-slate-100 border-slate-350 text-slate-900"; // neutral
+  return `bg-slate-100 border-slate-350 text-slate-900${retiredDash}${dimmedCls}`; // neutral
 };
 
 const getHandleColor = (tint: string | undefined, defaultTheme: "yellow" | "blue" | "green" | "purple" | "neutral") => {
@@ -398,31 +435,55 @@ const HelperLinesOverlay = ({ guides }: { guides: Guide[] }) => {
   );
 };
 
-// Visual Status Badges: APM vs Skiss (Issue #19)
+// Visual Status Badges: APM vs Skiss + Local ChangeStatus + Härledd Lens Badge (#19, #80, #81)
 const ApmStatusBadge = ({ data, kind }: { data?: any; kind?: string }) => {
   const isLinkable = apmLinkable(kind || "") || ["appNode", "appServiceNode", "infoNode", "processNode", "capabilityNode", "application", "applicationService", "component", "process", "capability", "productArea", "information"].includes(kind || "");
-  if (!isLinkable) return null;
+  const changeStatus = data?.changeStatus as string | undefined;
+  const isDerived = Boolean(data?.lensStyle?.isDerived);
 
   const isLinked = Boolean(data?.reference || data?.apmId);
 
-  if (isLinked) {
-    return (
-      <span 
-        className="px-1.5 py-0.2 rounded text-[7px] font-extrabold uppercase tracking-wider font-mono bg-purple-950 text-purple-300 border border-purple-500/50 shadow-xs flex items-center gap-1 select-none shrink-0"
-        title="APM-länkad: Detta objekt förvaltas i APM Lens och namnet ägs av registret."
-      >
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-        APM
-      </span>
-    );
-  }
-
   return (
-    <span 
-      className="px-1.5 py-0.2 rounded text-[7px] font-extrabold uppercase tracking-wider font-mono bg-slate-900/90 text-slate-400 border border-slate-700 select-none shrink-0"
-      title="Skiss: Detta objekt är en lokal hypotes och är ännu inte knutet till registret."
-    >
-      Skiss
+    <span className="inline-flex items-center gap-1 shrink-0 select-none">
+      {changeStatus && changeStatus !== "Oförändrad" && (
+        <span
+          className={`px-1 py-0.2 rounded text-[7px] font-extrabold uppercase font-mono border ${
+            changeStatus === "Införs"
+              ? "bg-emerald-950 text-emerald-300 border-emerald-500/60"
+              : changeStatus === "Förändras"
+              ? "bg-amber-950 text-amber-300 border-amber-500/60"
+              : "bg-rose-950 text-rose-300 border-rose-500/60"
+          }`}
+          title={`Lokal förändringsstatus på denna flik: ${changeStatus}`}
+        >
+          {changeStatus === "Införs" ? "+NY" : changeStatus === "Förändras" ? "~ÄND" : "−AVV"}
+        </span>
+      )}
+      {isDerived && (
+        <span
+          className="px-1 py-0.2 rounded text-[6.5px] font-extrabold uppercase font-mono bg-purple-950 text-purple-200 border border-purple-400/50"
+          title={data?.lensStyle?.detail || "Härledd från underliggande APM-relationer"}
+        >
+          HÄRLEDD
+        </span>
+      )}
+      {isLinkable &&
+        (isLinked ? (
+          <span
+            className="px-1.5 py-0.2 rounded text-[7px] font-extrabold uppercase tracking-wider font-mono bg-purple-950 text-purple-300 border border-purple-500/50 shadow-xs flex items-center gap-1"
+            title="APM-länkad: Detta objekt förvaltas i APM Lens och namnet ägs av registret."
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            APM
+          </span>
+        ) : (
+          <span
+            className="px-1.5 py-0.2 rounded text-[7px] font-extrabold uppercase tracking-wider font-mono bg-slate-900/90 text-slate-400 border border-slate-700"
+            title="Skiss: Detta objekt är en lokal hypotes och är ännu inte knutet till registret."
+          >
+            Skiss
+          </span>
+        ))}
     </span>
   );
 };
@@ -1512,6 +1573,10 @@ interface ViewPage {
   edges: Edge[];
   architectureState?: "current" | "transition" | "target";
   reviewStatus?: "draft" | "review" | "reviewed";
+  defaultLens?: LensId;
+  defaultLensParameterId?: string;
+  defaultLensOptionId?: string;
+  revision?: number;
 }
 
 function EaStudioAppContent() {
@@ -1748,6 +1813,21 @@ function EaStudioAppContent() {
   const [showChildrenModal, setShowChildrenModal] = useState(false);
   const [activeOverlay, setActiveOverlay] = useState<"standard" | "time" | "security" | "lifecycle">("standard");
 
+  // Spår A (#78–#82): Data-driven Lenses, Multi-page Compare, Propose Impacts, Workspace Catalog & Versions, Follow Collaborator
+  const [activeLensId, setActiveLensId] = useState<LensId>("standard");
+  const [lensParameterId, setLensParameterId] = useState<string | undefined>(undefined);
+  const [lensOptionId, setLensOptionId] = useState<string | undefined>(undefined);
+  const [lensEvaluation, setLensEvaluation] = useState<LensEvaluationResult | null>(null);
+  const [activeLensBucketKey, setActiveLensBucketKey] = useState<string | null>(null);
+  const [showPageCompareModal, setShowPageCompareModal] = useState(false);
+  const [showProposeImpactsModal, setShowProposeImpactsModal] = useState(false);
+  const [workspaceModalTab, setWorkspaceModalTab] = useState<"catalog" | "versions" | null>(null);
+  const [followingClientId, setFollowingClientId] = useState<number | null>(null);
+  const followingClientRef = useRef<number | null>(null);
+  useEffect(() => {
+    followingClientRef.current = followingClientId;
+  }, [followingClientId]);
+
   // States only used for crafting NEW nodes (spawning fallback)
   const [newNodeLabel, setNewNodeLabel] = useState("");
   const [newNodeType, setNewNodeType] = useState<any>("processNode");
@@ -1940,9 +2020,18 @@ function EaStudioAppContent() {
       const states = Array.from(provider.awareness.getStates().entries());
       
       const activeNames = states
-        .map(([_, s]: any) => s.user)
+        .map(([clientId, s]: any) => (s.user ? { ...s.user, clientId, viewport: s.viewport } : null))
         .filter(Boolean);
       setPresenceUsers(activeNames);
+
+      // Follow Collaborator (#82): smoothly mirror followed participant's viewport
+      if (followingClientRef.current !== null) {
+        const followed = states.find(([cid]: any) => cid === followingClientRef.current);
+        const remoteVp = followed?.[1]?.viewport;
+        if (remoteVp && typeof remoteVp.x === "number" && typeof remoteVp.zoom === "number") {
+          setViewport({ x: remoteVp.x, y: remoteVp.y, zoom: remoteVp.zoom }, { duration: 150 });
+        }
+      }
 
       const cursors = states
         .filter(([clientId]: any) => clientId !== ydoc.clientID)
@@ -2156,7 +2245,7 @@ function EaStudioAppContent() {
     const pageNameSafe = pageName.replace(/[^a-z0-9]/gi, "_").toLowerCase();
     const fileName = `${boardNameSafe}_${pageNameSafe}.svg`;
     try {
-      const svgString = generateSvg(nodes, edges, pageName);
+      const svgString = generateSvg(nodes, edges, pageName, lensEvaluation);
       downloadSvg(svgString, fileName);
     } catch (err) {
       console.error("Misslyckades att exportera SVG:", err);
@@ -2167,20 +2256,239 @@ function EaStudioAppContent() {
   const handleAutoLayout = (direction: "TB" | "LR" = "TB") => {
     try {
       const res = layoutCanvasNodes(nodes, edges, { direction });
+      const routed = routeCanvasEdgesClient(res.nodes, res.edges, { forceAutoRoute: true });
+      const placed = placeEdgeLabelsClient(res.nodes, res.edges, routed);
+      const nextEdges = res.edges.map(e => {
+        const g = routed.get(e.id);
+        const pl = placed.get(e.id);
+        return g
+          ? {
+              ...e,
+              sourceHandle: g.sourceHandle,
+              targetHandle: g.targetHandle,
+              data: { ...e.data, waypoints: g.waypoints, autoRouted: true, labelPosition: pl?.fraction ?? 0.5 }
+            }
+          : e;
+      });
       setNodes(res.nodes);
-      setEdges(res.edges);
+      setEdges(nextEdges);
       const yNodes = activeYjsRef.nodes;
       if (yNodes) {
         res.nodes.forEach(n => yNodes.set(n.id, sanitizeNodeForYjs(n)));
       }
       const yEdges = activeYjsRef.edges;
       if (yEdges) {
-        res.edges.forEach(e => yEdges.set(e.id, sanitizeEdgeForYjs(e)));
+        nextEdges.forEach(e => yEdges.set(e.id, sanitizeEdgeForYjs(e)));
       }
     } catch (err) {
       console.error("Auto-layout misslyckades:", err);
     }
   };
+
+  // Spår A (#79): Explicit A* Orthogonal Rip-up & Reroute without moving nodes
+  const handleRunOrthogonalAutoRoute = useCallback(() => {
+    const routed = routeCanvasEdgesClient(nodes, edges, { forceAutoRoute: true });
+    const placed = placeEdgeLabelsClient(nodes, edges, routed);
+    const updatedEdges = edges.map(e => {
+      const g = routed.get(e.id);
+      const pl = placed.get(e.id);
+      if (!g) return e;
+      return {
+        ...e,
+        sourceHandle: g.sourceHandle,
+        targetHandle: g.targetHandle,
+        data: {
+          ...e.data,
+          routing: "orthogonal" as const,
+          waypoints: g.waypoints,
+          autoRouted: true,
+          labelPosition: pl?.fraction ?? e.data?.labelPosition ?? 0.5
+        }
+      };
+    });
+    setEdges(updatedEdges);
+    const yEdges = activeYjsRef.edges;
+    if (yEdges) {
+      updatedEdges.forEach(e => yEdges.set(e.id, sanitizeEdgeForYjs(e)));
+    }
+  }, [nodes, edges, setEdges]);
+
+  // Spår A (#80): Evaluate data-driven lens against backend APM graph & persist defaultLens
+  const handleSelectLens = useCallback(
+    async (lensId: LensId, paramId?: string, optId?: string) => {
+      setActiveLensId(lensId);
+      setLensParameterId(paramId);
+      setLensOptionId(optId);
+      setActiveLensBucketKey(null);
+      setPages(prev =>
+        prev.map(p =>
+          p.id === activePageId
+            ? { ...p, defaultLens: lensId, defaultLensParameterId: paramId, defaultLensOptionId: optId }
+            : p
+        )
+      );
+
+      if (lensId === "standard") {
+        setLensEvaluation(null);
+        return;
+      }
+
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(getApiUrl("/api/lenses/evaluate"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            nodes: nodesRef.current,
+            edges: edgesRef.current,
+            lensId,
+            parameterId: paramId,
+            optionId: optId
+          })
+        });
+        if (res.ok) {
+          const evalData: LensEvaluationResult = await res.json();
+          setLensEvaluation(evalData);
+        }
+      } catch (err) {
+        console.error("Kunde inte utvärdera lins:", err);
+      }
+    },
+    [activePageId]
+  );
+
+  // Re-evaluate active lens when nodes/edges count changes
+  useEffect(() => {
+    if (activeLensId !== "standard") {
+      handleSelectLens(activeLensId, lensParameterId, lensOptionId);
+    }
+  }, [nodes.length, edges.length]);
+
+  // Spår A (#82): Create next architecture state tab (Nuläge -> Omställning -> Målbild)
+  const handleCreateNextStatePage = async () => {
+    if (!activeBoardId || !activePageId) return;
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const currPage = pages.find(p => p.id === activePageId);
+      const pruneRetired = currPage?.architectureState === "transition";
+      // Save current page state first so backend clones latest nodes/edges
+      const syncedPages = pages.map(p => (p.id === activePageId ? { ...p, nodes, edges } : p));
+      await fetch(getApiUrl("/api/boards"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          id: activeBoardId,
+          name: activeBoardName,
+          folderId: boards.find(b => b.id === activeBoardId)?.folderId || null,
+          pages: syncedPages
+        })
+      });
+
+      const res = await fetch(
+        getApiUrl(`/api/boards/${encodeURIComponent(activeBoardId)}/pages/${encodeURIComponent(activePageId)}/next-state`),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ pruneRetired })
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data.board?.pages) {
+          setPages(data.board.pages);
+          setNodes(data.page.nodes || []);
+          setEdges(data.page.edges || []);
+          setActivePageId(data.page.id);
+        }
+      }
+    } catch (err) {
+      console.error("Kunde inte skapa nästa läge:", err);
+    }
+  };
+
+  // Spår A (#82): 1-click context-aware expansion from APM Graph
+  const handleExpandFromApmGraph = async (nodeId: string) => {
+    const anchor = nodes.find(n => n.id === nodeId);
+    if (!anchor) return;
+    setNodeContextMenu(null);
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const existingApmIds = nodes
+        .map(n => n.data?.reference || n.data?.apmId)
+        .filter(Boolean);
+      const res = await fetch(getApiUrl("/api/ea/expand-node"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          anchorNodeId: anchor.id,
+          anchorX: anchor.position.x,
+          anchorY: anchor.position.y,
+          apmId: anchor.data?.reference || anchor.data?.apmId,
+          label: anchor.data?.label,
+          nodeType: anchor.type,
+          existingApmIds
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.spawnedNodes?.length > 0) {
+          const combinedNodes = [...nodes, ...data.spawnedNodes];
+          const combinedEdges = [...edges, ...data.spawnedEdges];
+          const routed = routeCanvasEdgesClient(combinedNodes, combinedEdges);
+          const nextEdges = combinedEdges.map(e => {
+            const g = routed.get(e.id);
+            return g && e.id.startsWith("edge-exp-")
+              ? { ...e, sourceHandle: g.sourceHandle, targetHandle: g.targetHandle, data: { ...e.data, waypoints: g.waypoints, autoRouted: true } }
+              : e;
+          });
+          setNodes(combinedNodes);
+          setEdges(nextEdges);
+          if (yjsNodes) data.spawnedNodes.forEach((n: Node) => yjsNodes.set(n.id, sanitizeNodeForYjs(n)));
+          if (yjsEdges) nextEdges.forEach((e: Edge) => yjsEdges.set(e.id, sanitizeEdgeForYjs(e)));
+        } else {
+          alert(data.summary || "Inga fler grannar att hämta från APM-grafen.");
+        }
+      }
+    } catch (err) {
+      console.error("Utvidgning från APM-graf misslyckades:", err);
+    }
+  };
+
+  // Memoized routing & lens context values for canvas rendering (#79, #80)
+  const routingAndLensContext = useMemo(() => {
+    const routed = routeCanvasEdgesClient(nodes, edges);
+    const placedLabels = placeEdgeLabelsClient(nodes, edges, routed);
+    const dimmedNodeIds = new Set<string>();
+    if (lensEvaluation && activeLensBucketKey) {
+      for (const n of nodes) {
+        const st = lensEvaluation.nodeStyles?.[n.id];
+        if (st && st.bucketKey !== activeLensBucketKey) {
+          dimmedNodeIds.add(n.id);
+        }
+      }
+    }
+    return { placedLabels, dimmedNodeIds };
+  }, [nodes, edges, lensEvaluation, activeLensBucketKey]);
+
+  const renderedNodes = useMemo(() => {
+    if (!lensEvaluation || activeLensId === "standard") return nodes;
+    return nodes.map(n => {
+      const ls = lensEvaluation.nodeStyles?.[n.id];
+      if (!ls) return n;
+      const lensDimmed = activeLensBucketKey !== null && ls.bucketKey !== activeLensBucketKey;
+      return {
+        ...n,
+        data: {
+          ...n.data,
+          lensStyle: ls,
+          lensDimmed
+        }
+      };
+    });
+  }, [nodes, lensEvaluation, activeLensId, activeLensBucketKey]);
 
   const handleCreateNewBoard = async (folderId: string | null) => {
     const name = prompt("Vad ska din nya rittavla (board) heta?", "Ny Rittavla");
@@ -2339,6 +2647,10 @@ function EaStudioAppContent() {
         if (relationType === "dependsOn" || relationType === "DEPENDS_ON") {
           stroke = "#f43f5e";
           strokeWidth = 2.5;
+        } else if (relationType === "replaces") {
+          stroke = "#fb923c";
+          strokeDasharray = "7 4";
+          strokeWidth = 2.5;
         } else if (relationType === "dataFlow" || relationType === "DATA_FLOW") {
           stroke = "#38bdf8";
           strokeDasharray = "6 4";
@@ -2496,6 +2808,14 @@ function EaStudioAppContent() {
       setActivePageId(targetPageId);
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
+      if (targetPage.defaultLens && targetPage.defaultLens !== "standard") {
+        setTimeout(() => {
+          handleSelectLens(targetPage.defaultLens!, targetPage.defaultLensParameterId, targetPage.defaultLensOptionId);
+        }, 50);
+      } else {
+        setActiveLensId("standard");
+        setLensEvaluation(null);
+      }
     }
   };
 
@@ -3209,8 +3529,8 @@ function EaStudioAppContent() {
     }
   };
 
-  // Update selected node label/desc/tint directly from sidebar
-  const handleUpdateActiveNodeData = (field: "label" | "description" | "color" | "tint", val: string) => {
+  // Update selected node label/desc/tint/changeStatus directly from sidebar
+  const handleUpdateActiveNodeData = (field: "label" | "description" | "color" | "tint" | "changeStatus", val: string) => {
     if (!selectedNodeId) return;
     setNodes((nds) =>
       nds.map((n) => {
@@ -3581,14 +3901,27 @@ function EaStudioAppContent() {
             {presenceUsers.length === 0 ? (
               <span className="text-[9px] text-slate-500 italic">Ingen ansluten</span>
             ) : (
-              presenceUsers.map((u, idx) => (
-                <span
-                  key={idx}
-                  className={`text-[9px] px-2 py-0.5 rounded-full border bg-slate-900 ${u.color || "text-slate-400 border-slate-850"}`}
-                >
-                  {u.name}
-                </span>
-              ))
+              presenceUsers.map((u, idx) => {
+                const isFollowing = u.clientId !== undefined && followingClientId === u.clientId;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      if (u.clientId === undefined) return;
+                      setFollowingClientId(prev => (prev === u.clientId ? null : u.clientId));
+                    }}
+                    title="Klicka för att följa deltagarens vy i realtid (Följ deltagare)"
+                    className={`text-[9px] px-2 py-0.5 rounded-full border transition-all cursor-pointer ${
+                      isFollowing
+                        ? "bg-purple-600 text-white border-purple-400 ring-2 ring-purple-500/40"
+                        : `bg-slate-900 ${u.color || "text-slate-400 border-slate-850"}`
+                    }`}
+                  >
+                    {isFollowing ? "👁️ Följer: " : ""}{u.name}
+                  </button>
+                );
+              })
             )}
           </div>
         </div>
@@ -3681,6 +4014,14 @@ function EaStudioAppContent() {
               title="Skapa ny tom vy"
             >
               <Plus /> Ny vy
+            </button>
+
+            <button
+              onClick={handleCreateNextStatePage}
+              className="bg-slate-950 hover:bg-purple-950/60 text-purple-300 hover:text-white border border-purple-500/30 px-2.5 py-1.5 rounded-lg transition-colors font-bold text-[11px] flex items-center justify-center gap-1 shrink-0"
+              title="Klona aktiv flik till nästa arkitekturläge (Nuläge → Omställning → Målbild) med bibehållna APM-IDn"
+            >
+              ⏭️ Skapa nästa läge
             </button>
           </div>
 
@@ -3795,6 +4136,14 @@ function EaStudioAppContent() {
                 </button>
 
                 <button
+                  onClick={handleRunOrthogonalAutoRoute}
+                  className="bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/40 font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                  title="Kör A* ortogonal auto-router, portseparering och kollisionsfri etikettplacering utan att flytta noder"
+                >
+                  🔀 Auto-routa (A*)
+                </button>
+
+                <button
                   onClick={handlePrepareBatchPublish}
                   className="bg-purple-700 hover:bg-purple-600 text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
                   title="Verifiera och publicera skissade noder till officiella APM-registret"
@@ -3831,18 +4180,35 @@ function EaStudioAppContent() {
                   ⚖️ Jämför mot APM
                 </button>
 
-                <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-lg px-2 py-0.5 select-none">
-                  <span className="text-[9px] font-bold text-slate-500">Visuellt filter:</span>
+                <button
+                  onClick={() => setShowPageCompareModal(true)}
+                  className="bg-slate-900 hover:bg-slate-800 text-sky-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-sky-500/30 shadow-xs"
+                  title="Jämför 2–10 flikar sida vid sida (Nuläge / Omställning / Målbild)"
+                >
+                  📑 Jämför flikar
+                </button>
+
+                <button
+                  onClick={() => setShowProposeImpactsModal(true)}
+                  className="bg-slate-900 hover:bg-slate-800 text-emerald-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-emerald-500/30 shadow-xs"
+                  title="Skicka markerad förändringsstatus & Ersätts av-relationer som påverkansförslag till ett Initiativ i APM Lens"
+                >
+                  📤 Föreslå påverkan
+                </button>
+
+                <div className="flex items-center gap-1.5 bg-slate-900 border border-purple-500/40 rounded-lg px-2 py-0.5 select-none">
+                  <span className="text-[9px] font-bold text-purple-300">Lins:</span>
                   <select
-                    value={activeOverlay}
-                    onChange={e => handleUpdateActiveOverlay(e.target.value as any)}
-                    className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 rounded font-medium"
-                    title="Välj visuellt filter på duken"
+                    value={activeLensId}
+                    onChange={e => handleSelectLens(e.target.value as LensId)}
+                    className="bg-transparent text-[10px] font-bold text-slate-200 outline-none cursor-pointer py-0.5 rounded"
+                    title="Aktivera datadriven lins med interaktiv teckenförklaring"
                   >
-                    <option value="standard">🎨 Standard</option>
-                    <option value="time">⏱️ TIME-status</option>
-                    <option value="security">🛡️ Säkerhetsklass</option>
-                    <option value="lifecycle">⚠️ Föråldringsrisk</option>
+                    {LENS_OPTIONS.map(opt => (
+                      <option key={opt.id} value={opt.id} className="bg-slate-900 text-white">
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -3851,6 +4217,21 @@ function EaStudioAppContent() {
             {/* TAB CONTENT: VY & HJÄLP */}
             {toolbarTab === "view" && (
               <div className="flex items-center gap-2 animate-in fade-in duration-150">
+                <button
+                  onClick={() => setWorkspaceModalTab("catalog")}
+                  className="bg-slate-900 hover:bg-slate-800 text-purple-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-purple-500/30"
+                  title="Öppna arbetsyteövergripande modellkatalog över alla rittavlor"
+                >
+                  🗂️ Modellkatalog
+                </button>
+
+                <button
+                  onClick={() => setWorkspaceModalTab("versions")}
+                  className="bg-slate-900 hover:bg-slate-800 text-sky-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-sky-500/30"
+                  title="Visa versionshistorik, spara ögonblicksbild och jämför diff för aktiv flik"
+                >
+                  🕒 Versioner & Diff
+                </button>
                 <button
                   onClick={() => setShowShortcuts(prev => !prev)}
                   className={`font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border shadow-xs ${
@@ -4037,41 +4418,48 @@ function EaStudioAppContent() {
           </div>
         )}
 
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodesDraggable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
-          nodesConnectable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
-          edgesUpdatable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
-          onReconnect={onReconnect}
-          onNodesChange={onNodesChangeWithSync}
-          onEdgesChange={onEdgesChangeWithSync}
-          onNodeDrag={onNodeDrag}
-          onNodeDragStop={onNodeDragStop}
-          onConnect={onConnect}
-          onNodeClick={onNodeClick}
-          onEdgeClick={onEdgeClick}
-          onNodeContextMenu={onNodeContextMenu}
-          onPaneClick={onPaneClick}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          snapToGrid={true}
-          snapGrid={[24, 24]}
-          fitView
-          className="flex-1"
-        >
-          <Background color="#1e293b" gap={24} size={1} />
-          <Controls />
-          <HelperLinesOverlay guides={guides} />
-          <MiniMap nodeColor={(n) => {
-            if (n.type === "apmRefNode") return "#8b5cf6";
-            if (n.type?.startsWith("tech") || n.type === "dataStoreNode") return "#10b981";
-            if (n.type?.startsWith("app") || n.type?.startsWith("info")) return "#38bdf8";
-            if (n.type?.startsWith("cap") || n.type?.startsWith("res") || n.type?.startsWith("act") || n.type?.startsWith("val") || n.type === "driverNode" || n.type === "goalNode") return "#a78bfa";
-            if (n.type === "stickyNode") return "#fef08a";
-            return "#fbbf24";
-          }} className="!bg-slate-950 !border-slate-800" />
-        </ReactFlow>
+        <CanvasRoutingContext.Provider value={routingAndLensContext}>
+          <ReactFlow
+            nodes={renderedNodes}
+            edges={edges}
+            nodesDraggable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
+            nodesConnectable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
+            edgesUpdatable={pages.find(p => p.id === activePageId)?.reviewStatus !== "reviewed"}
+            onReconnect={onReconnect}
+            onNodesChange={onNodesChangeWithSync}
+            onEdgesChange={onEdgesChangeWithSync}
+            onNodeDrag={onNodeDrag}
+            onNodeDragStop={onNodeDragStop}
+            onConnect={onConnect}
+            onNodeClick={onNodeClick}
+            onEdgeClick={onEdgeClick}
+            onNodeContextMenu={onNodeContextMenu}
+            onPaneClick={onPaneClick}
+            onMoveEnd={(_evt, viewport) => {
+              if (providerRef.current) {
+                providerRef.current.awareness.setLocalStateField("viewport", viewport);
+              }
+            }}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            snapToGrid={true}
+            snapGrid={[24, 24]}
+            fitView
+            className="flex-1"
+          >
+            <Background color="#1e293b" gap={24} size={1} />
+            <Controls />
+            <HelperLinesOverlay guides={guides} />
+            <MiniMap nodeColor={(n) => {
+              if (n.type === "apmRefNode") return "#8b5cf6";
+              if (n.type?.startsWith("tech") || n.type === "dataStoreNode") return "#10b981";
+              if (n.type?.startsWith("app") || n.type?.startsWith("info")) return "#38bdf8";
+              if (n.type?.startsWith("cap") || n.type?.startsWith("res") || n.type?.startsWith("act") || n.type?.startsWith("val") || n.type === "driverNode" || n.type === "goalNode") return "#a78bfa";
+              if (n.type === "stickyNode") return "#fef08a";
+              return "#fbbf24";
+            }} className="!bg-slate-950 !border-slate-800" />
+          </ReactFlow>
+        </CanvasRoutingContext.Provider>
 
         {/* Real-time Collaborative Cursors (Miro-style cursors with names/initials) */}
         {otherCursors.map(cursor => (
@@ -4133,6 +4521,14 @@ function EaStudioAppContent() {
                 <line x1="12" y1="8" x2="12.01" y2="8" />
               </svg>
               <span>Visa skapardetaljer</span>
+            </button>
+
+            <button
+              onClick={() => handleExpandFromApmGraph(nodeContextMenu.id)}
+              className="w-full text-left px-2.5 py-1.5 rounded-lg text-emerald-300 hover:bg-emerald-950/50 font-bold flex items-center gap-2 transition-all"
+            >
+              <span>🕸️</span>
+              <span>Utvidga från APM-graf</span>
             </button>
 
             {/* Layering section */}
@@ -4239,6 +4635,15 @@ function EaStudioAppContent() {
           </div>
         )}
 
+        {/* Interactive Data-Driven Lens Legend Panel (#80) */}
+        <LensLegendPanel
+          evaluation={lensEvaluation}
+          activeBucketKey={activeLensBucketKey}
+          onToggleBucket={setActiveLensBucketKey}
+          onChangeLens={handleSelectLens}
+          selectedNodeDetail={selectedNodeId ? lensEvaluation?.nodeStyles?.[selectedNodeId] : undefined}
+        />
+
         {/* Floating Legend for active Overlay (Issue #24) */}
         {activeOverlay !== "standard" && (
           <div className="absolute bottom-4 right-4 z-30 bg-slate-900/95 border border-slate-800 rounded-xl p-2.5 shadow-2xl backdrop-blur flex items-center gap-3 text-[9px] font-bold select-none">
@@ -4330,8 +4735,25 @@ function EaStudioAppContent() {
                     ))}
                     <option value="dependsOn">Kritiskt beroende (Blast Radius)</option>
                     <option value="dataFlow">Dataflöde / Integration</option>
+                    <option value="replaces">Ersätts av (Generationsväxling)</option>
                   </select>
                 </div>
+
+                {/* Rationale when relationType === 'replaces' (#81) */}
+                {edges.find(e => e.id === selectedEdgeId)?.data?.relationType === "replaces" && (
+                  <div className="p-3 bg-orange-950/30 rounded-xl border border-orange-500/40 space-y-1.5">
+                    <label className="text-[9px] uppercase font-extrabold text-orange-300 block">
+                      Motivering till ersättning (Ersätts av)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Varför ersätts detta objekt? (följer med till Initiativ)..."
+                      value={edges.find(e => e.id === selectedEdgeId)?.data?.rationale || ""}
+                      onChange={e => handleUpdateEdgeIntegrationField("rationale", e.target.value)}
+                      className="w-full bg-slate-950 border border-orange-500/40 rounded p-1.5 text-white text-[11px] outline-none"
+                    />
+                  </div>
+                )}
 
                 {/* Routing Style (Issue #3) */}
                 <div>
@@ -4699,16 +5121,57 @@ function EaStudioAppContent() {
                   </div>
                 )}
 
-                {/* APM Children: Expand Sub-structures (Issue #17) */}
+                {/* APM Children & Graph Expansion (#17, #82) */}
                 {selectedNodeId && selectedNode && (
-                  <div>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => handleExpandFromApmGraph(selectedNode.id)}
+                      className="w-full bg-emerald-950/40 hover:bg-emerald-900/50 text-emerald-300 border border-emerald-500/40 font-bold py-2 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 shadow-sm"
+                    >
+                      🕸️ Utvidga grannar från APM-grafen
+                    </button>
                     <button
                       type="button"
                       onClick={() => setShowChildrenModal(true)}
                       className="w-full bg-purple-950/40 hover:bg-purple-900/50 text-purple-300 border border-purple-500/40 font-bold py-2 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 shadow-sm"
                     >
-                      🌳 Rita ut delstrukturer / delförmågor
+                      🌳 Rita ut lokala delstrukturer
                     </button>
+                  </div>
+                )}
+
+                {/* Local Change Status on Active Tab (#81) */}
+                {selectedNodeId && selectedNode && selectedNode.type !== "stickyNode" && selectedNode.type !== "groupNode" && selectedNode.type !== "swimlaneNode" && (
+                  <div className="p-2.5 bg-slate-950/80 rounded-xl border border-slate-800 space-y-1.5">
+                    <label className="text-[9px] uppercase font-extrabold text-slate-400 block">
+                      Lokal förändringsstatus (Denna flik)
+                    </label>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(["Oförändrad", "Införs", "Förändras", "Avvecklas"] as const).map(st => {
+                        const curr = selectedNode.data?.changeStatus || "Oförändrad";
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => handleUpdateActiveNodeData("changeStatus", st)}
+                            className={`py-1 px-2 rounded border text-[10px] font-bold transition-all ${
+                              curr === st
+                                ? st === "Införs"
+                                  ? "bg-emerald-950 border-emerald-400 text-emerald-200"
+                                  : st === "Förändras"
+                                  ? "bg-amber-950 border-amber-400 text-amber-200"
+                                  : st === "Avvecklas"
+                                  ? "bg-rose-950 border-rose-400 text-rose-200"
+                                  : "bg-slate-800 border-purple-400 text-white"
+                                : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                            }`}
+                          >
+                            {st === "Införs" ? "+ Införs" : st === "Förändras" ? "~ Förändras" : st === "Avvecklas" ? "− Avvecklas" : "Oförändrad"}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -5059,6 +5522,57 @@ function EaStudioAppContent() {
         rootNode={selectedNode || null}
         onImportChildren={handleImportChildren}
       />
+
+      {/* Spår A (#81): Multi-page comparison (2–10 flikar) */}
+      {showPageCompareModal && activeBoardId && (
+        <PageCompareModal
+          boardId={activeBoardId}
+          pages={pages}
+          getApiUrl={getApiUrl}
+          onClose={() => setShowPageCompareModal(false)}
+        />
+      )}
+
+      {/* Spår A (#81): Propose Impacts to APM Lens Initiative */}
+      {showProposeImpactsModal && (
+        <ProposeImpactsModal
+          pageName={pages.find(p => p.id === activePageId)?.name || "Aktiv flik"}
+          nodes={nodes}
+          edges={edges}
+          getApiUrl={getApiUrl}
+          onClose={() => setShowProposeImpactsModal(false)}
+        />
+      )}
+
+      {/* Spår A (#82): Workspace Catalog & Page Versions/Diff */}
+      {workspaceModalTab && (
+        <WorkspaceToolsModal
+          activeBoardId={activeBoardId}
+          activePageId={activePageId}
+          activePageName={pages.find(p => p.id === activePageId)?.name || "Flik"}
+          initialTab={workspaceModalTab}
+          getApiUrl={getApiUrl}
+          onJumpToOccurrence={async (bId, pId, nId) => {
+            if (bId !== activeBoardId) {
+              await handleLoadBoard(bId);
+            }
+            setTimeout(() => {
+              handleSwitchPage(pId);
+              setSelectedNodeId(nId);
+              const target = nodesRef.current.find(n => n.id === nId);
+              if (target && rf) {
+                rf.setCenter(target.position.x + 90, target.position.y + 40, { zoom: 1.15, duration: 500 });
+              }
+            }, 120);
+          }}
+          onPageRestored={restoredPage => {
+            setNodes(restoredPage.nodes || []);
+            setEdges(restoredPage.edges || []);
+            setPages(prev => prev.map(p => (p.id === restoredPage.id ? restoredPage : p)));
+          }}
+          onClose={() => setWorkspaceModalTab(null)}
+        />
+      )}
 
     </div>
   );

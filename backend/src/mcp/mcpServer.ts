@@ -24,6 +24,15 @@ import {
   listStructuralProposals,
   submitStructuralProposalsBatch
 } from "../services/proposalsEngine";
+import { evaluatePageLens, LensId } from "../services/lensesEngine";
+import {
+  compareBoardPages,
+  listPageVersions,
+  savePageVersion,
+  restorePageVersion,
+  diffTwoNodeEdgeSets,
+  deletePageItems
+} from "../services/eaWorkspaceEngine";
 
 export interface McpContext {
   boardsDb: any[];
@@ -107,7 +116,13 @@ export const MCP_TOOLS = [
       type: "object",
       properties: {
         boardId: { type: "string", description: "Tavlans ID eller namn" },
-        pageId: { type: "string", description: "Flikens ID eller namn" }
+        pageId: { type: "string", description: "Flikens ID eller namn" },
+        lensId: {
+          type: "string",
+          enum: ["standard", "time", "lifecycle", "tempo", "seal", "dataclass", "deviation", "initiative"],
+          description: "Valfri datadriven lins att färglägga och inkludera teckenförklaring för i SVG-exporten"
+        },
+        parameterId: { type: "string", description: "Valfritt Initiativ-ID när lensId='initiative'" }
       },
       required: ["boardId"]
     }
@@ -119,7 +134,13 @@ export const MCP_TOOLS = [
       type: "object",
       properties: {
         boardId: { type: "string", description: "Tavlans ID eller namn" },
-        pageId: { type: "string", description: "Flikens ID eller namn" }
+        pageId: { type: "string", description: "Flikens ID eller namn" },
+        lensId: {
+          type: "string",
+          enum: ["standard", "time", "lifecycle", "tempo", "seal", "dataclass", "deviation", "initiative"],
+          description: "Valfri datadriven lins att färglägga och inkludera teckenförklaring för i SVG-exporten"
+        },
+        parameterId: { type: "string", description: "Valfritt Initiativ-ID när lensId='initiative'" }
       },
       required: ["boardId"]
     }
@@ -131,6 +152,8 @@ export const MCP_TOOLS = [
       type: "object",
       properties: {
         board: { type: "string", description: "Tavlans namn (skapas om den saknas)" },
+        baseRevision: { type: "number", description: "Valfritt revisionslås för optimistisk samtidighetskontroll" },
+        dryRun: { type: "boolean", description: "Validera och provkör utan att mutera tavlan" },
         page: {
           type: "object",
           properties: {
@@ -151,7 +174,8 @@ export const MCP_TOOLS = [
               x: { type: "number" },
               y: { type: "number" },
               description: { type: "string" },
-              apm: { type: "string", description: "Valfritt APM-register-ID (t.ex. sys-1) för direkt knytning" }
+              apm: { type: "string", description: "Valfritt APM-register-ID (t.ex. sys-1) för direkt knytning" },
+              changeStatus: { type: "string", enum: ["Oförändrad", "Införs", "Förändras", "Avvecklas"] }
             },
             required: ["key", "kind", "name"]
           }
@@ -234,7 +258,13 @@ export const MCP_TOOLS = [
       type: "object",
       properties: {
         boardId: { type: "string", description: "Tavlans ID eller namn" },
-        pageId: { type: "string", description: "Flikens ID eller namn" }
+        pageId: { type: "string", description: "Flikens ID eller namn" },
+        lensId: {
+          type: "string",
+          enum: ["standard", "time", "lifecycle", "tempo", "seal", "dataclass", "deviation", "initiative"],
+          description: "Valfri datadriven lins att färglägga och inkludera teckenförklaring för i SVG-exporten"
+        },
+        parameterId: { type: "string", description: "Valfritt Initiativ-ID när lensId='initiative'" }
       },
       required: ["boardId"]
     }
@@ -300,7 +330,13 @@ export const MCP_TOOLS = [
       type: "object",
       properties: {
         boardId: { type: "string", description: "Tavlans ID eller namn" },
-        pageId: { type: "string", description: "Flikens ID eller namn" }
+        pageId: { type: "string", description: "Flikens ID eller namn" },
+        lensId: {
+          type: "string",
+          enum: ["standard", "time", "lifecycle", "tempo", "seal", "dataclass", "deviation", "initiative"],
+          description: "Valfri datadriven lins att färglägga och inkludera teckenförklaring för i SVG-exporten"
+        },
+        parameterId: { type: "string", description: "Valfritt Initiativ-ID när lensId='initiative'" }
       },
       required: ["boardId"]
     }
@@ -483,6 +519,105 @@ export const MCP_TOOLS = [
       },
       required: ["initiativeId", "impacts"]
     }
+  },
+  {
+    name: "set_lens",
+    description: "Aktivera och utvärdera en datadriven lins på en flik i EA Studio (t.ex. time, lifecycle, tempo, seal, dataclass, deviation, eller parametriserad initiative) och spara som flikens defaultLens.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string" },
+        pageId: { type: "string" },
+        lensId: {
+          type: "string",
+          enum: ["standard", "time", "lifecycle", "tempo", "seal", "dataclass", "deviation", "initiative"]
+        },
+        parameterId: { type: "string", description: "Initiativ-ID när lensId='initiative'" },
+        optionId: { type: "string", description: "Valfritt beslutsalternativ-ID när lensId='initiative'" }
+      },
+      required: ["boardId", "lensId"]
+    }
+  },
+  {
+    name: "compare_pages",
+    description: "Jämför 2 till 10 flikar sida vid sida (t.ex. Nuläge, Omställning, Målbild eller Alternativ A/B) över objekt, förändringsstatus och relationer inkl. Ersätts av (replaces).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string" },
+        pageIds: { type: "array", items: { type: "string" }, description: "2–10 flik-IDn eller fliknamn (utelämna för alla flikar på tavlan)" },
+        onlyDifferences: { type: "boolean", description: "Visa enbart rader med skillnader eller aktiv förändringsstatus" }
+      },
+      required: ["boardId"]
+    }
+  },
+  {
+    name: "list_versions",
+    description: "Lista sparade oföränderliga versionsögonblicksbilder (snapshots) för en flik.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string" },
+        pageId: { type: "string" }
+      },
+      required: ["boardId"]
+    }
+  },
+  {
+    name: "save_version",
+    description: "Spara en namngiven, oföränderlig versionsögonblicksbild av en flik i EA Studio.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string" },
+        pageId: { type: "string" },
+        label: { type: "string" },
+        savedBy: { type: "string" }
+      },
+      required: ["boardId"]
+    }
+  },
+  {
+    name: "restore_version",
+    description: "Återställ en flik i EA Studio till en tidigare sparad versionsögonblicksbild.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string" },
+        pageId: { type: "string" },
+        versionNumber: { type: "number" }
+      },
+      required: ["boardId", "versionNumber"]
+    }
+  },
+  {
+    name: "diff_page",
+    description: "Beräkna strukturell diff (nya, borttagna och ändrade noder/relationer) för en flik mot en sparad version eller en annan flik.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string" },
+        pageId: { type: "string" },
+        againstVersion: { type: "number" },
+        againstPageId: { type: "string" }
+      },
+      required: ["boardId"]
+    }
+  },
+  {
+    name: "delete_items",
+    description: "Atomärt ta bort specifika noder (inklusive vidhängande pilar) och/eller relationer från en flik med revisionskontroll.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string" },
+        pageId: { type: "string" },
+        nodeIds: { type: "array", items: { type: "string" } },
+        edgeIds: { type: "array", items: { type: "string" } },
+        baseRevision: { type: "number" }
+      },
+      required: ["boardId"]
+    }
   }
 ];
 
@@ -616,6 +751,7 @@ export async function handleMcpJsonRpc(
               { kind: "dependsOn", label: "Kritiskt beroende (Blast Radius)" },
               { kind: "dataFlow", label: "Dataflöde / Integration" },
               { kind: "composition", label: "Består av" },
+              { kind: "replaces", label: "Ersätts av (Generationsväxling)" },
               { kind: "association", label: "Relaterar till" }
             ]
           }, null, 2);
@@ -813,7 +949,8 @@ export async function handleMcpJsonRpc(
             : board.pages[0];
           if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
 
-          const isContainer = (type?: string) => type === "groupNode" || type === "swimlaneNode" || type === "group" || type === "swimlane";
+          const isContainer = (type?: string) =>
+            type === "groupNode" || type === "swimlaneNode" || type === "group" || type === "swimlane" || type === "stickyNode";
           const specFromPage: CanvasSpec = {
             board: board.name,
             page: { name: page.name },
@@ -833,8 +970,10 @@ export async function handleMcpJsonRpc(
               to: e.target,
               kind: e.data?.relationType || e.kind || "association",
               label: e.data?.label || e.label || "",
+              routing: e.data?.routing || "orthogonal",
+              waypoints: e.data?.waypoints,
               anchors: [e.sourceHandle || "bottom", e.targetHandle || "top"]
-            }))
+            })) as any
           };
 
           const validation = LayoutValidator.validate(specFromPage);
@@ -908,12 +1047,26 @@ export async function handleMcpJsonRpc(
             : board.pages[0];
           if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
 
-          const svg = generateCanvasSvg(page.nodes || [], page.edges || [], page.name || "Canvas Preview");
+          const activeLensId = (args.lensId || page.defaultLens || "standard") as LensId;
+          let lensEvaluation = undefined;
+          if (activeLensId && activeLensId !== "standard") {
+            const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+            lensEvaluation = evaluatePageLens(page.nodes || [], page.edges || [], graph.nodes, graph.edges, {
+              lensId: activeLensId,
+              parameterId: args.parameterId || page.defaultLensParameterId,
+              optionId: page.defaultLensOptionId
+            });
+          }
+
+          const svg = generateCanvasSvg(page.nodes || [], page.edges || [], page.name || "Canvas Preview", {
+            lensEvaluation
+          });
           resultText = JSON.stringify({
             boardId: board.id,
             boardName: board.name,
             pageId: page.id,
             pageName: page.name,
+            activeLens: activeLensId,
             nodesCount: page.nodes?.length || 0,
             edgesCount: page.edges?.length || 0,
             svgLength: svg.length,
@@ -1115,6 +1268,184 @@ export async function handleMcpJsonRpc(
             }))
           });
           resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "set_lens": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error("Flik hittades inte.");
+
+          page.defaultLens = args.lensId;
+          page.defaultLensParameterId = args.parameterId || undefined;
+          page.defaultLensOptionId = args.optionId || undefined;
+
+          if (context.db) {
+            try {
+              await context.db.collection("boards").doc(board.id).set(board, { merge: true });
+            } catch (e) {
+              console.warn("[MCP set_lens] Firestore sync warning:", e);
+            }
+          }
+
+          const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const evalRes = evaluatePageLens(page.nodes || [], page.edges || [], graph.nodes, graph.edges, {
+            lensId: args.lensId as LensId,
+            parameterId: args.parameterId,
+            optionId: args.optionId
+          });
+          resultText = JSON.stringify(evalRes, null, 2);
+          break;
+        }
+
+        case "compare_pages": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const cmp = compareBoardPages(board, args.pageIds, Boolean(args.onlyDifferences));
+          resultText = JSON.stringify(cmp, null, 2);
+          break;
+        }
+
+        case "list_versions": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error("Flik hittades inte.");
+          resultText = JSON.stringify({ versions: listPageVersions(board.id, page.id) }, null, 2);
+          break;
+        }
+
+        case "save_version": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error("Flik hittades inte.");
+          const snap = savePageVersion(board, page, { label: args.label, savedBy: args.savedBy || "MCP Agent" });
+          resultText = JSON.stringify(snap, null, 2);
+          break;
+        }
+
+        case "restore_version": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error("Flik hittades inte.");
+          const snap = restorePageVersion(board, page, Number(args.versionNumber));
+          if (context.db) {
+            try {
+              await context.db.collection("boards").doc(board.id).set(board, { merge: true });
+            } catch {}
+          }
+          if (context.onPageUpdated) {
+            context.onPageUpdated(board.id, page.id, page.nodes, page.edges);
+          }
+          resultText = JSON.stringify({ restored: true, versionNumber: snap.versionNumber, revision: page.revision }, null, 2);
+          break;
+        }
+
+        case "diff_page": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error("Flik hittades inte.");
+
+          let baseNodes: any[] = [];
+          let baseEdges: any[] = [];
+          let baseLabel = "Tom baslinje";
+
+          if (args.againstVersion !== undefined) {
+            const vers = listPageVersions(board.id, page.id);
+            const v = vers.find(x => x.versionNumber === Number(args.againstVersion));
+            if (!v) throw new Error(`Version v${args.againstVersion} hittades inte.`);
+            baseNodes = v.nodes;
+            baseEdges = v.edges;
+            baseLabel = v.label;
+          } else if (args.againstPageId) {
+            const other = board.pages.find(
+              (p: any) => p.id === args.againstPageId || p.name.toLowerCase() === String(args.againstPageId).toLowerCase()
+            );
+            if (!other) throw new Error(`Jämförelseflik '${args.againstPageId}' hittades inte.`);
+            baseNodes = other.nodes || [];
+            baseEdges = other.edges || [];
+            baseLabel = other.name;
+          } else {
+            const vers = listPageVersions(board.id, page.id);
+            if (vers.length > 0) {
+              baseNodes = vers[0].nodes;
+              baseEdges = vers[0].edges;
+              baseLabel = vers[0].label;
+            }
+          }
+
+          const diff = diffTwoNodeEdgeSets(
+            board.id,
+            page.id,
+            baseLabel,
+            baseNodes,
+            baseEdges,
+            page.name,
+            page.nodes || [],
+            page.edges || []
+          );
+          resultText = JSON.stringify(diff, null, 2);
+          break;
+        }
+
+        case "delete_items": {
+          const activeBoards = await getActiveBoards(context);
+          const board = activeBoards.find(
+            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
+          );
+          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
+          const page = args.pageId
+            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+            : board.pages[0];
+          if (!page) throw new Error("Flik hittades inte.");
+          if (page.reviewStatus === "reviewed") {
+            throw new Error(`Fliken '${page.name}' är fastställd/låst och kan inte ändras.`);
+          }
+          if (args.baseRevision !== undefined && typeof page.revision === "number" && page.revision !== args.baseRevision) {
+            throw new Error(`Revisionskonflikt: förväntade ${args.baseRevision}, men flikens revision är ${page.revision}.`);
+          }
+          const delRes = deletePageItems(page, { nodeIds: args.nodeIds, edgeIds: args.edgeIds });
+          if (context.db) {
+            try {
+              await context.db.collection("boards").doc(board.id).set(board, { merge: true });
+            } catch {}
+          }
+          if (context.onPageUpdated) {
+            context.onPageUpdated(board.id, page.id, page.nodes, page.edges);
+          }
+          resultText = JSON.stringify({ success: true, ...delRes }, null, 2);
           break;
         }
 

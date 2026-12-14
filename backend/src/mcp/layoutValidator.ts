@@ -1,4 +1,5 @@
-import { CanvasSpec, SpecNode, SpecEdge } from "./specBuilder";
+import { CanvasSpec, SpecEdge } from "./specBuilder";
+import { routeCanvasEdges } from "../services/canvasRouting";
 
 export interface LayoutViolation {
   type: "node_overlap" | "edge_cuts_node" | "label_overflow" | "missing_anchor";
@@ -164,33 +165,70 @@ export class LayoutValidator {
       const p1 = getNodeAnchorPoint(srcNode, srcAnchor);
       const p2 = getNodeAnchorPoint(tgtNode, tgtAnchor);
 
-      // Check if straight line segment passes through any intermediate node
+      // Build actual polyline segments (using waypoints or A* orthogonal route when orthogonal)
+      let polyPoints: Point[] = [p1, p2];
+      const rawWps = (edge as any).waypoints as Point[] | undefined;
+      if (Array.isArray(rawWps) && rawWps.length > 0) {
+        polyPoints = [p1, ...rawWps, p2];
+      } else if ((edge.routing || "orthogonal") === "orthogonal") {
+        const routed = routeCanvasEdges(
+          nodes.map(n => ({
+            id: n.key,
+            type: n.isContainer ? "groupNode" : "appNode",
+            position: { x: n.x, y: n.y },
+            width: n.width,
+            height: n.height
+          })),
+          [
+            {
+              id: `e-${edgeIdx}`,
+              source: edge.from,
+              target: edge.to,
+              sourceHandle: edge.anchors?.[0],
+              targetHandle: edge.anchors?.[1],
+              data: { routing: "orthogonal" }
+            }
+          ]
+        );
+        const g = routed.get(`e-${edgeIdx}`);
+        if (g && g.points.length >= 2) {
+          polyPoints = g.points;
+        }
+      }
+
+      // Check if any polyline segment passes through any intermediate node
       nodes.forEach(interNode => {
-        if (interNode.isContainer) return; // Skip container background
+        if (interNode.isContainer) return;
         if (interNode.key === srcNode.key || interNode.key === tgtNode.key) return;
 
-        if (segmentIntersectsRect(p1, p2, interNode)) {
-          violations.push({
-            type: "edge_cuts_node",
-            severity: "warning",
-            elements: [edge.from, edge.to, interNode.key],
-            message: `Relationen '${edge.from}' -> '${edge.to}' skär rakt genom noden '${interNode.key}'.`,
-            suggestion: `Använd 'orthogonal' routing eller ändra koordinater så att linjen går i en fri korridor.`
-          });
+        for (let s = 1; s < polyPoints.length; s++) {
+          if (segmentIntersectsRect(polyPoints[s - 1], polyPoints[s], interNode)) {
+            violations.push({
+              type: "edge_cuts_node",
+              severity: "warning",
+              elements: [edge.from, edge.to, interNode.key],
+              message: `Relationen '${edge.from}' -> '${edge.to}' skär genom noden '${interNode.key}'.`,
+              suggestion: `Använd A* ortogonal ruttning eller justera koordinater så att linjen går i en fri korridor.`
+            });
+            break;
+          }
         }
       });
 
-      // 3. Check for label overflow vs direct distance
+      // 3. Check for label overflow vs total polyline path length
       if (edge.label) {
-        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-        const approxLabelWidth = edge.label.length * 7.5 + 24; // ~7.5px per character + badge padding
-        if (approxLabelWidth > dist && dist > 0) {
+        let totalLen = 0;
+        for (let s = 1; s < polyPoints.length; s++) {
+          totalLen += Math.hypot(polyPoints[s].x - polyPoints[s - 1].x, polyPoints[s].y - polyPoints[s - 1].y);
+        }
+        const approxLabelWidth = edge.label.length * 7.5 + 24;
+        if (approxLabelWidth > totalLen && totalLen > 0) {
           violations.push({
             type: "label_overflow",
             severity: "warning",
             elements: [edge.from, edge.to],
-            message: `Etiketten '${edge.label}' (~${Math.round(approxLabelWidth)}px) är bredare än avståndet mellan noderna (${Math.round(dist)}px) och riskerar att dölja delar av noderna.`,
-            suggestion: `Öka avståndet mellan noderna till minst ${Math.round(approxLabelWidth + 30)}px eller förkorta etiketten.`
+            message: `Etiketten '${edge.label}' (~${Math.round(approxLabelWidth)}px) är längre än pilens bana (${Math.round(totalLen)}px).`,
+            suggestion: `Öka avståndet mellan noderna eller förkorta etiketten.`
           });
         }
       }

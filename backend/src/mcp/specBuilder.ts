@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { AutoLayout, AutoLayoutOptions } from "./autoLayout";
 import { LayoutValidator, LayoutValidationResult } from "./layoutValidator";
+import { routeCanvasEdges, placeEdgeLabels } from "../services/canvasRouting";
 
 export interface SpecNode {
   key: string;
@@ -15,6 +16,7 @@ export interface SpecNode {
   apm?: string;
   tempo?: number;
   criticality?: string;
+  changeStatus?: "Oförändrad" | "Införs" | "Förändras" | "Avvecklas";
 }
 
 export interface SpecEdge {
@@ -22,6 +24,7 @@ export interface SpecEdge {
   to: string;
   kind?: string;
   label?: string;
+  rationale?: string;
   routing?: "orthogonal" | "smooth" | "straight";
   anchors?: [string, string];
 }
@@ -58,6 +61,8 @@ export interface CanvasSpec {
     reviewStatus?: "draft" | "review" | "reviewed";
   };
   workspace?: string;
+  baseRevision?: number;
+  dryRun?: boolean;
   autoLayout?: boolean;
   layoutDirection?: "TB" | "BT" | "LR" | "RL";
   layoutOptions?: AutoLayoutOptions;
@@ -78,6 +83,8 @@ export interface SpecResult {
   edgesCount: number;
   groupsCount: number;
   notesCount: number;
+  revision?: number;
+  dryRun?: boolean;
   layoutValidation?: LayoutValidationResult;
 }
 
@@ -174,6 +181,7 @@ export class SpecBuilder {
         b.id === spec.board
     );
 
+    const isNewBoard = !board;
     if (!board) {
       board = {
         id: spec.boardId || `board-${shortUid()}`,
@@ -181,8 +189,10 @@ export class SpecBuilder {
         folderId: spec.folderId || null,
         pages: []
       };
-      boardsDb.push(board);
-    } else if (spec.folderId) {
+      if (!spec.dryRun) {
+        boardsDb.push(board);
+      }
+    } else if (spec.folderId && !spec.dryRun) {
       board.folderId = spec.folderId;
     }
 
@@ -209,8 +219,19 @@ export class SpecBuilder {
       if (page.reviewStatus === "reviewed") {
         throw new Error(`Fliken '${page.name}' är fastställd (granskad/låst) och kan inte modifieras av agenter.`);
       }
-      if (spec.page.architectureState) page.architectureState = spec.page.architectureState;
-      if (spec.page.reviewStatus) page.reviewStatus = spec.page.reviewStatus;
+      if (
+        spec.baseRevision !== undefined &&
+        typeof page.revision === "number" &&
+        page.revision !== spec.baseRevision
+      ) {
+        throw new Error(
+          `Revisionskonflikt på fliken '${page.name}': förväntade baseRevision=${spec.baseRevision}, men aktuell revision är ${page.revision}.`
+        );
+      }
+      if (!spec.dryRun) {
+        if (spec.page.architectureState) page.architectureState = spec.page.architectureState;
+        if (spec.page.reviewStatus) page.reviewStatus = spec.page.reviewStatus;
+      }
     }
 
     // Capture state for Undo
@@ -317,6 +338,7 @@ export class SpecBuilder {
           criticality: derivedCrit,
           color: n.color || undefined,
           tint: n.color ? "custom" : "default",
+          changeStatus: n.changeStatus || undefined,
           createdBy: "AI-Agent (MCP)",
           createdAt: new Date().toLocaleString("sv-SE")
         },
@@ -333,6 +355,7 @@ export class SpecBuilder {
       const relType = e.kind || "association";
       const isCritical = relType === "dependsOn";
       const isDataFlow = relType === "dataFlow";
+      const isReplaces = relType === "replaces";
 
       // Multi-Anchor calculation (Top, Right, Bottom, Left)
       const srcNode = generatedNodes.find(n => n.id === srcId);
@@ -372,14 +395,15 @@ export class SpecBuilder {
         sourceHandle: srcHandle,
         targetHandle: tgtHandle,
         type: "relationship",
-        markerEnd: { type: "arrowclosed", color: isCritical ? "#f43f5e" : "#a855f7" },
+        markerEnd: { type: "arrowclosed", color: isReplaces ? "#fb923c" : isCritical ? "#f43f5e" : "#a855f7" },
         style: {
-          strokeWidth: isCritical ? 2.5 : 2,
-          stroke: isCritical ? "#f43f5e" : isDataFlow ? "#38bdf8" : "#a855f7",
-          strokeDasharray: isDataFlow ? "6 4" : undefined
+          strokeWidth: isCritical || isReplaces ? 2.5 : 2,
+          stroke: isReplaces ? "#fb923c" : isCritical ? "#f43f5e" : isDataFlow ? "#38bdf8" : "#a855f7",
+          strokeDasharray: isReplaces ? "7 4" : isDataFlow ? "6 4" : undefined
         },
         data: {
-          label: e.label || "",
+          label: e.label || (isReplaces ? "Ersätts av" : ""),
+          rationale: e.rationale || undefined,
           relationType: relType,
           routing: e.routing || "orthogonal",
           waypoints: [],
@@ -388,8 +412,52 @@ export class SpecBuilder {
       });
     });
 
+    // 8. Run A* orthogonal router & port separation + label anti-collision (#79)
+    const routedMap = routeCanvasEdges(generatedNodes, generatedEdges);
+    const labelMap = placeEdgeLabels(generatedNodes, generatedEdges, routedMap);
+    for (const ge of generatedEdges) {
+      const geom = routedMap.get(ge.id);
+      if (geom) {
+        ge.sourceHandle = geom.sourceHandle;
+        ge.targetHandle = geom.targetHandle;
+        if (ge.data?.routing !== "smooth" && ge.data?.routing !== "straight") {
+          ge.data.waypoints = geom.waypoints;
+          ge.data.autoRouted = true;
+        }
+      }
+      const placedLbl = labelMap.get(ge.id);
+      if (placedLbl) {
+        ge.data.labelPosition = placedLbl.fraction;
+      }
+    }
+
+    // Run geometric layout validation
+    const layoutValidation = LayoutValidator.validate(spec);
+
+    if (spec.dryRun) {
+      UNDO_STACK.delete(changeId);
+      if (isNewPage && !isNewBoard) {
+        board.pages = board.pages.filter((p: any) => p.id !== page.id);
+      }
+      return {
+        changeId: `dryrun-${changeId}`,
+        boardId: board.id,
+        pageId: page.id,
+        boardName: board.name,
+        pageName: page.name,
+        nodesCount: generatedNodes.length,
+        edgesCount: generatedEdges.length,
+        groupsCount: (spec.lanes?.length || 0) + (spec.groups?.length || 0),
+        notesCount: spec.notes?.length || 0,
+        revision: typeof page.revision === "number" ? page.revision : 1,
+        dryRun: true,
+        layoutValidation
+      };
+    }
+
     page.nodes = generatedNodes;
     page.edges = generatedEdges;
+    page.revision = (typeof page.revision === "number" ? page.revision : 0) + 1;
 
     // Sync to Firestore if in production
     if (db) {
@@ -410,9 +478,6 @@ export class SpecBuilder {
       }
     }
 
-    // Run geometric layout validation
-    const layoutValidation = LayoutValidator.validate(spec);
-
     return {
       changeId,
       boardId: board.id,
@@ -423,6 +488,8 @@ export class SpecBuilder {
       edgesCount: generatedEdges.length,
       groupsCount: (spec.lanes?.length || 0) + (spec.groups?.length || 0),
       notesCount: spec.notes?.length || 0,
+      revision: page.revision,
+      dryRun: false,
       layoutValidation
     };
   }

@@ -1,41 +1,51 @@
-const padding = 60;
+import { routeCanvasEdges, placeEdgeLabels } from "./services/canvasRouting";
+import type { LensEvaluationResult, NodeLensStyle } from "./services/lensesEngine";
+
+const padding = 64;
 const defaultWidth = 200;
 const defaultHeight = 80;
 
 function escapeXml(unsafe: string) {
   return (unsafe || "").replace(/[<>&'"]/g, c => {
     switch (c) {
-      case "<": return "&lt;";
-      case ">": return "&gt;";
-      case "&": return "&amp;";
-      case "'": return "&apos;";
-      case '"': return "&quot;";
-      default: return c;
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case "&":
+        return "&amp;";
+      case "'":
+        return "&apos;";
+      case '"':
+        return "&quot;";
+      default:
+        return c;
     }
   });
 }
 
-function drawNode(n: any) {
+function drawNode(n: any, lensStyle?: NodeLensStyle) {
   const x = n.position?.x ?? 0;
   const y = n.position?.y ?? 0;
   const w = n.width || n.style?.width || defaultWidth;
   const h = n.height || n.style?.height || defaultHeight;
   const lbl = escapeXml(n.data?.label || n.name || "");
   const desc = escapeXml(n.data?.description || "");
+  const changeStatus = n.data?.changeStatus as string | undefined;
 
-  if (n.type === "swimlaneNode") {
+  if (n.type === "swimlaneNode" || n.type === "swimlane") {
     return `
       <g transform="translate(${x}, ${y})">
         <rect width="${w}" height="${h}" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
         <rect width="${w}" height="32" rx="12" fill="#1e293b" />
         <line x1="0" y1="32" x2="${w}" y2="32" stroke="#334155" stroke-width="2" />
         <text x="12" y="21" fill="#e2e8f0" font-size="12" font-weight="bold" font-family="sans-serif">${lbl}</text>
-        <text x="${w - 60}" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
+        <text x="${w - 64}" y="20" fill="#94a3b8" font-size="10" font-family="monospace">SIMBANA</text>
       </g>
     `;
   }
-  
-  if (n.type === "groupNode") {
+
+  if (n.type === "groupNode" || n.type === "group") {
     return `
       <g transform="translate(${x}, ${y})">
         <rect width="${w}" height="${h}" rx="16" fill="rgba(30, 41, 59, 0.4)" stroke="#64748b" stroke-dasharray="6,4" stroke-width="2" />
@@ -48,9 +58,19 @@ function drawNode(n: any) {
     let bg = "#fef08a";
     let textC = "#713f12";
     let strip = "#fde047";
-    if (n.data?.color === "pink") { bg = "#fecdd3"; textC = "#881337"; strip = "#fda4af"; }
-    else if (n.data?.color === "blue") { bg = "#bae6fd"; textC = "#082f49"; strip = "#7dd3fc"; }
-    else if (n.data?.color === "green") { bg = "#a7f3d0"; textC = "#064e3b"; strip = "#6ee7b7"; }
+    if (n.data?.color === "pink") {
+      bg = "#fecdd3";
+      textC = "#881337";
+      strip = "#fda4af";
+    } else if (n.data?.color === "blue") {
+      bg = "#bae6fd";
+      textC = "#082f49";
+      strip = "#7dd3fc";
+    } else if (n.data?.color === "green") {
+      bg = "#a7f3d0";
+      textC = "#064e3b";
+      strip = "#6ee7b7";
+    }
 
     return `
       <g transform="translate(${x}, ${y})" filter="url(#shadow-postit)">
@@ -59,7 +79,7 @@ function drawNode(n: any) {
         <text x="10" y="24" fill="${textC}" font-size="8" font-family="monospace" font-weight="bold" opacity="0.6">POST-IT</text>
         <foreignObject x="10" y="32" width="${w - 20}" height="${h - 40}">
           <div xmlns="http://www.w3.org/1999/xhtml" style="font-family: sans-serif; font-size: 11px; font-weight: 600; color: ${textC}; line-height: 1.4;">
-            ${lbl.replace(/\n/g, '<br/>')}
+            ${lbl.replace(/\n/g, "<br/>")}
           </div>
         </foreignObject>
       </g>
@@ -83,7 +103,8 @@ function drawNode(n: any) {
   } else if (n.type === "processNode" || n.type === "actorNode" || n.type === "roleNode" || n.type === "teamNode") {
     borderColor = "#d97706";
     badgeColor = "#fbbf24";
-    badgeText = n.type === "processNode" ? "PROCESS" : n.type === "teamNode" ? "TEAM" : n.type === "actorNode" ? "AKTÖR" : "ROLL";
+    badgeText =
+      n.type === "processNode" ? "PROCESS" : n.type === "teamNode" ? "TEAM" : n.type === "actorNode" ? "AKTÖR" : "ROLL";
   } else if (n.type === "infoNode" || n.type === "dataClassNode") {
     borderColor = "#0891b2";
     badgeColor = "#22d3ee";
@@ -122,29 +143,85 @@ function drawNode(n: any) {
     badgeText = "KOMPONENT";
   }
 
+  // Apply active lens overrides if provided (#80)
+  if (lensStyle) {
+    bg = lensStyle.bg;
+    borderColor = lensStyle.border;
+    textColor = lensStyle.text;
+    badgeColor = lensStyle.border;
+  }
+
+  const isRetired = changeStatus === "Avvecklas";
+  const rectDash = isRetired ? 'stroke-dasharray="5,3"' : "";
+
+  let statusChip = "";
+  if (changeStatus && changeStatus !== "Oförändrad") {
+    const chipBg =
+      changeStatus === "Införs" ? "#064e3b" : changeStatus === "Förändras" ? "#451a03" : "#4c0519";
+    const chipStroke =
+      changeStatus === "Införs" ? "#10b981" : changeStatus === "Förändras" ? "#f59e0b" : "#f43f5e";
+    const chipLabel =
+      changeStatus === "Införs" ? "+ INFÖRS" : changeStatus === "Förändras" ? "~ FÖRÄNDRAS" : "− AVVECKLAS";
+    statusChip = `
+      <g transform="translate(${w - 72}, 8)">
+        <rect width="62" height="14" rx="4" fill="${chipBg}" stroke="${chipStroke}" stroke-width="0.8" />
+        <text x="31" y="10" fill="#f8fafc" font-size="7" font-family="monospace" font-weight="bold" text-anchor="middle">${chipLabel}</text>
+      </g>
+    `;
+  } else if (lensStyle?.isDerived) {
+    statusChip = `
+      <g transform="translate(${w - 58}, 8)">
+        <rect width="48" height="14" rx="4" fill="#0f172a" stroke="${borderColor}" stroke-width="0.8" />
+        <text x="24" y="10" fill="${badgeColor}" font-size="7" font-family="monospace" font-weight="bold" text-anchor="middle">HÄRLEDD</text>
+      </g>
+    `;
+  }
+
   let pills = "";
-  if (n.data?.tempo || n.data?.criticality) {
+  if (lensStyle?.detail) {
+    const det = escapeXml(lensStyle.detail.length > 36 ? lensStyle.detail.slice(0, 33) + "..." : lensStyle.detail);
+    pills = `<text x="12" y="${h - 10}" fill="#cbd5e1" font-size="8" font-family="monospace">${det}</text>`;
+  } else if (n.data?.tempo || n.data?.criticality) {
     pills = `
       <g transform="translate(12, ${h - 22})">
-        ${n.data?.tempo ? `<rect width="50" height="14" rx="4" fill="#334155" /><text x="25" y="10" fill="#94a3b8" font-size="8" font-family="monospace" text-anchor="middle">τ: ${n.data.tempo}m</text>` : ""}
-        ${n.data?.criticality ? `<rect x="56" width="60" height="14" rx="4" fill="#450a0a" stroke="#f43f5e" stroke-width="0.5" /><text x="86" y="10" fill="#fca5a5" font-size="8" font-family="monospace" text-anchor="middle">${n.data.criticality}</text>` : ""}
+        ${
+          n.data?.tempo
+            ? `<rect width="50" height="14" rx="4" fill="#334155" /><text x="25" y="10" fill="#94a3b8" font-size="8" font-family="monospace" text-anchor="middle">τ: ${n.data.tempo}m</text>`
+            : ""
+        }
+        ${
+          n.data?.criticality
+            ? `<rect x="56" width="60" height="14" rx="4" fill="#450a0a" stroke="#f43f5e" stroke-width="0.5" /><text x="86" y="10" fill="#fca5a5" font-size="8" font-family="monospace" text-anchor="middle">${escapeXml(
+                String(n.data.criticality)
+              )}</text>`
+            : ""
+        }
       </g>
     `;
   }
 
   return `
     <g transform="translate(${x}, ${y})" filter="url(#shadow-node)">
-      <rect width="${w}" height="${h}" rx="8" fill="${bg}" stroke="${borderColor}" stroke-width="1.5" />
+      <rect width="${w}" height="${h}" rx="8" fill="${bg}" stroke="${borderColor}" stroke-width="1.8" ${rectDash} />
       <text x="12" y="20" fill="${badgeColor}" font-size="8" font-family="sans-serif" font-weight="bold" letter-spacing="1">${badgeText}</text>
+      ${statusChip}
       <text x="12" y="40" fill="${textColor}" font-size="13" font-family="sans-serif" font-weight="bold">${lbl}</text>
-      ${desc ? `<text x="12" y="56" fill="#94a3b8" font-size="9" font-family="sans-serif">${desc.length > 34 ? desc.slice(0, 31) + "..." : desc}</text>` : ""}
+      ${desc ? `<text x="12" y="55" fill="#94a3b8" font-size="9" font-family="sans-serif">${desc.length > 34 ? desc.slice(0, 31) + "..." : desc}</text>` : ""}
       ${pills}
     </g>
   `;
 }
 
-export function generateCanvasSvg(nodes: any[], edges: any[], pageName: string): string {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+export function generateCanvasSvg(
+  nodes: any[],
+  edges: any[],
+  pageName: string,
+  options?: { lensEvaluation?: LensEvaluationResult }
+): string {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
 
   if (!nodes || nodes.length === 0) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600"><rect width="800" height="600" fill="#0f172a"/><text x="400" y="300" fill="#64748b" text-anchor="middle" font-family="sans-serif">Tom canvas</text></svg>`;
@@ -161,8 +238,25 @@ export function generateCanvasSvg(nodes: any[], edges: any[], pageName: string):
     maxY = Math.max(maxY, y + h);
   });
 
-  const width = Math.max(800, maxX - minX + padding * 2);
-  const height = Math.max(600, maxY - minY + padding * 2);
+  // Compute A* orthogonal routes & collision-free label placements (#79)
+  const routedEdges = routeCanvasEdges(nodes, edges || []);
+  const placedLabels = placeEdgeLabels(nodes, edges || [], routedEdges);
+
+  for (const geom of routedEdges.values()) {
+    for (const pt of geom.points) {
+      minX = Math.min(minX, pt.x - 20);
+      minY = Math.min(minY, pt.y - 20);
+      maxX = Math.max(maxX, pt.x + 20);
+      maxY = Math.max(maxY, pt.y + 20);
+    }
+  }
+
+  const lens = options?.lensEvaluation;
+  const activeLensBuckets = lens && lens.lensId !== "standard" ? lens.buckets.filter(b => b.count > 0) : [];
+  const legendHeight = activeLensBuckets.length > 0 ? 44 + activeLensBuckets.length * 20 : 0;
+
+  const width = Math.max(840, Math.ceil(maxX - minX + padding * 2));
+  const height = Math.max(600, Math.ceil(maxY - minY + padding * 2 + (legendHeight > 0 ? legendHeight + 16 : 0)));
   const viewBox = `${minX - padding} ${minY - padding} ${width} ${height}`;
 
   const defs = `
@@ -182,6 +276,9 @@ export function generateCanvasSvg(nodes: any[], edges: any[], pageName: string):
       <marker id="arrow-dataFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
       </marker>
+      <marker id="arrow-replaces" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb923c" />
+      </marker>
       <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
         <circle cx="2" cy="2" r="1" fill="#334155" />
       </pattern>
@@ -194,55 +291,90 @@ export function generateCanvasSvg(nodes: any[], edges: any[], pageName: string):
   let drawStickies = "";
 
   nodes.forEach(n => {
-    if (n.type === "swimlaneNode") drawSwimlanes += drawNode(n);
-    else if (n.type === "groupNode") drawGroups += drawNode(n);
+    const styleOverride = lens?.nodeStyles?.[n.id];
+    if (n.type === "swimlaneNode" || n.type === "swimlane") drawSwimlanes += drawNode(n);
+    else if (n.type === "groupNode" || n.type === "group") drawGroups += drawNode(n);
     else if (n.type === "stickyNode") drawStickies += drawNode(n);
-    else drawElements += drawNode(n);
+    else drawElements += drawNode(n, styleOverride);
   });
 
-  const nodeMap = new Map<string, any>();
-  nodes.forEach(n => nodeMap.set(n.id, n));
+  let edgePathsSvg = "";
+  let edgeLabelsSvg = "";
 
-  let edgeElements = "";
   (edges || []).forEach(e => {
-    const src = nodeMap.get(e.source);
-    const tgt = nodeMap.get(e.target);
-    if (!src || !tgt) return;
-
-    const sw = src.width || src.style?.width || defaultWidth;
-    const sh = src.height || src.style?.height || defaultHeight;
-    const tw = tgt.width || tgt.style?.width || defaultWidth;
-    const th = tgt.height || tgt.style?.height || defaultHeight;
-
-    const sx = (src.position?.x ?? 0) + sw / 2;
-    const sy = (src.position?.y ?? 0) + sh / 2;
-    const tx = (tgt.position?.x ?? 0) + tw / 2;
-    const ty = (tgt.position?.y ?? 0) + th / 2;
+    const geom = routedEdges.get(e.id);
+    if (!geom) return;
 
     const kind = e.data?.relationType || e.kind || "association";
     const isCritical = kind === "dependsOn";
     const isDataFlow = kind === "dataFlow";
-    const color = isCritical ? "#f43f5e" : isDataFlow ? "#38bdf8" : "#a855f7";
-    const strokeDash = isDataFlow ? 'stroke-dasharray="6,4"' : "";
-    const marker = isCritical ? "url(#arrow-dependsOn)" : isDataFlow ? "url(#arrow-dataFlow)" : "url(#arrow-default)";
+    const isReplaces = kind === "replaces";
+    const color = isReplaces ? "#fb923c" : isCritical ? "#f43f5e" : isDataFlow ? "#38bdf8" : "#a855f7";
+    const strokeDash = isReplaces ? 'stroke-dasharray="7,4"' : isDataFlow ? 'stroke-dasharray="6,4"' : "";
+    const marker = isReplaces
+      ? "url(#arrow-replaces)"
+      : isCritical
+      ? "url(#arrow-dependsOn)"
+      : isDataFlow
+      ? "url(#arrow-dataFlow)"
+      : "url(#arrow-default)";
 
-    edgeElements += `<line x1="${sx}" y1="${sy}" x2="${tx}" y2="${ty}" stroke="${color}" stroke-width="${isCritical ? 3 : 2}" ${strokeDash} marker-end="${marker}" />`;
-    
-    if (e.data?.label || e.label) {
-      const mx = (sx + tx) / 2;
-      const my = (sy + ty) / 2;
-      const lbl = escapeXml(e.data?.label || e.label);
-      const approxW = Math.max(60, lbl.length * 7 + 16);
-      edgeElements += `
-        <rect x="${mx - approxW / 2}" y="${my - 11}" width="${approxW}" height="22" rx="11" fill="#1e293b" stroke="${color}" stroke-width="1.5" />
-        <text x="${mx}" y="${my + 4}" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">${lbl}</text>
+    edgePathsSvg += `<path d="${geom.pathD}" fill="none" stroke="${color}" stroke-width="${
+      isCritical || isReplaces ? 2.5 : 2
+    }" ${strokeDash} marker-end="${marker}" />`;
+
+    const placed = placedLabels.get(e.id);
+    if (placed) {
+      const lbl = escapeXml(placed.text);
+      edgeLabelsSvg += `
+        <g class="edge-label" transform="translate(${placed.x}, ${placed.y})">
+          <rect x="${-placed.width / 2}" y="${-placed.height / 2}" width="${placed.width}" height="${
+        placed.height
+      }" rx="11" fill="#0f172a" stroke="${color}" stroke-width="1.5" />
+          <text x="0" y="4" fill="#e2e8f0" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">${lbl}</text>
+        </g>
       `;
     }
   });
 
+  let legendSvg = "";
+  if (lens && lens.lensId !== "standard" && activeLensBuckets.length > 0) {
+    const lx = minX - padding + 20;
+    const ly = minY - padding + height - legendHeight - 16;
+    const headerText = `LINS: ${lens.lensName.toUpperCase()}${lens.isDerivedLens ? " • HÄRLEDD" : ""}`;
+    const lw = Math.max(290, Math.ceil(headerText.length * 6.2 + 34));
+    const rowsSvg = activeLensBuckets
+      .map(
+        (b, i) => `
+        <g transform="translate(14, ${34 + i * 20})">
+          <rect width="12" height="12" rx="3" fill="${b.bg}" stroke="${b.border}" stroke-width="1.5" />
+          <text x="20" y="10" fill="#e2e8f0" font-size="10" font-family="sans-serif" font-weight="600">${escapeXml(
+            b.label
+          )}</text>
+          <text x="${lw - 28}" y="10" fill="#94a3b8" font-size="10" font-family="monospace" text-anchor="end">${
+          b.count
+        }</text>
+        </g>
+      `
+      )
+      .join("");
+
+    legendSvg = `
+      <g class="lens-legend" transform="translate(${lx}, ${ly})">
+        <rect width="${lw}" height="${legendHeight}" rx="10" fill="#0f172a" stroke="#475569" stroke-width="1.5" opacity="0.96" />
+        <text x="14" y="21" fill="#c084fc" font-size="10" font-family="monospace" font-weight="bold" letter-spacing="0.8">LINS: ${escapeXml(
+          lens.lensName.toUpperCase()
+        )}${lens.isDerivedLens ? " • HÄRLEDD" : ""}</text>
+        ${rowsSvg}
+      </g>
+    `;
+  }
+
   const background = `<rect x="${minX - padding}" y="${minY - padding}" width="${width}" height="${height}" fill="#0f172a" />`;
   const grid = `<rect x="${minX - padding}" y="${minY - padding}" width="${width}" height="${height}" fill="url(#dotGrid)" />`;
-  const title = `<text x="${minX}" y="${minY - 20}" fill="#94a3b8" font-size="20" font-family="sans-serif" font-weight="bold">${escapeXml(pageName)}</text>`;
+  const title = `<text x="${minX}" y="${minY - 22}" fill="#94a3b8" font-size="18" font-family="sans-serif" font-weight="bold">${escapeXml(
+    pageName
+  )}</text>`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${width}" height="${height}">
     ${defs}
@@ -251,8 +383,10 @@ export function generateCanvasSvg(nodes: any[], edges: any[], pageName: string):
     ${title}
     <g class="swimlanes">${drawSwimlanes}</g>
     <g class="groups">${drawGroups}</g>
-    <g class="edges">${edgeElements}</g>
+    <g class="edges">${edgePathsSvg}</g>
     <g class="elements">${drawElements}</g>
+    <g class="edge-labels">${edgeLabelsSvg}</g>
     <g class="notes">${drawStickies}</g>
+    ${legendSvg}
   </svg>`;
 }

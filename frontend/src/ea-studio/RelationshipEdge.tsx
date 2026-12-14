@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useContext } from "react";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -19,11 +19,14 @@ import {
   type Side
 } from "./edgeGeometry";
 import { activeYjsRef, sanitizeEdgeForYjs } from "./yjsBridge";
+import { CanvasRoutingContext } from "./orthogonalRouter";
 
 export interface RelationshipData {
   label?: string;
+  rationale?: string;
   relationType?: string;
   waypoints?: Point[];
+  autoRouted?: boolean;
   routing?: "orthogonal" | "smooth" | "straight";
   labelPosition?: number; // 0.0 to 1.0 along the path
   recordPerspective?: "Publisher" | "Subscriber";
@@ -38,6 +41,8 @@ export interface RelationshipData {
 
 export function RelationshipEdge({
   id,
+  source,
+  target,
   sourceX,
   sourceY,
   targetX,
@@ -52,6 +57,7 @@ export function RelationshipEdge({
 }: EdgeProps<RelationshipData>) {
   const reactFlow = useReactFlow();
   const { setEdges } = reactFlow;
+  const { placedLabels, dimmedNodeIds } = useContext(CanvasRoutingContext);
   const [isEditingLabel, setIsEditingLabel] = useState(false);
   const [tempLabel, setTempLabel] = useState(data?.label || "");
 
@@ -135,8 +141,14 @@ export function RelationshipEdge({
     }
   }
 
-  // Calculate label coordinates along the path
-  const labelCoords = samples.length > 0 ? pointAt(samples, labelPosition) : { x: (sourcePoint.x + targetPoint.x) / 2, y: (sourcePoint.y + targetPoint.y) / 2 };
+  // Calculate label coordinates along the path (prefer anti-collision placement when not dragging)
+  const placed = placedLabels.get(id);
+  const labelCoords =
+    draftLabelPos === null && placed
+      ? { x: placed.x, y: placed.y }
+      : samples.length > 0
+      ? pointAt(samples, labelPosition)
+      : { x: (sourcePoint.x + targetPoint.x) / 2, y: (sourcePoint.y + targetPoint.y) / 2 };
 
   // Determine semantic colors and dash styling
   const relationType = data?.relationType || "association";
@@ -147,6 +159,10 @@ export function RelationshipEdge({
   if (relationType === "dependsOn" || relationType === "DEPENDS_ON") {
     strokeColor = "#f43f5e"; // Rose red for critical dependencies
     strokeWidth = 2.5;
+  } else if (relationType === "replaces") {
+    strokeColor = "#fb923c"; // Orange for Ersätts av
+    strokeDash = "7 4";
+    strokeWidth = 2.5;
   } else if (relationType === "dataFlow" || relationType === "DATA_FLOW") {
     strokeColor = "#38bdf8"; // Sky blue
     strokeDash = "6 4";
@@ -156,6 +172,8 @@ export function RelationshipEdge({
     strokeColor = "#a855f7"; // Violet
     strokeWidth = 2.5;
   }
+
+  const isEdgeDimmed = dimmedNodeIds.size > 0 && (dimmedNodeIds.has(source) || dimmedNodeIds.has(target));
 
   // Only show protocol/initiation if relation is a data or integration relation
   const isDataOrIntegration = 
@@ -229,7 +247,8 @@ export function RelationshipEdge({
         ...edge,
         data: {
           ...edge.data,
-          waypoints: [...workingWaypoints]
+          waypoints: [...workingWaypoints],
+          autoRouted: false
         }
       }));
       setDraftWaypoints(null);
@@ -391,7 +410,8 @@ export function RelationshipEdge({
           ...style,
           stroke: strokeColor,
           strokeWidth,
-          strokeDasharray: strokeDash
+          strokeDasharray: strokeDash,
+          opacity: isEdgeDimmed ? 0.18 : 1
         }}
       />
 
