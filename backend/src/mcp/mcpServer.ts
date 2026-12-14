@@ -33,11 +33,14 @@ import {
   diffTwoNodeEdgeSets,
   deletePageItems
 } from "../services/eaWorkspaceEngine";
+import { runEcosystemHorizonScan } from "../services/horizonEngine";
+import type { GraphStoreAdapter } from "../types/coreTypes";
 
 export interface McpContext {
   boardsDb: any[];
   db?: any;
   getGraph?: () => Promise<{ nodes: any[]; edges: any[] }>;
+  graphStoreAdapter?: GraphStoreAdapter;
   createProposal?: (proposal: {
     objectId: string;
     fieldName: string;
@@ -617,6 +620,33 @@ export const MCP_TOOLS = [
         baseRevision: { type: "number" }
       },
       required: ["boardId"]
+    }
+  },
+  {
+    name: "scan_ecosystem_horizon_changes",
+    description: "Kör proaktiv AI-omvärldsbevakning (Horizon Scanning) mot Leverantör, Produkt, Komponent (endoflife.date + CERT-SE/CISA KEV + M&A/licensskiften), beräkna SEK/h förmågeexponering, bryt kvalitetssigill vid hög risk och köa granskningsbara påverkansförslag.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        minSeverity: { type: "string", enum: ["Critical", "High", "Medium", "Low"] },
+        applyGovernanceEffects: { type: "boolean", description: "Standard true: bryt kvalitetssigill och köa strukturförslag för Critical/High" },
+        customSignals: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              category: { type: "string" },
+              severity: { type: "string", enum: ["Critical", "High", "Medium", "Low"] },
+              sourceName: { type: "string" },
+              targetKeywords: { type: "array", items: { type: "string" } },
+              summary: { type: "string" },
+              recommendedAction: { type: "string", enum: ["Migrate", "Eliminate", "Tolerate", "ReviewContract", "PatchImmediately"] }
+            },
+            required: ["title", "category", "severity", "sourceName", "targetKeywords", "summary", "recommendedAction"]
+          }
+        }
+      }
     }
   }
 ];
@@ -1446,6 +1476,26 @@ export async function handleMcpJsonRpc(
             context.onPageUpdated(board.id, page.id, page.nodes, page.edges);
           }
           resultText = JSON.stringify({ success: true, ...delRes }, null, 2);
+          break;
+        }
+
+        case "scan_ecosystem_horizon_changes": {
+          const fallbackGraph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const adapter: GraphStoreAdapter = context.graphStoreAdapter || {
+            getGraph: async () => fallbackGraph,
+            upsertNode: async n => n,
+            deleteNode: async () => {},
+            upsertEdge: async e => e,
+            deleteEdge: async () => {}
+          };
+          const scanReport = await runEcosystemHorizonScan(adapter, {
+            minSeverity: args.minSeverity,
+            applyGovernanceEffects: args.applyGovernanceEffects !== false,
+            customSignals: args.customSignals
+          });
+          resultText = JSON.stringify(scanReport, null, 2);
           break;
         }
 

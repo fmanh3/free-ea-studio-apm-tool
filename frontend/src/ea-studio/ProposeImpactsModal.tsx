@@ -138,10 +138,9 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
         if (res.ok) {
           const body = await res.json();
           const map: Record<string, any[]> = {};
-          for (const p of body.created || []) {
-            const objId = p.impactPayload?.objectId;
-            if (objId && Array.isArray(p.alsoAffectedInitiatives) && p.alsoAffectedInitiatives.length > 0) {
-              map[objId] = p.alsoAffectedInitiatives;
+          for (const w of body.crossInitiativeWarnings || []) {
+            if (w.objectId && Array.isArray(w.alsoIn) && w.alsoIn.length > 0) {
+              map[w.objectId] = w.alsoIn;
             }
           }
           setDryRunWarnings(map);
@@ -188,7 +187,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
       if (res.ok) {
         const data = await res.json();
         setSubmittedSummary(
-          `Skickade ${data.created?.length || activeItems.length} påverkansförslag till Granskningskön för '${activeInit?.name || selectedInitiativeId}'!`
+          `Skickade ${data.createdCount ?? activeItems.length} påverkansförslag till Granskningskön för '${activeInit?.name || selectedInitiativeId}'!`
         );
       }
     } catch (err) {

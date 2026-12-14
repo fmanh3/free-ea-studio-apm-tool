@@ -72,6 +72,11 @@ import {
   restorePageVersion,
   diffTwoNodeEdgeSets
 } from "./services/eaWorkspaceEngine";
+import {
+  runEcosystemHorizonScan,
+  getHorizonAlertsSnapshot,
+  acknowledgeHorizonAlert
+} from "./services/horizonEngine";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -2652,6 +2657,37 @@ app.get("/api/boards/:id/pages/:pageId/diff", async (req, res) => {
   }
 });
 
+// ==================== PRIO 2 (#70): AI-HORIZON SCANNING & ECOSYSTEM INTELLIGENCE ALERTS ====================
+
+app.get("/api/horizon/alerts", async (_req, res) => {
+  try {
+    const report = await getHorizonAlertsSnapshot(graphStoreAdapter);
+    res.json(report);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/horizon/scan", async (req, res) => {
+  try {
+    const report = await runEcosystemHorizonScan(graphStoreAdapter, {
+      categories: req.body?.categories,
+      minSeverity: req.body?.minSeverity,
+      applyGovernanceEffects: req.body?.applyGovernanceEffects !== false,
+      customSignals: req.body?.customSignals
+    });
+    res.json(report);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/horizon/alerts/:id/acknowledge", (req, res) => {
+  const reviewer = req.body?.reviewerName || (req as any).user?.name || "Arkitekt";
+  const updated = acknowledgeHorizonAlert(req.params.id, reviewer, req.body?.note);
+  res.json({ success: true, alert: updated });
+});
+
 // ==================== MCP (MODEL CONTEXT PROTOCOL) ENDPOINTS (Issue #9) ====================
 app.get("/api/mcp", (req, res) => {
   res.json({
@@ -2669,6 +2705,7 @@ app.post("/api/mcp", async (req, res) => {
       boardsDb,
       db,
       getGraph: getActiveGraphData,
+      graphStoreAdapter,
       createProposal: createProposalRecord,
       onPageUpdated: pushPageUpdateToYjs
     });
