@@ -88,7 +88,7 @@ export class AutoLayout {
 
       return {
         ...edge,
-        routing: edge.routing || (direction === "TB" || direction === "BT" ? "straight" : "orthogonal"),
+        routing: edge.routing || "orthogonal",
         anchors: [srcAnchor, tgtAnchor] as [string, string]
       };
     });

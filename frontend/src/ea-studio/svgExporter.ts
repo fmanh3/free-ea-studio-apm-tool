@@ -1,10 +1,6 @@
 import type { Edge, Node } from "reactflow";
-import {
-  parseWaypoints,
-  roundedPath,
-  orthogonalRoute,
-  type Side
-} from "./edgeGeometry";
+import { routeCanvasEdgesClient, placeEdgeLabelsClient } from "./orthogonalRouter";
+import type { LensEvaluationResult, NodeLensStyle } from "./LensLegendPanel";
 
 const padding = 60;
 const defaultWidth = 180;
@@ -19,48 +15,12 @@ function escapeXml(unsafe: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function getSideFromHandle(handleId?: string, fallback: Side = "bottom"): Side {
-  if (!handleId) return fallback;
-  const side = handleId.split(":")[0];
-  if (side === "top" || side === "bottom" || side === "left" || side === "right") {
-    return side as Side;
-  }
-  return fallback;
-}
-
-function getPortFraction(handleId?: string): number {
-  if (!handleId) return 0.5;
-  const parts = handleId.split(":");
-  if (parts.length > 1) {
-    const frac = parseFloat(parts[1]);
-    if (!isNaN(frac) && frac > 0 && frac < 1) return frac;
-  }
-  return 0.5;
-}
-
-function getAnchorPoint(node: Node, handleId?: string, fallbackSide: Side = "bottom"): { x: number; y: number; side: Side } {
-  const w = node.width || (node.style?.width as number) || defaultWidth;
-  const h = node.height || (node.style?.height as number) || defaultHeight;
-  const x = node.position.x;
-  const y = node.position.y;
-  const side = getSideFromHandle(handleId, fallbackSide);
-  const frac = getPortFraction(handleId);
-
-  switch (side) {
-    case "top":
-      return { x: x + w * frac, y, side: "top" };
-    case "bottom":
-      return { x: x + w * frac, y: y + h, side: "bottom" };
-    case "left":
-      return { x, y: y + h * frac, side: "left" };
-    case "right":
-      return { x: x + w, y: y + h * frac, side: "right" };
-    default:
-      return { x: x + w * 0.5, y: y + h, side: "bottom" };
-  }
-}
-
-export function generateSvg(nodes: Node[], edges: Edge[], pageName: string): string {
+export function generateSvg(
+  nodes: Node[],
+  edges: Edge[],
+  pageName: string,
+  lensEvaluation?: LensEvaluationResult | null
+): string {
   if (nodes.length === 0) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><text x="200" y="150" fill="gray" text-anchor="middle">Tom flik</text></svg>`;
   }
@@ -74,11 +34,28 @@ export function generateSvg(nodes: Node[], edges: Edge[], pageName: string): str
     maxX = Math.max(maxX, n.position.x + w);
     maxY = Math.max(maxY, n.position.y + h);
   });
+
+  const routed = routeCanvasEdgesClient(nodes, edges);
+  const placedLabels = placeEdgeLabelsClient(nodes, edges, routed);
+  for (const g of routed.values()) {
+    for (const pt of g.points) {
+      minX = Math.min(minX, pt.x - 16);
+      minY = Math.min(minY, pt.y - 16);
+      maxX = Math.max(maxX, pt.x + 16);
+      maxY = Math.max(maxY, pt.y + 16);
+    }
+  }
   
   if (minX === Infinity) { minX = 0; minY = 0; maxX = 800; maxY = 600; }
+
+  const activeBuckets =
+    lensEvaluation && lensEvaluation.lensId !== "standard"
+      ? lensEvaluation.buckets.filter(b => b.count > 0)
+      : [];
+  const legendH = activeBuckets.length > 0 ? 44 + activeBuckets.length * 20 : 0;
   
   const width = Math.ceil(maxX - minX + padding * 2);
-  const height = Math.ceil(maxY - minY + padding * 2);
+  const height = Math.ceil(maxY - minY + padding * 2 + (legendH > 0 ? legendH + 16 : 0));
   const viewBox = `${minX - padding} ${minY - padding} ${width} ${height}`;
 
   // Defs & Filters
@@ -99,6 +76,9 @@ export function generateSvg(nodes: Node[], edges: Edge[], pageName: string): str
       <marker id="arrow-dataFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
       </marker>
+      <marker id="arrow-replaces" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb923c" />
+      </marker>
       <marker id="arrow-composition" viewBox="0 0 12 12" refX="6" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
         <polygon points="6,1 11,6 6,11 1,6" fill="#a855f7" stroke="#a855f7" />
       </marker>
@@ -109,62 +89,89 @@ export function generateSvg(nodes: Node[], edges: Edge[], pageName: string): str
   `;
 
   // Draw nodes (sort by z-index: swimlane -> group -> edges -> elements -> sticky)
-  const drawSwimlanes = nodes.filter(n => n.type === "swimlane" || n.type === "swimlaneNode").map(drawNode).join("");
-  const drawGroups = nodes.filter(n => n.type === "group" || n.type === "groupNode").map(drawNode).join("");
-  const drawElements = nodes.filter(n => !["swimlane", "swimlaneNode", "group", "groupNode", "stickyNode"].includes(n.type || "")).map(drawNode).join("");
-  const drawStickies = nodes.filter(n => n.type === "stickyNode").map(drawNode).join("");
+  const drawSwimlanes = nodes.filter(n => n.type === "swimlane" || n.type === "swimlaneNode").map(n => drawNode(n)).join("");
+  const drawGroups = nodes.filter(n => n.type === "group" || n.type === "groupNode").map(n => drawNode(n)).join("");
+  const drawElements = nodes
+    .filter(n => !["swimlane", "swimlaneNode", "group", "groupNode", "stickyNode"].includes(n.type || ""))
+    .map(n => drawNode(n, lensEvaluation?.nodeStyles?.[n.id]))
+    .join("");
+  const drawStickies = nodes.filter(n => n.type === "stickyNode").map(n => drawNode(n)).join("");
 
-  // Edges rendered with orthogonal routing and rounded corners from edgeGeometry
+  // Edges rendered with A* orthogonal routing and collision-free labels (#79)
   let edgeElements = "";
+  let edgeLabelElements = "";
   edges.forEach(e => {
-    const src = nodes.find(n => n.id === e.source);
-    const tgt = nodes.find(n => n.id === e.target);
-    if (!src || !tgt) return;
-
-    const srcAnchor = getAnchorPoint(src, (e as any).sourceHandle, "bottom");
-    const tgtAnchor = getAnchorPoint(tgt, (e as any).targetHandle, "top");
+    const geom = routed.get(e.id);
+    if (!geom) return;
 
     const kind = e.data?.relationType || (e as any).kind || "association";
     const isCritical = kind === "dependsOn";
     const isDataFlow = kind === "dataFlow";
+    const isReplaces = kind === "replaces";
     const isComposition = kind === "composition";
-    const color = (e.style?.stroke as string) || (isCritical ? "#f43f5e" : isDataFlow ? "#38bdf8" : isComposition ? "#a855f7" : "#94a3b8");
-    const strokeDash = isDataFlow ? 'stroke-dasharray="6,4"' : e.style?.strokeDasharray ? `stroke-dasharray="${e.style.strokeDasharray}"` : "";
-    const strokeWidth = (e.style?.strokeWidth as number) || (isCritical ? 2.5 : 2);
-    const marker = isComposition ? "url(#arrow-composition)" : isCritical ? "url(#arrow-dependsOn)" : isDataFlow ? "url(#arrow-dataFlow)" : "url(#arrow-default)";
+    const color =
+      isReplaces
+        ? "#fb923c"
+        : (e.style?.stroke as string) ||
+          (isCritical ? "#f43f5e" : isDataFlow ? "#38bdf8" : isComposition ? "#a855f7" : "#94a3b8");
+    const strokeDash = isReplaces
+      ? 'stroke-dasharray="7,4"'
+      : isDataFlow
+      ? 'stroke-dasharray="6,4"'
+      : e.style?.strokeDasharray
+      ? `stroke-dasharray="${e.style.strokeDasharray}"`
+      : "";
+    const strokeWidth = (e.style?.strokeWidth as number) || (isCritical || isReplaces ? 2.5 : 2);
+    const marker = isReplaces
+      ? "url(#arrow-replaces)"
+      : isComposition
+      ? "url(#arrow-composition)"
+      : isCritical
+      ? "url(#arrow-dependsOn)"
+      : isDataFlow
+      ? "url(#arrow-dataFlow)"
+      : "url(#arrow-default)";
 
-    const waypoints = parseWaypoints(e.data?.waypoints);
-    const route = orthogonalRoute(
-      { x: srcAnchor.x, y: srcAnchor.y },
-      srcAnchor.side,
-      { x: tgtAnchor.x, y: tgtAnchor.y },
-      tgtAnchor.side,
-      waypoints
-    );
-    const pathString = roundedPath(route, 10);
+    edgeElements += `<path d="${geom.pathD}" stroke="${color}" stroke-width="${strokeWidth}" fill="none" ${strokeDash} marker-end="${marker}" />`;
 
-    edgeElements += `<path d="${pathString}" stroke="${color}" stroke-width="${strokeWidth}" fill="none" ${strokeDash} marker-end="${marker}" />`;
-
-    const labelText = e.data?.label || (e as any).label;
-    if (labelText) {
-      let mx = (srcAnchor.x + tgtAnchor.x) / 2;
-      let my = (srcAnchor.y + tgtAnchor.y) / 2;
-      if (route.length >= 2) {
-        const midIdx = Math.floor(route.length / 2);
-        mx = (route[midIdx - 1].x + route[midIdx].x) / 2;
-        my = (route[midIdx - 1].y + route[midIdx].y) / 2;
-      }
-
-      const escapedLabel = escapeXml(labelText);
-      const labelWidth = Math.max(70, labelText.length * 7 + 16);
-      edgeElements += `
-        <g transform="translate(${mx}, ${my})">
-          <rect x="${-labelWidth / 2}" y="-12" width="${labelWidth}" height="24" rx="12" fill="#0f172a" stroke="${color}" stroke-width="1.5" />
+    const placed = placedLabels.get(e.id);
+    if (placed) {
+      const escapedLabel = escapeXml(placed.text);
+      edgeLabelElements += `
+        <g class="edge-label" transform="translate(${placed.x}, ${placed.y})">
+          <rect x="${-placed.width / 2}" y="${-placed.height / 2}" width="${placed.width}" height="${placed.height}" rx="11" fill="#0f172a" stroke="${color}" stroke-width="1.5" />
           <text x="0" y="4" fill="#cbd5e1" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">${escapedLabel}</text>
         </g>
       `;
     }
   });
+
+  let legendSvg = "";
+  if (lensEvaluation && lensEvaluation.lensId !== "standard" && activeBuckets.length > 0) {
+    const lx = minX - padding + 20;
+    const ly = minY - padding + height - legendH - 16;
+    const headerText = `LINS: ${lensEvaluation.lensName.toUpperCase()}${lensEvaluation.isDerivedLens ? " • HÄRLEDD" : ""}`;
+    const lw = Math.max(290, Math.ceil(headerText.length * 6.2 + 34));
+    const rows = activeBuckets
+      .map(
+        (b, i) => `
+      <g transform="translate(14, ${34 + i * 20})">
+        <rect width="12" height="12" rx="3" fill="${b.bg}" stroke="${b.border}" stroke-width="1.5" />
+        <text x="20" y="10" fill="#e2e8f0" font-size="10" font-family="sans-serif" font-weight="600">${escapeXml(b.label)}</text>
+        <text x="${lw - 28}" y="10" fill="#94a3b8" font-size="10" font-family="monospace" text-anchor="end">${b.count}</text>
+      </g>`
+      )
+      .join("");
+    legendSvg = `
+      <g class="lens-legend" transform="translate(${lx}, ${ly})">
+        <rect width="${lw}" height="${legendH}" rx="10" fill="#0f172a" stroke="#475569" stroke-width="1.5" opacity="0.96" />
+        <text x="14" y="21" fill="#c084fc" font-size="10" font-family="monospace" font-weight="bold">LINS: ${escapeXml(
+          lensEvaluation.lensName.toUpperCase()
+        )}${lensEvaluation.isDerivedLens ? " • HÄRLEDD" : ""}</text>
+        ${rows}
+      </g>
+    `;
+  }
 
   const background = `<rect x="${minX - padding}" y="${minY - padding}" width="${width}" height="${height}" fill="#0b1120" />`;
   const grid = `<rect x="${minX - padding}" y="${minY - padding}" width="${width}" height="${height}" fill="url(#dotGrid)" />`;
@@ -180,12 +187,14 @@ export function generateSvg(nodes: Node[], edges: Edge[], pageName: string): str
       ${drawGroups}
       ${edgeElements}
       ${drawElements}
+      ${edgeLabelElements}
       ${drawStickies}
+      ${legendSvg}
     </svg>
   `;
 }
 
-function drawNode(n: Node): string {
+function drawNode(n: Node, lensStyle?: NodeLensStyle): string {
   const x = n.position.x;
   const y = n.position.y;
   const w = n.width || (n.style?.width as number) || defaultWidth;
@@ -297,7 +306,11 @@ function drawNode(n: Node): string {
   }
 
   // Handle active visual overlay tints
-  if (overlay === "time") {
+  if (lensStyle) {
+    borderColor = lensStyle.border;
+    bg = lensStyle.bg;
+    badgeColor = lensStyle.border;
+  } else if (overlay === "time") {
     const tempo = Number(n.data?.tempo || 1);
     if (tempo <= 1) { borderColor = "#10b981"; bg = "#064e3b"; badgeColor = "#6ee7b7"; badgeText = "INVEST"; }
     else if (tempo <= 12) { borderColor = "#f59e0b"; bg = "#451a03"; badgeColor = "#fcd34d"; badgeText = "TOLERATE"; }

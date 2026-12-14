@@ -161,15 +161,15 @@ export const workflowSpecs: CanvasSpec[] = [
       { key: "ai_points", kind: "process", name: "Tar fram skärningspunkter", x: 680, y: 440, width: 180, height: 70, description: "Analyserar blast radius och beroenden mot APM-grafen" },
       { key: "ai_req", kind: "process", name: "Härleder kravbild & förmågor", x: 1090, y: 440, width: 180, height: 70, description: "Bygger kravprofil ur förmågor, process och systemkrav" },
       { key: "ai_scan", kind: "process", name: "Sonderar marknad & internt", x: 1500, y: 440, width: 180, height: 70, description: "Scannar marknaden (SaaS) samt interna återanvändbara moduler" },
-      { key: "ai_rfi_pkg", kind: "process", name: "Sätter ihop RFI-paket", x: 1710, y: 440, width: 170, height: 70, description: "Genererar RFI-underlag baserat på fryst kravbild" },
-      { key: "ai_read", kind: "process", name: "Läser in svaren", x: 1890, y: 440, width: 160, height: 70, description: "Automatisk parsing och strukturering av leverantörssvar" },
+      { key: "ai_rfi_pkg", kind: "process", name: "Sätter ihop RFI-paket", x: 1705, y: 440, width: 165, height: 70, description: "Genererar RFI-underlag baserat på fryst kravbild" },
+      { key: "ai_read", kind: "process", name: "Läser in svaren", x: 1895, y: 440, width: 155, height: 70, description: "Automatisk parsing och strukturering av leverantörssvar" },
 
       // Lane 4: Upphandlare
-      { key: "proc_send", kind: "process", name: "Skickar RFI", x: 1710, y: 615, width: 160, height: 70, description: "Upphandlare distribuerar RFI till valda leverantörer" },
+      { key: "proc_send", kind: "process", name: "Skickar RFI", x: 1705, y: 615, width: 165, height: 70, description: "Upphandlare distribuerar RFI till valda leverantörer" },
       { key: "proc_formal", kind: "process", name: "Genomför formell upphandling", x: 2270, y: 615, width: 170, height: 70, description: "Avtalsförhandling, SLA-krav och leverantörskontrakt" },
 
       // Lane 5: Leverantörer
-      { key: "sup_resp", kind: "process", name: "Besvarar RFI", x: 1890, y: 775, width: 160, height: 70, description: "Leverantörer lämnar priser, SLA och compliance-data" },
+      { key: "sup_resp", kind: "process", name: "Besvarar RFI", x: 1895, y: 775, width: 155, height: 70, description: "Leverantörer lämnar priser, SLA och compliance-data" },
 
       // Bottom Row: Artefakter & Masterdata
       { key: "art_tp", kind: "businessObject", name: "TargetProcess Initiativ (portfölj)", x: 280, y: 940, width: 180, height: 75, description: "Master för initiativets existens och budget" },

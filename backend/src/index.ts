@@ -61,6 +61,17 @@ import {
   decideStructuralBatch,
   clearIgnoredProposalKey
 } from "./services/proposalsEngine";
+import { evaluatePageLens, LensId } from "./services/lensesEngine";
+import {
+  compareBoardPages,
+  buildWorkspaceCatalogIndex,
+  createNextStatePage,
+  expandNodeFromApmGraph,
+  listPageVersions,
+  savePageVersion,
+  restorePageVersion,
+  diffTwoNodeEdgeSets
+} from "./services/eaWorkspaceEngine";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -1990,7 +2001,20 @@ app.get("/api/boards/:id/pages/:pageId/preview", async (req, res) => {
 
     if (!page) return res.status(404).json({ error: "Flik hittades inte." });
 
-    const svg = generateCanvasSvg(page.nodes || [], page.edges || [], page.name || "Whiteboard");
+    const activeLensId = (typeof req.query.lensId === "string" ? req.query.lensId : page.defaultLens || "standard") as LensId;
+    let lensEvaluation = undefined;
+    if (activeLensId && activeLensId !== "standard") {
+      const { nodes: gNodes, edges: gEdges } = await getActiveGraphData();
+      lensEvaluation = evaluatePageLens(page.nodes || [], page.edges || [], gNodes, gEdges, {
+        lensId: activeLensId,
+        parameterId: typeof req.query.parameterId === "string" ? req.query.parameterId : page.defaultLensParameterId,
+        optionId: typeof req.query.optionId === "string" ? req.query.optionId : page.defaultLensOptionId
+      });
+    }
+
+    const svg = generateCanvasSvg(page.nodes || [], page.edges || [], page.name || "Whiteboard", {
+      lensEvaluation
+    });
 
     const format = String(req.query.format || "svg").toLowerCase();
     if (format === "json") {
@@ -2422,6 +2446,210 @@ app.post("/api/structural-proposals/batch/:batchId/decide", async (req, res) => 
 app.delete("/api/structural-proposals/ignored/:dedupKey", (req, res) => {
   const removed = clearIgnoredProposalKey(decodeURIComponent(req.params.dedupKey));
   res.json({ success: true, removed });
+});
+
+// ==================== SPÅR A: EA STUDIO LINSER, FLIKJÄMFÖRELSE, MODELLKATALOG, EXPANSION & VERSIONER (#78–#82) ====================
+
+async function loadBoardHelper(boardId: string): Promise<any | null> {
+  if (db) {
+    try {
+      const doc = await db.collection("boards").doc(boardId).get();
+      if (doc.exists) return { id: doc.id, ...doc.data() };
+    } catch {}
+  }
+  return boardsDb.find(b => b.id === boardId || b.name.toLowerCase() === boardId.toLowerCase()) || null;
+}
+
+async function persistBoardHelper(board: any): Promise<void> {
+  const idx = boardsDb.findIndex(b => b.id === board.id);
+  if (idx !== -1) boardsDb[idx] = board;
+  else boardsDb.push(board);
+  if (db) {
+    try {
+      await db.collection("boards").doc(board.id).set(board, { merge: true });
+    } catch (e) {
+      console.warn("[persistBoardHelper] Firestore sync warning:", e);
+    }
+  }
+}
+
+app.post("/api/lenses/evaluate", async (req, res) => {
+  try {
+    const { nodes: pageNodes = [], edges: pageEdges = [], lensId = "standard", parameterId, optionId } = req.body || {};
+    const { nodes: gNodes, edges: gEdges } = await getActiveGraphData();
+    const evaluation = evaluatePageLens(pageNodes, pageEdges, gNodes, gEdges, {
+      lensId: lensId as LensId,
+      parameterId,
+      optionId
+    });
+    res.json(evaluation);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/boards/:id/pages/:pageId/lens", async (req, res) => {
+  try {
+    const board = await loadBoardHelper(req.params.id);
+    if (!board) return res.status(404).json({ error: "Board hittades inte." });
+    const page = (board.pages || []).find((p: any) => p.id === req.params.pageId) || board.pages?.[0];
+    if (!page) return res.status(404).json({ error: "Flik hittades inte." });
+
+    const { lensId = "standard", parameterId, optionId } = req.body || {};
+    page.defaultLens = lensId;
+    page.defaultLensParameterId = parameterId || undefined;
+    page.defaultLensOptionId = optionId || undefined;
+    await persistBoardHelper(board);
+
+    const { nodes: gNodes, edges: gEdges } = await getActiveGraphData();
+    const evaluation = evaluatePageLens(page.nodes || [], page.edges || [], gNodes, gEdges, {
+      lensId: lensId as LensId,
+      parameterId,
+      optionId
+    });
+    res.json(evaluation);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/boards/:id/compare", async (req, res) => {
+  try {
+    const board = await loadBoardHelper(req.params.id);
+    if (!board) return res.status(404).json({ error: "Board hittades inte." });
+    const rawPageIds = typeof req.query.pageIds === "string" ? req.query.pageIds.split(",").filter(Boolean) : undefined;
+    const onlyDiff = req.query.onlyDifferences === "true" || req.query.onlyDifferences === "1";
+    res.json(compareBoardPages(board, rawPageIds, onlyDiff));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/workspace/catalog", async (req, res) => {
+  try {
+    let allBoards = boardsDb;
+    if (db) {
+      try {
+        const snap = await db.collection("boards").get();
+        if (!snap.empty) {
+          allBoards = snap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+        }
+      } catch {}
+    }
+    const q = typeof req.query.q === "string" ? req.query.q : "";
+    res.json({ entries: buildWorkspaceCatalogIndex(allBoards, q) });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/boards/:id/pages/:pageId/next-state", async (req, res) => {
+  try {
+    const board = await loadBoardHelper(req.params.id);
+    if (!board) return res.status(404).json({ error: "Board hittades inte." });
+    const newPage = createNextStatePage(board, req.params.pageId, {
+      pruneRetired: Boolean(req.body?.pruneRetired),
+      customName: req.body?.customName
+    });
+    await persistBoardHelper(board);
+    res.json({ success: true, page: newPage, board });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/ea/expand-node", async (req, res) => {
+  try {
+    const { anchorNodeId, anchorX = 200, anchorY = 200, apmId, label, nodeType, existingApmIds = [] } = req.body || {};
+    if (!anchorNodeId) return res.status(400).json({ error: "anchorNodeId krävs." });
+    const { nodes: gNodes, edges: gEdges } = await getActiveGraphData();
+    const expanded = expandNodeFromApmGraph(
+      { anchorNodeId, anchorX, anchorY, apmId, label, nodeType, existingApmIds },
+      gNodes,
+      gEdges
+    );
+    res.json(expanded);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/boards/:id/pages/:pageId/versions", async (req, res) => {
+  const versions = listPageVersions(req.params.id, req.params.pageId);
+  res.json({ versions });
+});
+
+app.post("/api/boards/:id/pages/:pageId/versions", async (req, res) => {
+  try {
+    const board = await loadBoardHelper(req.params.id);
+    if (!board) return res.status(404).json({ error: "Board hittades inte." });
+    const page = (board.pages || []).find((p: any) => p.id === req.params.pageId) || board.pages?.[0];
+    if (!page) return res.status(404).json({ error: "Flik hittades inte." });
+    const snap = savePageVersion(board, page, {
+      label: req.body?.label,
+      savedBy: req.body?.savedBy || (req as any).user?.name || "Arkitekt"
+    });
+    res.json(snap);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/boards/:id/pages/:pageId/versions/:versionNumber/restore", async (req, res) => {
+  try {
+    const board = await loadBoardHelper(req.params.id);
+    if (!board) return res.status(404).json({ error: "Board hittades inte." });
+    const page = (board.pages || []).find((p: any) => p.id === req.params.pageId) || board.pages?.[0];
+    if (!page) return res.status(404).json({ error: "Flik hittades inte." });
+    const snap = restorePageVersion(board, page, Number(req.params.versionNumber));
+    await persistBoardHelper(board);
+    pushPageUpdateToYjs(board.id, page.id, page.nodes, page.edges);
+    res.json({ success: true, page, restoredVersion: snap.versionNumber });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/boards/:id/pages/:pageId/diff", async (req, res) => {
+  try {
+    const board = await loadBoardHelper(req.params.id);
+    if (!board) return res.status(404).json({ error: "Board hittades inte." });
+    const page = (board.pages || []).find((p: any) => p.id === req.params.pageId) || board.pages?.[0];
+    if (!page) return res.status(404).json({ error: "Flik hittades inte." });
+
+    let baseNodes: any[] = [];
+    let baseEdges: any[] = [];
+    let baseLabel = "Tom baslinje";
+
+    if (req.query.againstVersion !== undefined) {
+      const vers = listPageVersions(board.id, page.id);
+      const v = vers.find(x => x.versionNumber === Number(req.query.againstVersion));
+      if (!v) return res.status(404).json({ error: `Version v${req.query.againstVersion} hittades inte.` });
+      baseNodes = v.nodes;
+      baseEdges = v.edges;
+      baseLabel = v.label;
+    } else if (typeof req.query.againstPageId === "string") {
+      const other = (board.pages || []).find((p: any) => p.id === req.query.againstPageId);
+      if (!other) return res.status(404).json({ error: "Jämförelseflik hittades inte." });
+      baseNodes = other.nodes || [];
+      baseEdges = other.edges || [];
+      baseLabel = other.name;
+    }
+
+    const diff = diffTwoNodeEdgeSets(
+      board.id,
+      page.id,
+      baseLabel,
+      baseNodes,
+      baseEdges,
+      page.name,
+      page.nodes || [],
+      page.edges || []
+    );
+    res.json(diff);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ==================== MCP (MODEL CONTEXT PROTOCOL) ENDPOINTS (Issue #9) ====================
