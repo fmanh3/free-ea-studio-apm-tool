@@ -44,6 +44,13 @@ import {
   buildProductDomainPortfolio,
   buildCrossDomainSeamsAndOverlap
 } from "../services/productDomainEngine";
+import {
+  listProcurements,
+  getProcurementDetail,
+  proposeRequirementsWithChecks,
+  proposeProcurementReviewsForRoleChanges,
+  proposeMarketCandidate
+} from "../services/procurementEngine";
 import type { GraphStoreAdapter } from "../types/coreTypes";
 
 export interface McpContext {
@@ -735,6 +742,115 @@ export const MCP_TOOLS = [
       properties: {
         domainId: { type: "string", description: "Valfritt Produktområde-ID att filtrera på" }
       }
+    }
+  },
+  {
+    name: "get_procurement",
+    description: "Hämta en eller flera upphandlingar/prövningar (Upphandling) under ett initiativ med kravurval, versionsnotis, P23-jävsstatus, prövade interna objekt (P24), Go/No-Go + Val-grindar och koncern-/infrakoncentrationsvarningar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        procurementId: { type: "string", description: "Specifikt Upphandlings-ID (t.ex. proc-billing-1)" },
+        initiativeId: { type: "string", description: "Filtrera på Initiativ-ID om procurementId utelämnas" }
+      }
+    }
+  },
+  {
+    name: "propose_requirements",
+    description: "Lämna granskningsbara kravförslag (TypKrav) till en upphandling/initiativ med automatisk dubblettkontroll, versionsråd och P23-jävsnotis (dryRun=true som standard).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        initiativeId: { type: "string" },
+        procurementId: { type: "string" },
+        dryRun: { type: "boolean", description: "Standard true" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              reqKey: { type: "string" },
+              title: { type: "string" },
+              area: { type: "string" },
+              sheet: { type: "string", enum: ["1 Baskrav", "2 Funktionella krav", "3 Leverans- & SaaS-krav"] },
+              requirementText: { type: "string" },
+              typ: { type: "string", enum: ["Skall", "Bör", "Redogör"] },
+              typMotivering: { type: "string" },
+              isDriver: { type: "boolean" },
+              acceptanceCriterion: { type: "string" },
+              rationale: { type: "string" }
+            },
+            required: ["title", "requirementText"]
+          }
+        }
+      },
+      required: ["initiativeId", "items"]
+    }
+  },
+  {
+    name: "propose_procurement_reviews",
+    description: "Skapa granskningsförslag (TypProvning, P24) för befintliga applikationer/servicar/komponenter som får rollbyte (Införs, Tar över, Förändras: Masterskap) i ett initiativ (dryRun=true som standard).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        initiativeId: { type: "string" },
+        procurementId: { type: "string" },
+        dryRun: { type: "boolean" }
+      },
+      required: ["initiativeId"]
+    }
+  },
+  {
+    name: "propose_candidate",
+    description: "Föreslå en isolerad marknadskandidat (Produkt + Leverantör med isCandidate=true, legalName, domain, parentVendorId, infraOwnerId) för utredning i en upphandling (dryRun=true som standard).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        procurementId: { type: "string" },
+        optionName: { type: "string" },
+        vendorName: { type: "string" },
+        legalName: { type: "string" },
+        domain: { type: "string", description: "Normaliserad webbdomän, t.ex. 'brevo.com'" },
+        parentVendorId: { type: "string" },
+        infraOwnerId: { type: "string" },
+        productName: { type: "string" },
+        dryRun: { type: "boolean" }
+      },
+      required: ["procurementId", "optionName", "vendorName", "domain"]
+    }
+  },
+  {
+    name: "propose_sondering",
+    description: "Lämna in ett sammansatt marknadssonderingsförslag (TypSondering: kandidatleverantör med domän + initiala kravbedömningar med belägg och källklass) till granskningskön (dryRun=true som standard).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        procurementId: { type: "string" },
+        optionName: { type: "string" },
+        vendorName: { type: "string" },
+        legalName: { type: "string" },
+        domain: { type: "string" },
+        parentVendorId: { type: "string" },
+        infraOwnerId: { type: "string" },
+        dryRun: { type: "boolean" },
+        assessments: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              reqKey: { type: "string" },
+              varde: { type: "string", enum: ["Uppfyllt", "Delvis", "Ej uppfyllt", "Okänt"] },
+              kalla: { type: "string" },
+              citat: { type: "string" },
+              url: { type: "string" },
+              konfidens: { type: "string", enum: ["Hög", "Medel", "Låg"] },
+              kallklass: { type: "string", enum: ["Oberoende", "Leverantörens", "Egen"] }
+            },
+            required: ["reqKey", "varde", "kalla"]
+          }
+        }
+      },
+      required: ["procurementId", "optionName", "vendorName", "domain", "assessments"]
     }
   }
 ];
@@ -1659,6 +1775,74 @@ export async function handleMcpJsonRpc(
             graph.edges,
             args.domainId ? String(args.domainId) : undefined
           );
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "get_procurement": {
+          const graph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          if (args.procurementId) {
+            resultText = JSON.stringify(getProcurementDetail(String(args.procurementId), graph.nodes), null, 2);
+          } else {
+            resultText = JSON.stringify(
+              { procurements: listProcurements(args.initiativeId ? String(args.initiativeId) : undefined, graph.nodes) },
+              null,
+              2
+            );
+          }
+          break;
+        }
+
+        case "propose_requirements": {
+          const res = proposeRequirementsWithChecks({
+            initiativeId: String(args.initiativeId),
+            procurementId: args.procurementId ? String(args.procurementId) : undefined,
+            dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
+            items: Array.isArray(args.items) ? args.items : []
+          });
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "propose_procurement_reviews": {
+          const res = proposeProcurementReviewsForRoleChanges(String(args.initiativeId), {
+            procurementId: args.procurementId ? String(args.procurementId) : undefined,
+            dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
+          });
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "propose_candidate": {
+          const res = proposeMarketCandidate({
+            procurementId: String(args.procurementId),
+            optionName: String(args.optionName),
+            vendorName: String(args.vendorName),
+            legalName: args.legalName ? String(args.legalName) : undefined,
+            domain: String(args.domain),
+            parentVendorId: args.parentVendorId ? String(args.parentVendorId) : undefined,
+            infraOwnerId: args.infraOwnerId ? String(args.infraOwnerId) : undefined,
+            productName: args.productName ? String(args.productName) : undefined,
+            dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
+          });
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "propose_sondering": {
+          const res = proposeMarketCandidate({
+            procurementId: String(args.procurementId),
+            optionName: String(args.optionName),
+            vendorName: String(args.vendorName),
+            legalName: args.legalName ? String(args.legalName) : undefined,
+            domain: String(args.domain),
+            parentVendorId: args.parentVendorId ? String(args.parentVendorId) : undefined,
+            infraOwnerId: args.infraOwnerId ? String(args.infraOwnerId) : undefined,
+            assessments: Array.isArray(args.assessments) ? args.assessments : [],
+            dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
+          });
           resultText = JSON.stringify(res, null, 2);
           break;
         }

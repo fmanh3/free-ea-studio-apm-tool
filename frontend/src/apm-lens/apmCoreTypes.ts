@@ -154,6 +154,11 @@ export interface EANode {
   supplierRiskLevel?: string;
   dpaSigned?: boolean;
   nis2Audited?: boolean;
+  // Kandidatobjekt, Leverantörsidentitet & Koncern-/Infraberoende (Spår A - Issue #112)
+  isCandidate?: boolean;
+  legalName?: string;
+  parentVendorId?: string;
+  infraOwnerId?: string;
 
   // Förmåga (Beslut 1B)
   level?: number;

@@ -61,29 +61,36 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     seedEdges.push({ id: `edge-${t.id}-dom-${t.dom}`, sourceId: t.id, targetId: t.dom, type: "BELONGS_TO_DOMAIN" });
   });
 
-  // 3. Leverantörer (Zon 2)
+  // 3. Leverantörer (Zon 2 - inkl. koncernkedja parentVendorId, infraOwnerId & utredningskandidater #112)
   const vendors = [
-    { id: "vendor-0", name: "SAP Svenska AB", country: "Tyskland", org: "556000-0001", risk: "Low", orgType: "Leverantor" },
-    { id: "vendor-1", name: "Microsoft Corporation", country: "USA", org: "US-91-1144442", risk: "Low", orgType: "Leverantor" },
-    { id: "vendor-2", name: "Salesforce Inc", country: "USA", org: "US-94-3320693", risk: "Medium", orgType: "Leverantor" },
-    { id: "vendor-3", name: "Okta Inc", country: "USA", org: "US-26-4179438", risk: "Low", orgType: "Leverantor" },
-    { id: "vendor-4", name: "Skatteverket", country: "Sverige", org: "202100-5448", risk: "Low", orgType: "Myndighet" },
-    { id: "vendor-5", name: "Amazon Web Services EMEA", country: "Irland", org: "IE-9672880W", risk: "Low", orgType: "Leverantor" }
+    { id: "vendor-0", name: "SAP Svenska AB", legal: "SAP Svenska Aktiebolag", domain: "sap.com", country: "Tyskland", org: "556000-0001", risk: "Low", orgType: "Leverantor", parent: undefined, infra: "vendor-1", cand: false },
+    { id: "vendor-1", name: "Microsoft Corporation", legal: "Microsoft Ireland Operations Ltd", domain: "microsoft.com", country: "Irland", org: "US-91-1144442", risk: "Low", orgType: "Leverantor", parent: undefined, infra: undefined, cand: false },
+    { id: "vendor-2", name: "Salesforce Inc", legal: "SFDC Ireland Limited", domain: "salesforce.com", country: "USA", org: "US-94-3320693", risk: "Medium", orgType: "Leverantor", parent: undefined, infra: "vendor-5", cand: false },
+    { id: "vendor-3", name: "Okta Inc", legal: "Okta Inc.", domain: "okta.com", country: "USA", org: "US-26-4179438", risk: "Low", orgType: "Leverantor", parent: undefined, infra: "vendor-5", cand: false },
+    { id: "vendor-4", name: "Skatteverket", legal: "Skatteverket", domain: "skatteverket.se", country: "Sverige", org: "202100-5448", risk: "Low", orgType: "Myndighet", parent: undefined, infra: undefined, cand: false },
+    { id: "vendor-5", name: "Amazon Web Services EMEA", legal: "Amazon Web Services EMEA SARL", domain: "aws.amazon.com", country: "Irland", org: "IE-9672880W", risk: "Low", orgType: "Leverantor", parent: undefined, infra: undefined, cand: false },
+    { id: "vendor-cand-1", name: "Stripe Billing Cloud", legal: "Stripe Payments Europe Limited", domain: "stripe.com", country: "Irland", org: "IE-513174", risk: "Low", orgType: "Leverantor", parent: undefined, infra: "vendor-5", cand: true },
+    { id: "vendor-cand-2", name: "MuleSoft Financial Suite", legal: "MuleSoft UK Limited", domain: "mulesoft.com", country: "USA", org: "UK-07611398", risk: "Medium", orgType: "Leverantor", parent: "vendor-2", infra: "vendor-5", cand: true }
   ];
   vendors.forEach(v => {
     seedNodes.push({
       id: v.id,
       type: "Leverantor",
       name: v.name,
-      description: `Extern motpart / leverantör (${v.orgType}): ${v.name}.`,
+      description: `Extern motpart / leverantör (${v.orgType}): ${v.name}${v.cand ? " [Kandidat under utredning]" : ""}.`,
+      legalName: v.legal,
+      domain: v.domain,
+      parentVendorId: v.parent,
+      infraOwnerId: v.infra,
+      isCandidate: v.cand,
       contractUrl: `https://procurement.internal.org/vendors/${v.id}`,
       externalContractRef: `DEAL-${v.id.toUpperCase()}`,
       countryOfOrigin: v.country,
       orgNumber: v.org,
       organisationType: v.orgType,
       supplierRiskLevel: v.risk,
-      dpaSigned: true,
-      nis2Audited: true
+      dpaSigned: !v.cand,
+      nis2Audited: !v.cand
     });
   });
 
@@ -164,21 +171,24 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     seedEdges.push({ id: `edge-${c.id}-team`, sourceId: c.id, targetId: c.team, type: "OPERATED_BY" });
   });
 
-  // 6. Kommersiella Produkter / Licenser (Zon 2)
+  // 6. Kommersiella Produkter / Licenser (Zon 2 - inkl. kandidatprodukter i utredning #112)
   const commercialProducts = [
-    { id: "prod-0", name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats" },
-    { id: "prod-1", name: "SAP S/4 & NetWeaver Pack", vendor: "vendor-0", sla: "99.95%", cat: "COTS_Software", lic: "Enterprise_Flat" },
-    { id: "prod-2", name: "AWS EKS & Cloud Container Suite", vendor: "vendor-5", sla: "99.99%", cat: "Platform_PaaS", lic: "Consumption_Usage" },
-    { id: "prod-3", name: "Okta Workforce Identity", vendor: "vendor-3", sla: "99.99%", cat: "SaaS_Application", lic: "Named_User_Seats" },
-    { id: "prod-4", name: "Microsoft Entra & M365 E5", vendor: "vendor-1", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats" }
+    { id: "prod-0", name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cand: false },
+    { id: "prod-1", name: "SAP S/4 & NetWeaver Pack", vendor: "vendor-0", sla: "99.95%", cat: "COTS_Software", lic: "Enterprise_Flat", cand: false },
+    { id: "prod-2", name: "AWS EKS & Cloud Container Suite", vendor: "vendor-5", sla: "99.99%", cat: "Platform_PaaS", lic: "Consumption_Usage", cand: false },
+    { id: "prod-3", name: "Okta Workforce Identity", vendor: "vendor-3", sla: "99.99%", cat: "SaaS_Application", lic: "Named_User_Seats", cand: false },
+    { id: "prod-4", name: "Microsoft Entra & M365 E5", vendor: "vendor-1", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cand: false },
+    { id: "prod-cand-1", name: "Stripe Revenue & Billing SaaS", vendor: "vendor-cand-1", sla: "99.99%", cat: "SaaS_Application", lic: "Consumption_Usage", cand: true },
+    { id: "prod-cand-2", name: "MuleSoft Billing Subledger SaaS", vendor: "vendor-cand-2", sla: "99.95%", cat: "SaaS_Application", lic: "Enterprise_Flat", cand: true }
   ];
   commercialProducts.forEach(cp => {
     seedNodes.push({
       id: cp.id,
       type: "Produkt",
       name: cp.name,
-      description: `Kommersiell produktlicens och leverantörsavtal för ${cp.name}.`,
+      description: `Kommersiell produktlicens och leverantörsavtal för ${cp.name}${cp.cand ? " [Kandidat]" : ""}.`,
       vendorId: cp.vendor,
+      isCandidate: cp.cand,
       slaAvailability: cp.sla,
       productCategory: cp.cat,
       licenseModel: cp.lic,

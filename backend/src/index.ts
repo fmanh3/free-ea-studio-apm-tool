@@ -91,6 +91,18 @@ import {
   buildCrossDomainSeamsAndOverlap,
   assignProductDomainBulk
 } from "./services/productDomainEngine";
+import {
+  listProcurements,
+  getProcurementDetail,
+  createOrUpdateProcurement,
+  upsertProcurementRequirement,
+  transitionKravurvalState,
+  resolveProcurementVersionChoice,
+  recordProcurementGateDecision,
+  proposeRequirementsWithChecks,
+  proposeProcurementReviewsForRoleChanges,
+  proposeMarketCandidate
+} from "./services/procurementEngine";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -949,6 +961,16 @@ app.post("/api/graph/edges", async (req, res) => {
   const edge = req.body;
   if (!edge.id || !edge.sourceId || !edge.targetId || !edge.type) {
     return res.status(400).json({ error: "id, sourceId, targetId och type saknas." });
+  }
+  if (edge.type === "INTEGRATES" || edge.type === "FLOWS_TO") {
+    const { nodes: gNodes } = await getActiveGraphData();
+    const srcNode = gNodes.find(n => n.id === edge.sourceId);
+    const tgtNode = gNodes.find(n => n.id === edge.targetId);
+    if (srcNode?.isCandidate || tgtNode?.isCandidate) {
+      return res.status(409).json({
+        error: "Kandidatspärr (#112): Kandidatobjekt under utredning kan inte väljas i aktiva driftintegrationer förrän ett beslut har status Beslutat."
+      });
+    }
   }
   console.log(`[POST /api/graph/edges] Edge: ${edge.sourceId} -[${edge.type}]-> ${edge.targetId}. Neo4j active: ${!!driver}`);
 
@@ -2781,6 +2803,120 @@ app.post("/api/product-domains/assign", async (req, res) => {
     res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== ETAPP 3 (SPÅR A DEL 1 #111, #112): UPPHANDLING, P23/P24, KANDIDATER & KONCERNRISK ====================
+
+app.get("/api/procurements", async (req, res) => {
+  try {
+    const { nodes } = await getActiveGraphData();
+    const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
+    res.json({ procurements: listProcurements(initiativeId, nodes) });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/procurements", (req, res) => {
+  try {
+    const { id, initiativeId, title, type, description, actor } = req.body || {};
+    if (!initiativeId || !title) {
+      return res.status(400).json({ error: "initiativeId och title krävs." });
+    }
+    const saved = createOrUpdateProcurement({ id, initiativeId, title, type, description, actor });
+    res.json(saved);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.get("/api/procurements/:id", async (req, res) => {
+  try {
+    const { nodes } = await getActiveGraphData();
+    res.json(getProcurementDetail(req.params.id, nodes));
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+app.post("/api/procurements/:id/requirements", (req, res) => {
+  try {
+    const item = upsertProcurementRequirement(req.params.id, req.body || {});
+    res.json(item);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/procurements/:id/state", (req, res) => {
+  try {
+    const { action, actorPersonId = "person-0", actorName = "Anna Lindqvist", comment } = req.body || {};
+    const updated = transitionKravurvalState(req.params.id, action, actorPersonId, actorName, comment);
+    res.json(updated);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/procurements/:id/version-choice", (req, res) => {
+  try {
+    const { choice, rationale, actor = "Arkitekt" } = req.body || {};
+    const updated = resolveProcurementVersionChoice(req.params.id, choice, rationale, actor);
+    res.json(updated);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/procurements/:id/gates/:gateKind/decide", async (req, res) => {
+  try {
+    const gateKind = req.params.gateKind === "GoNoGo" ? "GoNoGo" : "Val";
+    const { selectedOptionId, actor = "Beslutsfattare" } = req.body || {};
+    const out = await recordProcurementGateDecision(graphStoreAdapter, req.params.id, gateKind, selectedOptionId, actor);
+    res.json(out);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/initiatives/:id/requirements/proposals", (req, res) => {
+  try {
+    const result = proposeRequirementsWithChecks({
+      initiativeId: req.params.id,
+      procurementId: req.body?.procurementId,
+      dryRun: req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true,
+      agentSource: req.body?.agentSource,
+      items: Array.isArray(req.body?.items) ? req.body.items : []
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/initiatives/:id/review-proposals", (req, res) => {
+  try {
+    const result = proposeProcurementReviewsForRoleChanges(req.params.id, {
+      procurementId: req.body?.procurementId,
+      dryRun: req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/procurements/:id/candidate-proposals", (req, res) => {
+  try {
+    const result = proposeMarketCandidate({
+      ...(req.body || {}),
+      procurementId: req.params.id,
+      dryRun: req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
   }
 });
 

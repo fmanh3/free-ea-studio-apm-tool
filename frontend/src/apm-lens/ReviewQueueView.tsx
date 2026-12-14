@@ -25,7 +25,15 @@ export interface AgentProposalItem {
   reviewComment?: string;
 }
 
-export type StructuralProposalKind = "NyRelation" | "TaBortRelation" | "NyttObjekt" | "Paverkan";
+export type StructuralProposalKind =
+  | "NyRelation"
+  | "TaBortRelation"
+  | "NyttObjekt"
+  | "Paverkan"
+  | "Krav"
+  | "Provning"
+  | "Kandidat"
+  | "Sondering";
 
 export interface StructuralProposalRecord {
   id: string;
@@ -67,6 +75,36 @@ export interface StructuralProposalRecord {
     changeCategories?: string[];
     optionIds?: string[];
     replacesObjectId?: string;
+  };
+  requirementPayload?: {
+    initiativeId: string;
+    procurementId?: string;
+    reqKey?: string;
+    title: string;
+    area: string;
+    typ: string;
+    duplicateWarnings?: string[];
+  };
+  reviewPayload?: {
+    initiativeId: string;
+    procurementId?: string;
+    objectId: string;
+    objectName: string;
+    objectType: string;
+    triggerReason: string;
+  };
+  candidatePayload?: {
+    procurementId?: string;
+    optionName?: string;
+    vendorNode?: { name: string; domain?: string; legalName?: string };
+    productNode?: { name: string };
+  };
+  sonderingPayload?: {
+    procurementId: string;
+    optionName: string;
+    vendorName: string;
+    domain: string;
+    assessments: any[];
   };
 }
 
@@ -111,6 +149,26 @@ function getKindBadgeStyle(kind: StructuralProposalKind): { label: string; class
       return {
         label: "Påverkan (Initiativ)",
         classes: "bg-purple-950/80 text-purple-300 border-purple-500/50"
+      };
+    case "Krav":
+      return {
+        label: "Kravförslag (#111)",
+        classes: "bg-indigo-950/80 text-indigo-300 border-indigo-500/50"
+      };
+    case "Provning":
+      return {
+        label: "P24 Prövning (#112)",
+        classes: "bg-amber-950/80 text-amber-300 border-amber-500/50"
+      };
+    case "Kandidat":
+      return {
+        label: "Kandidatobjekt (#112)",
+        classes: "bg-teal-950/80 text-teal-300 border-teal-500/50"
+      };
+    case "Sondering":
+      return {
+        label: "Marknadssondering (#112)",
+        classes: "bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-500/50"
       };
   }
 }
@@ -642,6 +700,44 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
                                               ))}
                                             </div>
                                           )}
+                                      </div>
+                                    )}
+
+                                    {sprop.proposalKind === "Krav" && sprop.requirementPayload && (
+                                      <div className="p-3 rounded-xl bg-indigo-950/25 border border-indigo-500/40 text-xs space-y-1">
+                                        <div className="font-bold text-white">
+                                          {sprop.requirementPayload.reqKey ? `[${sprop.requirementPayload.reqKey}] ` : ""}
+                                          {sprop.requirementPayload.title}{" "}
+                                          <span className="font-mono text-indigo-300">({sprop.requirementPayload.typ})</span>
+                                        </div>
+                                        {(sprop.requirementPayload.duplicateWarnings || []).length > 0 && (
+                                          <div className="text-[11px] text-amber-300">
+                                            ⚠ Möjlig dubblett: {sprop.requirementPayload.duplicateWarnings?.join(" • ")}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {sprop.proposalKind === "Provning" && sprop.reviewPayload && (
+                                      <div className="p-3 rounded-xl bg-amber-950/25 border border-amber-500/40 text-xs">
+                                        <strong className="text-amber-200">{sprop.reviewPayload.objectName}</strong>{" "}
+                                        ({sprop.reviewPayload.objectType}) — {sprop.reviewPayload.triggerReason}
+                                      </div>
+                                    )}
+
+                                    {sprop.proposalKind === "Kandidat" && sprop.candidatePayload && (
+                                      <div className="p-3 rounded-xl bg-teal-950/25 border border-teal-500/40 text-xs">
+                                        Kandidat: <strong className="text-white">{sprop.candidatePayload.optionName}</strong> •{" "}
+                                        {sprop.candidatePayload.vendorNode?.legalName || sprop.candidatePayload.vendorNode?.name} (
+                                        <span className="font-mono text-teal-300">{sprop.candidatePayload.vendorNode?.domain}</span>)
+                                      </div>
+                                    )}
+
+                                    {sprop.proposalKind === "Sondering" && sprop.sonderingPayload && (
+                                      <div className="p-3 rounded-xl bg-fuchsia-950/25 border border-fuchsia-500/40 text-xs">
+                                        Sondering: <strong className="text-white">{sprop.sonderingPayload.optionName}</strong> (
+                                        <span className="font-mono text-fuchsia-300">{sprop.sonderingPayload.domain}</span>) •{" "}
+                                        {sprop.sonderingPayload.assessments?.length || 0} beläggsbedömningar
                                       </div>
                                     )}
 

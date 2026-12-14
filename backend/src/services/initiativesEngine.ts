@@ -12,7 +12,8 @@ export type ChangeCategory =
   | "Integration"
   | "Datamigrering"
   | "Licensavveckling"
-  | "Kontraktsändring";
+  | "Kontraktsändring"
+  | "Masterskap";
 
 export type DerivedImpactLage = "Gäller" | "Villkorad" | "Bortvald";
 
@@ -395,6 +396,12 @@ export function upsertInitiative(input: Partial<InitiativeRecord> & { name: stri
   return created;
 }
 
+let onImpactMutatedHook: ((initiativeId: string, row: InitiativeImpactRow) => void) | undefined;
+
+export function registerInitiativeImpactHook(hook: (initiativeId: string, row: InitiativeImpactRow) => void) {
+  onImpactMutatedHook = hook;
+}
+
 export function upsertInitiativeImpact(input: {
   initiativeId: string;
   objectId: string;
@@ -423,6 +430,10 @@ export function upsertInitiativeImpact(input: {
   };
   if (existingIdx !== -1) init.impacts[existingIdx] = row;
   else init.impacts.push(row);
+
+  if (onImpactMutatedHook) {
+    onImpactMutatedHook(input.initiativeId, row);
+  }
   return row;
 }
 
