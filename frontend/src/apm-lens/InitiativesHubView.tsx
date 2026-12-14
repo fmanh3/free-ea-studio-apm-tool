@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { ProcurementWorkspacePanel } from "./ProcurementWorkspacePanel";
+import { DecisionComparisonMatrixView } from "./DecisionComparisonMatrixView";
 
 const getApiUrl = (path: string) => {
   const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
   return `${isDev ? "http://localhost:8080" : ""}${path}`;
 };
 
-type SubTab = "initiatives" | "hotspots" | "library" | "baseline_p25" | "procurement";
+type SubTab = "initiatives" | "hotspots" | "library" | "baseline_p25" | "procurement" | "comparison_matrix";
 
 export function InitiativesHubView({
   nodes = [],
@@ -280,7 +281,8 @@ export function InitiativesHubView({
             { id: "hotspots", label: "2. Skärningspunkter & Överlapp" },
             { id: "library", label: "3. Kravbibliotek & Egna krav" },
             { id: "baseline_p25", label: "4. Fryst Kravbild & Jäv (P25)" },
-            { id: "procurement", label: "5. Upphandling, Prövning & Kandidater (#111–#112)" }
+            { id: "procurement", label: "5. Upphandling & Kandidater (#111–#112)" },
+            { id: "comparison_matrix", label: "6. Jämförelsematris & RFI .xlsx (#113–#114)" }
           ].map(t => (
             <button
               key={t.id}
@@ -836,6 +838,10 @@ export function InitiativesHubView({
           peopleNodes={peopleNodes}
           onDataChanged={onDataChanged}
         />
+      )}
+
+      {subTab === "comparison_matrix" && (
+        <DecisionComparisonMatrixView initiativeId={selectedId} />
       )}
     </div>
   );

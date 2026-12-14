@@ -51,6 +51,10 @@ import {
   proposeProcurementReviewsForRoleChanges,
   proposeMarketCandidate
 } from "../services/procurementEngine";
+import {
+  buildDecisionComparisonMatrix,
+  submitDecisionAssessments
+} from "../services/assessmentEngine";
 import type { GraphStoreAdapter } from "../types/coreTypes";
 
 export interface McpContext {
@@ -851,6 +855,62 @@ export const MCP_TOOLS = [
         }
       },
       required: ["procurementId", "optionName", "vendorName", "domain", "assessments"]
+    }
+  },
+  {
+    name: "get_decision_assessment",
+    description: "Hämta fullständig jämförelsematris (Kravurval × Alternativ) för ett beslut eller en upphandling, med nuläge som referenslinje (↑/↓/=), drivkrafter (🎯), belägg per cell, källklassfördelning, konfliktflaggor (⚠) och automatiska metodiska iakttagelser (evidensasymmetri).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        decisionOrProcId: { type: "string", description: "Besluts-ID (t.ex. dec-val-1) eller Upphandlings-ID (t.ex. proc-billing-1)" },
+        procurementId: { type: "string" }
+      },
+      required: ["decisionOrProcId"]
+    }
+  },
+  {
+    name: "submit_decision_assessment",
+    description: "Registrera eller föreslå kravbedömningar med strukturerade belägg och källklass för ett alternativ. Respekterar bekräftelseskydd (skriver aldrig över Bekräftat utan bekrafta=true) och P23-jävsspärr.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        decisionOrProcId: { type: "string" },
+        optionId: { type: "string" },
+        actor: { type: "string" },
+        dryRun: { type: "boolean", description: "Standard true" },
+        rows: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              requirementId: { type: "string" },
+              key: { type: "string" },
+              varde: { type: "string", enum: ["Uppfyllt", "Delvis", "Ej uppfyllt", "Okänt", "Ej bedömt"] },
+              motivering: { type: "string" },
+              atgard: { type: "string", enum: ["RFI-fråga", "Uteslutning", "ingen"] },
+              bekrafta: { type: "boolean" },
+              belagg: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    varde: { type: "string", enum: ["Uppfyllt", "Delvis", "Ej uppfyllt", "Okänt"] },
+                    kalla: { type: "string" },
+                    citat: { type: "string" },
+                    url: { type: "string" },
+                    konfidens: { type: "string", enum: ["Hög", "Medel", "Låg"] },
+                    ursprung: { type: "string" },
+                    kallklass: { type: "string", enum: ["Oberoende", "Leverantörens", "Egen"] }
+                  },
+                  required: ["varde", "kalla"]
+                }
+              }
+            }
+          }
+        }
+      },
+      required: ["decisionOrProcId", "optionId", "rows"]
     }
   }
 ];
@@ -1844,6 +1904,31 @@ export async function handleMcpJsonRpc(
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
           });
           resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "get_decision_assessment": {
+          const graph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const matrix = buildDecisionComparisonMatrix(
+            String(args.decisionOrProcId),
+            graph.nodes,
+            args.procurementId ? String(args.procurementId) : undefined
+          );
+          resultText = JSON.stringify(matrix, null, 2);
+          break;
+        }
+
+        case "submit_decision_assessment": {
+          const out = submitDecisionAssessments({
+            decisionOrProcId: String(args.decisionOrProcId),
+            optionId: String(args.optionId),
+            actor: args.actor ? String(args.actor) : "MCP Bedömningsagent",
+            dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
+            rows: Array.isArray(args.rows) ? args.rows : []
+          });
+          resultText = JSON.stringify(out, null, 2);
           break;
         }
 
