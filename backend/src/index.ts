@@ -103,6 +103,12 @@ import {
   proposeProcurementReviewsForRoleChanges,
   proposeMarketCandidate
 } from "./services/procurementEngine";
+import {
+  buildDecisionComparisonMatrix,
+  submitDecisionAssessments,
+  setDecisionReferenceOption
+} from "./services/assessmentEngine";
+import { generateProcurementRfiXlsx } from "./services/xlsxExporter";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -2917,6 +2923,63 @@ app.post("/api/procurements/:id/candidate-proposals", (req, res) => {
     res.json(result);
   } catch (err: any) {
     res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+// ==================== ETAPP 4 (SPÅR A DEL 2 #113, #114): BELÄGG, JÄMFÖRELSEMATRIS & RFI-XLSX ====================
+
+app.get("/api/decisions/:id/assessments", async (req, res) => {
+  try {
+    const { nodes } = await getActiveGraphData();
+    const procurementId = typeof req.query.procurementId === "string" ? req.query.procurementId : undefined;
+    res.json(buildDecisionComparisonMatrix(req.params.id, nodes, procurementId));
+  } catch (err: any) {
+    res.status(err.statusCode || 404).json({ error: err.message });
+  }
+});
+
+app.post("/api/decisions/:id/assessments", (req, res) => {
+  try {
+    const { optionId, rows = [], actor, dryRun, procurementId } = req.body || {};
+    if (!optionId) {
+      return res.status(400).json({ error: "optionId krävs för kravbedömning." });
+    }
+    const out = submitDecisionAssessments({
+      decisionOrProcId: req.params.id,
+      procurementId,
+      optionId,
+      actor,
+      dryRun: Boolean(dryRun),
+      rows
+    });
+    res.json(out);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/decisions/:id/reference-option", (req, res) => {
+  try {
+    const { optionId } = req.body || {};
+    if (!optionId) return res.status(400).json({ error: "optionId krävs." });
+    const updated = setDecisionReferenceOption(req.params.id, optionId);
+    res.json(updated);
+  } catch (err: any) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+app.get("/api/procurements/:id/requirements-matrix.xlsx", (req, res) => {
+  try {
+    const { fileName, buffer } = generateProcurementRfiXlsx(req.params.id);
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.send(buffer);
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
   }
 });
 
