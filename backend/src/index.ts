@@ -109,6 +109,15 @@ import {
   setDecisionReferenceOption
 } from "./services/assessmentEngine";
 import { generateProcurementRfiXlsx } from "./services/xlsxExporter";
+import {
+  listObjectContractTemplates,
+  getObjectContractTemplate
+} from "./services/dataQualityEngine";
+import {
+  buildQuestionRegistryReport,
+  getQuestionDetailById,
+  buildDataQualityAndLeverageReport
+} from "./services/questionRegistryEngine";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -2981,6 +2990,56 @@ app.get("/api/procurements/:id/requirements-matrix.xlsx", (req, res) => {
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
+});
+
+// ==================== ETAPP 5 (SPÅR B #108, #115, #116): FRÅGEREGISTER, DATAKVALITET & FRÅGEHÄVSTÅNG ====================
+
+app.get("/api/questions", async (req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const personas =
+      typeof req.query.persona === "string" && req.query.persona.trim()
+        ? req.query.persona.split(",").map(s => s.trim())
+        : undefined;
+    const themeId = typeof req.query.themeId === "string" ? req.query.themeId : undefined;
+    res.json(buildQuestionRegistryReport(nodes, edges, { personas, themeId }));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/questions/:id", async (req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const detail = getQuestionDetailById(req.params.id, nodes, edges);
+    if (!detail) {
+      return res.status(404).json({ error: `Fråge-ID '${req.params.id}' finns inte i katalogen.` });
+    }
+    res.json(detail);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/data-quality", async (_req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    res.json(buildDataQualityAndLeverageReport(nodes, edges));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/data-quality/templates", (_req, res) => {
+  res.json({ templates: listObjectContractTemplates() });
+});
+
+app.get("/api/data-quality/templates/:objectType", (req, res) => {
+  const tpl = getObjectContractTemplate(req.params.objectType);
+  if (!tpl) {
+    return res.status(404).json({ error: `Ingen kontraktsmall för '${req.params.objectType}'.` });
+  }
+  res.json(tpl);
 });
 
 // ==================== MCP (MODEL CONTEXT PROTOCOL) ENDPOINTS (Issue #9) ====================

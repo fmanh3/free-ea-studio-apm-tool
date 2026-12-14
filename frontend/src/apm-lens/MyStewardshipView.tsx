@@ -125,6 +125,7 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
   const [entraDryRun, setEntraDryRun] = useState<boolean>(true);
   const [runningEntraIngest, setRunningEntraIngest] = useState<boolean>(false);
   const [entraIngestResult, setEntraIngestResult] = useState<any | null>(null);
+  const [topLeverageItems, setTopLeverageItems] = useState<any[]>([]);
   const [horizonReport, setHorizonReport] = useState<any | null>(null);
   const [scanningHorizon, setScanningHorizon] = useState<boolean>(false);
   const [customSigTitle, setCustomSigTitle] = useState<string>("");
@@ -314,6 +315,20 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
     loadIntegrationAnalysis();
     loadHorizonAlerts();
     loadEntraOverview();
+    (async () => {
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(getApiUrl("/api/data-quality"), {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const d = await res.json();
+          setTopLeverageItems((d.leverageActionList || []).filter((x: any) => x.unlockedQuestionsCount > 0).slice(0, 3));
+        }
+      } catch {
+        // Ignorera
+      }
+    })();
   }, [loadIntegrationAnalysis, loadHorizonAlerts, loadEntraOverview]);
 
   const handleConfirmSeal = async (nodeId: string) => {
@@ -571,6 +586,27 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
             </div>
           ) : stewardship ? (
             <>
+              {topLeverageItems.length > 0 && (
+                <div className="p-4 rounded-2xl bg-purple-950/25 border border-purple-500/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="font-extrabold text-purple-200">
+                      ⚡ Högst Frågehävstång just nu (#115–#116)
+                    </div>
+                    <div className="text-slate-300 mt-0.5">
+                      {topLeverageItems
+                        .map(
+                          it =>
+                            `${it.objectType}.${it.fieldName} (${it.coveragePct}% → låser upp ${it.unlockedQuestionsCount} frågor)`
+                        )
+                        .join(" • ")}
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono text-purple-300">
+                    Se fliken &apos;Frågeregister &amp; Hävstång&apos; för direktåtgärd
+                  </span>
+                </div>
+              )}
+
               {/* 4 Sammanfattningsbrickor */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 bg-slate-900/80 border border-emerald-500/30 rounded-2xl">

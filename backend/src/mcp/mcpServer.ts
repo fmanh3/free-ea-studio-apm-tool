@@ -55,6 +55,15 @@ import {
   buildDecisionComparisonMatrix,
   submitDecisionAssessments
 } from "../services/assessmentEngine";
+import {
+  listObjectContractTemplates,
+  getObjectContractTemplate
+} from "../services/dataQualityEngine";
+import {
+  buildQuestionRegistryReport,
+  getQuestionDetailById,
+  buildDataQualityAndLeverageReport
+} from "../services/questionRegistryEngine";
 import type { GraphStoreAdapter } from "../types/coreTypes";
 
 export interface McpContext {
@@ -911,6 +920,43 @@ export const MCP_TOOLS = [
         }
       },
       required: ["decisionOrProcId", "optionId", "rows"]
+    }
+  },
+  {
+    name: "list_questions",
+    description: "Hämta det beräknade frågeregistret (T1–T8, A1–A8) där status (Besvaras / Delvis / Blockerad / Inte byggd / Utanför modellen) härleds dynamiskt ur >=50 % fälttäckning i grafen.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        persona: { type: "string", description: "Valfri persona-kod (A1..A8)" },
+        themeId: { type: "string", description: "Valfri temakod (T1..T8)" }
+      }
+    }
+  },
+  {
+    name: "get_question_readiness",
+    description: "Slå upp EN fråga i frågeregistret (t.ex. A1-15, A2-11, A8-04) inklusive exakt fälttäckning och listan av syskonfrågor som låses upp av samma fältinsats.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        questionId: { type: "string" }
+      },
+      required: ["questionId"]
+    }
+  },
+  {
+    name: "get_data_quality_leverage",
+    description: "Hämta MUST/SHOULD-kontraktsbrott, detekterade platshållarägare, tillitsprofil samt åtgärdslistan rangordnad efter Frågehävstång (vilket fält som låser upp flest blockerade arkitekturfrågor).",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "get_contract_template",
+    description: "Hämta MUST/SHOULD-fältkontrakt, kardinalitetsregler och kopierbar JSON-exempelpayload (A7-02) för en eller samtliga EAObjectType.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        objectType: { type: "string", description: "Valfri EAObjectType, t.ex. Applikation, Service, Komponent, Produktomrade" }
+      }
     }
   }
 ];
@@ -1929,6 +1975,47 @@ export async function handleMcpJsonRpc(
             rows: Array.isArray(args.rows) ? args.rows : []
           });
           resultText = JSON.stringify(out, null, 2);
+          break;
+        }
+
+        case "list_questions": {
+          const graph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const report = buildQuestionRegistryReport(graph.nodes, graph.edges, {
+            personas: args.persona ? [String(args.persona)] : undefined,
+            themeId: args.themeId ? String(args.themeId) : undefined
+          });
+          resultText = JSON.stringify(report, null, 2);
+          break;
+        }
+
+        case "get_question_readiness": {
+          const graph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const det = getQuestionDetailById(String(args.questionId), graph.nodes, graph.edges);
+          if (!det) throw new Error(`Fråga '${args.questionId}' hittades inte.`);
+          resultText = JSON.stringify(det, null, 2);
+          break;
+        }
+
+        case "get_data_quality_leverage": {
+          const graph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          resultText = JSON.stringify(buildDataQualityAndLeverageReport(graph.nodes, graph.edges), null, 2);
+          break;
+        }
+
+        case "get_contract_template": {
+          if (args.objectType) {
+            const tpl = getObjectContractTemplate(String(args.objectType));
+            if (!tpl) throw new Error(`Okänd objekttyp '${args.objectType}'.`);
+            resultText = JSON.stringify(tpl, null, 2);
+          } else {
+            resultText = JSON.stringify({ templates: listObjectContractTemplates() }, null, 2);
+          }
           break;
         }
 

@@ -10,6 +10,7 @@ import { LifecycleHorizonView } from "./LifecycleHorizonView";
 import { MyStewardshipView } from "./MyStewardshipView";
 import { InitiativesHubView } from "./InitiativesHubView";
 import { ProductDomainView } from "./ProductDomainView";
+import { DataQualityView } from "./DataQualityView";
 import {
   type EAObjectType,
   type EANode,
@@ -607,6 +608,10 @@ export default function ApmLensApp() {
 
   useEffect(() => {
     loadGraphData();
+    const qParam = new URLSearchParams(window.location.search).get("question");
+    if (qParam) {
+      setActiveTab("data_quality" as any);
+    }
   }, [loadGraphData]);
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -1433,6 +1438,20 @@ export default function ApmLensApp() {
             <ShieldCheck className="w-4 h-4 text-sky-400" />
             <span className="flex-1 text-left font-bold text-sky-300">Dataklassning & GDPR</span>
             <span className="bg-sky-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">GDPR</span>
+          </button>
+
+          {/* Issue #108, #115, #116: Levande Frågeregister & Frågehävstång */}
+          <button
+            onClick={() => setActiveTab("data_quality" as any)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === ("data_quality" as any)
+                ? "bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 shadow-sm"
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <ClipboardList className="w-4 h-4 text-emerald-400" />
+            <span className="flex-1 text-left font-bold text-emerald-300">Frågeregister &amp; Hävstång</span>
+            <span className="bg-emerald-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">50%</span>
           </button>
 
           {/* Issue #117 & #118: Produktområden & Tvärdomän-sömmar (A8) */}
@@ -3882,6 +3901,15 @@ export default function ApmLensApp() {
           {/* TAB: PRODUKTOMRÅDEN & TVÄRDOMÄN-SÖMMAR (Issues #117–#118) */}
           {activeTab === ("product_domains" as any) && (
             <ProductDomainView onGraphUpdated={loadGraphData} />
+          )}
+
+          {/* TAB: FRÅGEREGISTER, DATAKVALITET & FRÅGEHÄVSTÅNG (Issues #108, #115, #116) */}
+          {activeTab === ("data_quality" as any) && (
+            <DataQualityView
+              nodes={nodes}
+              onNavigateTab={t => setActiveTab(t as any)}
+              onGraphUpdated={loadGraphData}
+            />
           )}
         </main>
 
