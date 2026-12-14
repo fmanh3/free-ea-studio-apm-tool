@@ -6,6 +6,17 @@ import { ReviewQueueView } from "./ReviewQueueView";
 import { ComponentObsolescenceView } from "./ComponentObsolescenceView";
 import { CrowdsourceEnrichmentModal } from "./CrowdsourceEnrichmentModal";
 import { AiExecutiveSummaryModal } from "./AiExecutiveSummaryModal";
+import {
+  type EAObjectType,
+  type EANode,
+  type EAEdge,
+  type EAEdgeType,
+  generateDecoupledLandscape,
+  calculateClientPolymorphicSeams,
+  computeClientCapabilityRealisers
+} from "./apmCoreTypes";
+
+export type { EAObjectType, EANode, EAEdge };
 
 // FORCE_VITE_CACHE_BUST: 2026-10-06-15-25-SSO-SCENARIO-DROPDOWN
 const getApiUrl = (path: string) => {
@@ -169,197 +180,7 @@ const Activity = ({ className = "w-4 h-4" }) => (
   </svg>
 );
 
-// ==================== COMPREHENSIVE DECOUPLED DATA MODEL ====================
-
-export type EAObjectType = 
-  | "Verksamhetsprodukt" 
-  | "Applikation" 
-  | "Produkt" 
-  | "System" 
-  | "Service" 
-  | "Information" 
-  | "Team" 
-  | "Leverantor"
-  | "Person"
-  | "Integration"
-  | "Komponent"
-  | "Formaga";
-
-export interface EANode {
-  id: string;
-  type: EAObjectType;
-  name: string;
-  description: string;
-
-  // Grund- och livscykel
-  tempo?: number;             // För Applikation / System / Integration (\tau i månader)
-  criticality?: string;      // För Verksamhetsprodukt / Applikation / System (Low, Medium, High, Critical)
-  techDebt?: string;         // För Applikation / System (Low, Medium, High, Critical)
-  state?: string;            // AsIs, Transition, Target
-  action?: string;           // TIME: Tolerate, Invest, Migrate, Eliminate
-  security?: string;         // Public, Internal, Confidential, Restricted
-
-  // Multi-team ansvarsroller (Issue #65)
-  ownerTeamId?: string;       // Primärt huvudansvarigt team (Issue #59 / #65)
-  developedByTeamId?: string; // Utvecklingsansvarigt team
-  operatedByTeamId?: string;  // Drifts- och plattformsansvarigt team (SRE/Ops)
-  securedByTeamId?: string;   // Säkerhetsansvarigt team (SecOps)
-  integratedByTeamId?: string;// Integrationsansvarigt team (ICC / API Platform)
-  supportedByTeamId?: string; // Service Desk / incidentmottagare
-
-  // Team (Issue #61)
-  teamType?: "Stream-aligned" | "Platform" | "Enabling" | "Complicated-subsystem";
-  slackChannel?: string;
-  wikiUrl?: string;
-  costCenter?: string;
-  department?: string;
-  deliveryModel?: string;     // Inhouse, Konsult, Hybrid, Offshore (eller SaaS, PaaS_Cloud, OnPremise etc för System)
-  leadPersonId?: string;
-  productOwnerId?: string;
-  externalIds?: Record<string, string>;
-
-  // Person (Issue #62)
-  email?: string;
-  roleTitle?: string;
-  employmentType?: "Anställd" | "Konsult" | "Partner";
-  entraId?: string;
-  githubUsername?: string;
-
-  // Information (Issue #63)
-  gdpr?: boolean;
-  dataOwnerPersonId?: string;
-  domain?: string;
-  formatType?: "Structured" | "SemiStructured" | "Unstructured";
-  confidentiality?: "K1" | "K2" | "K3" | "K4";
-  integrity?: "R1" | "R2" | "R3" | "R4";
-  availability?: "T1" | "T2" | "T3" | "T4";
-  article9Sensitive?: boolean;
-  hasFreeTextFields?: boolean;
-  retentionRequirement?: string;
-  purgingCapability?: "Automated" | "Manual" | "NotSupported";
-  dataResidency?: "EU_EEA" | "ThirdCountry";
-  nis2Scope?: boolean;
-  rpoHours?: number;
-  rtoHours?: number;
-  encryptionAtRest?: boolean;
-  encryptionInTransit?: boolean;
-  auditLoggingRequired?: boolean;
-
-  // System (Issue #64)
-  aliases?: string[];
-  systemOwnerPersonId?: string;
-  systemManagerPersonId?: string;
-  hostingLocation?: string;
-  targetAvailabilitySlo?: string;
-  targetLatencyP99Ms?: number;
-  serviceWindow?: string;
-  operationalStatus?: string;
-  decommissionTargetYear?: string;
-  annualTcoSek?: number;
-  documentationUrl?: string;
-
-  // Applikation (Issue #66)
-  gitRepoUrl?: string;
-  subpath?: string;
-  defaultBranch?: string;
-  ciPipelineUrl?: string;
-  primaryLanguage?: string;
-  runtimeFramework?: string;
-  runtimeEnvironment?: string;
-  containerImage?: string;
-  deploymentFrequency?: string;
-  techDebtDescription?: string;
-  sbomArtifactUrl?: string;
-
-  // Integration (Issue #67)
-  protocol?: string;
-  integrationType?: string;
-  integrationPattern?: string;
-  dataFormat?: string;
-  version?: string;
-  hasBreakingChanges?: boolean;
-  couplingFactor?: number;
-  networkExposure?: string;
-  authMethod?: string;
-  avgThroughputRps?: number;
-  peakThroughputRps?: number;
-
-  // Komponent (Issue #68)
-  componentType?: string;
-  vendorOrSource?: string;
-  endOfLifeDate?: string;
-  techRadarStatus?: string;
-  licenseType?: string;
-  hasKnownVulnerabilities?: boolean;
-  cveSeverityMax?: string;
-  purl?: string;
-  hostingEnvironment?: string;
-
-  // Produkt & Leverantör (Issue #69)
-  vendorId?: string;
-  slaAvailability?: string;
-  contractUrl?: string;
-  externalContractRef?: string;
-  productCategory?: string;
-  licenseModel?: string;
-  supportTier?: string;
-  orgNumber?: string;
-  countryOfOrigin?: string;
-  supplierRiskLevel?: string;
-  dpaSigned?: boolean;
-  nis2Audited?: boolean;
-
-  // Förmåga (Issue #71)
-  level?: number;             // 1, 2, 3
-  parentId?: string;
-  domainCategory?: string;
-  strategicType?: string;
-  maturityNow?: number;
-  maturityTarget?: number;
-  businessOwnerPersonId?: string;
-
-  // Verksamhetsprodukt (Issue #72)
-  customerSegment?: string;
-  lifecycleStage?: string;
-  revenueImpactPerHourSek?: number;
-  productManagerPersonId?: string;
-}
-
-export interface EAEdge {
-  id: string;
-  sourceId: string;
-  targetId: string;
-  type: 
-    | "REALISES" 
-    | "BELONGS_TO" 
-    | "COMMERCIALIZED_AS" 
-    | "INTEGRATES" 
-    | "MASTERED_BY" 
-    | "OWNED_BY" 
-    | "SUPPLIED_BY" 
-    | "MEMBER_OF" 
-    | "EXPOSED_BY" 
-    | "HOLDS_ROLE"
-    | "CHILD_OF"
-    | "REQUIRES"
-    | "DEPENDS_ON"
-    | "HOSTED_ON"
-    | "TRANSPORTS"
-    | "MASTER_OF"
-    | "READS"
-    | "WRITES"
-    | "PERSISTS"
-    | "BACKS_UP"
-    | "USES_PRODUCT"
-    | "OPERATED_BY"
-    | "DEVELOPED_BY"
-    | "SECURED_BY"
-    | "INTEGRATED_BY"
-    | "SUPPORTED_BY";
-  coupling?: number;        // Explicit for INTEGRATES edges (shearing calculation)
-  kontrakt?: string;
-  drag?: string;
-}
+// ==================== QUESTION-DRIVEN METAMODEL ====================
 
 interface Question {
   id: string;
@@ -371,388 +192,21 @@ interface Question {
 
 const QUESTIONS: Record<string, Question[]> = {
   seams: [
-    { id: "SÖM-01", role: "Chefsarkitekt", status: "Besvaras", title: "Vilka sömmar uppvisar kritisk skjuvning (rivningsrisk)?", description: "En vy över landskapet färgkodat baserat på formeln S = K * Delta." },
-    { id: "SÖM-02", role: "Chefsarkitekt, Områdesarkitekt", status: "Besvaras", title: "Vilka sömmar är fossila eller saknas helt?", description: "Hitta fossila kopplingar där tempo konvergerat, samt tysta dolda dataflöden." },
-    { id: "SÖM-03", role: "Informationsarkitekt, Säkerhet", status: "Besvaras", title: "Vilka sömkontrakt finns etablerade och vad skyddar de?", description: "Hantera gränssnitt, händelseköer och anti-korruptionslager." }
+    { id: "SÖM-01", role: "Chefsarkitekt", status: "Besvaras", title: "Vilka sömmar uppvisar kritisk skjuvning (Applikation, Service, Komponent)?", description: "Polymorf Shearing Layers-vy (S = K · |log10(τa) - log10(τb)|) över integrationer, glidlager och plattformar." },
+    { id: "SÖM-02", role: "Chefsarkitekt, Områdesarkitekt", status: "Besvaras", title: "Vilka sömmar är fossila eller saknar glidlager?", description: "Identifiera konvergerade tempon samt saknade API-/händelsekontrakt (Service)." },
+    { id: "SÖM-03", role: "Informationsarkitekt, Säkerhet", status: "Besvaras", title: "Vilka sömkontrakt (Service) fungerar som glidlager?", description: "Granska hur exponerade tjänstekontrakt isolerar snabba konsumenter från tunga kärnor." }
   ],
   catalog: [
-    { id: "CAT-01", role: "EA Admin, Domänarkitekt", status: "Besvaras", title: "Hantera EA Asset Catalog (Fullständig CRUD)", description: "Skapa, granska, uppdatera och radera dekopplade arkitekturobjekt och deras attribut." },
-    { id: "CAT-02", role: "Domänarkitekt", status: "Besvaras", title: "Verifiera relationella kopplingar", description: "Granska och etablera typed edges (INTEGRATES, REALISES) mellan dina dekopplade noder." }
+    { id: "CAT-01", role: "EA Admin, Domänarkitekt", status: "Besvaras", title: "Hantera EA Asset Catalog (Fullständig CRUD)", description: "Skapa, granska, uppdatera och radera arkitekturobjekt (Produktområde, Förmåga, Applikation, Service, Komponent m.fl.)." },
+    { id: "CAT-02", role: "Domänarkitekt", status: "Besvaras", title: "Verifiera relationella kopplingar", description: "Granska och etablera typade kanter (REALISES, EXPOSES_SERVICE, CONSUMES_SERVICE, DEPENDS_ON, BELONGS_TO_DOMAIN)." }
   ],
   lifecycle: [
-    { id: "A1-13", role: "Chefsarkitekt", status: "Delvis", title: "Vilka system har hög teknisk skuld och hög verksamhetsrelevans?", description: "En korsvy mellan TechDebtLevel och Criticality." },
-    { id: "A1-02", role: "Chefsarkitekt, Produktledning", status: "Besvaras", title: "Är detta en strategisk, tolererad eller utfasningskandidat?", description: "System grupperat på ArchitectureState, filtrerbart på PortfolioAction (TIME)." }
+    { id: "A1-13", role: "Chefsarkitekt", status: "Besvaras", title: "Vilka applikationer har hög teknisk skuld och hög verksamhetskritikalitet?", description: "Korsvy mellan teknisk skuld och kritikalitet över hela applikationsportföljen." },
+    { id: "A1-02", role: "Chefsarkitekt, Produktledning", status: "Besvaras", title: "Är detta en strategisk, tolererad eller utfasningskandidat (TIME)?", description: "Applikationer grupperade på ArchitectureState, filtrerbart på TIME-åtgärd." }
   ],
   scenarios: [
-    { id: "S1-01", role: "Chefsarkitekt", status: "Besvaras", title: "Vilka lösningsalternativ (scenarier) har vi under utredning?", description: "Jämför och utveckdera tre parallella lösningsalternativ (kandidater) sida vid sida." }
+    { id: "S1-01", role: "Chefsarkitekt", status: "Besvaras", title: "Vilka lösningsalternativ (scenarier) har vi under utredning?", description: "Jämför och utvärdera parallella lösningsalternativ sida vid sida." }
   ]
-};
-
-// ==================== LARGE SCALE SCALED ENTERPRISE SEEDER ====================
-const generateDecoupledLandscape = () => {
-  const seedNodes: EANode[] = [];
-  const seedEdges: EAEdge[] = [];
-
-  // 1. Teams (Issue #61, #65)
-  const teams = [
-    { id: "team-0", name: "Team Customer Portal", type: "Stream-aligned" as const, slack: "#team-portal", cc: "CC-1010", dept: "Digital Kundupplevelse" },
-    { id: "team-1", name: "Team Billing Hub", type: "Stream-aligned" as const, slack: "#team-billing", cc: "CC-1020", dept: "Finans & Betalning" },
-    { id: "team-2", name: "Team Logistics Core", type: "Stream-aligned" as const, slack: "#team-logistics", cc: "CC-1030", dept: "Supply Chain" },
-    { id: "team-3", name: "Team Finance Ledger", type: "Complicated-subsystem" as const, slack: "#team-ledger", cc: "CC-1040", dept: "Koncernekonomi" },
-    { id: "team-4", name: "Team HR Master", type: "Stream-aligned" as const, slack: "#team-hr", cc: "CC-1050", dept: "People & Culture" },
-    { id: "team-5", name: "Team Security & SecOps", type: "Enabling" as const, slack: "#team-secops", cc: "CC-1060", dept: "CISO Office" },
-    { id: "team-6", name: "Team Cloud Platform", type: "Platform" as const, slack: "#team-cloud-platform", cc: "CC-1070", dept: "Infrastruktur & Drift" }
-  ];
-  teams.forEach(t => {
-    seedNodes.push({
-      id: t.id,
-      type: "Team",
-      name: t.name,
-      description: `Agilt team (${t.type}) för ${t.name.toLowerCase()} domänen.`,
-      teamType: t.type,
-      slackChannel: t.slack,
-      wikiUrl: `https://wiki.internal.org/teams/${t.id}`,
-      costCenter: t.cc,
-      department: t.dept,
-      deliveryModel: "Inhouse",
-      leadPersonId: "person-1",
-      externalIds: { jiraTeam: `JIRA-${t.id.toUpperCase()}`, targetProcess: `TP-${t.id}` }
-    });
-  });
-
-  // 2. Vendors (Issue #69)
-  const vendors = [
-    { id: "vendor-0", name: "SAP Svenska AB", country: "Tyskland", org: "556000-0001", risk: "Low" },
-    { id: "vendor-1", name: "Microsoft Corporation", country: "USA", org: "US-91-1144442", risk: "Low" },
-    { id: "vendor-2", name: "Salesforce Inc", country: "USA", org: "US-94-3320693", risk: "Medium" },
-    { id: "vendor-3", name: "Okta Inc", country: "USA", org: "US-26-4179438", risk: "Low" },
-    { id: "vendor-4", name: "Logistics Partners Nordic AB", country: "Sverige", org: "556789-1234", risk: "Medium" },
-    { id: "vendor-5", name: "Amazon Web Services EMEA", country: "Irland", org: "IE-9672880W", risk: "Low" }
-  ];
-  vendors.forEach(v => {
-    seedNodes.push({
-      id: v.id,
-      type: "Leverantor",
-      name: v.name,
-      description: `Strategisk IT- och molnleverantör: ${v.name}.`,
-      contractUrl: `https://procurement.internal.org/vendors/${v.id}`,
-      externalContractRef: `DEAL-${v.id.toUpperCase()}`,
-      countryOfOrigin: v.country,
-      orgNumber: v.org,
-      supplierRiskLevel: v.risk,
-      dpaSigned: true,
-      nis2Audited: true
-    });
-  });
-
-  // 3. Förmågor (Issue #71)
-  const formagor = [
-    // L1
-    { id: "cap-0", name: "Kundrelationer & Försäljning", level: 1, type: "Core_Operational" },
-    { id: "cap-1", name: "Fakturering & Transaktion", level: 1, type: "Core_Operational" },
-    { id: "cap-2", name: "Supply Chain & Logistik", level: 1, type: "Core_Operational" },
-    { id: "cap-3", name: "Finansiell Redovisning", level: 1, type: "Core_Operational" },
-    { id: "cap-4", name: "Digital Plattform & Identitet", level: 1, type: "Core_Operational" },
-    // L2
-    { id: "cap-10", name: "Kreditbedömning & Scoring", level: 2, parent: "cap-0", type: "Differentiating", now: 3, tgt: 5 },
-    { id: "cap-11", name: "Realtidsbetalningar", level: 2, parent: "cap-1", type: "Differentiating", now: 4, tgt: 5 },
-    { id: "cap-12", name: "Automatiserad Fakturering", level: 2, parent: "cap-1", type: "Core_Operational", now: 2, tgt: 4 },
-    { id: "cap-13", name: "Identitets- & Åtkomsthantering", level: 2, parent: "cap-4", type: "Core_Operational", now: 4, tgt: 5 }
-  ];
-  formagor.forEach(f => {
-    seedNodes.push({
-      id: f.id,
-      type: "Formaga",
-      name: f.name,
-      description: `Arkitektonisk förmåga (Nivå ${f.level}) inom verksamheten.`,
-      level: f.level,
-      parentId: f.parent,
-      strategicType: f.type,
-      maturityNow: f.now || 3,
-      maturityTarget: f.tgt || 5,
-      businessOwnerPersonId: "person-2"
-    });
-    if (f.parent) {
-      seedEdges.push({ id: `edge-${f.id}-child-${f.parent}`, sourceId: f.id, targetId: f.parent, type: "CHILD_OF" });
-    }
-  });
-
-  // 4. Verksamhetsprodukter (Issue #72)
-  const businessProducts = [
-    { id: "vp-0", name: "Självbetjäning Kund", crit: "High", seg: "B2C_Consumers", stage: "Mature", revH: 250000, cap: "cap-10" },
-    { id: "vp-1", name: "Automatisk Fakturering & Betalning", crit: "Critical", seg: "B2B_Corporate", stage: "Growth", revH: 500000, cap: "cap-11" },
-    { id: "vp-2", name: "Lagertransparens & Order", crit: "High", seg: "B2B_Corporate", stage: "Growth", revH: 150000, cap: "cap-2" },
-    { id: "vp-3", name: "Finansiell Bokslutskonsolidering", crit: "Critical", seg: "Internal_Employees", stage: "Mature", revH: 300000, cap: "cap-3" },
-    { id: "vp-4", name: "Medarbetarresa & Löner", crit: "Medium", seg: "Internal_Employees", stage: "Mature", revH: 80000, cap: "cap-3" },
-    { id: "vp-5", name: "Säker Identitetsverifiering", crit: "Critical", seg: "Public_Citizens", stage: "Mature", revH: 400000, cap: "cap-13" },
-    { id: "vp-6", name: "Affärsanalys & Prediktion", crit: "Low", seg: "Internal_Employees", stage: "Discovery", revH: 30000, cap: "cap-0" }
-  ];
-  businessProducts.forEach(bp => {
-    seedNodes.push({
-      id: bp.id,
-      type: "Verksamhetsprodukt",
-      name: bp.name,
-      description: `Kunderbjudande och värdeström för ${bp.name.toLowerCase()}.`,
-      criticality: bp.crit,
-      customerSegment: bp.seg,
-      lifecycleStage: bp.stage,
-      revenueImpactPerHourSek: bp.revH,
-      productManagerPersonId: "person-3",
-      ownerTeamId: "team-0"
-    });
-    if (bp.cap) {
-      seedEdges.push({ id: `edge-${bp.id}-req-${bp.cap}`, sourceId: bp.id, targetId: bp.cap, type: "REQUIRES" });
-    }
-  });
-
-  // 5. Komponenter (Issue #68)
-  const components = [
-    { id: "comp-0", name: "PostgreSQL Aurora Kluster", type: "Database_RDBMS", ver: "16.2", radar: "Adopt", host: "AWS RDS eu-north-1", team: "team-6" },
-    { id: "comp-1", name: "Kafka Event Broker", type: "MessageBroker", ver: "3.6.0", radar: "Adopt", host: "Confluent Cloud AWS", team: "team-6" },
-    { id: "comp-2", name: "Corporate Auth SDK", type: "SharedLibrary", ver: "2.1.0", radar: "Adopt", host: "GitHub Package Registry", team: "team-5" },
-    { id: "comp-3", name: "IBM DB2 Z/OS Mainframe Engine", type: "Database_RDBMS", ver: "12.0", radar: "Hold", host: "OnPrem Hall A", team: "team-3" }
-  ];
-  components.forEach(c => {
-    seedNodes.push({
-      id: c.id,
-      type: "Komponent",
-      name: c.name,
-      description: `Återanvändbar infrastruktur/mjukvarukomponent: ${c.name}.`,
-      componentType: c.type,
-      version: c.ver,
-      techRadarStatus: c.radar,
-      hostingEnvironment: c.host,
-      vendorOrSource: c.name.includes("Corporate") ? "InHouse_Internal" : "OpenSource",
-      licenseType: c.name.includes("IBM") ? "Commercial" : "Apache-2.0",
-      purl: `pkg:system/${c.id}@${c.ver}`,
-      ownerTeamId: c.team,
-      operatedByTeamId: "team-6"
-    });
-    seedEdges.push({ id: `edge-${c.id}-team`, sourceId: c.id, targetId: c.team, type: "OPERATED_BY" });
-  });
-
-  // 6. Products (Issue #69)
-  const commercialProducts = [
-    { id: "prod-0", name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 1200000 },
-    { id: "prod-1", name: "SAP ERP License Pack", vendor: "vendor-0", sla: "99.95%", cat: "COTS_Software", lic: "Enterprise_Flat", cost: 3500000 },
-    { id: "prod-2", name: "Azure Container Suite", vendor: "vendor-1", sla: "99.99%", cat: "Platform_PaaS", lic: "Consumption_Usage", cost: 800000 },
-    { id: "prod-3", name: "Okta Identity API Standard", vendor: "vendor-3", sla: "99.99%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 450000 },
-    { id: "prod-4", name: "Microsoft 365 Enterprise", vendor: "vendor-1", sla: "99.5%", cat: "SaaS_Application", lic: "Named_User_Seats", cost: 1800000 }
-  ];
-  commercialProducts.forEach(cp => {
-    seedNodes.push({
-      id: cp.id,
-      type: "Produkt",
-      name: cp.name,
-      description: `Kommersiell produktlicens för ${cp.name}.`,
-      vendorId: cp.vendor,
-      slaAvailability: cp.sla,
-      productCategory: cp.cat,
-      licenseModel: cp.lic,
-      contractUrl: "https://procurement.internal.org/ref",
-      externalContractRef: `DEAL-${cp.id.toUpperCase()}`,
-      ownerTeamId: "team-1"
-    });
-    seedEdges.push({ id: `edge-${cp.id}-sup`, sourceId: cp.id, targetId: cp.vendor, type: "SUPPLIED_BY" });
-    seedEdges.push({ id: `edge-${cp.id}-team`, sourceId: cp.id, targetId: "team-1", type: "OWNED_BY" });
-  });
-
-  // 7. Systems (Issue #64, #65)
-  const systems = [
-    { id: "sys-0", name: "Mina Sidor Portal", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-0", prod: "prod-2", slo: "99.9%" },
-    { id: "sys-1", name: "Kundreskontra System", model: "Hybrid", loc: "AWS + OnPrem", team: "team-1", prod: "prod-1", slo: "99.95%" },
-    { id: "sys-2", name: "Utbetalningsmotor Core", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-1", prod: "prod-2", slo: "99.99%" },
-    { id: "sys-3", name: "Lönehantering ERP", model: "SaaS", loc: "SAP Cloud Tyskland", team: "team-4", prod: "prod-1", slo: "99.9%" },
-    { id: "sys-4", name: "Säkerhetsboxen", model: "PaaS_Cloud", loc: "AWS eu-north-1", team: "team-5", prod: "prod-3", slo: "99.99%" },
-    { id: "sys-5", name: "Rapportering BI", model: "SaaS", loc: "Azure Nordirland", team: "team-6", prod: "prod-1", slo: "99.5%" }
-  ];
-  systems.forEach(sys => {
-    seedNodes.push({
-      id: sys.id,
-      type: "System",
-      name: sys.name,
-      description: `Logiskt förvaltat system som grupperar ${sys.name.toLowerCase()} applikationer.`,
-      state: "AsIs",
-      deliveryModel: sys.model,
-      hostingLocation: sys.loc,
-      targetAvailabilitySlo: sys.slo,
-      targetLatencyP99Ms: 400,
-      serviceWindow: "24/7",
-      operationalStatus: "Active",
-      systemOwnerPersonId: "person-1",
-      systemManagerPersonId: "person-3",
-      ownerTeamId: sys.team,
-      operatedByTeamId: "team-6",
-      securedByTeamId: "team-5"
-    });
-    seedEdges.push({ id: `edge-${sys.id}-team`, sourceId: sys.id, targetId: sys.team, type: "OWNED_BY" });
-    seedEdges.push({ id: `edge-${sys.id}-ops`, sourceId: sys.id, targetId: "team-6", type: "OPERATED_BY" });
-    seedEdges.push({ id: `edge-${sys.id}-sec`, sourceId: sys.id, targetId: "team-5", type: "SECURED_BY" });
-    if (sys.prod) {
-      seedEdges.push({ id: `edge-${sys.id}-prod`, sourceId: sys.id, targetId: sys.prod, type: "USES_PRODUCT" });
-    }
-  });
-
-  // 8. Applications (Issue #66)
-  const applikationer = [
-    { name: "Customer Web Portal", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0", lang: "TypeScript", fw: "React/Next.js", comp: "comp-0" },
-    { name: "Mobile Client Frontend", tempo: 1, sys: "sys-0", vp: "vp-0", debt: "Low", crit: "High", team: "team-0", lang: "Kotlin/Swift", fw: "React Native", comp: "comp-0" },
-    { name: "Payment Broker Gateway", tempo: 6, sys: "sys-2", vp: "vp-1", debt: "Medium", crit: "Critical", team: "team-1", lang: "Java 21", fw: "Spring Boot 3", comp: "comp-1" },
-    { name: "SAP Invoice Scheduler", tempo: 24, sys: "sys-1", vp: "vp-1", debt: "High", crit: "Critical", team: "team-3", lang: "ABAP", fw: "SAP NetWeaver", comp: "comp-1" },
-    { name: "Mainframe Billing Engine", tempo: 60, sys: "sys-2", vp: "vp-3", debt: "Critical", crit: "Critical", team: "team-1", lang: "COBOL", fw: "CICS/ZOS", comp: "comp-3" },
-    { name: "Logistics API Router", tempo: 12, sys: "sys-2", vp: "vp-2", debt: "Low", crit: "High", team: "team-2", lang: "Go", fw: "Gin", comp: "comp-1" },
-    { name: "Okta OAuth Adapter", tempo: 6, sys: "sys-4", vp: "vp-5", debt: "Low", crit: "Critical", team: "team-5", lang: "TypeScript", fw: "Node.js Express", comp: "comp-2" },
-    { name: "PowerBI ETL Worker", tempo: 12, sys: "sys-5", vp: "vp-6", debt: "Medium", crit: "Low", team: "team-6", lang: "Python", fw: "Pandas/FastAPI", comp: "comp-0" }
-  ];
-  applikationer.forEach((app, i) => {
-    const appId = `app-${i}`;
-    seedNodes.push({
-      id: appId,
-      type: "Applikation",
-      name: app.name,
-      description: `Körbar driftsatt container/tjänst för ${app.name.toLowerCase()}.`,
-      tempo: app.tempo,
-      criticality: app.crit,
-      techDebt: app.debt,
-      state: "AsIs",
-      action: app.debt === "Critical" ? "Eliminate" : "Invest",
-      primaryLanguage: app.lang,
-      runtimeFramework: app.fw,
-      runtimeEnvironment: app.lang === "COBOL" ? "Mainframe Z/OS" : "Kubernetes (EKS)",
-      gitRepoUrl: `https://github.com/corp-org/${app.name.toLowerCase().replace(/ /g, "-")}`,
-      defaultBranch: "main",
-      deploymentFrequency: app.tempo === 1 ? "Weekly" : app.tempo <= 6 ? "Sprint" : "Annual",
-      ownerTeamId: app.team,
-      operatedByTeamId: "team-6",
-      developedByTeamId: app.team
-    });
-    seedEdges.push({ id: `edge-${appId}-sys`, sourceId: appId, targetId: app.sys, type: "BELONGS_TO" });
-    seedEdges.push({ id: `edge-${appId}-vp`, sourceId: appId, targetId: app.vp, type: "REALISES" });
-    seedEdges.push({ id: `edge-${appId}-team`, sourceId: appId, targetId: app.team, type: "OWNED_BY" });
-    seedEdges.push({ id: `edge-${appId}-ops`, sourceId: appId, targetId: "team-6", type: "OPERATED_BY" });
-    if (app.comp) {
-      seedEdges.push({ id: `edge-${appId}-comp`, sourceId: appId, targetId: app.comp, type: "DEPENDS_ON" });
-    }
-  });
-
-  // 9. Services
-  const services = [
-    { name: "REST customerProfileAPI", app: "app-0" },
-    { name: "gRPC processPaymentSync", app: "app-2" },
-    { name: "SOAP dispatchInvoice", app: "app-3" },
-    { name: "COBOL batchBillingQueue", app: "app-4" }
-  ];
-  services.forEach((s, i) => {
-    const sId = `srv-${i}`;
-    seedNodes.push({ id: sId, type: "Service", name: s.name, description: `Exponerad teknisk tjänst: ${s.name}.` });
-    seedEdges.push({ id: `edge-srv-app-${i}`, sourceId: sId, targetId: s.app, type: "BELONGS_TO" });
-  });
-
-  // 10. Information (Issue #63)
-  const informationNodes = [
-    { id: "info-0", name: "Customer Profiles", appMaster: "app-0", gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T3" as const, comp: "comp-0" },
-    { id: "info-1", name: "Transaction Vault", appMaster: "app-4", gdpr: true, art9: true, sec: "Restricted", k: "K4" as const, r: "R4" as const, t: "T4" as const, comp: "comp-3" },
-    { id: "info-2", name: "Employee Ledger", appMaster: "app-2", gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T2" as const, comp: "comp-0" },
-    { id: "info-3", name: "System Access Audits", appMaster: "app-6", gdpr: false, art9: false, sec: "Internal", k: "K2" as const, r: "R4" as const, t: "T2" as const, comp: "comp-1" }
-  ];
-  informationNodes.forEach(info => {
-    seedNodes.push({
-      id: info.id,
-      type: "Information",
-      name: info.name,
-      description: `Auktoritär informationsdomän för ${info.name.toLowerCase()}.`,
-      gdpr: info.gdpr,
-      article9Sensitive: info.art9,
-      security: info.sec,
-      confidentiality: info.k,
-      integrity: info.r,
-      availability: info.t,
-      dataResidency: "EU_EEA",
-      nis2Scope: true,
-      dataOwnerPersonId: "person-2",
-      formatType: "Structured",
-      retentionRequirement: "7 år (Bokföringslagen)",
-      purgingCapability: "Automated",
-      encryptionAtRest: true,
-      encryptionInTransit: true,
-      auditLoggingRequired: true
-    });
-    seedEdges.push({ id: `edge-${info.id}-master`, sourceId: info.appMaster, targetId: info.id, type: "MASTER_OF" });
-    if (info.comp) {
-      seedEdges.push({ id: `edge-${info.comp}-persist-${info.id}`, sourceId: info.comp, targetId: info.id, type: "PERSISTS" });
-    }
-  });
-
-  // 11. People (Issue #62)
-  const people = [
-    { id: "person-0", name: "Anna Lindqvist", role: "Chief Information Security Officer (CISO)", email: "anna.lindqvist@forefront.se", team: "team-5", gh: "annal-sec" },
-    { id: "person-1", name: "Erik Bergström", role: "Lead Enterprise Architect", email: "erik.bergstrom@forefront.se", team: "team-0", gh: "erikb-ea" },
-    { id: "person-2", name: "Karin Holmberg", role: "Informationsägare Kund", email: "karin.holmberg@forefront.se", team: "team-0", gh: "karinh-data" },
-    { id: "person-3", name: "Mikael Ek", role: "Product Owner Core Ledger", email: "mikael.ek@forefront.se", team: "team-3", gh: "mikaele-po" }
-  ];
-  people.forEach(p => {
-    seedNodes.push({
-      id: p.id,
-      type: "Person",
-      name: p.name,
-      description: `${p.role} inom organisationen.`,
-      roleTitle: p.role,
-      email: p.email,
-      employmentType: "Anställd",
-      githubUsername: p.gh,
-      entraId: `usr-entra-${p.id}`
-    });
-    seedEdges.push({ id: `edge-${p.id}-team`, sourceId: p.id, targetId: p.team, type: "MEMBER_OF" });
-  });
-
-  // 12. Integration Nodes (Issue #67)
-  const integrationNodes = [
-    { id: "integ-0", name: "Payment Gateway REST API v2", pattern: "Sync_REST_API", protocol: "HTTPS/JSON", app: "app-2", sec: "Restricted", tempo: 6, team: "team-1", k: 0.65, info: "info-1" },
-    { id: "integ-1", name: "Billing Events Kafka Topic", pattern: "Async_EventStream", protocol: "Kafka/Avro", app: "app-4", sec: "Confidential", tempo: 24, team: "team-1", k: 0.20, info: "info-1" },
-    { id: "integ-2", name: "Customer Sync Webhook", pattern: "Webhook", protocol: "HTTPS", app: "app-0", sec: "Internal", tempo: 1, team: "team-0", k: 0.15, info: "info-0" }
-  ];
-  integrationNodes.forEach(integ => {
-    seedNodes.push({
-      id: integ.id,
-      type: "Integration",
-      name: integ.name,
-      description: `Integrationsgränssnitt (${integ.pattern}) med protokoll ${integ.protocol}.`,
-      protocol: integ.protocol,
-      integrationPattern: integ.pattern,
-      integrationType: integ.pattern,
-      security: integ.sec,
-      tempo: integ.tempo,
-      couplingFactor: integ.k,
-      networkExposure: "Internal_Private",
-      authMethod: "OAuth2_mTLS",
-      ownerTeamId: integ.team,
-      integratedByTeamId: "team-1"
-    });
-    seedEdges.push({ id: `edge-${integ.app}-exp-${integ.id}`, sourceId: integ.app, targetId: integ.id, type: "EXPOSED_BY" });
-    seedEdges.push({ id: `edge-${integ.id}-team`, sourceId: integ.id, targetId: integ.team, type: "OWNED_BY" });
-    if (integ.info) {
-      seedEdges.push({ id: `edge-${integ.id}-transp-${integ.info}`, sourceId: integ.id, targetId: integ.info, type: "TRANSPORTS" });
-    }
-  });
-
-  // 13. Extra Integrates edges for Shearing Seams
-  const integrations = [
-    { src: "app-0", tgt: "app-2", coupling: 0.65, contract: "REST Call - Direct Coupling (Mina Sidor -> Betalningar)" },
-    { src: "app-2", tgt: "app-4", coupling: 0.45, contract: "Direct TCP Socket Connection (Betalningar -> Mainframe)" },
-    { src: "app-6", tgt: "app-0", coupling: 0.20, contract: "OAuth2 Token Validation Interface" }
-  ];
-  integrations.forEach((integ, i) => {
-    seedEdges.push({
-      id: `edge-integ-${i}`,
-      sourceId: integ.src,
-      targetId: integ.tgt,
-      type: "INTEGRATES",
-      coupling: integ.coupling,
-      kontrakt: integ.contract
-    });
-  });
-
-  return { nodes: seedNodes, edges: seedEdges };
 };
 
 const { nodes: SEEDED_NODES, edges: SEEDED_EDGES } = generateDecoupledLandscape();
@@ -1152,8 +606,9 @@ export default function ApmLensApp() {
   const [copilotQuery, setCopilotQuery] = useState("");
   
   // Interactive Seam and Filter states
-  const [selectedSeamId, setSelectedSeamId] = useState("edge-integ-2");
+  const [selectedSeamId, setSelectedSeamId] = useState("edge-integ-0");
   const [shearFilter, setShearFilter] = useState<"all" | "critical" | "stable">("all");
+  const [seamCategoryFilter, setSeamCategoryFilter] = useState<string>("ALL");
 
   // CRUD Catalog State management
   const [selectedCatalogType, setSelectedCatalogType] = useState<EAObjectType>("Applikation");
@@ -1193,7 +648,7 @@ export default function ApmLensApp() {
   const [catalogViewMode, setCatalogViewMode] = useState<"nodes" | "edges">("nodes");
   const [newEdgeSourceId, setNewEdgeSourceId] = useState("");
   const [newEdgeTargetId, setNewEdgeTargetId] = useState("");
-  const [newEdgeType, setNewEdgeType] = useState<"REALISES" | "BELONGS_TO" | "COMMERCIALIZED_AS" | "INTEGRATES" | "MASTERED_BY" | "OWNED_BY" | "SUPPLIED_BY">("INTEGRATES");
+  const [newEdgeType, setNewEdgeType] = useState<EAEdgeType>("INTEGRATES");
   const [newEdgeCoupling, setNewEdgeCoupling] = useState(0.5);
   const [newEdgeContract, setNewEdgeContract] = useState("");
 
@@ -1206,10 +661,10 @@ export default function ApmLensApp() {
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [dragOverrides, setDragOverrides] = useState<Record<string, { x: number; y: number }>>({});
 
-  // Filter Wardley Nodes in real-time based on active filters
+  // Filter Wardley Nodes in real-time based on active filters (Förmåga som toppankare!)
   const filteredWardleyNodes = useMemo(() => {
     return nodes
-      .filter(n => ["Applikation", "Verksamhetsprodukt", "Service", "Information", "System"].includes(n.type))
+      .filter(n => ["Formaga", "Applikation", "Service", "Information", "Komponent"].includes(n.type))
       .filter(node => {
         if (wardleyTypeFilter !== "ALL" && node.type !== wardleyTypeFilter) return false;
         if (wardleySearch && !node.name.toLowerCase().includes(wardleySearch.toLowerCase())) return false;
@@ -1220,7 +675,7 @@ export default function ApmLensApp() {
             const tgt = nodes.find(n => n.id === edge.targetId);
             if (!src || !tgt) return false;
             const delta = Math.abs(Math.log10(src.tempo || 12) - Math.log10(tgt.tempo || 12));
-            const shear = (edge.coupling || 0.1) * delta;
+            const shear = (edge.coupling || 0.25) * delta;
             return shear > 0.35;
           });
           if (!hasRisk) return false;
@@ -1252,10 +707,11 @@ export default function ApmLensApp() {
     if (xStage === "Product") baseX = 55;
     if (xStage === "Commodity") baseX = 85;
 
-    let baseY = 20;
+    let baseY = 18;
+    if (node.type === "Formaga") baseY = 18;
     if (node.type === "Applikation") baseY = 40;
     if (node.type === "Service" || node.type === "Information") baseY = 62;
-    if (node.type === "System") baseY = 82;
+    if (node.type === "Komponent") baseY = 82;
 
     const gridCol = indexInBucket % 3;
     const gridRow = Math.floor(indexInBucket / 3);
@@ -1308,11 +764,11 @@ export default function ApmLensApp() {
     const originalNode = nodes.find(n => n.id === nodeId);
     const originalType = originalNode?.type || "Applikation";
 
-    if (override.y < 30) newType = "Verksamhetsprodukt";
+    if (override.y < 30) newType = "Formaga";
     else if (override.y >= 30 && override.y < 50) newType = "Applikation";
     else if (override.y >= 50 && override.y < 75) {
       newType = (originalType === "Information") ? "Information" : "Service";
-    } else if (override.y >= 75) newType = "System";
+    } else if (override.y >= 75) newType = "Komponent";
 
     setNodes(prev => prev.map(n => n.id === nodeId ? { ...n, tempo: newTempo, type: newType } : n));
     
@@ -1339,63 +795,42 @@ export default function ApmLensApp() {
       ...prev,
       {
         sender: "ai",
-        text: `Blixtsnabb arkitektur-migrering! Du drog "${originalNode?.name}" till ett nytt mognadsstadium (X: ${override.x}%, Y: ${override.y}%). Jag har uppdaterat dess tempo till ${newTempo} månader och dess objekttyp till ${newType}. Alla spänningslinjer har kalkerat om reaktivt!`
+        text: `Blixtsnabb arkitektur-migrering! Du drog "${originalNode?.name}" till ett nytt mognadsstadium (X: ${override.x}%, Y: ${override.y}%). Jag har uppdaterat dess tempo till ${newTempo} månader och dess objekttyp till ${newType}. Alla spänningslinjer har räknats om reaktivt!`
       }
     ]);
   }, [draggingNodeId, dragOverrides, nodes]);
 
   // ODS Export selections: Dictionary of boolean states
   const [exportSelections, setExportSelections] = useState<Record<EAObjectType, boolean>>({
-    Verksamhetsprodukt: true,
+    Produktomrade: true,
+    Formaga: true,
     Applikation: true,
-    Produkt: true,
-    System: true,
     Service: true,
+    Komponent: true,
+    Integration: true,
+    Produkt: true,
     Information: true,
     Team: true,
     Leverantor: true,
-    Person: true,
-    Integration: true,
-    Komponent: true,
-    Formaga: true
+    Person: true
   });
 
-  // Dynamic calculated seams using the decoupled node list
+  // Dynamic polymorphic seams across Applikation, Service & Komponent (Issue #96)
   const calculatedSeams = useMemo(() => {
-    const integrateEdges = edges.filter(e => e.type === "INTEGRATES");
-    return integrateEdges.map(edge => {
-      const src = nodes.find(n => n.id === edge.sourceId);
-      const tgt = nodes.find(n => n.id === edge.targetId);
-      if (!src || !tgt) return { ...edge, srcName: "Okänd", tgtName: "Okänd", srcTempo: 1, tgtTempo: 1, delta: 0, shear: 0, drag: undefined };
-      
-      const srcTempo = src.tempo || 1;
-      const tgtTempo = tgt.tempo || 1;
-      const delta = Math.abs(Math.log10(srcTempo) - Math.log10(tgtTempo));
-      const shear = (edge.coupling || 0.1) * delta;
-      
-      return {
-        ...edge,
-        srcName: src.name,
-        srcTempo,
-        tgtName: tgt.name,
-        tgtTempo,
-        delta: Number(delta.toFixed(2)),
-        shear: Number(shear.toFixed(2)),
-        drag: edge.drag
-      };
-    });
+    return calculateClientPolymorphicSeams(nodes, edges);
   }, [edges, nodes]);
 
   // Filter calculated seams
   const filteredSeams = useMemo(() => {
     return calculatedSeams.filter(s => {
+      if (seamCategoryFilter !== "ALL" && s.seamCategory !== seamCategoryFilter) return false;
       const matchesSearch = s.srcName.toLowerCase().includes(searchTerm.toLowerCase()) || s.tgtName.toLowerCase().includes(searchTerm.toLowerCase());
       if (!matchesSearch) return false;
       if (shearFilter === "critical") return s.shear > 0.35;
       if (shearFilter === "stable") return s.shear <= 0.35;
       return true;
     });
-  }, [calculatedSeams, searchTerm, shearFilter]);
+  }, [calculatedSeams, searchTerm, shearFilter, seamCategoryFilter]);
 
   // Get nodes filtered by currently selected catalog tab
   const filteredCatalogNodes = useMemo(() => {
@@ -1411,8 +846,8 @@ export default function ApmLensApp() {
     return calculatedSeams.find(s => s.id === selectedSeamId) || calculatedSeams[0];
   }, [selectedSeamId, calculatedSeams]);
 
-  // Handle Seams Move Action (Isolera, Synkronisera, Klyva, Sammanfoga)
-  const handleApplySeamMove = (edgeId: string, actionType: "Isolera" | "Synkronisera" | "Klyva" | "Sammanfoga") => {
+  // Handle Seams Move Action against live backend graph (Isolera, Synkronisera, Klyva, Sammanfoga)
+  const handleApplySeamMove = async (edgeId: string, actionType: "Isolera" | "Synkronisera" | "Klyva" | "Sammanfoga") => {
     const edge = edges.find(e => e.id === edgeId);
     if (!edge) return;
     const src = nodes.find(n => n.id === edge.sourceId);
@@ -1421,97 +856,35 @@ export default function ApmLensApp() {
 
     const token = localStorage.getItem("labb_token") || "";
 
-    if (actionType === "Isolera") {
-      const updatedEdge = { ...edge, coupling: 0.15, drag: "Isolera", kontrakt: "API-kontrakt (Händelsestyrt)" };
-      setEdges(prev => prev.map(e => e.id === edgeId ? updatedEdge : e));
-      fetch(getApiUrl("/api/graph/edges"), {
+    try {
+      const res = await fetch(getApiUrl(`/api/seams/${edgeId}/action`), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify(updatedEdge)
-      }).catch(err => console.error("Kunde inte uppdatera kant vid Isolera:", err));
-      setChatHistory(prev => [
-        ...prev,
-        { sender: "user", text: `Utför drag: ISOLERA sömmen mellan ${src.name} och ${tgt.name}.` },
-        {
-          sender: "ai",
-          text: `Jag har utfört ett ISOLERA-drag på sömmen! Genom att bygga ett versionerat API-kontrakt eller en händelsekö minskar vi fortplantningskopplingen (K) till 0.15. Detta sänker skjuvningsvärdet (S) till ett säkert värde långt under budgeten på 0.35.`,
-          query: `MATCH (src:System {name: "${src.name}"})-[r:INTEGRATES]->(tgt:System {name: "${tgt.name}"})\nSET r.coupling = 0.15\nSET r.contract = "Anti-Corruption API / Event Queue"\nRETURN src.name, tgt.name, r.coupling`
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({ action: actionType })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.nodes)) setNodes(data.nodes);
+        if (Array.isArray(data.edges)) setEdges(data.edges);
+        if (Array.isArray(data.seams) && data.seams.length > 0 && actionType !== "Isolera" && actionType !== "Synkronisera") {
+          setSelectedSeamId(data.seams[0].id);
         }
-      ]);
-    }
-    else if (actionType === "Synkronisera") {
-      const updatedNode = { ...tgt, tempo: 3 };
-      const updatedEdge = { ...edge, drag: "Synkronisera", kontrakt: "Embedded Regulatoriskt Team (Inbäddade experter)" };
-      setNodes(prev => prev.map(n => n.id === tgt.id ? updatedNode : n));
-      setEdges(prev => prev.map(e => e.id === edgeId ? updatedEdge : e));
-      fetch(getApiUrl("/api/graph/nodes"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify(updatedNode)
-      }).catch(err => console.error("Kunde inte synkronisera nodtempo:", err));
-      fetch(getApiUrl("/api/graph/edges"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify(updatedEdge)
-      }).catch(err => console.error("Kunde inte uppdatera kant vid Synkronisera:", err));
-      
-      setChatHistory(prev => [
-        ...prev,
-        { sender: "user", text: `Utför drag: SYNKRONISERA tempo för sömmen ${src.name} -> ${tgt.name}.` },
-        {
-          sender: "ai",
-          text: `Jag har utfört ett SYNKRONISERA-drag! Vi har snabbat på det regulatoriska/operativa tempot för ${tgt.name} från ${tgt.tempo} till 3 månader genom att bädda in jurister eller automatiserade kontroller i det snabba produktteamet. Detta krymper tempoklyftan (Delta) och sänker skjuvningen till gröna nivåer.`,
-          query: `MATCH (s:System {name: "${tgt.name}"})\nSET s.tempo = 3\nRETURN s.name, s.tempo`
-        }
-      ]);
-    }
-    else if (actionType === "Klyva") {
-      const updatedEdge = { ...edge, coupling: 0.10, drag: "Klyva", kontrakt: "gRPC Out-Of-Process API (Säkrat)" };
-      setEdges(prev => prev.map(e => e.id === edgeId ? updatedEdge : e));
-      fetch(getApiUrl("/api/graph/edges"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify(updatedEdge)
-      }).catch(err => console.error("Kunde inte uppdatera kant vid Klyva:", err));
-      setChatHistory(prev => [
-        ...prev,
-        { sender: "user", text: `Utför drag: KLYV det bimodala systemet ${tgt.name}.` },
-        {
-          sender: "ai",
-          text: `Briljant! Jag har klyvt det bimodala systemet ${tgt.name} till en snabb gränssnittstjänst och en långsam finansiell kärna. Sömmen är nu helt grön och stabil.`,
-          query: `MATCH (s:System {name: "${tgt.name}"}) SET s.tempo = 1;`
-        }
-      ]);
-    }
-    else if (actionType === "Sammanfoga") {
-      const remainingIntegrates = edges.filter(e => e.id !== edgeId && e.type === "INTEGRATES");
-      setEdges(prev => prev.filter(e => e.id !== edgeId));
-      setSelectedSeamId(remainingIntegrates.length > 0 ? remainingIntegrates[0].id : "");
-      fetch(getApiUrl(`/api/graph/edges/${edgeId}`), {
-        method: "DELETE",
-        headers: { "Authorization": `Bearer ${token}` }
-      }).catch(err => console.error("Kunde inte radera kant vid Sammanfoga:", err));
-
-      setChatHistory(prev => [
-        ...prev,
-        { sender: "user", text: `Utför drag: SAMMANFOGA sömmen mellan ${src.name} och ${tgt.name}.` },
-        {
-          sender: "ai",
-          text: `Jag har utfört ett SAMMANFOGA-drag! Eftersom båda parter rör sig i ungefär samma tempo har vi tagit bort den fossila sömmen och fört samman dem i samma underhållscykel för att spara administrativa mötes- och samordningskostnader.`,
-          query: `MATCH (src:System {name: "${src.name}"})-[r:INTEGRATES]->(tgt:System {name: "${tgt.name}"})\nDELETE r`
-        }
-      ]);
+      }
+    } catch (err) {
+      console.error("Kunde inte persistera söms-åtgärd mot skarp graf:", err);
     }
 
-    // Call seam action endpoint for state calculation synchronization
-    fetch(getApiUrl(`/api/seams/${edgeId}/action`), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${token}`
-      },
-      body: JSON.stringify({ action: actionType })
-    }).catch(err => console.error("Kunde inte persistera söms-åtgärd:", err));
+    setChatHistory(prev => [
+      ...prev,
+      { sender: "user", text: `Utför drag: ${actionType.toUpperCase()} på sömmen ${src.name} (${src.type}) -> ${tgt.name} (${tgt.type}).` },
+      {
+        sender: "ai",
+        text: `Arkitekturdraget ${actionType.toUpperCase()} är genomfört direkt i den skarpa grafen mellan ${src.name} (${src.type}) och ${tgt.name} (${tgt.type})!`
+      }
+    ]);
   };
 
   // CRUD Actions: Create and Update
@@ -1634,18 +1007,17 @@ export default function ApmLensApp() {
 
     // Plural mapping for sheet names to make them user-friendly in Swedish
     const pluralMap: Record<EAObjectType, string> = {
-      Verksamhetsprodukt: "Verksamhetsprodukter",
+      Produktomrade: "Produktområden",
+      Formaga: "Förmågor",
       Applikation: "Applikationer",
-      Produkt: "Produkter",
-      System: "System",
       Service: "Services",
+      Komponent: "Komponenter",
+      Integration: "Integrationer",
+      Produkt: "Produkter",
       Information: "Information",
       Team: "Teams",
       Leverantor: "Leverantörer",
-      Person: "Personer",
-      Integration: "Integrationer",
-      Komponent: "Komponenter",
-      Formaga: "Förmågor"
+      Person: "Personer"
     };
 
     Object.entries(exportSelections).forEach(([type, isSelected]) => {
@@ -1700,18 +1072,18 @@ export default function ApmLensApp() {
 
         // Plural Swedish back-mapping dictionary
         const sheetToTypeMap: Record<string, EAObjectType> = {
-          "Verksamhetsprodukter": "Verksamhetsprodukt",
+          "Produktområden": "Produktomrade",
+          "Domäner": "Produktomrade",
+          "Förmågor": "Formaga",
           "Applikationer": "Applikation",
-          "Produkter": "Produkt",
-          "System": "System",
           "Services": "Service",
+          "Komponenter": "Komponent",
+          "Integrationer": "Integration",
+          "Produkter": "Produkt",
           "Information": "Information",
           "Teams": "Team",
           "Leverantörer": "Leverantor",
-          "Personer": "Person",
-          "Integrationer": "Integration",
-          "Komponenter": "Komponent",
-          "Förmågor": "Formaga"
+          "Personer": "Person"
         };
 
         workbook.SheetNames.forEach(sheetName => {
@@ -1735,19 +1107,19 @@ export default function ApmLensApp() {
               return val === 1;
             };
 
-            // Heuristics: Automatic classification if fields are missing for Applikation/System
+            // Heuristics: Automatic classification if fields are missing for Applikation/Service/Komponent
             let tempoValue = row["Tempo (Månader)"] !== undefined ? Number(row["Tempo (Månader)"]) : undefined;
-            if ((type === "Applikation" || type === "System") && (tempoValue === undefined || isNaN(tempoValue))) {
-              tempoValue = 12; // default 12m for apps/systems
+            if ((type === "Applikation" || type === "Service" || type === "Komponent") && (tempoValue === undefined || isNaN(tempoValue))) {
+              tempoValue = type === "Komponent" ? 24 : 12;
             }
 
             let criticalityValue = row.Kritikalitet !== undefined ? String(row.Kritikalitet) : undefined;
-            if ((type === "Applikation" || type === "System") && !criticalityValue) {
+            if ((type === "Applikation" || type === "Formaga") && !criticalityValue) {
               criticalityValue = "Medium";
             }
 
             let techDebtValue = row["Teknisk Skuld"] !== undefined ? String(row["Teknisk Skuld"]) : undefined;
-            if ((type === "Applikation" || type === "System") && !techDebtValue) {
+            if (type === "Applikation" && !techDebtValue) {
               techDebtValue = "Low";
             }
 
@@ -2174,9 +1546,19 @@ export default function ApmLensApp() {
 
                 {/* Sömkarta Table */}
                 <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 md:col-span-2 space-y-4">
-                  <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                    <h4 className="text-xs font-semibold uppercase text-slate-400 tracking-wider">Aktiv Sömkarta ({filteredSeams.length} sömmar i grafen)</h4>
-                    <div className="flex gap-2">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-800 pb-2">
+                    <h4 className="text-xs font-semibold uppercase text-slate-400 tracking-wider">Polymorf Sömkarta ({filteredSeams.length} sömmar i grafen)</h4>
+                    <div className="flex flex-wrap gap-1.5 items-center">
+                      <select
+                        value={seamCategoryFilter}
+                        onChange={e => setSeamCategoryFilter(e.target.value)}
+                        className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-[10px] font-bold text-slate-300 outline-none"
+                      >
+                        <option value="ALL">Alla skjuvningskategorier</option>
+                        <option value="Integrationsskjuvning">Integrationsskjuvning</option>
+                        <option value="Kontraktsskjuvning (Glidlager)">Kontraktsskjuvning (Glidlager)</option>
+                        <option value="Beroendeskjuvning (Plattform)">Beroendeskjuvning (Plattform)</option>
+                      </select>
                       <button 
                         onClick={() => setShearFilter("all")}
                         className={`px-2 py-1 rounded text-[10px] font-bold ${shearFilter === "all" ? "bg-purple-600 text-white" : "bg-slate-950 text-slate-400 border border-slate-800"}`}
@@ -2192,12 +1574,13 @@ export default function ApmLensApp() {
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto max-h-[220px] overflow-y-auto">
+                  <div className="overflow-x-auto max-h-[240px] overflow-y-auto">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="border-b border-slate-800 text-slate-500 font-bold uppercase tracking-wider bg-slate-950/20 sticky top-0 z-10">
-                          <th className="py-2.5 px-2 bg-slate-900">Källa (Snabb App &tau;)</th>
-                          <th className="py-2.5 px-2 bg-slate-900">Mottagare (Långsam App &tau;)</th>
+                          <th className="py-2.5 px-2 bg-slate-900">Källa (&tau;)</th>
+                          <th className="py-2.5 px-2 bg-slate-900">Mottagare (&tau;)</th>
+                          <th className="py-2.5 px-2 bg-slate-900">Kategori</th>
                           <th className="py-2.5 px-2 text-center bg-slate-900">Klyfta (&Delta;)</th>
                           <th className="py-2.5 px-2 text-center bg-slate-900">Koppling (K)</th>
                           <th className="py-2.5 px-2 text-center bg-slate-900">Skjuvning (S)</th>
@@ -2219,14 +1602,19 @@ export default function ApmLensApp() {
                               <td className="py-3 px-2">
                                 <div className="flex flex-col">
                                   <span className="text-white font-semibold">{seam.srcName}</span>
-                                  <span className="text-[10px] text-slate-400 font-mono">&tau; = {seam.srcTempo} m&aring;n</span>
+                                  <span className="text-[10px] text-slate-400 font-mono">{seam.srcType} &bull; &tau; = {seam.srcTempo} m&aring;n</span>
                                 </div>
                               </td>
                               <td className="py-3 px-2">
                                 <div className="flex flex-col">
                                   <span className="text-white font-semibold">{seam.tgtName}</span>
-                                  <span className="text-[10px] text-slate-400 font-mono">&tau; = {seam.tgtTempo} m&aring;n</span>
+                                  <span className="text-[10px] text-slate-400 font-mono">{seam.tgtType} &bull; &tau; = {seam.tgtTempo} m&aring;n</span>
                                 </div>
+                              </td>
+                              <td className="py-3 px-2">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[9px] text-purple-300 font-mono">
+                                  {seam.seamCategory}
+                                </span>
                               </td>
                               <td className="py-3 px-2 text-center font-mono text-slate-300 font-bold">{seam.delta}</td>
                               <td className="py-3 px-2 text-center font-mono text-slate-300">{seam.coupling}</td>
@@ -2536,12 +1924,15 @@ export default function ApmLensApp() {
                             onChange={e => setNewEdgeType(e.target.value as any)}
                             className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white outline-none focus:border-purple-500"
                           >
-                            <option value="INTEGRATES">INTEGRATES (Applikation till Applikation - skjuvning!)</option>
-                            <option value="REALISES">REALISES (Applikation till Verksamhetsprodukt)</option>
-                            <option value="BELONGS_TO">BELONGS_TO (Undergrupp / Tillhörighet)</option>
-                            <option value="MASTERED_BY">MASTERED_BY (Information master)</option>
-                            <option value="OWNED_BY">OWNED_BY (Tilldelat team)</option>
-                            <option value="SUPPLIED_BY">SUPPLIED_BY (Levereras av leverantör)</option>
+                            <option value="INTEGRATES">INTEGRATES (Direktintegration – skjuvning)</option>
+                            <option value="EXPOSES_SERVICE">EXPOSES_SERVICE (Applikation exponerar Service)</option>
+                            <option value="CONSUMES_SERVICE">CONSUMES_SERVICE (Applikation konsumerar Service / Glidlager)</option>
+                            <option value="DEPENDS_ON">DEPENDS_ON (Beroende mot delad Komponent – skjuvning)</option>
+                            <option value="REALISES">REALISES (Realiserar Förmåga direkt)</option>
+                            <option value="BELONGS_TO_DOMAIN">BELONGS_TO_DOMAIN (Tillhör Produktområde)</option>
+                            <option value="MASTER_OF">MASTER_OF (System of Record för Information)</option>
+                            <option value="OWNED_BY">OWNED_BY (Tilldelat Team)</option>
+                            <option value="SUPPLIED_BY">SUPPLIED_BY (Levereras av Leverantör)</option>
                           </select>
                         </div>
 
@@ -2615,17 +2006,16 @@ export default function ApmLensApp() {
                     }}
                     className="bg-slate-950 border border-slate-800 text-xs text-purple-300 font-bold rounded-lg p-2 outline-none focus:border-purple-500"
                   >
-                    <option value="Verksamhetsprodukt">Verksamhetsprodukter</option>
-                    <option value="Formaga">Förmågor (Capabilities)</option>
-                    <option value="System">System</option>
-                    <option value="Applikation">Applikationer</option>
+                    <option value="Produktomrade">Produktområden (Domäner)</option>
+                    <option value="Formaga">Förmågor (L1–L3)</option>
+                    <option value="Applikation">Applikationer (TIME &amp; &tau;)</option>
+                    <option value="Service">Services (Kontrakt / Glidlager)</option>
+                    <option value="Komponent">Komponenter (Delade / Styrda)</option>
                     <option value="Integration">Integrationer (API/Event)</option>
-                    <option value="Komponent">Komponenter (Byggstenar/SBOM)</option>
                     <option value="Produkt">Produkter (COTS/SaaS)</option>
-                    <option value="Service">Services</option>
-                    <option value="Information">Information (Data)</option>
+                    <option value="Information">Information (Data &amp; S/L/Ä)</option>
                     <option value="Team">Teams</option>
-                    <option value="Leverantor">Leverantörer</option>
+                    <option value="Leverantor">Leverantörer &amp; Motparter</option>
                     <option value="Person">Personer (Roller/Ägare)</option>
                   </select>
                 </div>
@@ -2666,18 +2056,20 @@ export default function ApmLensApp() {
                           <td className="py-3 px-3 font-extrabold text-white">{node.name}</td>
                           <td className="py-3 px-3 text-slate-400 line-clamp-1 max-w-[200px]">{node.description}</td>
                           <td className="py-3 px-3 font-mono text-[10px]">
-                            {node.type === "Applikation" && `${node.primaryLanguage || "App"} | \u03C4 = ${node.tempo || 1} m, ${node.criticality}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
-                            {node.type === "Formaga" && `L${node.level || 1} | Mognad: ${node.maturityNow || 3}/5 -> ${node.maturityTarget || 5}/5 | ${node.strategicType || "Core"}`}
-                            {node.type === "Komponent" && `${node.componentType || "Byggsten"} | v${node.version || "1.0"} | Radar: ${node.techRadarStatus || "Adopt"}`}
+                            {node.type === "Produktomrade" && `Tagg: ${node.cloudDomainTag || "-"} | Kostnadsställe: ${node.costCenter || "-"}`}
+                            {node.type === "Applikation" && `${node.primaryLanguage || "App"} | \u03C4 = ${node.tempo || 1}m | SLO: ${node.targetAvailabilitySlo || "99.9%"} | ${node.action || "Tolerate"}`}
+                            {node.type === "Formaga" && (() => {
+                              const cov = computeClientCapabilityRealisers(node.id, nodes, edges);
+                              return `L${node.level || 1} | Krit: ${node.criticality || "Medium"} (${((node.downtimeImpactPerHourSek || 0) / 1000).toFixed(0)} kSEK/h) | Direkt: ${cov.direct.length}, Ärvd: ${cov.inherited.length}`;
+                            })()}
+                            {node.type === "Komponent" && `${node.componentType || "Byggsten"} | v${node.version || "1.0"} | \u03C4 = ${node.tempo || 24}m | Radar: ${node.techRadarStatus || "Adopt"}`}
                             {node.type === "Information" && `GDPR: ${node.gdpr ? "Ja" : "Nej"}, ${node.confidentiality || node.security || "K2"}, NIS2: ${node.nis2Scope ? "Ja" : "Nej"}`}
                             {node.type === "Produkt" && `SLA: ${node.slaAvailability || "-"}, ${node.productCategory || "Licens"}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
-                            {node.type === "Verksamhetsprodukt" && `${node.customerSegment || "B2C"}, Krit: ${node.criticality || "Medium"}${node.revenueImpactPerHourSek ? ` (${node.revenueImpactPerHourSek.toLocaleString()} SEK/h)` : ""}`}
                             {node.type === "Team" && `${node.teamType || "Agilt Team"} | Slack: ${node.slackChannel || "-"} | Kostnad: ${node.costCenter || "-"}`}
-                            {node.type === "Leverantor" && `${node.countryOfOrigin || "Sverige"} | Org: ${node.orgNumber || "-"} | Risk: ${node.supplierRiskLevel || "Low"}`}
+                            {node.type === "Leverantor" && `${node.organisationType || "Leverantor"} | ${node.countryOfOrigin || "Sverige"} | Risk: ${node.supplierRiskLevel || "Low"}`}
                             {node.type === "Person" && `Roll: ${node.roleTitle || "-"}, E-post: ${node.email || "-"} (${node.employmentType || "Anställd"})`}
-                            {node.type === "Integration" && `${node.integrationPattern || node.integrationType || "API"}, Prot: ${node.protocol || "-"}, \u03C4 = ${node.tempo || 1}m${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
-                            {node.type === "System" && `${node.deliveryModel || "PaaS"} | SLO: ${node.targetAvailabilitySlo || "99.9%"}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
-                            {node.type === "Service" && "Tekniskt API"}
+                            {node.type === "Integration" && `${node.integrationPattern || node.integrationType || "API"}, Prot: ${node.protocol || "-"}, \u03C4 = ${node.tempo || 1}m`}
+                            {node.type === "Service" && `${node.serviceType || "REST_API"} | \u03C4 = ${node.tempo || 12}m | SLO: ${node.targetAvailabilitySlo || "99.9%"}`}
                           </td>
                           <td className="py-3 px-3 text-center">
                             <button
@@ -2807,7 +2199,7 @@ export default function ApmLensApp() {
                       </div>
 
                       {/* Polymorphic Team Ownership for Portfolio Objects */}
-                      {["Applikation", "System", "Produkt", "Integration", "Service"].includes(editingNode.type || selectedCatalogType) && (
+                      {["Produktomrade", "Applikation", "Service", "Komponent", "Produkt", "Integration"].includes(editingNode.type || selectedCatalogType) && (
                         <div>
                           <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Förvaltande Team (Organisatoriskt Ägarskap)</label>
                           <select
@@ -2834,36 +2226,19 @@ export default function ApmLensApp() {
                       </div>
 
                       {/* Adaptive input schemas based on EA Object Type */}
-                      {((editingNode.type || selectedCatalogType) === "Applikation" || (editingNode.type || selectedCatalogType) === "System") && (
+                      {(editingNode.type || selectedCatalogType) === "Applikation" && (
                         <>
                           <div className="grid grid-cols-2 gap-2">
-                            {(editingNode.type || selectedCatalogType) === "Applikation" ? (
-                              <div>
-                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Faktiskt Tempo (&tau;)</label>
-                                <input
-                                  type="number"
-                                  required
-                                  value={editingNode.tempo || 1}
-                                  onChange={e => setEditingNode(prev => ({ ...prev, tempo: Number(e.target.value) }))}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
-                                />
-                              </div>
-                            ) : (
-                              <div>
-                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Leveransmodell (Hosting)</label>
-                                <select
-                                  value={editingNode.deliveryModel || "PaaS_Cloud"}
-                                  onChange={e => setEditingNode(prev => ({ ...prev, deliveryModel: e.target.value }))}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                                >
-                                  <option value="PaaS_Cloud">PaaS / Public Cloud</option>
-                                  <option value="SaaS">SaaS (Externt moln)</option>
-                                  <option value="OnPremise">On-Premise (Datacenter)</option>
-                                  <option value="Hybrid">Hybrid</option>
-                                  <option value="IaaS_Cloud">IaaS Cloud VM</option>
-                                </select>
-                              </div>
-                            )}
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Faktiskt Tempo (&tau; m&aring;n)</label>
+                              <input
+                                type="number"
+                                required
+                                value={editingNode.tempo || 1}
+                                onChange={e => setEditingNode(prev => ({ ...prev, tempo: Number(e.target.value) }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
+                              />
+                            </div>
                             <div>
                               <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kritikalitet</label>
                               <select
@@ -2879,53 +2254,54 @@ export default function ApmLensApp() {
                             </div>
                           </div>
 
-                          {(editingNode.type || selectedCatalogType) === "Applikation" ? (
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Programmeringsspråk</label>
-                                <input
-                                  type="text"
-                                  placeholder="TypeScript, Java 21, COBOL..."
-                                  value={editingNode.primaryLanguage || ""}
-                                  onChange={e => setEditingNode(prev => ({ ...prev, primaryLanguage: e.target.value }))}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                                />
-                              </div>
-                              <div>
-                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Ramverk</label>
-                                <input
-                                  type="text"
-                                  placeholder="React, Spring Boot, FastAPI..."
-                                  value={editingNode.runtimeFramework || ""}
-                                  onChange={e => setEditingNode(prev => ({ ...prev, runtimeFramework: e.target.value }))}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                                />
-                              </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Programmeringsspråk</label>
+                              <input
+                                type="text"
+                                placeholder="TypeScript, Java 21, COBOL..."
+                                value={editingNode.primaryLanguage || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, primaryLanguage: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
                             </div>
-                          ) : (
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLO Målupptid</label>
-                                <input
-                                  type="text"
-                                  placeholder="99.9%, 99.95%..."
-                                  value={editingNode.targetAvailabilitySlo || ""}
-                                  onChange={e => setEditingNode(prev => ({ ...prev, targetAvailabilitySlo: e.target.value }))}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                                />
-                              </div>
-                              <div>
-                                <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Datacenter / Region</label>
-                                <input
-                                  type="text"
-                                  placeholder="AWS eu-north-1, OnPrem Hall 1..."
-                                  value={editingNode.hostingLocation || ""}
-                                  onChange={e => setEditingNode(prev => ({ ...prev, hostingLocation: e.target.value }))}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                                />
-                              </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Ramverk</label>
+                              <input
+                                type="text"
+                                placeholder="React, Spring Boot, FastAPI..."
+                                value={editingNode.runtimeFramework || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, runtimeFramework: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
                             </div>
-                          )}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLO Målupptid</label>
+                              <input
+                                type="text"
+                                placeholder="99.95%"
+                                value={editingNode.targetAvailabilitySlo || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, targetAvailabilitySlo: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Produktområde (Domän)</label>
+                              <select
+                                value={editingNode.domainId || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, domainId: e.target.value || undefined }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value="">-- Välj produktområde --</option>
+                                {nodes.filter(n => n.type === "Produktomrade").map(d => (
+                                  <option key={d.id} value={d.id}>{d.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
 
                           <div className="grid grid-cols-2 gap-2">
                             <div>
@@ -2967,6 +2343,62 @@ export default function ApmLensApp() {
                                 <option value="Migrate">Migrate (TIME)</option>
                                 <option value="Eliminate">Eliminate (TIME)</option>
                               </select>
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {(editingNode.type || selectedCatalogType) === "Service" && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kontraktstyp</label>
+                              <select
+                                value={editingNode.serviceType || "REST_API"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, serviceType: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              >
+                                <option value="REST_API">REST API (OpenAPI)</option>
+                                <option value="gRPC">gRPC (Protobuf)</option>
+                                <option value="GraphQL">GraphQL</option>
+                                <option value="EventTopic">Event Topic (AsyncAPI)</option>
+                                <option value="SOAP">SOAP / WSDL</option>
+                                <option value="BatchQueue">Batch Queue</option>
+                                <option value="MCP_Tool">MCP Tool</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kontraktstempo (&tau; m&aring;n)</label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={60}
+                                value={editingNode.tempo || 12}
+                                onChange={e => setEditingNode(prev => ({ ...prev, tempo: Number(e.target.value) }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
+                              />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLO Målupptid</label>
+                              <input
+                                type="text"
+                                placeholder="99.95%"
+                                value={editingNode.targetAvailabilitySlo || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, targetAvailabilitySlo: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kontraktsreferens</label>
+                              <input
+                                type="text"
+                                placeholder="openapi://..."
+                                value={editingNode.contractRef || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, contractRef: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
+                              />
                             </div>
                           </div>
                         </>
@@ -3156,60 +2588,81 @@ export default function ApmLensApp() {
                               />
                             </div>
                           </div>
-                          <div>
-                            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Strategisk Typ</label>
-                            <select
-                              value={editingNode.strategicType || "Core_Operational"}
-                              onChange={e => setEditingNode(prev => ({ ...prev, strategicType: e.target.value }))}
-                              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                            >
-                              <option value="Differentiating">Differentiating (Konkurrensfördel)</option>
-                              <option value="Core_Operational">Core Operational (Krävs för drift)</option>
-                              <option value="Commodity">Commodity (Standardvara)</option>
-                            </select>
-                          </div>
-                        </>
-                      )}
-
-                      {(editingNode.type || selectedCatalogType) === "Verksamhetsprodukt" && (
-                        <>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kundsegment</label>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Strategisk Typ</label>
                               <select
-                                value={editingNode.customerSegment || "B2C_Consumers"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, customerSegment: e.target.value }))}
+                                value={editingNode.strategicType || "Core_Operational"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, strategicType: e.target.value }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
-                                <option value="B2C_Consumers">B2C Privatkunder</option>
-                                <option value="B2B_Corporate">B2B Företagskunder</option>
-                                <option value="Public_Citizens">Medborgare / Offentligt</option>
-                                <option value="Internal_Employees">Interna Medarbetare</option>
+                                <option value="Differentiating">Differentiating (Konkurrensfördel)</option>
+                                <option value="Core_Operational">Core Operational (Krävs för drift)</option>
+                                <option value="Commodity">Commodity (Standardvara)</option>
                               </select>
                             </div>
                             <div>
-                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Livscykelfas</label>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kritikalitet</label>
                               <select
-                                value={editingNode.lifecycleStage || "Mature"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, lifecycleStage: e.target.value }))}
+                                value={editingNode.criticality || "Medium"}
+                                onChange={e => setEditingNode(prev => ({ ...prev, criticality: e.target.value }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
-                                <option value="Discovery">Discovery (Pilot)</option>
-                                <option value="Growth">Growth (Expansiv)</option>
-                                <option value="Mature">Mature (Mogen)</option>
-                                <option value="Retiring">Retiring (Avveckling)</option>
+                                <option value="Critical">Critical</option>
+                                <option value="High">High</option>
+                                <option value="Medium">Medium</option>
+                                <option value="Low">Low</option>
                               </select>
                             </div>
                           </div>
                           <div>
-                            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Intäktsbortfall vid driftstopp (SEK/h)</label>
+                            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Avbrottskonsekvens vid driftstopp (SEK/h)</label>
                             <input
                               type="number"
                               placeholder="ex: 250000"
-                              value={editingNode.revenueImpactPerHourSek || 0}
-                              onChange={e => setEditingNode(prev => ({ ...prev, revenueImpactPerHourSek: Number(e.target.value) }))}
+                              value={editingNode.downtimeImpactPerHourSek || 0}
+                              onChange={e => setEditingNode(prev => ({ ...prev, downtimeImpactPerHourSek: Number(e.target.value) }))}
                               className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
                             />
+                          </div>
+                          {editingNode.id && (() => {
+                            const cov = computeClientCapabilityRealisers(editingNode.id, nodes, edges);
+                            return (
+                              <div className="bg-slate-950 p-2.5 rounded border border-slate-800 text-[10px] space-y-1">
+                                <div className="font-bold text-purple-300">Förmågerealisering (inkl. uppåthärledning L3&rarr;L1):</div>
+                                <div className="text-slate-300">Direkt: {cov.direct.length > 0 ? cov.direct.map(n => n.name).join(", ") : "Ingen"}</div>
+                                {cov.inherited.length > 0 && (
+                                  <div className="text-emerald-400">Ärvd från underförmågor: {cov.inherited.map(x => `${x.node.name} (via ${x.viaCapName})`).join(", ")}</div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </>
+                      )}
+
+                      {(editingNode.type || selectedCatalogType) === "Produktomrade" && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Molntagg (Cloud Domain Tag)</label>
+                              <input
+                                type="text"
+                                placeholder="domain:payments-billing"
+                                value={editingNode.cloudDomainTag || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, cloudDomainTag: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kostnadsställe (Cost Center)</label>
+                              <input
+                                type="text"
+                                placeholder="CC-1020"
+                                value={editingNode.costCenter || ""}
+                                onChange={e => setEditingNode(prev => ({ ...prev, costCenter: e.target.value }))}
+                                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
+                              />
+                            </div>
                           </div>
                         </>
                       )}
@@ -3481,7 +2934,7 @@ export default function ApmLensApp() {
               {/* WARDLEY DIAGRAM FILTER BAR */}
               <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex flex-wrap gap-4 items-center justify-between shadow-md">
                 <div className="flex gap-1.5 flex-wrap">
-                  {["ALL", "Applikation", "Verksamhetsprodukt", "Information", "System"].map((typeKey: any) => (
+                  {["ALL", "Formaga", "Applikation", "Service", "Information", "Komponent"].map((typeKey: any) => (
                     <button
                       key={typeKey}
                       onClick={() => setWardleyTypeFilter(typeKey)}
@@ -3815,12 +3268,12 @@ export default function ApmLensApp() {
                             <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">As-Is (Befintligt Bestånd)</span>
                           </div>
                           <span className="text-[10px] bg-slate-900 text-slate-500 px-2 py-0.5 rounded font-mono font-bold">
-                            {nodes.filter(n => (n.type === "Applikation" || n.type === "System") && (n.state || "AsIs") === "AsIs" && (timeFilter === "ALL" || n.action === timeFilter)).length}
+                            {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && (n.state || "AsIs") === "AsIs" && (timeFilter === "ALL" || n.action === timeFilter)).length}
                           </span>
                         </div>
                         <div className="space-y-2.5 max-h-[400px] overflow-y-auto pr-1">
                           {nodes
-                            .filter(n => (n.type === "Applikation" || n.type === "System") && (n.state || "AsIs") === "AsIs" && (timeFilter === "ALL" || n.action === timeFilter))
+                            .filter(n => (n.type === "Applikation" || n.type === "Komponent") && (n.state || "AsIs") === "AsIs" && (timeFilter === "ALL" || n.action === timeFilter))
                             .map(n => (
                               <div key={n.id} className="bg-slate-900/80 hover:bg-slate-900 p-3.5 rounded-lg border border-slate-800/80 hover:border-slate-700 transition-all space-y-3">
                                 <div className="flex justify-between items-start gap-2">
@@ -3851,7 +3304,7 @@ export default function ApmLensApp() {
                                 </div>
                               </div>
                             ))}
-                          {nodes.filter(n => (n.type === "Applikation" || n.type === "System") && (n.state || "AsIs") === "AsIs" && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
+                          {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && (n.state || "AsIs") === "AsIs" && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
                             <div className="text-center py-8 text-slate-600 text-[11px] italic">Inga tillgångar i denna fas matchar filtret.</div>
                           )}
                         </div>
@@ -3865,12 +3318,12 @@ export default function ApmLensApp() {
                             <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">Transition (Övergångsfas)</span>
                           </div>
                           <span className="text-[10px] bg-slate-900 text-slate-500 px-2 py-0.5 rounded font-mono font-bold">
-                            {nodes.filter(n => (n.type === "Applikation" || n.type === "System") && n.state === "Transition" && (timeFilter === "ALL" || n.action === timeFilter)).length}
+                            {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && n.state === "Transition" && (timeFilter === "ALL" || n.action === timeFilter)).length}
                           </span>
                         </div>
                         <div className="space-y-2.5 max-h-[400px] overflow-y-auto pr-1">
                           {nodes
-                            .filter(n => (n.type === "Applikation" || n.type === "System") && n.state === "Transition" && (timeFilter === "ALL" || n.action === timeFilter))
+                            .filter(n => (n.type === "Applikation" || n.type === "Komponent") && n.state === "Transition" && (timeFilter === "ALL" || n.action === timeFilter))
                             .map(n => (
                               <div key={n.id} className="bg-slate-900/80 hover:bg-slate-900 p-3.5 rounded-lg border border-slate-800/80 hover:border-slate-700 transition-all space-y-3">
                                 <div className="flex justify-between items-start gap-2">
@@ -3901,7 +3354,7 @@ export default function ApmLensApp() {
                                 </div>
                               </div>
                             ))}
-                          {nodes.filter(n => (n.type === "Applikation" || n.type === "System") && n.state === "Transition" && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
+                          {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && n.state === "Transition" && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
                             <div className="text-center py-8 text-slate-600 text-[11px] italic">Inga tillgångar i denna fas matchar filtret.</div>
                           )}
                         </div>
@@ -3915,12 +3368,12 @@ export default function ApmLensApp() {
                             <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">Target (Målarkitektur)</span>
                           </div>
                           <span className="text-[10px] bg-slate-900 text-slate-500 px-2 py-0.5 rounded font-mono font-bold">
-                            {nodes.filter(n => (n.type === "Applikation" || n.type === "System") && n.state === "Target" && (timeFilter === "ALL" || n.action === timeFilter)).length}
+                            {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && n.state === "Target" && (timeFilter === "ALL" || n.action === timeFilter)).length}
                           </span>
                         </div>
                         <div className="space-y-2.5 max-h-[400px] overflow-y-auto pr-1">
                           {nodes
-                            .filter(n => (n.type === "Applikation" || n.type === "System") && n.state === "Target" && (timeFilter === "ALL" || n.action === timeFilter))
+                            .filter(n => (n.type === "Applikation" || n.type === "Komponent") && n.state === "Target" && (timeFilter === "ALL" || n.action === timeFilter))
                             .map(n => (
                               <div key={n.id} className="bg-slate-900/80 hover:bg-slate-900 p-3.5 rounded-lg border border-slate-800/80 hover:border-slate-700 transition-all space-y-3">
                                 <div className="flex justify-between items-start gap-2">
@@ -3951,7 +3404,7 @@ export default function ApmLensApp() {
                                 </div>
                               </div>
                             ))}
-                          {nodes.filter(n => (n.type === "Applikation" || n.type === "System") && n.state === "Target" && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
+                          {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && n.state === "Target" && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
                             <div className="text-center py-8 text-slate-600 text-[11px] italic">Inga tillgångar i denna fas matchar filtret.</div>
                           )}
                         </div>
@@ -4039,7 +3492,7 @@ export default function ApmLensApp() {
                       {/* Timeline Rows */}
                       <div className="space-y-2 max-h-[450px] overflow-y-auto pr-1">
                         {nodes
-                          .filter(n => (n.type === "Applikation" || n.type === "System") && (timeFilter === "ALL" || n.action === timeFilter))
+                          .filter(n => (n.type === "Applikation" || n.type === "Komponent") && (timeFilter === "ALL" || n.action === timeFilter))
                           .map(n => {
                             const action = n.action || "Tolerate";
                             const state = n.state || "AsIs";
@@ -4145,7 +3598,7 @@ export default function ApmLensApp() {
                               </div>
                             );
                           })}
-                        {nodes.filter(n => (n.type === "Applikation" || n.type === "System") && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
+                        {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
                           <div className="text-center py-12 text-slate-600 text-[11px] italic">Inga tillgångar matchar filtret.</div>
                         )}
                       </div>

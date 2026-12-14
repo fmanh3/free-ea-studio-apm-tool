@@ -127,6 +127,7 @@ const KIND_TO_TYPE: Record<string, string> = {
   technologyService: "techServiceNode",
   dataStore: "dataStoreNode",
   capability: "capabilityNode",
+  productArea: "capabilityNode",
   resource: "resourceNode",
   action: "actionNode",
   valueStream: "valueStreamNode",

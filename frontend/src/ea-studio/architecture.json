@@ -20,16 +20,16 @@
     { "kind": "businessService", "label": "Verksamhetstjänst", "group": "business", "icon": "handshake", "color": "#fde047", "hint": "Det verksamheten tillhandahåller en mottagare." },
     { "kind": "businessObject", "label": "Verksamhetsbegrepp", "group": "business", "icon": "file-text", "color": "#fde047", "hint": "Begrepp på konceptuell verksamhetsnivå." },
 
-    { "kind": "application", "label": "Applikation", "group": "application", "icon": "app", "color": "#7dd3fc", "apmLinkable": true, "hint": "Körbar programvara eller mikrotjänst som stödjer verksamheten." },
-    { "kind": "integration", "label": "Integration", "group": "application", "icon": "share-2", "color": "#7dd3fc", "apmLinkable": true, "hint": "Integrationssöm (REST API, Kafka topic, SFTP) med protokoll och tempo." },
-    { "kind": "information", "label": "Informationsobjekt", "group": "application", "icon": "file", "color": "#7dd3fc", "apmLinkable": true, "hint": "Affärs- eller dataentitet (Kund, Faktura). Bär skyddsvärde C-I-A." },
-    { "kind": "applicationService", "label": "Applikationstjänst", "group": "application", "icon": "plug", "color": "#7dd3fc", "apmLinkable": true, "hint": "Digital funktion som en applikation tillhandahåller." },
-    { "kind": "component", "label": "Komponent", "group": "application", "icon": "puzzle", "color": "#7dd3fc", "apmLinkable": true, "hint": "Återanvändbar teknisk byggsten, ramverk, runtime eller bibliotek." },
+    { "kind": "application", "label": "Applikation", "group": "application", "icon": "app", "color": "#7dd3fc", "apmLinkable": true, "hint": "Självständigt driftsatt exekveringsenhet med egen livscykel (TIME), SLO och tempo (τ)." },
+    { "kind": "integration", "label": "Integration", "group": "application", "icon": "share-2", "color": "#7dd3fc", "apmLinkable": true, "hint": "Integrationsflöde (REST API, Kafka, SFTP) med kopplingsgrad K och mellanled." },
+    { "kind": "information", "label": "Informationsobjekt", "group": "application", "icon": "file", "color": "#7dd3fc", "apmLinkable": true, "hint": "Affärs- eller dataentitet (Kund, Faktura). Bär skyddsvärde K-R-T och S/L/Ä." },
+    { "kind": "applicationService", "label": "Service (Kontrakt / Glidlager)", "group": "application", "icon": "plug", "color": "#7dd3fc", "apmLinkable": true, "hint": "Exponerat API- eller händelsekontrakt med SLO och eget versionstempo (τ)." },
+    { "kind": "component", "label": "Komponent", "group": "application", "icon": "puzzle", "color": "#7dd3fc", "apmLinkable": true, "hint": "Delad plattformstjänst (>=2 konsumenter) eller livscykelstyrt ramverk/runtime." },
 
-    { "kind": "system", "label": "System", "group": "technology", "icon": "server", "color": "#86efac", "apmLinkable": true, "hint": "Logisk IT-systemgruppering under TIME-modellen." },
     { "kind": "technology", "label": "Tekniknod / Server", "group": "technology", "icon": "server", "color": "#86efac", "hint": "Fysisk eller virtuell beräknings- och lagringsnod." },
 
-    { "kind": "capability", "label": "Förmåga", "group": "strategy", "icon": "blocks", "color": "#f5d0fe", "apmLinkable": true, "hint": "Vad verksamheten måste kunna, oberoende av hur arbetet utförs." },
+    { "kind": "productArea", "label": "Produktområde (Domän)", "group": "strategy", "icon": "blocks", "color": "#f5d0fe", "apmLinkable": true, "hint": "Organisatorisk och teknisk portföljdomän kopplad till molntagg och kostnadsställe." },
+    { "kind": "capability", "label": "Förmåga", "group": "strategy", "icon": "blocks", "color": "#f5d0fe", "apmLinkable": true, "hint": "Vad verksamheten måste kunna (L1–L3), med mognad, kritikalitet och avbrottskonsekvens." },
     { "kind": "resource", "label": "Resurs / Licens", "group": "strategy", "icon": "box", "color": "#f5d0fe", "hint": "Kommersiell tillgång eller licens som möjliggör förmågan." },
     { "kind": "valueStream", "label": "Värdeström", "group": "strategy", "icon": "route", "color": "#f5d0fe", "hint": "Helheten från behov till värdefullt resultat." },
     { "kind": "valueStage", "label": "Värdesteg", "group": "strategy", "icon": "chevrons", "color": "#f5d0fe", "hint": "Ett steg i en värdeström." },

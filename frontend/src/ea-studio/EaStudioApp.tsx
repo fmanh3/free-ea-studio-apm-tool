@@ -304,6 +304,7 @@ const renderStencilIcon = (icon: string, kind: string, color: string) => {
       );
     case "blocks":
     case "capability":
+    case "productArea":
       return (
         <svg {...iconProps} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
           <rect width="7" height="7" x="14" y="3" rx="1" />
@@ -399,7 +400,7 @@ const HelperLinesOverlay = ({ guides }: { guides: Guide[] }) => {
 
 // Visual Status Badges: APM vs Skiss (Issue #19)
 const ApmStatusBadge = ({ data, kind }: { data?: any; kind?: string }) => {
-  const isLinkable = apmLinkable(kind || "") || ["appNode", "infoNode", "processNode", "capabilityNode", "application", "component", "process", "capability", "information"].includes(kind || "");
+  const isLinkable = apmLinkable(kind || "") || ["appNode", "appServiceNode", "infoNode", "processNode", "capabilityNode", "application", "applicationService", "component", "process", "capability", "productArea", "information"].includes(kind || "");
   if (!isLinkable) return null;
 
   const isLinked = Boolean(data?.reference || data?.apmId);
