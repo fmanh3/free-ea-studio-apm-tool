@@ -17,6 +17,23 @@ import { EAObjectType, EANode, EAEdge, GraphStoreAdapter } from "./types/coreTyp
 import { generateDecoupledLandscape } from "./services/seedLandscape";
 import { calculatePolymorphicSeams, applyPolymorphicSeamMove, SEAM_BUDGET_S_MAX, SeamMoveAction } from "./services/seamsEngine";
 import { computeCapabilityCoverage } from "./services/capabilityRealisation";
+import {
+  buildLifecycleHorizonReport,
+  syncEndOfLifeProducts,
+  upsertComponentVersion,
+  bindAppToComponentVersion
+} from "./services/lifecycleEngine";
+import {
+  analyzeIntegrationsAndExternalFlows,
+  ingestDiscoveredNetworkFlow
+} from "./services/integrationAnalysis";
+import {
+  applySealGuardOnNodeUpdate,
+  buildStewardshipAndQualitySummary,
+  confirmNodeStewardshipSeal,
+  flagNodeStewardshipReview
+} from "./services/sealEngine";
+import { buildCrossMatrix, MatrixPresetId } from "./services/matrixEngine";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -637,7 +654,9 @@ async function getActiveGraphData(): Promise<{ nodes: EANode[]; edges: EAEdge[] 
   return { nodes: graphNodesDb, edges: graphEdgesDb };
 }
 
-async function upsertGraphNode(node: EANode): Promise<EANode> {
+async function upsertGraphNode(rawNode: EANode): Promise<EANode> {
+  const existingMem = graphNodesDb.find(n => n.id === rawNode.id);
+  const node = applySealGuardOnNodeUpdate(existingMem, rawNode);
   if (driver) {
     const session = driver.session();
     try {
@@ -2013,6 +2032,126 @@ app.delete("/api/boards/:id", async (req, res) => {
     }
     boardsDb = boardsDb.filter(b => b.id !== id);
     res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== SPÅR C: MATRISMOTOR, LIVSCYKEL, KVALITETSSIGILL & INTEGRATIONSANALYS (#89–#93) ====================
+
+app.get("/api/matrix", async (req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const preset = (typeof req.query.preset === "string" ? req.query.preset : "app_x_capability") as MatrixPresetId;
+    const rowType = typeof req.query.rowType === "string" ? req.query.rowType : undefined;
+    const colType = typeof req.query.colType === "string" ? req.query.colType : undefined;
+    const transpose = req.query.transpose === "true" || req.query.transpose === "1";
+    const gapsFirst = req.query.gapsFirst !== "false" && req.query.gapsFirst !== "0";
+    const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
+    const matrix = buildCrossMatrix(nodes, edges, { preset, rowType, colType, transpose, gapsFirst, domainId });
+    res.json(matrix);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/lifecycle/horizon", async (_req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const report = buildLifecycleHorizonReport(nodes, edges);
+    res.json(report);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/lifecycle/sync", async (req, res) => {
+  try {
+    const { nodes } = await getActiveGraphData();
+    const slug = typeof req.body?.slug === "string" ? req.body.slug : undefined;
+    const result = await syncEndOfLifeProducts(nodes, slug);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/lifecycle/versions", async (req, res) => {
+  try {
+    const { componentId, versionCycle } = req.body || {};
+    if (!componentId || !versionCycle) {
+      return res.status(400).json({ error: "componentId och versionCycle krävs." });
+    }
+    const created = upsertComponentVersion(req.body);
+    res.json(created);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/lifecycle/bindings", async (req, res) => {
+  try {
+    const { appId, componentId, versionId, notes } = req.body || {};
+    if (!appId || !componentId) {
+      return res.status(400).json({ error: "appId och componentId krävs." });
+    }
+    const binding = bindAppToComponentVersion(String(appId), String(componentId), versionId ? String(versionId) : undefined, notes);
+    res.json(binding);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/stewardship", async (req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const teamId = typeof req.query.teamId === "string" ? req.query.teamId : undefined;
+    const summary = buildStewardshipAndQualitySummary(nodes, edges, teamId);
+    res.json(summary);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/stewardship/:nodeId/confirm", async (req, res) => {
+  try {
+    const reviewer = req.body?.reviewerName || (req as any).user?.name || "Förvaltningsansvarig";
+    const updated = await confirmNodeStewardshipSeal(graphStoreAdapter, req.params.nodeId, reviewer);
+    res.json({ success: true, node: updated });
+  } catch (err: any) {
+    res.status(err.message?.includes("hittades inte") ? 404 : 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/stewardship/:nodeId/flag", async (req, res) => {
+  try {
+    const reason = req.body?.reason || "Behöver förvaltningskontroll";
+    const flaggedBy = req.body?.flaggedBy || (req as any).user?.name || "Arkitekt";
+    const updated = await flagNodeStewardshipReview(graphStoreAdapter, req.params.nodeId, reason, flaggedBy);
+    res.json({ success: true, node: updated });
+  } catch (err: any) {
+    res.status(err.message?.includes("hittades inte") ? 404 : 500).json({ error: err.message });
+  }
+});
+
+app.get("/api/integrations/analysis", async (_req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const analysis = analyzeIntegrationsAndExternalFlows(nodes, edges);
+    res.json(analysis);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/integrations/discover", async (req, res) => {
+  try {
+    const { sourceName, targetName } = req.body || {};
+    if (!sourceName || !targetName) {
+      return res.status(400).json({ error: "sourceName och targetName krävs." });
+    }
+    const result = await ingestDiscoveredNetworkFlow(graphStoreAdapter, req.body);
+    res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
