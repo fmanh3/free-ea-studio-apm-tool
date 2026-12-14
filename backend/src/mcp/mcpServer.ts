@@ -40,6 +40,10 @@ import {
   SAMPLE_ENTRA_APP_DUMP
 } from "../services/entraIngestEngine";
 import { scanAndIngestVersions } from "../services/versionDiscoveryEngine";
+import {
+  buildProductDomainPortfolio,
+  buildCrossDomainSeamsAndOverlap
+} from "../services/productDomainEngine";
 import type { GraphStoreAdapter } from "../types/coreTypes";
 
 export interface McpContext {
@@ -539,7 +543,7 @@ export const MCP_TOOLS = [
         pageId: { type: "string" },
         lensId: {
           type: "string",
-          enum: ["standard", "time", "lifecycle", "tempo", "seal", "dataclass", "deviation", "initiative"]
+          enum: ["standard", "time", "lifecycle", "tempo", "seal", "dataclass", "deviation", "domain", "initiative"]
         },
         parameterId: { type: "string", description: "Initiativ-ID när lensId='initiative'" },
         optionId: { type: "string", description: "Valfritt beslutsalternativ-ID när lensId='initiative'" }
@@ -710,6 +714,27 @@ export const MCP_TOOLS = [
         cloudRuntime: { type: "object" }
       },
       required: ["targetObjectId"]
+    }
+  },
+  {
+    name: "get_product_domain_portfolio",
+    description: "Hämta produktområdeshierarki (A8-02), ansvarstriangel (A8-03), områdesportfölj med Transition/Target (A8-01, A8-06), avvikelser (A8-07) samt hygienkö för områdeslösa vs gemensamma plattformsobjekt (A8-08).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        domainId: { type: "string", description: "Valfritt Produktområde-ID (t.ex. dom-1)" },
+        includeDescendants: { type: "boolean", description: "Inkludera underområden i upprullning (standard true)" }
+      }
+    }
+  },
+  {
+    name: "get_cross_domain_seams",
+    description: "Analysera tvärdomän-sömmar mellan produktområden med skjuvningskraft S = K·Δτ (A8-04) samt delade Förmågor och Informationsdomäner/dubbelmaster över områdesgräns (A8-05).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        domainId: { type: "string", description: "Valfritt Produktområde-ID att filtrera på" }
+      }
     }
   }
 ];
@@ -1609,6 +1634,31 @@ export async function handleMcpJsonRpc(
             cloudRuntime: args.cloudRuntime,
             dryRun
           });
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "get_product_domain_portfolio": {
+          const graph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const res = buildProductDomainPortfolio(graph.nodes, graph.edges, {
+            domainId: args.domainId ? String(args.domainId) : undefined,
+            includeDescendants: args.includeDescendants !== false
+          });
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "get_cross_domain_seams": {
+          const graph = context.getGraph
+            ? await context.getGraph()
+            : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const res = buildCrossDomainSeamsAndOverlap(
+            graph.nodes,
+            graph.edges,
+            args.domainId ? String(args.domainId) : undefined
+          );
           resultText = JSON.stringify(res, null, 2);
           break;
         }

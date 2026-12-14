@@ -33,11 +33,12 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
 
   // 2. Produktområden / Domäner (Zon 1 - Beslut 1B: ersätter System-gruppering med maskinspårbar domän)
   const domains = [
-    { id: "dom-0", name: "Kund & Digitala Kanaler", tag: "domain:customer-channels", cc: "CC-1010", owner: "person-1", team: "team-0" },
-    { id: "dom-1", name: "Betalning & Fakturering", tag: "domain:payments-billing", cc: "CC-1020", owner: "person-3", team: "team-1" },
-    { id: "dom-2", name: "Supply Chain & Order", tag: "domain:supply-logistics", cc: "CC-1030", owner: "person-1", team: "team-2" },
-    { id: "dom-3", name: "Koncernekonomi & Reskontra", tag: "domain:core-finance", cc: "CC-1040", owner: "person-3", team: "team-3" },
-    { id: "dom-4", name: "Säkerhet & Molnplattform", tag: "domain:platform-security", cc: "CC-1060", owner: "person-0", team: "team-6" }
+    { id: "dom-0", name: "Kund & Digitala Kanaler", tag: "domain:customer-channels", cc: "CC-1010", owner: "person-1", team: "team-0", parent: undefined },
+    { id: "dom-1", name: "Betalning & Fakturering", tag: "domain:payments-billing", cc: "CC-1020", owner: "person-3", team: "team-1", parent: undefined },
+    { id: "dom-1a", name: "Realtidsclearing & Kort", tag: "domain:realtime-clearing", cc: "CC-1025", owner: "person-3", team: "team-1", parent: "dom-1" },
+    { id: "dom-2", name: "Supply Chain & Order", tag: "domain:supply-logistics", cc: "CC-1030", owner: "person-1", team: "team-2", parent: undefined },
+    { id: "dom-3", name: "Koncernekonomi & Reskontra", tag: "domain:core-finance", cc: "CC-1040", owner: "person-3", team: "team-3", parent: undefined },
+    { id: "dom-4", name: "Säkerhet & Molnplattform", tag: "domain:platform-security", cc: "CC-1060", owner: "person-0", team: "team-6", parent: undefined }
   ];
   domains.forEach(d => {
     seedNodes.push({
@@ -45,12 +46,16 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       type: "Produktomrade",
       name: d.name,
       description: `Organisatoriskt och tekniskt produktområde (molntagg ${d.tag}).`,
+      parentDomainId: d.parent,
       cloudDomainTag: d.tag,
       costCenter: d.cc,
       domainOwnerPersonId: d.owner,
       ownerTeamId: d.team,
       externalIds: { cloudTag: d.tag, finOpsUnit: d.cc }
     });
+    if (d.parent) {
+      seedEdges.push({ id: `edge-${d.id}-parent-${d.parent}`, sourceId: d.id, targetId: d.parent, type: "CHILD_OF" });
+    }
   });
   teams.forEach(t => {
     seedEdges.push({ id: `edge-${t.id}-dom-${t.dom}`, sourceId: t.id, targetId: t.dom, type: "BELONGS_TO_DOMAIN" });
@@ -151,6 +156,8 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       licenseType: c.name.includes("IBM") ? "Commercial" : "Apache-2.0",
       purl: `pkg:generic/${c.slug}@${c.ver}`,
       sharedConsumerCount: c.consumers,
+      intentionallyCrossDomain: c.id !== "comp-3",
+      domainId: c.id === "comp-3" ? "dom-3" : undefined,
       ownerTeamId: c.team,
       operatedByTeamId: "team-6"
     });
@@ -186,7 +193,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
   const applikationer = [
     { id: "app-0", name: "Customer Web Portal", tempo: 1, dom: "dom-0", cap: "cap-10", debt: "Low", crit: "High", state: "AsIs", action: "Invest", slo: "99.95%", model: "PaaS_Cloud", team: "team-0", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000101"], sso: "VerifiedEntraSso" as const, credExp: new Date(Date.now() + 210 * 86400 * 1000).toISOString().slice(0, 10), lang: "TypeScript", fw: "React 19 / Next.js", comp: "comp-0", compK: 0.25, prod: "prod-2", tco: 950000 },
     { id: "app-1", name: "Mobile Client App", tempo: 1, dom: "dom-0", cap: "cap-0", debt: "Low", crit: "High", state: "AsIs", action: "Invest", slo: "99.9%", model: "PaaS_Cloud", team: "team-0", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000102"], sso: "VerifiedEntraSso" as const, credExp: new Date(Date.now() + 140 * 86400 * 1000).toISOString().slice(0, 10), lang: "Kotlin/Swift", fw: "React Native", comp: "comp-0", compK: 0.20, prod: "prod-2", tco: 780000 },
-    { id: "app-2", name: "Payment Broker Gateway", tempo: 3, dom: "dom-1", cap: "cap-21", debt: "Medium", crit: "Critical", state: "AsIs", action: "Invest", slo: "99.99%", model: "PaaS_Cloud", team: "team-1", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000201"], sso: "VerifiedEntraSso" as const, credExp: new Date(Date.now() + 190 * 86400 * 1000).toISOString().slice(0, 10), lang: "Java 21", fw: "Spring Boot 3", comp: "comp-1", compK: 0.25, prod: "prod-2", tco: 1420000 },
+    { id: "app-2", name: "Payment Broker Gateway", tempo: 3, dom: "dom-1a", cap: "cap-21", debt: "Medium", crit: "Critical", state: "AsIs", action: "Invest", slo: "99.99%", model: "PaaS_Cloud", team: "team-1", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000201"], sso: "VerifiedEntraSso" as const, credExp: new Date(Date.now() + 190 * 86400 * 1000).toISOString().slice(0, 10), lang: "Java 21", fw: "Spring Boot 3", comp: "comp-1", compK: 0.25, prod: "prod-2", tco: 1420000 },
     { id: "app-3", name: "SAP Invoice Scheduler", tempo: 24, dom: "dom-1", cap: "cap-12", debt: "High", crit: "Critical", state: "Transition", action: "Migrate", slo: "99.95%", model: "Hybrid", team: "team-3", accessTeam: "team-3", entraIds: ["00000000-1111-4000-a000-000000000301", "00000000-1111-4000-a000-000000000302"], sso: "VerifiedEntraSso" as const, credExp: new Date(Date.now() + 24 * 86400 * 1000).toISOString().slice(0, 10), lang: "ABAP", fw: "SAP NetWeaver", comp: "comp-3", compK: 0.55, prod: "prod-1", tco: 2100000 },
     { id: "app-4", name: "Mainframe Billing Engine", tempo: 60, dom: "dom-3", cap: "cap-3", debt: "Critical", crit: "Critical", state: "AsIs", action: "Eliminate", slo: "99.99%", model: "OnPremise", team: "team-3", accessTeam: "team-3", entraIds: ["00000000-1111-4000-a000-000000000401"], sso: "RegisteredNoSso" as const, credExp: undefined, lang: "COBOL", fw: "CICS/zOS", comp: "comp-3", compK: 0.70, prod: "prod-1", tco: 3400000 },
     { id: "app-5", name: "Logistics API Router", tempo: 6, dom: "dom-2", cap: "cap-2", debt: "Low", crit: "High", state: "AsIs", action: "Tolerate", slo: "99.9%", model: "PaaS_Cloud", team: "team-2", accessTeam: undefined, entraIds: [], sso: "Unlinked" as const, credExp: undefined, lang: "Go", fw: "Gin", comp: "comp-1", compK: 0.20, prod: "prod-2", tco: 640000 },

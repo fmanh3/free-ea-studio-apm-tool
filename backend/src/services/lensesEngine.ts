@@ -2,6 +2,7 @@ import { EANode, EAEdge } from "../types/coreTypes";
 import { buildLifecycleHorizonReport, AppLifecycleEvaluation } from "./lifecycleEngine";
 import { computeNodeQualitySeal } from "./sealEngine";
 import { getInitiativeById, listInitiatives } from "./initiativesEngine";
+import { resolveEffectiveDomainId } from "./productDomainEngine";
 
 export type LensId =
   | "standard"
@@ -11,6 +12,7 @@ export type LensId =
   | "seal"
   | "dataclass"
   | "deviation"
+  | "domain"
   | "initiative";
 
 export interface LensBucket {
@@ -438,6 +440,50 @@ export function evaluatePageLens(
       scaleType: "categorical",
       isDerivedLens: true,
       buckets: Array.from(bucketDefs.values()),
+      nodeStyles,
+      availableInitiatives: initiativesSummary
+    };
+  }
+
+  // 6.5. Product Domain Categorical Lens (#118)
+  if (options.lensId === "domain") {
+    const domainNodes = graphNodes.filter(g => g.type === "Produktomrade");
+    const graphNodeMap = new Map(graphNodes.map(g => [g.id, g]));
+    const domainColors = [
+      PALETTE.sky,
+      PALETTE.emerald,
+      PALETTE.amber,
+      PALETTE.orange,
+      PALETTE.crimson,
+      PALETTE.yellow
+    ];
+    domainNodes.forEach((d, idx) => {
+      registerBucket(d.id, d.name, domainColors[idx % domainColors.length]);
+    });
+    registerBucket("cross_domain_platform", "Gemensam plattform (Områdesoberoende)", PALETTE.violet);
+    registerBucket("unassigned_domain", "Utan kopplat produktområde", PALETTE.neutral);
+
+    for (const n of archNodes) {
+      const apm = resolveApmNode(n, graphNodes);
+      if (apm?.intentionallyCrossDomain) {
+        assignStyle(n.id, "cross_domain_platform", true, "Medvetet områdesoberoende plattformskomponent");
+        continue;
+      }
+      const domId = apm ? resolveEffectiveDomainId(apm, graphNodeMap, graphEdges) : undefined;
+      if (domId && bucketDefs.has(domId)) {
+        const domName = bucketDefs.get(domId)!.label;
+        assignStyle(n.id, domId, domId !== apm?.domainId, `Produktområde: ${domName}`);
+      } else {
+        assignStyle(n.id, "unassigned_domain", false, "Saknar kopplat produktområde");
+      }
+    }
+
+    return {
+      lensId: "domain",
+      lensName: "Produktområdeslins (Domängränser)",
+      scaleType: "categorical",
+      isDerivedLens: true,
+      buckets: Array.from(bucketDefs.values()).filter(b => b.count > 0 || b.key.startsWith("dom-")),
       nodeStyles,
       availableInitiatives: initiativesSummary
     };

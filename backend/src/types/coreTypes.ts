@@ -33,10 +33,11 @@ export interface EANode {
   integratedByTeamId?: string;
   supportedByTeamId?: string;
 
-  // Produktområde / Domän (Beslut 1B - Issue #99)
+  // Produktområde / Domän (Beslut 1B - Issue #99 & Spår C #117)
   parentDomainId?: string;
   domainOwnerPersonId?: string;
   cloudDomainTag?: string;    // ex: "domain:payments-billing" (Entra / GCP / AWS tagg)
+  intentionallyCrossDomain?: boolean; // Medvetet områdesoberoende (t.ex. delad plattformskomponent, A8-08)
 
   // Team (Issue #61)
   teamType?: "Stream-aligned" | "Platform" | "Enabling" | "Complicated-subsystem";

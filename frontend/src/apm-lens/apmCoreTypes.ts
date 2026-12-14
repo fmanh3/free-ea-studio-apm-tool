@@ -31,10 +31,11 @@ export interface EANode {
   integratedByTeamId?: string;
   supportedByTeamId?: string;
 
-  // Produktområde / Domän (Beslut 1B)
+  // Produktområde / Domän (Beslut 1B & Spår C #117)
   parentDomainId?: string;
   domainOwnerPersonId?: string;
   cloudDomainTag?: string;
+  intentionallyCrossDomain?: boolean;
 
   // Team
   teamType?: "Stream-aligned" | "Platform" | "Enabling" | "Complicated-subsystem";

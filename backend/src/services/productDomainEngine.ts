@@ -1,0 +1,635 @@
+import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import { calculatePolymorphicSeams, SEAM_BUDGET_S_MAX } from "./seamsEngine";
+import { evaluateAllAppsLifecycle } from "./lifecycleEngine";
+import { computeNodeQualitySeal } from "./sealEngine";
+import { listInitiatives } from "./initiativesEngine";
+
+export interface ResponsibilityTriangle {
+  areaArchitectId?: string;
+  areaArchitectName: string;
+  productOwnerId?: string;
+  productOwnerName: string;
+  ownerTeamId?: string;
+  ownerTeamName: string;
+}
+
+export interface DomainObjectItem {
+  id: string;
+  name: string;
+  type: string;
+  domainId: string;
+  domainName: string;
+  state: string;
+  action: string;
+  techDebt: string;
+  criticality: string;
+  annualTcoSek: number;
+  derivedConfidentiality: string;
+  handlesGdpr: boolean;
+  ownerTeamName?: string;
+  replacementInitiative?: {
+    initiativeId: string;
+    initiativeName: string;
+    changeType: string;
+    targetQuarter?: string;
+    replacesObjectId?: string;
+  };
+}
+
+export interface DomainDeviationItem {
+  domainId: string;
+  domainName: string;
+  objectId: string;
+  objectName: string;
+  objectType: string;
+  category: "Brutet kvalitetssigill" | "EOL-risk (<12m / Utgången)" | "Kritisk skjuvning (S > 0.35)" | "Utgående Entra-hemlighet (<60d)";
+  severity: "Critical" | "High" | "Medium";
+  description: string;
+  actionOwnerTeamName: string;
+}
+
+export interface ProductDomainSummaryDto {
+  id: string;
+  name: string;
+  description: string;
+  parentDomainId?: string;
+  childDomainIds: string[];
+  cloudDomainTag?: string;
+  costCenter?: string;
+  responsibility: ResponsibilityTriangle;
+  directObjectCount: number;
+  rolledUpObjectCount: number;
+  rolledUpAnnualTcoSek: number;
+  transitionOrTargetCount: number;
+  highTechDebtCount: number;
+  highestConfidentiality: string;
+  handlesGdpr: boolean;
+  deviationCount: number;
+  objects: DomainObjectItem[];
+}
+
+export interface UnassignedDomainCandidate {
+  objectId: string;
+  objectName: string;
+  objectType: string;
+  ownerTeamId?: string;
+  ownerTeamName?: string;
+  suggestedDomainId?: string;
+  suggestedDomainName?: string;
+  suggestionReason?: string;
+}
+
+export interface CrossDomainSeamItem {
+  id: string;
+  sourceObjectId: string;
+  sourceObjectName: string;
+  sourceObjectType: string;
+  sourceDomainId: string;
+  sourceDomainName: string;
+  targetObjectId: string;
+  targetObjectName: string;
+  targetObjectType: string;
+  targetDomainId: string;
+  targetDomainName: string;
+  edgeType: string;
+  protocolOrContract: string;
+  implementedIn?: string;
+  shear: number;
+  coupling: number;
+  deltaTempo: number;
+  exceedsBudget: boolean;
+  patternWarning?: string;
+  transportsGdpr: boolean;
+}
+
+export interface CrossDomainSharedBoundaryItem {
+  sharedObjectId: string;
+  sharedObjectName: string;
+  sharedObjectType: "Formaga" | "Information";
+  domains: Array<{
+    domainId: string;
+    domainName: string;
+    objects: Array<{ id: string; name: string; role: string }>;
+  }>;
+  dualMasterConflict: boolean;
+  conwayWarning: string;
+}
+
+const CONF_RANK: Record<string, number> = { K0: 0, K1: 1, K2: 2, K3: 3, K4: 4 };
+
+export function resolveEffectiveDomainId(node: EANode, nodeMap: Map<string, EANode>, edges: EAEdge[]): string | undefined {
+  if (node.type === "Produktomrade") return node.id;
+  if (node.domainId) return node.domainId;
+  const domEdge = edges.find(e => e.sourceId === node.id && e.type === "BELONGS_TO_DOMAIN");
+  if (domEdge) return domEdge.targetId;
+  if (node.type === "Service" && node.exposedByAppId) {
+    const provider = nodeMap.get(node.exposedByAppId);
+    if (provider?.domainId) return provider.domainId;
+  }
+  return undefined;
+}
+
+function deriveHighWaterClassification(objectId: string, nodeMap: Map<string, EANode>, edges: EAEdge[]) {
+  let maxRank = 1;
+  let maxLabel = "K1";
+  let gdpr = false;
+
+  for (const e of edges) {
+    const otherId = e.sourceId === objectId ? e.targetId : e.targetId === objectId ? e.sourceId : null;
+    if (!otherId) continue;
+    const other = nodeMap.get(otherId);
+    if (other?.type === "Information") {
+      const c = other.confidentiality || "K1";
+      if ((CONF_RANK[c] ?? 1) > maxRank) {
+        maxRank = CONF_RANK[c] ?? 1;
+        maxLabel = c;
+      }
+      if (other.gdpr) gdpr = true;
+    }
+  }
+  return { confidentiality: maxLabel, gdpr };
+}
+
+export function buildProductDomainPortfolio(
+  nodes: EANode[],
+  edges: EAEdge[],
+  options?: { domainId?: string; includeDescendants?: boolean }
+) {
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  const domains = nodes.filter(n => n.type === "Produktomrade");
+  const domainMap = new Map(domains.map(d => [d.id, d]));
+  const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t]));
+  const personMap = new Map(nodes.filter(n => n.type === "Person").map(p => [p.id, p]));
+
+  // Map team -> primary domain
+  const teamPrimaryDomain = new Map<string, string>();
+  for (const e of edges) {
+    if (e.type === "BELONGS_TO_DOMAIN" && teamMap.has(e.sourceId) && domainMap.has(e.targetId)) {
+      teamPrimaryDomain.set(e.sourceId, e.targetId);
+    }
+  }
+
+  // Map replacement initiatives per object (A8-06)
+  const initiatives = listInitiatives();
+  const replacementByObj = new Map<string, DomainObjectItem["replacementInitiative"]>();
+  for (const init of initiatives) {
+    for (const imp of init.impacts || []) {
+      if (imp.changeType !== "Ej påverkad") {
+        replacementByObj.set(imp.objectId, {
+          initiativeId: init.id,
+          initiativeName: init.name,
+          changeType: imp.changeType,
+          targetQuarter: init.endQuarter,
+          replacesObjectId: imp.replacesObjectId
+        });
+      }
+    }
+  }
+
+  const technicalTypes = new Set(["Applikation", "Service", "Komponent"]);
+  const techNodes = nodes.filter(n => technicalTypes.has(n.type));
+
+  // Build hygiene queues (A8-08)
+  const unassignedObjects: UnassignedDomainCandidate[] = [];
+  const intentionallyCrossDomainObjects: Array<{ id: string; name: string; type: string; ownerTeamName?: string }> = [];
+
+  const directObjectsByDomain = new Map<string, DomainObjectItem[]>();
+  for (const d of domains) directObjectsByDomain.set(d.id, []);
+
+  for (const obj of techNodes) {
+    const explicitDomainId =
+      obj.domainId || edges.find(e => e.sourceId === obj.id && e.type === "BELONGS_TO_DOMAIN")?.targetId;
+
+    if (!explicitDomainId) {
+      if (obj.intentionallyCrossDomain) {
+        intentionallyCrossDomainObjects.push({
+          id: obj.id,
+          name: obj.name,
+          type: obj.type,
+          ownerTeamName: obj.ownerTeamId ? teamMap.get(obj.ownerTeamId)?.name : undefined
+        });
+      } else {
+        // Suggest domain via provider app or ownerTeam
+        let suggestedDomainId: string | undefined;
+        let suggestionReason: string | undefined;
+
+        if (obj.type === "Service" && obj.exposedByAppId) {
+          const prov = nodeMap.get(obj.exposedByAppId);
+          if (prov?.domainId && domainMap.has(prov.domainId)) {
+            suggestedDomainId = prov.domainId;
+            suggestionReason = `Exponeras av '${prov.name}' i ${domainMap.get(prov.domainId)?.name}`;
+          }
+        }
+        if (!suggestedDomainId && obj.ownerTeamId && teamPrimaryDomain.has(obj.ownerTeamId)) {
+          suggestedDomainId = teamPrimaryDomain.get(obj.ownerTeamId);
+          suggestionReason = `Ägarteamet '${teamMap.get(obj.ownerTeamId)?.name}' tillhör området`;
+        }
+
+        unassignedObjects.push({
+          objectId: obj.id,
+          objectName: obj.name,
+          objectType: obj.type,
+          ownerTeamId: obj.ownerTeamId,
+          ownerTeamName: obj.ownerTeamId ? teamMap.get(obj.ownerTeamId)?.name : undefined,
+          suggestedDomainId,
+          suggestedDomainName: suggestedDomainId ? domainMap.get(suggestedDomainId)?.name : undefined,
+          suggestionReason
+        });
+      }
+      continue;
+    }
+
+    if (!directObjectsByDomain.has(explicitDomainId)) continue;
+    const hw = deriveHighWaterClassification(obj.id, nodeMap, edges);
+    directObjectsByDomain.get(explicitDomainId)!.push({
+      id: obj.id,
+      name: obj.name,
+      type: obj.type,
+      domainId: explicitDomainId,
+      domainName: domainMap.get(explicitDomainId)?.name || explicitDomainId,
+      state: obj.state || "AsIs",
+      action: obj.action || "Tolerate",
+      techDebt: obj.techDebt || "Low",
+      criticality: obj.criticality || "Medium",
+      annualTcoSek: obj.annualTcoSek || 0,
+      derivedConfidentiality: hw.confidentiality,
+      handlesGdpr: hw.gdpr,
+      ownerTeamName: obj.ownerTeamId ? teamMap.get(obj.ownerTeamId)?.name : undefined,
+      replacementInitiative: replacementByObj.get(obj.id)
+    });
+  }
+
+  // Compute deviations per domain (A8-07)
+  const lifecycleByApp = new Map(evaluateAllAppsLifecycle(nodes, edges).map(ev => [ev.appId, ev]));
+  const seams = calculatePolymorphicSeams(nodes, edges);
+  const deviations: DomainDeviationItem[] = [];
+
+  for (const obj of techNodes) {
+    const domId = resolveEffectiveDomainId(obj, nodeMap, edges);
+    if (!domId || !domainMap.has(domId)) continue;
+    const domName = domainMap.get(domId)!.name;
+    const teamName = (obj.ownerTeamId && teamMap.get(obj.ownerTeamId)?.name) || "Ej tilldelat team";
+    const lc = lifecycleByApp.get(obj.id);
+    const seal = computeNodeQualitySeal(obj, teamMap, lc?.riskLevel);
+
+    if (seal.status === "Behöver kontroll") {
+      deviations.push({
+        domainId: domId,
+        domainName: domName,
+        objectId: obj.id,
+        objectName: obj.name,
+        objectType: obj.type,
+        category: "Brutet kvalitetssigill",
+        severity: "High",
+        description: seal.reason,
+        actionOwnerTeamName: teamName
+      });
+    }
+
+    if (lc && (lc.riskLevel === "Utgången (EOL)" || lc.riskLevel === "Inom 6 mån" || lc.riskLevel === "Inom 12 mån")) {
+      deviations.push({
+        domainId: domId,
+        domainName: domName,
+        objectId: obj.id,
+        objectName: obj.name,
+        objectType: obj.type,
+        category: "EOL-risk (<12m / Utgången)",
+        severity: lc.riskLevel === "Utgången (EOL)" ? "Critical" : "High",
+        description: `${lc.governingComponent || "Komponent"} (${lc.governingVersion || ""}): ${lc.riskLevel}`,
+        actionOwnerTeamName: teamName
+      });
+    }
+
+    if (obj.credentialExpiryDate) {
+      const days = Math.round((new Date(obj.credentialExpiryDate).getTime() - Date.now()) / 86400000);
+      if (!Number.isNaN(days) && days <= 60) {
+        deviations.push({
+          domainId: domId,
+          domainName: domName,
+          objectId: obj.id,
+          objectName: obj.name,
+          objectType: obj.type,
+          category: "Utgående Entra-hemlighet (<60d)",
+          severity: days < 0 ? "Critical" : "Medium",
+          description: `Entra-klienthemlighet/certifikat utgår ${obj.credentialExpiryDate} (${days} dagar)`,
+          actionOwnerTeamName: (obj.accessOwnerTeamId && teamMap.get(obj.accessOwnerTeamId)?.name) || teamName
+        });
+      }
+    }
+  }
+
+  for (const s of seams) {
+    if (s.shear > SEAM_BUDGET_S_MAX) {
+      const srcNode = nodeMap.get(s.sourceId);
+      const domId = srcNode ? resolveEffectiveDomainId(srcNode, nodeMap, edges) : undefined;
+      if (domId && domainMap.has(domId)) {
+        deviations.push({
+          domainId: domId,
+          domainName: domainMap.get(domId)!.name,
+          objectId: s.sourceId,
+          objectName: s.srcName,
+          objectType: s.srcType,
+          category: "Kritisk skjuvning (S > 0.35)",
+          severity: s.shear >= 0.5 ? "Critical" : "High",
+          description: `Söm mot ${s.tgtName}: S = ${s.shear} (${s.seamCategory})`,
+          actionOwnerTeamName:
+            (srcNode?.ownerTeamId && teamMap.get(srcNode.ownerTeamId)?.name) || "Ej tilldelat team"
+        });
+      }
+    }
+  }
+
+  // Helper to collect descendant domain IDs (A8-02)
+  const getDescendantIds = (rootId: string): string[] => {
+    const children = domains.filter(d => d.parentDomainId === rootId).map(d => d.id);
+    const all = [...children];
+    for (const c of children) {
+      all.push(...getDescendantIds(c));
+    }
+    return all;
+  };
+
+  const domainDtos: ProductDomainSummaryDto[] = domains.map(d => {
+    const childIds = domains.filter(c => c.parentDomainId === d.id).map(c => c.id);
+    const scopeIds = options?.includeDescendants === false ? [d.id] : [d.id, ...getDescendantIds(d.id)];
+    const rolledObjects = scopeIds.flatMap(id => directObjectsByDomain.get(id) || []);
+    const directObjs = directObjectsByDomain.get(d.id) || [];
+
+    const ownerTeam = d.ownerTeamId ? teamMap.get(d.ownerTeamId) : undefined;
+    const archPerson = d.domainOwnerPersonId ? personMap.get(d.domainOwnerPersonId) : undefined;
+    const poPersonId = ownerTeam?.productOwnerId || ownerTeam?.leadPersonId;
+    const poPerson = poPersonId ? personMap.get(poPersonId) : undefined;
+
+    let highestConf = "K1";
+    let gdpr = false;
+    for (const o of rolledObjects) {
+      if ((CONF_RANK[o.derivedConfidentiality] ?? 1) > (CONF_RANK[highestConf] ?? 1)) {
+        highestConf = o.derivedConfidentiality;
+      }
+      if (o.handlesGdpr) gdpr = true;
+    }
+
+    const domDeviations = deviations.filter(dev => scopeIds.includes(dev.domainId));
+
+    return {
+      id: d.id,
+      name: d.name,
+      description: d.description,
+      parentDomainId: d.parentDomainId,
+      childDomainIds: childIds,
+      cloudDomainTag: d.cloudDomainTag,
+      costCenter: d.costCenter,
+      responsibility: {
+        areaArchitectId: d.domainOwnerPersonId,
+        areaArchitectName: archPerson?.name || d.domainOwnerPersonId || "Ej utpekad områdesarkitekt",
+        productOwnerId: poPersonId,
+        productOwnerName: poPerson?.name || poPersonId || "Ej utpekad produktägare",
+        ownerTeamId: d.ownerTeamId,
+        ownerTeamName: ownerTeam?.name || "Ej utpekat ägarteam"
+      },
+      directObjectCount: directObjs.length,
+      rolledUpObjectCount: rolledObjects.length,
+      rolledUpAnnualTcoSek: rolledObjects.reduce((acc, o) => acc + o.annualTcoSek, 0),
+      transitionOrTargetCount: rolledObjects.filter(o => o.state === "Transition" || o.state === "Target").length,
+      highTechDebtCount: rolledObjects.filter(o => o.techDebt === "High" || o.techDebt === "Critical").length,
+      highestConfidentiality: highestConf,
+      handlesGdpr: gdpr,
+      deviationCount: domDeviations.length,
+      objects: rolledObjects
+    };
+  });
+
+  const filteredDomains = options?.domainId
+    ? domainDtos.filter(d => d.id === options.domainId || d.parentDomainId === options.domainId)
+    : domainDtos;
+
+  const filteredDeviations = options?.domainId
+    ? deviations.filter(d => d.domainId === options.domainId)
+    : deviations;
+
+  return {
+    generatedAt: new Date().toISOString(),
+    totalDomains: domains.length,
+    assignedObjectCount: techNodes.length - unassignedObjects.length - intentionallyCrossDomainObjects.length,
+    unassignedCount: unassignedObjects.length,
+    intentionallyCrossDomainCount: intentionallyCrossDomainObjects.length,
+    domains: filteredDomains,
+    unassignedObjects,
+    intentionallyCrossDomainObjects,
+    deviations: filteredDeviations
+  };
+}
+
+export function buildCrossDomainSeamsAndOverlap(
+  nodes: EANode[],
+  edges: EAEdge[],
+  filterDomainId?: string
+) {
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  const domains = nodes.filter(n => n.type === "Produktomrade");
+  const domainMap = new Map(domains.map(d => [d.id, d]));
+  const seamsByPair = new Map(
+    calculatePolymorphicSeams(nodes, edges).map(s => [`${s.sourceId}->${s.targetId}`, s])
+  );
+
+  // A8-04: Cross-Domain Integrations & Seams
+  const crossSeams: CrossDomainSeamItem[] = [];
+  const traversalTypes = new Set(["INTEGRATES", "CONSUMES_SERVICE", "DEPENDS_ON", "FLOWS_TO"]);
+
+  for (const e of edges) {
+    if (!traversalTypes.has(e.type)) continue;
+    const src = nodeMap.get(e.sourceId);
+    const tgt = nodeMap.get(e.targetId);
+    if (!src || !tgt) continue;
+    if (src.intentionallyCrossDomain || tgt.intentionallyCrossDomain) continue;
+
+    const srcDomId = resolveEffectiveDomainId(src, nodeMap, edges);
+    const tgtDomId = resolveEffectiveDomainId(tgt, nodeMap, edges);
+    if (!srcDomId || !tgtDomId || srcDomId === tgtDomId) continue;
+    if (!domainMap.has(srcDomId) || !domainMap.has(tgtDomId)) continue;
+    if (filterDomainId && srcDomId !== filterDomainId && tgtDomId !== filterDomainId) continue;
+
+    const seamCalc = seamsByPair.get(`${src.id}->${tgt.id}`);
+    const srcTempo = src.tempo || 6;
+    const tgtTempo = tgt.tempo || 12;
+    const coupling = e.coupling ?? 0.35;
+    const deltaTempo = seamCalc ? seamCalc.delta : Number(Math.abs(Math.log10(srcTempo) - Math.log10(tgtTempo)).toFixed(2));
+    const shear = seamCalc ? seamCalc.shear : Number((coupling * deltaTempo).toFixed(2));
+
+    const srcHw = deriveHighWaterClassification(src.id, nodeMap, edges);
+    const tgtHw = deriveHighWaterClassification(tgt.id, nodeMap, edges);
+
+    let patternWarning: string | undefined;
+    if ((e.kontrakt || "").toLowerCase().includes("db2") || (e.kontrakt || "").toLowerCase().includes("tabell")) {
+      patternWarning = "Direkt databaskoppling över produktområdesgräns (Saknar API-/händelseglidlager)";
+    } else if (src.implementedIn === "ClientScript") {
+      patternWarning = "ClientScript-integration över områdesgräns";
+    } else if (shear > SEAM_BUDGET_S_MAX) {
+      patternWarning = `Hög tempofriktion över områdesgräns (S = ${shear} > ${SEAM_BUDGET_S_MAX})`;
+    }
+
+    crossSeams.push({
+      id: e.id,
+      sourceObjectId: src.id,
+      sourceObjectName: src.name,
+      sourceObjectType: src.type,
+      sourceDomainId: srcDomId,
+      sourceDomainName: domainMap.get(srcDomId)!.name,
+      targetObjectId: tgt.id,
+      targetObjectName: tgt.name,
+      targetObjectType: tgt.type,
+      targetDomainId: tgtDomId,
+      targetDomainName: domainMap.get(tgtDomId)!.name,
+      edgeType: e.type,
+      protocolOrContract: e.kontrakt || e.type,
+      implementedIn: src.implementedIn,
+      shear,
+      coupling,
+      deltaTempo,
+      exceedsBudget: shear > SEAM_BUDGET_S_MAX,
+      patternWarning,
+      transportsGdpr: srcHw.gdpr || tgtHw.gdpr
+    });
+  }
+
+  crossSeams.sort((a, b) => b.shear - a.shear);
+
+  // Domain × Domain pair summary matrix
+  const pairMap = new Map<
+    string,
+    {
+      fromDomainId: string;
+      fromDomainName: string;
+      toDomainId: string;
+      toDomainName: string;
+      count: number;
+      maxShear: number;
+      gdprCount: number;
+    }
+  >();
+
+  for (const cs of crossSeams) {
+    const key = `${cs.sourceDomainId}->${cs.targetDomainId}`;
+    const existing = pairMap.get(key) || {
+      fromDomainId: cs.sourceDomainId,
+      fromDomainName: cs.sourceDomainName,
+      toDomainId: cs.targetDomainId,
+      toDomainName: cs.targetDomainName,
+      count: 0,
+      maxShear: 0,
+      gdprCount: 0
+    };
+    existing.count += 1;
+    if (cs.shear > existing.maxShear) existing.maxShear = cs.shear;
+    if (cs.transportsGdpr) existing.gdprCount += 1;
+    pairMap.set(key, existing);
+  }
+
+  // A8-05: Shared Capabilities & Information across >=2 Product Domains
+  const sharedBoundaries: CrossDomainSharedBoundaryItem[] = [];
+  const capAndInfo = nodes.filter(n => n.type === "Formaga" || n.type === "Information");
+
+  for (const target of capAndInfo) {
+    const byDom = new Map<string, Array<{ id: string; name: string; role: string; creates: boolean }>>();
+
+    for (const e of edges) {
+      const otherId = e.targetId === target.id ? e.sourceId : e.sourceId === target.id ? e.targetId : null;
+      if (!otherId) continue;
+      const other = nodeMap.get(otherId);
+      if (!other || !["Applikation", "Service", "Komponent"].includes(other.type)) continue;
+      if (other.intentionallyCrossDomain) continue;
+
+      const domId = resolveEffectiveDomainId(other, nodeMap, edges);
+      if (!domId || !domainMap.has(domId)) continue;
+
+      let role = e.type;
+      let creates = Boolean(e.creates);
+      if (target.type === "Information") {
+        const flags = [e.creates ? "Skapar" : "", e.updates ? "Ändrar" : "", e.reads ? "Läser" : ""].filter(Boolean);
+        if (flags.length > 0) role = flags.join("/");
+        else if (e.type === "WRITES" || e.type === "CREATES") {
+          role = "Skapar";
+          creates = true;
+        }
+      }
+
+      if (!byDom.has(domId)) byDom.set(domId, []);
+      const list = byDom.get(domId)!;
+      if (!list.some(x => x.id === other.id)) {
+        list.push({ id: other.id, name: other.name, role, creates });
+      }
+    }
+
+    if (byDom.size >= 2) {
+      if (filterDomainId && !byDom.has(filterDomainId)) continue;
+      const domainsWithCreator = Array.from(byDom.entries()).filter(([, objs]) => objs.some(o => o.creates));
+      const dualMasterConflict = target.type === "Information" && domainsWithCreator.length >= 2;
+
+      sharedBoundaries.push({
+        sharedObjectId: target.id,
+        sharedObjectName: target.name,
+        sharedObjectType: target.type as "Formaga" | "Information",
+        domains: Array.from(byDom.entries()).map(([domId, objs]) => ({
+          domainId: domId,
+          domainName: domainMap.get(domId)!.name,
+          objects: objs.map(({ id, name, role }) => ({ id, name, role }))
+        })),
+        dualMasterConflict,
+        conwayWarning: dualMasterConflict
+          ? `Dubbel informationsmaster över områdesgräns (${domainsWithCreator.map(([d]) => domainMap.get(d)?.name).join(" & ")})`
+          : target.type === "Formaga"
+          ? `Flera produktområden realiserar samma förmåga — utred domängräns eller konsolideringsmöjlighet`
+          : `Delad informationsdomän över ${byDom.size} produktområden — säkerställ tydligt S/L/Ä-kontrakt`
+      });
+    }
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    crossDomainSeamsCount: crossSeams.length,
+    budgetExceededCount: crossSeams.filter(s => s.exceedsBudget).length,
+    domainPairs: Array.from(pairMap.values()),
+    crossDomainSeams: crossSeams,
+    sharedBoundariesCount: sharedBoundaries.length,
+    sharedBoundaries
+  };
+}
+
+export async function assignProductDomainBulk(
+  store: GraphStoreAdapter,
+  assignments: Array<{ objectId: string; domainId?: string; intentionallyCrossDomain?: boolean }>
+) {
+  const { nodes, edges } = await store.getGraph();
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  let updatedCount = 0;
+
+  for (const item of assignments) {
+    const existing = nodeMap.get(item.objectId);
+    if (!existing) continue;
+
+    const updated: EANode = {
+      ...existing,
+      domainId: item.intentionallyCrossDomain ? undefined : item.domainId ?? existing.domainId,
+      intentionallyCrossDomain:
+        item.intentionallyCrossDomain !== undefined ? item.intentionallyCrossDomain : existing.intentionallyCrossDomain
+    };
+    await store.upsertNode(updated);
+
+    if (updated.domainId) {
+      const hasEdge = edges.some(
+        e => e.sourceId === updated.id && e.targetId === updated.domainId && e.type === "BELONGS_TO_DOMAIN"
+      );
+      if (!hasEdge) {
+        await store.upsertEdge({
+          id: `edge-${updated.id}-dom-${updated.domainId}`,
+          sourceId: updated.id,
+          targetId: updated.domainId,
+          type: "BELONGS_TO_DOMAIN"
+        });
+      }
+    }
+    updatedCount++;
+  }
+
+  return { updatedCount };
+}
