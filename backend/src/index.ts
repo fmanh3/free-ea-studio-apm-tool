@@ -94,7 +94,8 @@ let db: any;
 if (process.env.NODE_ENV === "production") {
   try {
     db = new Firestore({
-      databaseId: process.env.FIRESTORE_DATABASE_ID || undefined
+      databaseId: process.env.FIRESTORE_DATABASE_ID || undefined,
+      ignoreUndefinedProperties: true
     });
     console.log(`Google Cloud Firestore active (Production). Database ID: ${process.env.FIRESTORE_DATABASE_ID || "(default)"}`);
   } catch (err) {
@@ -2055,7 +2056,7 @@ app.post("/api/boards", async (req, res) => {
   try {
     if (db) {
       try {
-        await db.collection("boards").doc(boardId).set(savePayload, { merge: true });
+        await db.collection("boards").doc(boardId).set(JSON.parse(JSON.stringify(savePayload)), { merge: true });
         return res.json({ id: boardId, ...savePayload });
       } catch (firestoreErr) {
         console.warn(`[POST /api/boards] Firestore operation failed. Dynamic failover to in-memory fallback.`, firestoreErr);
@@ -2471,7 +2472,7 @@ async function persistBoardHelper(board: any): Promise<void> {
   else boardsDb.push(board);
   if (db) {
     try {
-      await db.collection("boards").doc(board.id).set(board, { merge: true });
+      await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
     } catch (e) {
       console.warn("[persistBoardHelper] Firestore sync warning:", e);
     }
