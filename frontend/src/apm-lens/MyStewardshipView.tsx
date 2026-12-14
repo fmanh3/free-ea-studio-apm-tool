@@ -119,7 +119,13 @@ function formatOrgTypeLabel(rawKey: string): string {
 }
 
 export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => void }) {
-  const [activeSubTab, setActiveSubTab] = useState<"stewardship" | "integrations">("stewardship");
+  const [activeSubTab, setActiveSubTab] = useState<"stewardship" | "integrations" | "horizon">("stewardship");
+  const [horizonReport, setHorizonReport] = useState<any | null>(null);
+  const [scanningHorizon, setScanningHorizon] = useState<boolean>(false);
+  const [customSigTitle, setCustomSigTitle] = useState<string>("");
+  const [customSigKeyword, setCustomSigKeyword] = useState<string>("kafka");
+  const [customSigCategory, setCustomSigCategory] = useState<string>("Licens- & Prisskifte");
+  const [customSigSeverity, setCustomSigSeverity] = useState<string>("High");
 
   // --- Flik A state (#91) ---
   const [teamId, setTeamId] = useState<string>("ALL");
@@ -191,13 +197,77 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
     }
   }, []);
 
+  const loadHorizonAlerts = useCallback(async () => {
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const res = await fetch(getApiUrl("/api/horizon/alerts"), {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setHorizonReport(await res.json());
+      }
+    } catch (err) {
+      console.error("Kunde inte ladda horizon alerts:", err);
+    }
+  }, []);
+
+  const handleRunHorizonScan = async (withCustom = false) => {
+    setScanningHorizon(true);
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const body: any = { applyGovernanceEffects: true };
+      if (withCustom && customSigTitle.trim() && customSigKeyword.trim()) {
+        body.customSignals = [
+          {
+            title: customSigTitle.trim(),
+            category: customSigCategory,
+            severity: customSigSeverity,
+            sourceName: "Manuell Omvärldsradar / Arkitekt",
+            targetKeywords: customSigKeyword.split(",").map(s => s.trim()).filter(Boolean),
+            summary: customSigTitle.trim(),
+            recommendedAction: "ReviewContract"
+          }
+        ];
+      }
+      const res = await fetch(getApiUrl("/api/horizon/scan"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body)
+      });
+      if (res.ok) {
+        setHorizonReport(await res.json());
+        if (withCustom) setCustomSigTitle("");
+        await loadStewardship();
+        onGraphUpdated?.();
+      }
+    } catch (err) {
+      console.error("Horizon scan misslyckades:", err);
+    } finally {
+      setScanningHorizon(false);
+    }
+  };
+
+  const handleAcknowledgeAlert = async (alertId: string) => {
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const reviewerName = getCurrentUserName("Arkitekt");
+      await fetch(getApiUrl(`/api/horizon/alerts/${encodeURIComponent(alertId)}/acknowledge`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reviewerName })
+      });
+      await loadHorizonAlerts();
+    } catch {}
+  };
+
   useEffect(() => {
     loadStewardship();
   }, [loadStewardship]);
 
   useEffect(() => {
     loadIntegrationAnalysis();
-  }, [loadIntegrationAnalysis]);
+    loadHorizonAlerts();
+  }, [loadIntegrationAnalysis, loadHorizonAlerts]);
 
   const handleConfirmSeal = async (nodeId: string) => {
     setBusyNodeId(nodeId);
@@ -397,6 +467,23 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
             {integData && integData.externalPersonalDataFlows.length > 0 && (
               <span className="ml-2 px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/50 text-[10px] font-mono">
                 {integData.externalPersonalDataFlows.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("horizon")}
+            className={`px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+              activeSubTab === "horizon"
+                ? "bg-purple-950/90 text-purple-200 border border-purple-500/70 shadow-sm"
+                : "text-slate-400 hover:text-white border border-transparent"
+            }`}
+          >
+            📡 Flik C: AI-Horizon Scanning (#70)
+            {horizonReport?.alerts?.filter((a: any) => a.status === "open").length > 0 && (
+              <span className="ml-2 px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/50 text-[10px] font-mono">
+                {horizonReport.alerts.filter((a: any) => a.status === "open").length}
               </span>
             )}
           </button>
@@ -1193,6 +1280,173 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
               </div>
             </>
           ) : null}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* FLIK C: AI-HORIZON SCANNING & ECOSYSTEM INTELLIGENCE ALERTS (#70)     */}
+      {/* ===================================================================== */}
+      {activeSubTab === "horizon" && (
+        <div className="space-y-6">
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <span>📡</span>
+                <span>Proaktiv Omvärldsbevakning (M&A, Licensskiften, Konkursrisk, EOL & CERT-SE/CISA KEV)</span>
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Korrelerar externa ekosystemhändelser mot portföljens Leverantörer, Produkter och Komponentversioner, beräknar exponerade Förmågor i SEK/h, bryter Kvalitetssigill vid kritisk risk och köar granskningsbara påverkansförslag.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={scanningHorizon}
+              onClick={() => handleRunHorizonScan(false)}
+              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-extrabold text-xs shrink-0 cursor-pointer shadow"
+            >
+              {scanningHorizon ? "Scannar ekosystem..." : "⚡ Kör AI-Horizon Scan & Uppdatera Sigill/Förslag"}
+            </button>
+          </div>
+
+          {/* Lägg in egen omvärldssignal */}
+          <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-5 gap-3 items-end text-xs">
+            <div className="md:col-span-2">
+              <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Ny omvärldssignal / bulletin</label>
+              <input
+                type="text"
+                value={customSigTitle}
+                onChange={e => setCustomSigTitle(e.target.value)}
+                placeholder="t.ex. Ny licensmodell för Confluent / Kafka..."
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-white outline-none focus:border-purple-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Nyckelord i grafen</label>
+              <input
+                type="text"
+                value={customSigKeyword}
+                onChange={e => setCustomSigKeyword(e.target.value)}
+                placeholder="kafka, sap, postgres"
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-white outline-none focus:border-purple-500 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Kategori / Allvar</label>
+              <div className="flex gap-1.5">
+                <select
+                  value={customSigCategory}
+                  onChange={e => setCustomSigCategory(e.target.value)}
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-white text-[11px]"
+                >
+                  <option value="Licens- & Prisskifte">Licensskifte</option>
+                  <option value="M&A / Förvärv">M&A / Förvärv</option>
+                  <option value="Konkurs / Finansiell obeståndsrisk">Konkursrisk</option>
+                  <option value="EOL / Roadmap-avbrott">EOL / Roadmap</option>
+                  <option value="Säkerhetsbulletin (CERT-SE / CISA KEV)">CERT-SE / CVE</option>
+                </select>
+                <select
+                  value={customSigSeverity}
+                  onChange={e => setCustomSigSeverity(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-white text-[11px]"
+                >
+                  <option value="Critical">Critical</option>
+                  <option value="High">High</option>
+                  <option value="Medium">Medium</option>
+                </select>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!customSigTitle.trim() || scanningHorizon}
+              onClick={() => handleRunHorizonScan(true)}
+              className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-extrabold text-xs cursor-pointer"
+            >
+              + Testa & Korrelera
+            </button>
+          </div>
+
+          {/* Ecosystem Intelligence Alerts */}
+          <div className="space-y-3">
+            {(horizonReport?.alerts || []).map((al: any) => (
+              <div
+                key={al.id}
+                className={`p-4 rounded-2xl border transition-all space-y-2.5 ${
+                  al.status === "acknowledged"
+                    ? "bg-slate-950/50 border-slate-800 opacity-70"
+                    : al.severity === "Critical"
+                    ? "bg-rose-950/25 border-rose-500/50"
+                    : al.severity === "High"
+                    ? "bg-amber-950/25 border-amber-500/50"
+                    : "bg-slate-900/90 border-slate-700"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-extrabold border ${
+                        al.severity === "Critical"
+                          ? "bg-rose-950 text-rose-300 border-rose-500/60"
+                          : al.severity === "High"
+                          ? "bg-amber-950 text-amber-300 border-amber-500/60"
+                          : "bg-sky-950 text-sky-300 border-sky-500/60"
+                      }`}
+                    >
+                      {al.severity}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-800 text-purple-300 text-[10px] font-mono">
+                      {al.category}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {al.publishedAt} • {al.sourceName}
+                    </span>
+                  </div>
+
+                  {al.status === "open" ? (
+                    <button
+                      type="button"
+                      onClick={() => handleAcknowledgeAlert(al.id)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold cursor-pointer"
+                    >
+                      ✓ Kvittera varning
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-emerald-400 font-mono">
+                      ✓ Kvitterad av {al.acknowledgedBy}
+                    </span>
+                  )}
+                </div>
+
+                <div className="font-extrabold text-white text-sm">{al.title}</div>
+                <p className="text-xs text-slate-300 leading-relaxed">{al.summary}</p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px]">
+                  <span className="text-slate-400 font-bold">Träff i graf:</span>
+                  {(al.matchedTargets || []).map((t: any) => (
+                    <span key={t.id} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200 font-mono">
+                      {t.name} ({t.type})
+                    </span>
+                  ))}
+
+                  {(al.affectedApplications || []).length > 0 && (
+                    <>
+                      <span className="text-slate-400 font-bold ml-2">Påverkade appar:</span>
+                      {al.affectedApplications.map((app: any) => (
+                        <span key={app.id} className="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-200 font-mono">
+                          {app.name}
+                        </span>
+                      ))}
+                    </>
+                  )}
+
+                  {al.totalDowntimeExposureSekPerHour > 0 && (
+                    <span className="ml-auto px-2.5 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-rose-200 font-mono font-bold">
+                      Exponerade förmågor: {al.totalDowntimeExposureSekPerHour.toLocaleString("sv-SE")} SEK/h
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
