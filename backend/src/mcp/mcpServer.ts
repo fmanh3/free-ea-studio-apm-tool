@@ -7,6 +7,23 @@ import { buildCrossMatrix, MatrixPresetId } from "../services/matrixEngine";
 import { buildStewardshipAndQualitySummary } from "../services/sealEngine";
 import { buildLifecycleHorizonReport, syncEndOfLifeProducts } from "../services/lifecycleEngine";
 import { analyzeIntegrationsAndExternalFlows } from "../services/integrationAnalysis";
+import {
+  listInitiatives,
+  detectPortfolioIntersections,
+  getInitiativeCapabilityOverlap,
+  getDerivedImpactBfs,
+  findOtherInitiativesTouchingObject
+} from "../services/initiativesEngine";
+import {
+  listRequirementLibraryVersions,
+  getRequirementsForVersion,
+  compareRequirementVersions,
+  DeliveryForm
+} from "../services/requirementsEngine";
+import {
+  listStructuralProposals,
+  submitStructuralProposalsBatch
+} from "../services/proposalsEngine";
 
 export interface McpContext {
   boardsDb: any[];
@@ -325,6 +342,146 @@ export const MCP_TOOLS = [
       properties: {
         slug: { type: "string", description: "Valfri produktslug (t.ex. postgresql, nodejs, apache-kafka)" }
       }
+    }
+  },
+  {
+    name: "list_initiatives",
+    description: "Lista alla förändringsinitiativ (Kampanj › Slag), deras beslutsalternativ och villkorad/gällande påverkan.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "list_intersections",
+    description: "Detektera skärningspunkter (hotspots: Konflikt, Samordning, Gemensamt beroende, Synergi, Okänd tid) mellan pågående initiativ.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "get_initiative_overlap",
+    description: "Hämta överlappsvy (Förmåga × befintliga realiserare + pågående initiativ) inför Make-vs-Buy-utredning.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "get_derived_impact",
+    description: "Traversera härledd påverkan i 1–3 led (BFS) för ett initiativ och specifikt beslutsalternativ, inklusive grafstyrka och kunskapsluckor.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        initiativeId: { type: "string" },
+        maxHops: { type: "number", description: "1–3 led (standard 2)" },
+        optionId: { type: "string", description: "Valfritt beslutsalternativ-ID" }
+      },
+      required: ["initiativeId"]
+    }
+  },
+  {
+    name: "list_requirement_libraries",
+    description: "Lista versioner av det företagsgemensamma kravbiblioteket samt antal egna krav.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "get_requirements",
+    description: "Hämta krav ur en specifik kravbiblioteksversion filtrerat på område eller leveransform (SaaS, Egen drift, On-prem).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        versionNumber: { type: "number" },
+        area: { type: "string" },
+        leveransform: { type: "string", enum: ["SaaS", "Egen drift", "On-prem"] },
+        initiativeId: { type: "string" }
+      }
+    }
+  },
+  {
+    name: "compare_requirement_versions",
+    description: "Jämför två versioner av kravbiblioteket (nya, ändrade och borttagna krav).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fromVersion: { type: "number" },
+        toVersion: { type: "number" }
+      },
+      required: ["fromVersion", "toVersion"]
+    }
+  },
+  {
+    name: "list_proposals",
+    description: "Lista granskningsköns strukturförslag och den aktiva avslags-ignoreringslistan.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["ALL", "pending", "accepted", "rejected"] },
+        batchId: { type: "string" }
+      }
+    }
+  },
+  {
+    name: "propose_relation",
+    description: "Föreslå en ny eller borttagen relation i grafen som del av en granskningsbar omgång (respekterar avslags-ignoreringslistan).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        batchId: { type: "string" },
+        batchTitle: { type: "string" },
+        action: { type: "string", enum: ["NyRelation", "TaBortRelation"] },
+        sourceId: { type: "string" },
+        targetId: { type: "string" },
+        edgeType: { type: "string" },
+        targetEdgeId: { type: "string" },
+        coupling: { type: "number" },
+        kontrakt: { type: "string" },
+        rationale: { type: "string" },
+        confidence: { type: "number" },
+        dryRun: { type: "boolean" }
+      },
+      required: ["rationale"]
+    }
+  },
+  {
+    name: "propose_object",
+    description: "Föreslå ett nytt arkitekturobjekt i en av de 11 kanoniska korgarna (respekterar avslags-ignoreringslistan).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        batchId: { type: "string" },
+        batchTitle: { type: "string" },
+        type: { type: "string" },
+        name: { type: "string" },
+        description: { type: "string" },
+        rationale: { type: "string" },
+        confidence: { type: "number" },
+        dryRun: { type: "boolean" }
+      },
+      required: ["type", "name", "rationale"]
+    }
+  },
+  {
+    name: "propose_impacts",
+    description: "Föreslå påverkansrader (Införs/Förändras/Avvecklas/Tar över/Ej påverkad) på ett initiativ i en samlad omgång, med krockkontroll ('Även i') och dryRun-stöd.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        initiativeId: { type: "string" },
+        batchId: { type: "string" },
+        batchTitle: { type: "string" },
+        dryRun: { type: "boolean" },
+        impacts: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              objectId: { type: "string" },
+              objectName: { type: "string" },
+              objectType: { type: "string" },
+              changeType: { type: "string", enum: ["Införs", "Förändras", "Avvecklas", "Tar över", "Ej påverkad"] },
+              changeCategories: { type: "array", items: { type: "string" } },
+              optionIds: { type: "array", items: { type: "string" } },
+              replacesObjectId: { type: "string" },
+              rationale: { type: "string" }
+            },
+            required: ["objectId", "objectName", "changeType"]
+          }
+        }
+      },
+      required: ["initiativeId", "impacts"]
     }
   }
 ];
@@ -821,6 +978,143 @@ export async function handleMcpJsonRpc(
           const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
           const synced = await syncEndOfLifeProducts(graph.nodes, args.slug);
           resultText = JSON.stringify(synced, null, 2);
+          break;
+        }
+
+        case "list_initiatives": {
+          resultText = JSON.stringify(listInitiatives(), null, 2);
+          break;
+        }
+
+        case "list_intersections": {
+          const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          resultText = JSON.stringify({ intersections: detectPortfolioIntersections(graph.nodes, graph.edges) }, null, 2);
+          break;
+        }
+
+        case "get_initiative_overlap": {
+          const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          resultText = JSON.stringify({ overlap: getInitiativeCapabilityOverlap(graph.nodes, graph.edges) }, null, 2);
+          break;
+        }
+
+        case "get_derived_impact": {
+          const graph = context.getGraph ? await context.getGraph() : { nodes: DEFAULT_APM_CATALOG as any[], edges: DEFAULT_CANONICAL_EDGES as any[] };
+          const derived = getDerivedImpactBfs(args.initiativeId, graph.nodes, graph.edges, {
+            maxHops: args.maxHops,
+            optionId: args.optionId
+          });
+          resultText = JSON.stringify(derived, null, 2);
+          break;
+        }
+
+        case "list_requirement_libraries": {
+          resultText = JSON.stringify(listRequirementLibraryVersions(), null, 2);
+          break;
+        }
+
+        case "get_requirements": {
+          resultText = JSON.stringify(
+            getRequirementsForVersion({
+              versionNumber: args.versionNumber,
+              area: args.area,
+              leveransform: args.leveransform as DeliveryForm | undefined,
+              initiativeId: args.initiativeId
+            }),
+            null,
+            2
+          );
+          break;
+        }
+
+        case "compare_requirement_versions": {
+          resultText = JSON.stringify(compareRequirementVersions(Number(args.fromVersion), Number(args.toVersion)), null, 2);
+          break;
+        }
+
+        case "list_proposals": {
+          resultText = JSON.stringify(listStructuralProposals(args.status, args.batchId), null, 2);
+          break;
+        }
+
+        case "propose_relation": {
+          const kind = args.action === "TaBortRelation" ? "TaBortRelation" : "NyRelation";
+          const res = submitStructuralProposalsBatch({
+            batchId: args.batchId,
+            batchTitle: args.batchTitle || "MCP Relationsförslag",
+            agentSource: "MCP Agent",
+            dryRun: Boolean(args.dryRun),
+            items: [
+              {
+                proposalKind: kind,
+                confidence: args.confidence ?? 85,
+                rationale: args.rationale,
+                targetEdgeId: args.targetEdgeId,
+                edgePayload: kind === "NyRelation"
+                  ? {
+                      id: `edge-mcp-${Date.now()}`,
+                      sourceId: args.sourceId,
+                      targetId: args.targetId,
+                      type: args.edgeType || "INTEGRATES",
+                      coupling: args.coupling,
+                      kontrakt: args.kontrakt
+                    }
+                  : undefined
+              }
+            ]
+          });
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "propose_object": {
+          const res = submitStructuralProposalsBatch({
+            batchId: args.batchId,
+            batchTitle: args.batchTitle || "MCP Objektförslag",
+            agentSource: "MCP Agent",
+            dryRun: Boolean(args.dryRun),
+            items: [
+              {
+                proposalKind: "NyttObjekt",
+                confidence: args.confidence ?? 85,
+                rationale: args.rationale,
+                nodePayload: {
+                  id: `node-mcp-${Date.now()}`,
+                  type: args.type,
+                  name: args.name,
+                  description: args.description || ""
+                }
+              }
+            ]
+          });
+          resultText = JSON.stringify(res, null, 2);
+          break;
+        }
+
+        case "propose_impacts": {
+          const res = submitStructuralProposalsBatch({
+            batchId: args.batchId,
+            batchTitle: args.batchTitle || `Påverkansförslag för ${args.initiativeId}`,
+            agentSource: "MCP Impact Agent",
+            dryRun: Boolean(args.dryRun),
+            alsoAffectedLookup: findOtherInitiativesTouchingObject,
+            items: (args.impacts || []).map((imp: any) => ({
+              proposalKind: "Paverkan" as const,
+              confidence: 88,
+              rationale: imp.rationale || `Föreslagen påverkan (${imp.changeType})`,
+              impactPayload: {
+                initiativeId: args.initiativeId,
+                objectId: imp.objectId,
+                objectName: imp.objectName,
+                objectType: imp.objectType || "Applikation",
+                changeType: imp.changeType,
+                changeCategories: imp.changeCategories,
+                optionIds: imp.optionIds,
+                replacesObjectId: imp.replacesObjectId
+              }
+            }))
+          });
+          resultText = JSON.stringify(res, null, 2);
           break;
         }
 

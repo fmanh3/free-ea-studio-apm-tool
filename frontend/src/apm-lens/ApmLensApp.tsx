@@ -8,6 +8,7 @@ import { AiExecutiveSummaryModal } from "./AiExecutiveSummaryModal";
 import { MatrixExplorerView } from "./MatrixExplorerView";
 import { LifecycleHorizonView } from "./LifecycleHorizonView";
 import { MyStewardshipView } from "./MyStewardshipView";
+import { InitiativesHubView } from "./InitiativesHubView";
 import {
   type EAObjectType,
   type EANode,
@@ -314,7 +315,7 @@ function SearchableCombobox({ label, value, onChange, options, placeholder }: Co
 
 export default function ApmLensApp() {
   const initialUrlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-  const [activeTab, setActiveTab] = useState<"seams" | "catalog" | "lifecycle" | "scenarios" | "wardley" | "replacement" | "classification" | "review_queue" | "obsolescence" | "matrices" | "stewardship">(
+  const [activeTab, setActiveTab] = useState<"seams" | "catalog" | "lifecycle" | "scenarios" | "wardley" | "replacement" | "classification" | "review_queue" | "obsolescence" | "matrices" | "stewardship" | "initiatives_zon4">(
     initialUrlParams?.has("matrixPreset") ? "matrices" : "seams"
   );
   const [showEnrichModal, setShowEnrichModal] = useState(false);
@@ -1475,7 +1476,21 @@ export default function ApmLensApp() {
             <span className="bg-teal-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Sigill</span>
           </button>
 
-          {/* Issue #23: Human-in-the-Loop Granskningskö */}
+          {/* Issue #83–#88: Zon 4 Initiativ, Hotspots, Kravbibliotek & P25 */}
+          <button
+            onClick={() => setActiveTab("initiatives_zon4")}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              activeTab === "initiatives_zon4"
+                ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 shadow-sm"
+                : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+            }`}
+          >
+            <GitBranch className="w-4 h-4 text-indigo-400" />
+            <span className="flex-1 text-left font-bold text-indigo-300">Initiativ &amp; Krav (Zon 4)</span>
+            <span className="bg-indigo-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">P25</span>
+          </button>
+
+          {/* Issue #23 & #88: Human-in-the-Loop Granskningskö (Fält + Strukturbatchar) */}
           <button 
             onClick={() => setActiveTab("review_queue" as any)}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
@@ -3842,6 +3857,11 @@ export default function ApmLensApp() {
           {/* TAB: KOMPONENTVERSIONER & 24-MÅN LIVSCYKELHORISONT (Issue #92) */}
           {activeTab === "obsolescence" && (
             <LifecycleHorizonView onDataMutated={loadGraphData} />
+          )}
+
+          {/* TAB: ZON 4 INITIATIV, HOTSPOTS, KRAVBIBLIOTEK & FRYST KRAVBILD/P25 (Issues #83–#88) */}
+          {activeTab === "initiatives_zon4" && (
+            <InitiativesHubView nodes={nodes} onDataChanged={loadGraphData} />
           )}
         </main>
 

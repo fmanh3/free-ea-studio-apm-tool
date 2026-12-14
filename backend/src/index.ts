@@ -34,6 +34,33 @@ import {
   flagNodeStewardshipReview
 } from "./services/sealEngine";
 import { buildCrossMatrix, MatrixPresetId } from "./services/matrixEngine";
+import {
+  listInitiatives,
+  getInitiativeById,
+  upsertInitiative,
+  upsertInitiativeImpact,
+  findOtherInitiativesTouchingObject,
+  detectPortfolioIntersections,
+  getInitiativeCapabilityOverlap,
+  previewOrFreezeRequirementBaseline,
+  submitIndependentP25Review,
+  getDerivedImpactBfs
+} from "./services/initiativesEngine";
+import {
+  listRequirementLibraryVersions,
+  getRequirementsForVersion,
+  compareRequirementVersions,
+  importNewRequirementLibraryVersion,
+  createCustomRequirement,
+  DeliveryForm
+} from "./services/requirementsEngine";
+import {
+  listStructuralProposals,
+  submitStructuralProposalsBatch,
+  decideStructuralProposal,
+  decideStructuralBatch,
+  clearIgnoredProposalKey
+} from "./services/proposalsEngine";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -2155,6 +2182,246 @@ app.post("/api/integrations/discover", async (req, res) => {
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// ==================== SPÅR B: ZON 4 INITIATIV, HOTSPOTS, KRAVBIBLIOTEK, FRYST KRAVBILD/P25 & STRUKTURFÖRSLAG (#83–#88) ====================
+
+app.get("/api/initiatives", (_req, res) => {
+  try {
+    res.json(listInitiatives());
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/initiatives/:id", (req, res) => {
+  try {
+    const optId = typeof req.query.optionId === "string" ? req.query.optionId : undefined;
+    res.json(getInitiativeById(req.params.id, optId));
+  } catch (err: any) {
+    res.status(err.message?.includes("hittades inte") ? 404 : 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/initiatives", (req, res) => {
+  try {
+    if (!req.body?.name) return res.status(400).json({ error: "name krävs." });
+    const saved = upsertInitiative(req.body);
+    res.json(saved);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/initiatives/:id/impacts", (req, res) => {
+  try {
+    const { objectId, objectName, objectType, changeType } = req.body || {};
+    if (!objectId || !objectName || !changeType) {
+      return res.status(400).json({ error: "objectId, objectName och changeType krävs." });
+    }
+    const row = upsertInitiativeImpact({
+      ...req.body,
+      initiativeId: req.params.id,
+      objectType: objectType || "Applikation"
+    });
+    res.json(row);
+  } catch (err: any) {
+    res.status(err.message?.includes("hittades inte") ? 404 : 500).json({ error: err.message });
+  }
+});
+
+app.get("/api/initiatives/:id/derived-impact", async (req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const maxHops = req.query.maxHops ? Number(req.query.maxHops) : 2;
+    const optionId = typeof req.query.optionId === "string" ? req.query.optionId : undefined;
+    const result = getDerivedImpactBfs(req.params.id, nodes, edges, { maxHops, optionId });
+    res.json(result);
+  } catch (err: any) {
+    res.status(err.message?.includes("hittades inte") ? 404 : 500).json({ error: err.message });
+  }
+});
+
+app.get("/api/intersections", async (_req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    res.json({ intersections: detectPortfolioIntersections(nodes, edges) });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/initiatives-overlap", async (_req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    res.json({ overlap: getInitiativeCapabilityOverlap(nodes, edges) });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/requirement-libraries", (_req, res) => {
+  try {
+    res.json(listRequirementLibraryVersions());
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/requirement-libraries/requirements", (req, res) => {
+  try {
+    const versionNumber = req.query.versionNumber ? Number(req.query.versionNumber) : undefined;
+    const area = typeof req.query.area === "string" ? req.query.area : undefined;
+    const leveransform = typeof req.query.leveransform === "string" ? (req.query.leveransform as DeliveryForm) : undefined;
+    const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
+    res.json(getRequirementsForVersion({ versionNumber, area, leveransform, initiativeId }));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/requirement-libraries/compare", (req, res) => {
+  try {
+    const fromVer = Number(req.query.from || 1);
+    const toVer = Number(req.query.to || 2);
+    res.json(compareRequirementVersions(fromVer, toVer));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post("/api/requirement-libraries/import", (req, res) => {
+  try {
+    if (!Array.isArray(req.body?.requirements)) {
+      return res.status(400).json({ error: "requirements[] krävs." });
+    }
+    res.json(importNewRequirementLibraryVersion(req.body));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/requirement-libraries/custom", (req, res) => {
+  try {
+    const { title, requirementText, area, mustOrShould, leveransformer, initiativeId, createdBy } = req.body || {};
+    if (!title || !requirementText) {
+      return res.status(400).json({ error: "title och requirementText krävs." });
+    }
+    const created = createCustomRequirement({
+      title,
+      requirementText,
+      area: area || "Verksamhetsspecifikt",
+      mustOrShould: mustOrShould === "Bör" ? "Bör" : "Skall",
+      leveransformer: Array.isArray(leveransformer) && leveransformer.length > 0 ? leveransformer : ["SaaS", "Egen drift", "On-prem"],
+      initiativeId,
+      createdBy: createdBy || (req as any).user?.name || "Arkitekt"
+    });
+    res.json(created);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/initiatives/:id/baseline", async (req, res) => {
+  try {
+    const { nodes, edges } = await getActiveGraphData();
+    const result = previewOrFreezeRequirementBaseline(req.params.id, nodes, edges, {
+      deliveryForm: req.body?.deliveryForm,
+      freeze: Boolean(req.body?.freeze),
+      frozenBy: req.body?.frozenBy || (req as any).user?.name || "Arkitekt"
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(err.message?.includes("hittades inte") ? 404 : 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/initiatives/:id/p25-review", (req, res) => {
+  try {
+    const { reviewerPersonId, reviewerName, decision, comment } = req.body || {};
+    if (!reviewerPersonId || !decision) {
+      return res.status(400).json({ error: "reviewerPersonId och decision krävs." });
+    }
+    const result = submitIndependentP25Review({
+      initiativeId: req.params.id,
+      reviewerPersonId,
+      reviewerName: reviewerName || reviewerPersonId,
+      decision,
+      comment
+    });
+    if (!result.ok) {
+      return res.status(409).json({ error: result.conflictError });
+    }
+    res.json({ success: true, p25Review: result.p25Review });
+  } catch (err: any) {
+    res.status(err.message?.includes("hittades inte") ? 404 : 500).json({ error: err.message });
+  }
+});
+
+app.get("/api/structural-proposals", (req, res) => {
+  const status = typeof req.query.status === "string" ? req.query.status : undefined;
+  const batchId = typeof req.query.batchId === "string" ? req.query.batchId : undefined;
+  res.json(listStructuralProposals(status, batchId));
+});
+
+app.post("/api/structural-proposals", (req, res) => {
+  try {
+    if (!Array.isArray(req.body?.items)) {
+      return res.status(400).json({ error: "items[] krävs." });
+    }
+    const result = submitStructuralProposalsBatch({
+      ...req.body,
+      alsoAffectedLookup: findOtherInitiativesTouchingObject
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/structural-proposals/:id/decide", async (req, res) => {
+  try {
+    const { decision, comment, reviewerName } = req.body || {};
+    if (decision !== "accepted" && decision !== "rejected") {
+      return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
+    }
+    const updated = await decideStructuralProposal(
+      req.params.id,
+      decision,
+      reviewerName || (req as any).user?.name || "Arkitekt",
+      comment,
+      graphStoreAdapter,
+      impact => upsertInitiativeImpact(impact)
+    );
+    res.json({ success: true, proposal: updated });
+  } catch (err: any) {
+    res.status(err.message?.includes("hittades inte") ? 404 : 500).json({ error: err.message });
+  }
+});
+
+app.post("/api/structural-proposals/batch/:batchId/decide", async (req, res) => {
+  try {
+    const { decision, comment, reviewerName } = req.body || {};
+    if (decision !== "accepted" && decision !== "rejected") {
+      return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
+    }
+    const updated = await decideStructuralBatch(
+      req.params.batchId,
+      decision,
+      reviewerName || (req as any).user?.name || "Arkitekt",
+      comment,
+      graphStoreAdapter,
+      impact => upsertInitiativeImpact(impact)
+    );
+    res.json({ success: true, count: updated.length, proposals: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/structural-proposals/ignored/:dedupKey", (req, res) => {
+  const removed = clearIgnoredProposalKey(decodeURIComponent(req.params.dedupKey));
+  res.json({ success: true, removed });
 });
 
 // ==================== MCP (MODEL CONTEXT PROTOCOL) ENDPOINTS (Issue #9) ====================
