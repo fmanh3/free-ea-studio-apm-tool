@@ -462,7 +462,7 @@ export class SpecBuilder {
     // Sync to Firestore if in production
     if (db) {
       try {
-        await db.collection("boards").doc(board.id).set(board, { merge: true });
+        await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
       } catch (err) {
         console.error("Kunde inte spara board till Firestore i applySpec:", err);
       }
@@ -522,7 +522,7 @@ export class SpecBuilder {
 
     if (db) {
       try {
-        await db.collection("boards").doc(board.id).set(board, { merge: true });
+        await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
       } catch (err) {
         console.error("Firestore sync error under undo:", err);
       }

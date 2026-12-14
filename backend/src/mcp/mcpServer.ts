@@ -1318,7 +1318,7 @@ export async function handleMcpJsonRpc(
 
           if (context.db) {
             try {
-              await context.db.collection("boards").doc(board.id).set(board, { merge: true });
+              await context.db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
             } catch (e) {
               console.warn("[MCP set_lens] Firestore sync warning:", e);
             }
@@ -1387,7 +1387,7 @@ export async function handleMcpJsonRpc(
           const snap = restorePageVersion(board, page, Number(args.versionNumber));
           if (context.db) {
             try {
-              await context.db.collection("boards").doc(board.id).set(board, { merge: true });
+              await context.db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
             } catch {}
           }
           if (context.onPageUpdated) {
@@ -1469,7 +1469,7 @@ export async function handleMcpJsonRpc(
           const delRes = deletePageItems(page, { nodeIds: args.nodeIds, edgeIds: args.edgeIds });
           if (context.db) {
             try {
-              await context.db.collection("boards").doc(board.id).set(board, { merge: true });
+              await context.db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
             } catch {}
           }
           if (context.onPageUpdated) {
