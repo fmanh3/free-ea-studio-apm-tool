@@ -217,4 +217,9 @@ test("Dockerfile, Terraform and CI/CD pipeline adhere to non-root, immutable-tag
   assert.ok(deployYml.includes("npm ci"), "CI must use deterministic npm ci");
   assert.ok(deployYml.includes("${{ github.sha }}"), "CI must tag and deploy immutable commit SHA images");
   assert.ok(deployYml.includes("terraform validate"), "CI must validate Terraform schema on pull requests");
+
+  const backendLock = fs.readFileSync(path.join(repoRoot, "backend/package-lock.json"), "utf8");
+  const frontendLock = fs.readFileSync(path.join(repoRoot, "frontend/package-lock.json"), "utf8");
+  assert.equal(backendLock.includes("CloudStorage"), false, "backend/package-lock.json must be OS/symlink-portable");
+  assert.equal(frontendLock.includes("CloudStorage"), false, "frontend/package-lock.json must be OS/symlink-portable");
 });
