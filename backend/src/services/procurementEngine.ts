@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { EANode, GraphStoreAdapter } from "../types/coreTypes";
+import { EANode, GraphStoreAdapter, resolveVendorDomain } from "../types/coreTypes";
+import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 import {
   getInitiativeById,
   listInitiatives,
@@ -603,6 +604,7 @@ export function createOrUpdateProcurement(input: {
     events: [{ timestamp: now, event: "Upphandling skapad", actor, source: "API/UI" }]
   };
   procurementsStore.push(created);
+  void persistDomainSlice("procurements", procurementsStore);
   return created;
 }
 
@@ -673,6 +675,7 @@ export function upsertProcurementRequirement(
   } else {
     proc.requirements.push(item);
   }
+  void persistDomainSlice("procurements", procurementsStore);
   return item;
 }
 
@@ -692,6 +695,7 @@ export function transitionKravurvalState(
     proc.frozenAt = now;
     proc.frozenBy = actorName;
     proc.events.push({ timestamp: now, event: "Kravurval fryst", actor: actorName, source: "UI/API", comment });
+    void persistDomainSlice("procurements", procurementsStore);
     return proc;
   }
 
@@ -700,6 +704,7 @@ export function transitionKravurvalState(
     proc.reviewedAt = undefined;
     proc.reviewedBy = undefined;
     proc.events.push({ timestamp: now, event: "Kravurval återöppnat till Utkast", actor: actorName, source: "UI/API", comment });
+    void persistDomainSlice("procurements", procurementsStore);
     return proc;
   }
 
@@ -730,6 +735,7 @@ export function transitionKravurvalState(
     source: "UI/API",
     comment
   });
+  void persistDomainSlice("procurements", procurementsStore);
   return proc;
 }
 
@@ -783,6 +789,7 @@ export function resolveProcurementVersionChoice(
       comment: rationale.trim()
     });
   }
+  void persistDomainSlice("procurements", procurementsStore);
   return proc;
 }
 
@@ -845,6 +852,7 @@ export async function recordProcurementGateDecision(
     source: "Beslutsgrind"
   });
 
+  void persistDomainSlice("procurements", procurementsStore);
   return { gate, promotedCandidateIds: promotedIds };
 }
 
@@ -1078,7 +1086,7 @@ export function proposeMarketCandidate(input: {
             type: "Leverantor",
             name: input.vendorName,
             legalName: input.legalName || input.vendorName,
-            domain: cleanDomain,
+            vendorDomain: cleanDomain,
             parentVendorId: input.parentVendorId,
             infraOwnerId: input.infraOwnerId,
             isCandidate: true,
@@ -1206,14 +1214,16 @@ registerDomainProposalApplyHook(async (proposal: StructuralProposalRecord, store
     const sp = proposal.sonderingPayload;
     const cleanDom = normalizeVendorDomain(sp.domain);
     const { nodes } = await store.getGraph();
-    let vendor = nodes.find(n => n.type === "Leverantor" && normalizeVendorDomain(n.domain || "") === cleanDom);
+    let vendor = nodes.find(
+      n => n.type === "Leverantor" && normalizeVendorDomain(resolveVendorDomain(n) || "") === cleanDom
+    );
     if (!vendor) {
       vendor = {
         id: `vendor-sond-${cleanDom.replace(/[^a-z0-9]/g, "").slice(0, 10)}`,
         type: "Leverantor",
         name: sp.vendorName,
         legalName: sp.legalName || sp.vendorName,
-        domain: cleanDom,
+        vendorDomain: cleanDom,
         parentVendorId: sp.parentVendorId,
         infraOwnerId: sp.infraOwnerId,
         isCandidate: true,
@@ -1247,5 +1257,12 @@ registerDomainProposalApplyHook(async (proposal: StructuralProposalRecord, store
         sonderingAssessmentHook(proc.id, proc.valDecision.id, optId, sp.assessments);
       }
     }
+  }
+  void persistDomainSlice("procurements", procurementsStore);
+});
+
+registerDomainSliceHydrator("procurements", payload => {
+  if (Array.isArray(payload)) {
+    procurementsStore = payload as ProcurementRecord[];
   }
 });

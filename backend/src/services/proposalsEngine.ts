@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import { EANode, EAEdge, GraphStoreAdapter, resolveVendorDomain } from "../types/coreTypes";
+import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 
 export type StructuralProposalKind =
   | "NyRelation"
@@ -176,7 +177,14 @@ export function isProposalKeyIgnored(dedupKey: string): boolean {
 }
 
 export function clearIgnoredProposalKey(dedupKey: string): boolean {
-  return rejectedDedupKeys.delete(dedupKey);
+  const deleted = rejectedDedupKeys.delete(dedupKey);
+  if (deleted) {
+    void persistDomainSlice("proposals", {
+      proposals: structuralProposalsStore,
+      rejectedKeys: Array.from(rejectedDedupKeys.entries())
+    });
+  }
+  return deleted;
 }
 
 export function submitStructuralProposalsBatch(input: {
@@ -246,7 +254,7 @@ export function submitStructuralProposalsBatch(input: {
     } else if (item.proposalKind === "Kandidat" && item.candidatePayload) {
       const cp = item.candidatePayload;
       const keyPart =
-        cp.vendorNode?.domain ||
+        resolveVendorDomain(cp.vendorNode) ||
         cp.productNode?.name?.toLowerCase().trim() ||
         cp.vendorNode?.name?.toLowerCase().trim() ||
         "cand";
@@ -297,6 +305,10 @@ export function submitStructuralProposalsBatch(input: {
 
   if (!input.dryRun && created.length > 0) {
     structuralProposalsStore = [...created, ...structuralProposalsStore];
+    void persistDomainSlice("proposals", {
+      proposals: structuralProposalsStore,
+      rejectedKeys: Array.from(rejectedDedupKeys.entries())
+    });
   }
 
   return {
@@ -352,6 +364,10 @@ export async function decideStructuralProposal(
   }
 
   structuralProposalsStore[idx] = updated;
+  void persistDomainSlice("proposals", {
+    proposals: structuralProposalsStore,
+    rejectedKeys: Array.from(rejectedDedupKeys.entries())
+  });
   return updated;
 }
 
@@ -371,3 +387,21 @@ export async function decideStructuralBatch(
   }
   return results;
 }
+
+registerDomainSliceHydrator("proposals", payload => {
+  if (payload && typeof payload === "object") {
+    const rec = payload as {
+      proposals?: StructuralProposalRecord[];
+      rejectedKeys?: Array<[string, { rejectedAt: string; rejectedBy: string; reason?: string }]>;
+    };
+    if (Array.isArray(rec.proposals)) {
+      structuralProposalsStore = rec.proposals;
+    }
+    if (Array.isArray(rec.rejectedKeys)) {
+      rejectedDedupKeys.clear();
+      for (const [k, v] of rec.rejectedKeys) {
+        rejectedDedupKeys.set(k, v);
+      }
+    }
+  }
+});

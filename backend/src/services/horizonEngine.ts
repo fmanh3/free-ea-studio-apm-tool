@@ -5,6 +5,7 @@ import { flagNodeStewardshipReview } from "./sealEngine";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
 import { submitStructuralProposalsBatch } from "./proposalsEngine";
 import { findOtherInitiativesTouchingObject, listInitiatives } from "./initiativesEngine";
+import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 
 export type HorizonSignalCategory =
   | "M&A / Förvärv"
@@ -131,6 +132,10 @@ export function ingestCustomHorizonSignal(signal: RawEcosystemSignal): RawEcosys
     publishedAt: signal.publishedAt || new Date().toISOString().slice(0, 10)
   };
   customSignalsStore.unshift(created);
+  void persistDomainSlice("horizon", {
+    customSignals: customSignalsStore,
+    acks: Array.from(alertsStateStore.entries())
+  });
   return created;
 }
 
@@ -144,6 +149,10 @@ export function acknowledgeHorizonAlert(
     acknowledgedBy: reviewerName,
     acknowledgedAt: new Date().toISOString(),
     acknowledgedNote: note
+  });
+  void persistDomainSlice("horizon", {
+    customSignals: customSignalsStore,
+    acks: Array.from(alertsStateStore.entries())
   });
   if (lastScanReportCache) {
     const found = lastScanReportCache.alerts.find(a => a.id === alertId);
@@ -394,3 +403,21 @@ export async function getHorizonAlertsSnapshot(graphAdapter: GraphStoreAdapter) 
     alerts: lastScanReportCache.alerts
   };
 }
+
+registerDomainSliceHydrator("horizon", payload => {
+  if (payload && typeof payload === "object") {
+    const rec = payload as {
+      customSignals?: RawEcosystemSignal[];
+      acks?: Array<[string, { status: "open" | "acknowledged"; acknowledgedBy?: string; acknowledgedAt?: string; acknowledgedNote?: string }]>;
+    };
+    if (Array.isArray(rec.customSignals)) {
+      customSignalsStore.splice(0, customSignalsStore.length, ...rec.customSignals);
+    }
+    if (Array.isArray(rec.acks)) {
+      alertsStateStore.clear();
+      for (const [k, v] of rec.acks) {
+        alertsStateStore.set(k, v);
+      }
+    }
+  }
+});

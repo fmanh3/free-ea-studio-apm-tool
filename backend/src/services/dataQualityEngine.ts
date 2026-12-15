@@ -1,4 +1,4 @@
-import { EAObjectType, EANode, EAEdge } from "../types/coreTypes";
+import { EAObjectType, EANode, EAEdge, resolveVendorDomain } from "../types/coreTypes";
 import { SEAL_FRESHNESS_DAYS } from "./sealEngine";
 
 export type QualityCategory =
@@ -338,7 +338,7 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
     fields: [
       { fieldName: "name", label: "Namn", isMust: true, description: "Organisationens visningsnamn" },
       { fieldName: "organisationType", label: "Motpartstyp", isMust: true, description: "Leverantor | Myndighet | Partner | Kund" },
-      { fieldName: "domain", label: "Webbdomän", isMust: false, description: "Normaliserad domän utan www (t.ex. stripe.com)" },
+      { fieldName: "vendorDomain", label: "Webbdomän", isMust: false, description: "Normaliserad domän utan www (t.ex. stripe.com)" },
       { fieldName: "legalName", label: "Juridiskt namn", isMust: false, description: "Registrerat bolagsnamn" }
     ],
     examplePayload: {
@@ -346,7 +346,7 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       type: "Leverantor",
       name: "Stripe Billing Cloud",
       legalName: "Stripe Payments Europe Limited",
-      domain: "stripe.com",
+      vendorDomain: "stripe.com",
       description: "Betalnings- och faktureringsleverantör.",
       organisationType: "Leverantor",
       countryOfOrigin: "Irland",
@@ -390,7 +390,10 @@ export function isFieldValueValid(
   fieldName: string,
   teamMap: Map<string, EANode>
 ): { valid: boolean; isPlaceholder: boolean; normalizedDisplay?: string } {
-  const raw = (node as any)[fieldName];
+  const raw =
+    node.type === "Leverantor" && fieldName === "vendorDomain"
+      ? resolveVendorDomain(node)
+      : (node as unknown as Record<string, unknown>)[fieldName];
   if (raw === undefined || raw === null) return { valid: false, isPlaceholder: false };
 
   if (Array.isArray(raw)) {

@@ -417,7 +417,7 @@ export const QUESTION_CATALOG: QuestionCatalogEntry[] = [
       description: "Upphandling & Prövning (#111–#112) med Go/No-Go + Val, P24 rollbytesprövning och koncernvarning.",
       apiEndpoint: "/api/procurements"
     },
-    dependency: { objectType: "Leverantor", fieldName: "domain" }
+    dependency: { objectType: "Leverantor", fieldName: "vendorDomain" }
   },
   {
     id: "B-06",

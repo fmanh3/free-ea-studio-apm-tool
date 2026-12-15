@@ -1,4 +1,5 @@
 import { EANode, EAEdge } from "../types/coreTypes";
+import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 
 export type TechnicalLifecycleRiskLevel =
   | "Utgången (EOL)"
@@ -258,6 +259,10 @@ export function upsertComponentVersion(input: Partial<ComponentVersionRecord> & 
   };
   if (existingIdx !== -1) componentVersionsStore[existingIdx] = record;
   else componentVersionsStore.push(record);
+  void persistDomainSlice("lifecycle", {
+    versions: componentVersionsStore,
+    bindings: appVersionBindingsStore
+  });
   return record;
 }
 
@@ -272,6 +277,10 @@ export function bindAppToComponentVersion(appId: string, componentId: string, ve
   };
   if (existingIdx !== -1) appVersionBindingsStore[existingIdx] = record;
   else appVersionBindingsStore.push(record);
+  void persistDomainSlice("lifecycle", {
+    versions: componentVersionsStore,
+    bindings: appVersionBindingsStore
+  });
   return record;
 }
 
@@ -534,3 +543,14 @@ export function buildLifecycleHorizonReport(nodes: EANode[], edges: EAEdge[], re
     bindings: appVersionBindingsStore
   };
 }
+
+registerDomainSliceHydrator("lifecycle", payload => {
+  if (payload && typeof payload === "object") {
+    const rec = payload as {
+      versions?: ComponentVersionRecord[];
+      bindings?: AppComponentVersionBinding[];
+    };
+    if (Array.isArray(rec.versions)) componentVersionsStore = rec.versions;
+    if (Array.isArray(rec.bindings)) appVersionBindingsStore = rec.bindings;
+  }
+});

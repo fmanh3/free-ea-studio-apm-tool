@@ -96,7 +96,7 @@ export interface StructuralProposalRecord {
   candidatePayload?: {
     procurementId?: string;
     optionName?: string;
-    vendorNode?: { name: string; domain?: string; legalName?: string };
+    vendorNode?: { name: string; vendorDomain?: string; domain?: string; legalName?: string };
     productNode?: { name: string };
   };
   sonderingPayload?: {
@@ -729,7 +729,7 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
                                       <div className="p-3 rounded-xl bg-teal-950/25 border border-teal-500/40 text-xs">
                                         Kandidat: <strong className="text-white">{sprop.candidatePayload.optionName}</strong> •{" "}
                                         {sprop.candidatePayload.vendorNode?.legalName || sprop.candidatePayload.vendorNode?.name} (
-                                        <span className="font-mono text-teal-300">{sprop.candidatePayload.vendorNode?.domain}</span>)
+                                        <span className="font-mono text-teal-300">{sprop.candidatePayload.vendorNode?.vendorDomain || sprop.candidatePayload.vendorNode?.domain}</span>)
                                       </div>
                                     )}
 
