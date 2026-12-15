@@ -104,25 +104,30 @@ export function RelationshipEdge({
   const routing = data?.routing || "orthogonal";
   const labelPosition = draftLabelPos ?? data?.labelPosition ?? 0.5;
 
-  const sourcePoint: Point = draftSourcePoint ?? { x: sourceX, y: sourceY };
-  const targetPoint: Point = draftTargetPoint ?? { x: targetX, y: targetY };
+  const sourcePoint: Point = React.useMemo(
+    () => draftSourcePoint ?? { x: sourceX, y: sourceY },
+    [draftSourcePoint, sourceX, sourceY]
+  );
+  const targetPoint: Point = React.useMemo(
+    () => draftTargetPoint ?? { x: targetX, y: targetY },
+    [draftTargetPoint, targetX, targetY]
+  );
   const sourceSide = (sourcePosition as Side) || "bottom";
   const targetSide = (targetPosition as Side) || "top";
 
   // Calculate path points based on routing mode
-  let pathString = "";
-  let samples: Point[] = [];
-
-  if (routing === "orthogonal") {
-    const route = orthogonalRoute(sourcePoint, sourceSide, targetPoint, targetSide, effectiveWaypoints);
-    pathString = roundedPath(route, 8);
-    samples = route;
-  } else if (routing === "straight") {
-    const route = [sourcePoint, ...effectiveWaypoints, targetPoint];
-    pathString = route.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x},${p.y}`).join(" ");
-    samples = route;
-  } else {
-    // Smooth Bézier
+  const { pathString, samples } = React.useMemo(() => {
+    if (routing === "orthogonal") {
+      const route = orthogonalRoute(sourcePoint, sourceSide, targetPoint, targetSide, effectiveWaypoints);
+      return { pathString: roundedPath(route, 8), samples: route };
+    }
+    if (routing === "straight") {
+      const route = [sourcePoint, ...effectiveWaypoints, targetPoint];
+      return {
+        pathString: route.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x},${p.y}`).join(" "),
+        samples: route
+      };
+    }
     const [bezier] = getBezierPath({
       sourceX: sourcePoint.x,
       sourceY: sourcePoint.y,
@@ -133,13 +138,10 @@ export function RelationshipEdge({
     });
     if (effectiveWaypoints.length > 0) {
       const route = [sourcePoint, ...effectiveWaypoints, targetPoint];
-      pathString = roundedPath(route, 16);
-      samples = route;
-    } else {
-      pathString = bezier;
-      samples = sampleBezier(bezier);
+      return { pathString: roundedPath(route, 16), samples: route };
     }
-  }
+    return { pathString: bezier, samples: sampleBezier(bezier) };
+  }, [routing, sourcePoint, sourceSide, targetPoint, targetSide, effectiveWaypoints, sourcePosition, targetPosition]);
 
   // Calculate label coordinates along the path (prefer anti-collision placement when not dragging)
   const placed = placedLabels.get(id);

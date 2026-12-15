@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 
 interface PageInfo {
   id: string;
@@ -25,13 +25,15 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [tabMode, setTabMode] = useState<"nodes" | "edges">("nodes");
 
-  const fetchComparison = async () => {
-    if (!boardId || selectedIds.length === 0) return;
+  const selectedKey = selectedIds.join(",");
+
+  const fetchComparison = useCallback(async () => {
+    if (!boardId || !selectedKey) return;
     setLoading(true);
     try {
       const token = localStorage.getItem("labb_token") || "";
       const q = new URLSearchParams({
-        pageIds: selectedIds.join(","),
+        pageIds: selectedKey,
         onlyDifferences: String(onlyDifferences)
       });
       const res = await fetch(getApiUrl(`/api/boards/${encodeURIComponent(boardId)}/compare?${q.toString()}`), {
@@ -45,11 +47,11 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, [boardId, selectedKey, onlyDifferences, getApiUrl]);
 
   useEffect(() => {
-    fetchComparison();
-  }, [boardId, selectedIds.join(","), onlyDifferences]);
+    void fetchComparison();
+  }, [fetchComparison]);
 
   const togglePage = (id: string) => {
     setSelectedIds(prev => {

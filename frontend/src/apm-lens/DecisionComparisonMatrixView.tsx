@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { getApiUrl } from "./apiClient";
+import { downloadAuthenticatedFile, getApiUrl } from "./apiClient";
 
 export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: string }) {
   const [procurements, setProcurements] = useState<any[]>([]);
@@ -7,6 +7,7 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
   const [matrix, setMatrix] = useState<any | null>(null);
   const [activeCell, setActiveCell] = useState<{ req: any; cell: any; altName: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
 
   // Cell editor state
   const [editVarde, setEditVarde] = useState<string>("Uppfyllt");
@@ -169,14 +170,31 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
         </div>
 
         {selectedProcId && (
-          <a
-            href={getApiUrl(`/api/procurements/${encodeURIComponent(selectedProcId)}/requirements-matrix.xlsx`)}
-            target="_blank"
-            rel="noreferrer"
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow cursor-pointer"
+          <button
+            type="button"
+            disabled={exportingXlsx}
+            onClick={async () => {
+              setExportingXlsx(true);
+              setStatusMsg(null);
+              try {
+                await downloadAuthenticatedFile(
+                  `/api/procurements/${encodeURIComponent(selectedProcId)}/requirements-matrix.xlsx`,
+                  `kravmatris_${selectedProcId}.xlsx`
+                );
+                setStatusMsg({ ok: true, text: "4-flikig RFI-kravmatris (.xlsx) exporterad." });
+              } catch (err: unknown) {
+                setStatusMsg({
+                  ok: false,
+                  text: err instanceof Error ? err.message : "Kunde inte exportera .xlsx-fil."
+                });
+              } finally {
+                setExportingXlsx(false);
+              }
+            }}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800 text-white text-xs font-extrabold shadow cursor-pointer"
           >
-            📥 Exportera 4-flikig RFI-kravmatris (.xlsx)
-          </a>
+            {exportingXlsx ? "Exporterar .xlsx..." : "📥 Exportera 4-flikig RFI-kravmatris (.xlsx)"}
+          </button>
         )}
       </div>
 

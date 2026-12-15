@@ -5,9 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const srcDir = path.resolve(__dirname, "../src");
+const frontendRoot = path.resolve(__dirname, "..");
+const srcDir = path.resolve(frontendRoot, "src");
 
-describe("Frontend Structural & Metamodel Sanity Checks", () => {
+describe("Frontend Structural, Metamodel & React 19 Best-Practice Checks", () => {
   it("verifies retired System and Verksamhetsprodukt types are absent from EAObjectType in apmCoreTypes.ts", () => {
     const coreTypesRaw = fs.readFileSync(path.join(srcDir, "apm-lens/apmCoreTypes.ts"), "utf8");
     const enumBlock = coreTypesRaw.slice(0, coreTypesRaw.indexOf("export interface EANode"));
@@ -23,6 +24,7 @@ describe("Frontend Structural & Metamodel Sanity Checks", () => {
 
   it("verifies all core APM Lens & EA Studio view modules exist and export components", () => {
     const requiredFiles = [
+      "WorkspaceErrorBoundary.tsx",
       "apm-lens/ApmLensApp.tsx",
       "apm-lens/ProductDomainView.tsx",
       "apm-lens/ProcurementWorkspacePanel.tsx",
@@ -30,6 +32,7 @@ describe("Frontend Structural & Metamodel Sanity Checks", () => {
       "apm-lens/DataQualityView.tsx",
       "ea-studio/EaStudioApp.tsx",
       "ea-studio/LensLegendPanel.tsx",
+      "ea-studio/lensTypes.ts",
       "ea-studio/PageCompareModal.tsx"
     ];
     for (const rel of requiredFiles) {
@@ -54,5 +57,28 @@ describe("Frontend Structural & Metamodel Sanity Checks", () => {
         );
       }
     }
+  });
+
+  it("enforces explicit TypeScript strict mode, ErrorBoundary around lazy routes, and authenticated binary downloads (#139)", () => {
+    const tsconfigApp = fs.readFileSync(path.join(frontendRoot, "tsconfig.app.json"), "utf8");
+    assert.equal(tsconfigApp.includes('"strict": true'), true, "tsconfig.app.json must explicitly set strict: true");
+
+    const indexHtml = fs.readFileSync(path.join(frontendRoot, "index.html"), "utf8");
+    assert.equal(indexHtml.includes('lang="sv"'), true, "index.html must declare Swedish document language");
+
+    const appTsx = fs.readFileSync(path.join(srcDir, "App.tsx"), "utf8");
+    assert.equal(appTsx.includes("WorkspaceErrorBoundary"), true, "App.tsx must wrap lazy views in WorkspaceErrorBoundary");
+
+    const matrixView = fs.readFileSync(path.join(srcDir, "apm-lens/DecisionComparisonMatrixView.tsx"), "utf8");
+    assert.equal(
+      matrixView.includes("downloadAuthenticatedFile"),
+      true,
+      "DecisionComparisonMatrixView.tsx must use authenticated fetch+Blob download for .xlsx"
+    );
+    assert.equal(
+      matrixView.includes('href={getApiUrl(`/api/procurements/'),
+      false,
+      "Direct unauthenticated <a href> to protected /api/ endpoints must not be used"
+    );
   });
 });

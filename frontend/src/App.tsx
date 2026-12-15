@@ -1,5 +1,6 @@
-import { useState, useEffect, lazy, Suspense } from "react";
-import { getApiUrl } from "./apm-lens/apiClient";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
+import { AUTH_EXPIRED_EVENT, getApiUrl } from "./apm-lens/apiClient";
+import { WorkspaceErrorBoundary } from "./WorkspaceErrorBoundary";
 
 const ApmLensApp = lazy(() => import("./apm-lens/ApmLensApp"));
 const EaStudioApp = lazy(() => import("./ea-studio/EaStudioApp"));
@@ -10,77 +11,105 @@ interface UserProfile {
   picture?: string;
 }
 
+function readStoredUserProfile(): UserProfile | null {
+  try {
+    const saved = localStorage.getItem("labb_user");
+    if (!saved) return null;
+    const parsed = JSON.parse(saved);
+    if (parsed && typeof parsed.name === "string" && typeof parsed.email === "string") {
+      return parsed as UserProfile;
+    }
+    return null;
+  } catch {
+    localStorage.removeItem("labb_user");
+    return null;
+  }
+}
+
 function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user: UserProfile) => void }) {
   const [password, setPassword] = useState("");
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Fetch config and initialize Google button dynamically
+  const handleGoogleLogin = useCallback(
+    async (idToken: string) => {
+      setError("");
+      setLoading(true);
+
+      try {
+        const res = await fetch(getApiUrl("/api/auth/google"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id_token: idToken })
+        });
+
+        const data = await res.json();
+        if (res.ok && data.success) {
+          onLoginSuccess(data.token, data.user);
+        } else {
+          setError(data.error || "Google-inloggning misslyckades.");
+        }
+      } catch {
+        setError("Anslutningsfel vid verifiering mot Google. Försök igen.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [onLoginSuccess]
+  );
+
+  // Fetch config and initialize Google button dynamically with proper unmount cleanup
   useEffect(() => {
+    let cancelled = false;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
     fetch(getApiUrl("/api/config"))
       .then((res) => res.json())
       .then((config) => {
-        if (config.googleClientId) {
-          setGoogleClientId(config.googleClientId);
+        if (cancelled || !config?.googleClientId) return;
+        setGoogleClientId(config.googleClientId);
 
-          // Repeated check until the Google Script GSI Client has loaded onto window
-          const interval = setInterval(() => {
-            const google = (window as any).google;
-            const buttonElement = document.getElementById("google-signin-button");
+        intervalId = setInterval(() => {
+          if (cancelled) {
+            if (intervalId) clearInterval(intervalId);
+            return;
+          }
+          const google = (window as unknown as { google?: any }).google;
+          const buttonElement = document.getElementById("google-signin-button");
 
-            if (google && buttonElement) {
-              clearInterval(interval);
-
-              google.accounts.id.initialize({
-                client_id: config.googleClientId,
-                callback: (response: any) => {
-                  handleGoogleLogin(response.credential);
-                }
-              });
-
-              google.accounts.id.renderButton(
-                buttonElement,
-                { 
-                  theme: "filled_blue", 
-                  size: "large", 
-                  shape: "rectangular",
-                  text: "signin_with",
-                  width: 256
-                }
-              );
+          if (google && buttonElement) {
+            if (intervalId) {
+              clearInterval(intervalId);
+              intervalId = null;
             }
-          }, 150);
 
-          return () => clearInterval(interval);
-        }
+            google.accounts.id.initialize({
+              client_id: config.googleClientId,
+              callback: (response: { credential: string }) => {
+                void handleGoogleLogin(response.credential);
+              }
+            });
+
+            google.accounts.id.renderButton(buttonElement, {
+              theme: "filled_blue",
+              size: "large",
+              shape: "rectangular",
+              text: "signin_with",
+              width: 256
+            });
+          }
+        }, 150);
       })
       .catch((err) => console.error("Kunde inte läsa in API-konfiguration:", err));
-  }, []);
 
-  const handleGoogleLogin = async (idToken: string) => {
-    setError("");
-    setLoading(true);
-
-    try {
-      const res = await fetch(getApiUrl("/api/auth/google"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_token: idToken })
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        onLoginSuccess(data.token, data.user);
-      } else {
-        setError(data.error || "Google-inloggning misslyckades.");
+    return () => {
+      cancelled = true;
+      if (intervalId) {
+        clearInterval(intervalId);
       }
-    } catch (err) {
-      setError("Anslutningsfel vid verifiering mot Google. Försök igen.");
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
+  }, [handleGoogleLogin]);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,7 +129,7 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
       } else {
         setError(data.error || "Felaktigt lösenord. Försök igen.");
       }
-    } catch (err) {
+    } catch {
       setError("Kunde inte ansluta till servern. Säkra att backend är igång.");
     } finally {
       setLoading(false);
@@ -122,7 +151,7 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
 
         <h2 className="text-xl font-extrabold text-white tracking-tight">EA Workspace</h2>
         <p className="text-xs text-slate-500 mt-1 mb-6 text-center leading-relaxed select-none">
-          Vänligen logga in för att samarbete och rita processer live.
+          Vänligen logga in för att samarbeta och rita processer live.
         </p>
 
         {/* GOOGLE SSO LOGIN BUTTON (Visible only if googleClientId is configured in GCP) */}
@@ -131,7 +160,9 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
             <div id="google-signin-button" className="min-h-[40px] flex items-center justify-center"></div>
             <div className="flex items-center w-full my-4 select-none">
               <div className="flex-1 border-t border-slate-800/80"></div>
-              <span className="px-3 text-[10px] text-slate-600 font-bold uppercase tracking-widest">eller logga in med lösenord</span>
+              <span className="px-3 text-[10px] text-slate-600 font-bold uppercase tracking-widest">
+                eller logga in med lösenord
+              </span>
               <div className="flex-1 border-t border-slate-800/80"></div>
             </div>
           </div>
@@ -139,13 +170,15 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
 
         <form onSubmit={handlePasswordSubmit} className="w-full space-y-4">
           <div>
-            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1.5 tracking-wider select-none">Team-lösenord</label>
+            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1.5 tracking-wider select-none">
+              Team-lösenord
+            </label>
             <input
               type="password"
               required
               placeholder="Skriv lösenord..."
               value={password}
-              onChange={e => setPassword(e.target.value)}
+              onChange={(e) => setPassword(e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-purple-500 text-center text-sm"
             />
           </div>
@@ -166,26 +199,31 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
 }
 
 export default function App() {
-  const [token, setToken] = useState<string | null>(localStorage.getItem("labb_token"));
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    const saved = localStorage.getItem("labb_user");
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem("labb_token"));
+  const [user, setUser] = useState<UserProfile | null>(readStoredUserProfile);
   const [currentApp, setCurrentApp] = useState<"apm" | "studio">("apm");
 
-  const handleLoginSuccess = (newToken: string, newUser: UserProfile) => {
+  const handleLoginSuccess = useCallback((newToken: string, newUser: UserProfile) => {
     localStorage.setItem("labb_token", newToken);
     localStorage.setItem("labb_user", JSON.stringify(newUser));
     setToken(newToken);
     setUser(newUser);
-  };
+  }, []);
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     localStorage.removeItem("labb_token");
     localStorage.removeItem("labb_user");
     setToken(null);
     setUser(null);
-  };
+  }, []);
+
+  useEffect(() => {
+    const onAuthExpired = () => {
+      handleLogout();
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onAuthExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onAuthExpired);
+  }, [handleLogout]);
 
   if (!token) {
     return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
@@ -198,23 +236,30 @@ export default function App() {
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5 text-slate-400 select-none">
             <span className="font-bold text-slate-300">free-apm-workspace:</span>
-            <span className="text-[10px] bg-slate-950 px-2 py-0.5 rounded font-mono border border-slate-800 text-purple-400 font-bold">MULTIPLE_DOMAINS</span>
+            <span className="text-[10px] bg-slate-950 px-2 py-0.5 rounded font-mono border border-slate-800 text-purple-400 font-bold">
+              MULTIPLE_DOMAINS
+            </span>
           </div>
-          
+
           <span className="text-slate-700 select-none">|</span>
-          
+
           {user && (
             <div className="flex items-center gap-1.5 select-none text-[10px] font-bold text-slate-300">
               {user.picture && (
-                <img src={user.picture} alt={user.name} className="w-5 h-5 rounded-full border border-purple-500/80 shadow shadow-purple-950/20" />
+                <img
+                  src={user.picture}
+                  alt={user.name}
+                  className="w-5 h-5 rounded-full border border-purple-500/80 shadow shadow-purple-950/20"
+                />
               )}
               <span>{user.name}</span>
             </div>
           )}
 
           <span className="text-slate-700 select-none">|</span>
-          
+
           <button
+            type="button"
             onClick={handleLogout}
             className="text-[10px] text-slate-500 hover:text-rose-400 font-bold uppercase transition-colors"
             title="Logga ut från denna session"
@@ -228,9 +273,10 @@ export default function App() {
             v2.0 &bull; Hardened
           </span>
         </div>
-        
+
         <div className="flex gap-2">
           <button
+            type="button"
             onClick={() => setCurrentApp("apm")}
             className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
               currentApp === "apm"
@@ -241,6 +287,7 @@ export default function App() {
             APM Lens (Portfolio & Sömmar)
           </button>
           <button
+            type="button"
             onClick={() => setCurrentApp("studio")}
             className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
               currentApp === "studio"
@@ -254,15 +301,17 @@ export default function App() {
       </div>
 
       <div className="flex-1 overflow-hidden">
-        <Suspense
-          fallback={
-            <div className="h-full w-full flex items-center justify-center bg-slate-950 text-slate-400 text-xs font-mono">
-              Laddar arbetsyta...
-            </div>
-          }
-        >
-          {currentApp === "apm" ? <ApmLensApp /> : <EaStudioApp />}
-        </Suspense>
+        <WorkspaceErrorBoundary key={currentApp}>
+          <Suspense
+            fallback={
+              <div className="h-full w-full flex items-center justify-center bg-slate-950 text-slate-400 text-xs font-mono">
+                Laddar arbetsyta...
+              </div>
+            }
+          >
+            {currentApp === "apm" ? <ApmLensApp /> : <EaStudioApp />}
+          </Suspense>
+        </WorkspaceErrorBoundary>
       </div>
     </div>
   );
