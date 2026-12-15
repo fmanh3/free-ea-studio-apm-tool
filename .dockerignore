@@ -6,6 +6,13 @@ dist
 .github
 .terraform
 *.tfstate*
+**/.env
+**/.env.*
+!**/.env.example
+terraform
+output
+scripts
+*.cjs
 *.png
 *.mp4
 *.md
