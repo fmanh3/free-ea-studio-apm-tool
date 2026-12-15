@@ -36,6 +36,18 @@ import {
   serializeEdgeForNeo4j
 } from "./services/neo4jEdgeMapper";
 import { configureDomainPersistence, hydrateAllDomainSlices } from "./services/statePersistence";
+import {
+  UserSession,
+  buildStandardSecurityHeaders,
+  createFixedWindowRateLimiter,
+  createSignedSessionToken,
+  isAllowedCorsOrigin,
+  isSafeUpdatableNodeField,
+  resolveSessionSecret,
+  resolveSharedPassword,
+  timingSafeSecretEquals,
+  verifySignedSessionToken
+} from "./services/securityEngine";
 import { createStewardshipAndLifecycleRouter } from "./routes/stewardshipAndLifecycleRoutes";
 import { createZon4AndProposalsRouter } from "./routes/zon4AndProposalsRoutes";
 import { createDomainIngestAndQualityRouter } from "./routes/domainIngestAndQualityRoutes";
@@ -49,8 +61,30 @@ dotenv.config();
 const app = express();
 const port = process.env.PORT || 8080;
 
-app.use(cors());
-app.use(express.json());
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+
+const standardSecurityHeaders = buildStandardSecurityHeaders();
+app.use((_req, res, next) => {
+  for (const [headerName, headerValue] of Object.entries(standardSecurityHeaders)) {
+    res.setHeader(headerName, headerValue);
+  }
+  next();
+});
+
+app.use(
+  cors((req, callback) => {
+    const origin = req.header("Origin");
+    const allowed = isAllowedCorsOrigin({
+      origin,
+      requestHost: req.header("Host"),
+      allowedOriginsEnv: process.env.ALLOWED_ORIGINS,
+      nodeEnv: process.env.NODE_ENV
+    });
+    callback(null, { origin: allowed });
+  })
+);
+app.use(express.json({ limit: "2mb" }));
 
 let db: any;
 if (process.env.NODE_ENV === "production") {
@@ -179,60 +213,36 @@ SpecBuilder.setYjsSyncHandler(pushPageUpdateToYjs);
 })();
 
 // Active Sessions Map + Stateless HMAC-signed tokens (supports Cloud Run multi-instance SSO)
-interface UserSession {
-  name: string;
-  email: string;
-  picture?: string;
-  exp?: number;
-}
-
 const ACTIVE_SESSIONS = new Map<string, UserSession>();
 
-const APP_SHARED_PASSWORD = process.env.APP_SHARED_PASSWORD || "labb-ea-2026";
-const ALLOWED_DOMAINS = (process.env.ALLOWED_DOMAINS || "forefront.se").split(",").map(d => d.trim().toLowerCase());
-const MCP_API_KEY = process.env.MCP_API_KEY || "";
-
-// Pre-seed the team-password token session so standard logins work
-const expectedPasswordToken = crypto.createHash("sha256").update(APP_SHARED_PASSWORD).digest("hex");
-ACTIVE_SESSIONS.set(expectedPasswordToken, { name: "Team Medlem", email: "labb@forefront.se" });
-
-const SESSION_SECRET = process.env.SESSION_SECRET || expectedPasswordToken;
-
-function createSignedSessionToken(session: UserSession): string {
-  const payload: UserSession = {
-    name: session.name,
-    email: session.email,
-    picture: session.picture,
-    exp: Date.now() + 7 * 24 * 60 * 60 * 1000
-  };
-  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sigB64 = crypto.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
-  return `${payloadB64}.${sigB64}`;
+const { password: APP_SHARED_PASSWORD, isGeneratedDevPassword } = resolveSharedPassword(
+  process.env.APP_SHARED_PASSWORD,
+  process.env.NODE_ENV
+);
+if (isGeneratedDevPassword && APP_SHARED_PASSWORD) {
+  console.log(
+    `[AUTH] Local dev password generated for this run: ${APP_SHARED_PASSWORD} (set APP_SHARED_PASSWORD in .env to pin)`
+  );
 }
 
+const { secret: SESSION_SECRET, isEphemeral: isEphemeralSessionSecret } = resolveSessionSecret(
+  process.env.SESSION_SECRET
+);
+if (process.env.NODE_ENV === "production" && isEphemeralSessionSecret) {
+  console.warn(
+    "[AUTH] SESSION_SECRET is not set; using ephemeral cryptographic secret per instance. Configure SESSION_SECRET for multi-instance continuity."
+  );
+}
+
+const ALLOWED_DOMAINS = (process.env.ALLOWED_DOMAINS || "forefront.se")
+  .split(",")
+  .map(d => d.trim().toLowerCase())
+  .filter(Boolean);
+const MCP_API_KEY = process.env.MCP_API_KEY || "";
+const authRateLimiter = createFixedWindowRateLimiter({ windowMs: 60_000, maxAttempts: 15 });
+
 function verifySessionToken(token?: string | null): UserSession | null {
-  if (!token) return null;
-  if (ACTIVE_SESSIONS.has(token)) {
-    return ACTIVE_SESSIONS.get(token)!;
-  }
-  const parts = token.split(".");
-  if (parts.length === 2) {
-    const [payloadB64, sigB64] = parts;
-    const expectedSig = crypto.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
-    try {
-      const a = Buffer.from(sigB64);
-      const b = Buffer.from(expectedSig);
-      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-        const parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as UserSession;
-        if (!parsed.exp || parsed.exp > Date.now()) {
-          return parsed;
-        }
-      }
-    } catch {
-      return null;
-    }
-  }
-  return null;
+  return verifySignedSessionToken(token, SESSION_SECRET, ACTIVE_SESSIONS);
 }
 
 function isAuthorizedMcp(req: express.Request): boolean {
@@ -240,7 +250,10 @@ function isAuthorizedMcp(req: express.Request): boolean {
   const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   const apiKeyHeader = typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"].trim() : "";
 
-  if (MCP_API_KEY && (bearerToken === MCP_API_KEY || apiKeyHeader === MCP_API_KEY)) {
+  if (
+    MCP_API_KEY &&
+    (timingSafeSecretEquals(bearerToken, MCP_API_KEY) || timingSafeSecretEquals(apiKeyHeader, MCP_API_KEY))
+  ) {
     return true;
   }
   if (verifySessionToken(bearerToken)) {
@@ -251,12 +264,33 @@ function isAuthorizedMcp(req: express.Request): boolean {
 
 // 1. Password Login Route (Fallback)
 app.post("/api/auth/login", (req, res) => {
-  const { password } = req.body;
-  if (password === APP_SHARED_PASSWORD) {
-    res.json({ 
-      success: true, 
-      token: expectedPasswordToken,
-      user: { name: "Team Medlem", email: "labb@forefront.se" }
+  const clientIp = req.ip || "unknown";
+  const rateCheck = authRateLimiter.consume(`login:${clientIp}`);
+  if (!rateCheck.allowed) {
+    res.setHeader("Retry-After", String(rateCheck.retryAfterSeconds));
+    return res.status(429).json({
+      success: false,
+      error: "För många inloggningsförsök. Vänta en stund och försök igen."
+    });
+  }
+
+  if (!APP_SHARED_PASSWORD) {
+    return res.status(503).json({
+      success: false,
+      error: "Lösenordsinloggning är inte aktiverad i denna miljö. Logga in med Google SSO."
+    });
+  }
+
+  const { password } = req.body || {};
+  if (typeof password === "string" && timingSafeSecretEquals(password, APP_SHARED_PASSWORD)) {
+    authRateLimiter.reset(`login:${clientIp}`);
+    const userSession: UserSession = { name: "Team Medlem", email: "labb@forefront.se" };
+    const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
+    ACTIVE_SESSIONS.set(sessionToken, userSession);
+    res.json({
+      success: true,
+      token: sessionToken,
+      user: userSession
     });
   } else {
     res.status(401).json({ success: false, error: "Felaktigt lösenord." });
@@ -265,14 +299,26 @@ app.post("/api/auth/login", (req, res) => {
 
 // 2. Google OAuth SSO Login Route (Primary)
 app.post("/api/auth/google", async (req, res) => {
-  const { id_token } = req.body;
-  if (!id_token) {
+  const clientIp = req.ip || "unknown";
+  const rateCheck = authRateLimiter.consume(`google:${clientIp}`);
+  if (!rateCheck.allowed) {
+    res.setHeader("Retry-After", String(rateCheck.retryAfterSeconds));
+    return res.status(429).json({
+      success: false,
+      error: "För många autentiseringsförsök. Vänta en stund och försök igen."
+    });
+  }
+
+  const { id_token } = req.body || {};
+  if (!id_token || typeof id_token !== "string") {
     return res.status(400).json({ success: false, error: "id_token saknas." });
   }
 
   try {
     // Statelessly verify the JWT token directly against Google's public endpoint
-    const googleRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${id_token}`);
+    const googleRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(id_token)}`
+    );
     if (!googleRes.ok) {
       return res.status(401).json({ success: false, error: "Ogiltig Google-autentisering." });
     }
@@ -294,11 +340,13 @@ app.post("/api/auth/google", async (req, res) => {
     // Enforce that the user belongs to forefront.se or other configured domains
     const isDomainAllowed = ALLOWED_DOMAINS.some(d => domain === d);
     if (!isDomainAllowed) {
-      return res.status(403).json({ 
-        success: false, 
-        error: `Inloggning misslyckades. Endast e-postadresser som tillhör följande domäner tillåts: ${ALLOWED_DOMAINS.join(", ")}` 
+      return res.status(403).json({
+        success: false,
+        error: `Inloggning misslyckades. Endast e-postadresser som tillhör följande domäner tillåts: ${ALLOWED_DOMAINS.join(", ")}`
       });
     }
+
+    authRateLimiter.reset(`google:${clientIp}`);
 
     // Generate a stateless HMAC-signed session token for multi-instance Cloud Run support
     const userSession: UserSession = {
@@ -306,15 +354,15 @@ app.post("/api/auth/google", async (req, res) => {
       email: email,
       picture: payload.picture
     };
-    const sessionToken = createSignedSessionToken(userSession);
+    const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
 
     ACTIVE_SESSIONS.set(sessionToken, userSession);
     console.log(`[AUTH GOOGLE] Successful SSO login. Email: ${email}, Name: ${userSession.name}`);
 
-    res.json({ 
-      success: true, 
-      token: sessionToken, 
-      user: userSession 
+    res.json({
+      success: true,
+      token: sessionToken,
+      user: userSession
     });
   } catch (err: any) {
     console.error("Google verify error:", err);
@@ -378,8 +426,10 @@ const neo4jPassword = process.env.NEO4J_PASSWORD || "password";
 let driver: any;
 if (neo4jUri && !neo4jUri.includes("placeholder")) {
   try {
-    driver = neo4j.driver(neo4jUri, neo4j.auth.basic(neo4jUser, neo4jPassword));
-  } catch (err) {
+    driver = neo4j.driver(neo4jUri, neo4j.auth.basic(neo4jUser, neo4jPassword), {
+      disableLosslessIntegers: true
+    });
+  } catch {
     console.log("Could not initialize Neo4j driver, running in hybrid/mock fallback mode.");
   }
 } else {
@@ -597,7 +647,7 @@ app.get("/api/scenarios", async (req, res) => {
 // Endpoint: Fatta beslut (Välj vinnande alternativ)
 app.post("/api/scenarios/:scenarioId/decide", async (req, res) => {
   const { scenarioId } = req.params;
-  const { decisionId, alternativeId, deciderName } = req.body;
+  const { decisionId, alternativeId } = req.body;
   
   const scenario = mockScenarios.find(s => s.id === scenarioId);
   if (!scenario) {
@@ -949,30 +999,32 @@ app.post("/api/graph/seed", async (req, res) => {
     if (driver) {
       const session = driver.session();
       try {
-        await session.run("MATCH (n) DETACH DELETE n");
-        console.log("[SEED] Neo4j database cleared.");
+        await session.executeWrite(async (tx: any) => {
+          await tx.run("MATCH (n) DETACH DELETE n");
+          for (const n of data.nodes) {
+            const { id, type, ...properties } = n;
+            const cleanType = type.replace(/[^a-zA-Z0-9_]/g, "");
+            await tx.run(
+              `
+              MERGE (node:${cleanType} {id: $id})
+              SET node = $properties
+              SET node.id = $id
+            `,
+              { id, properties }
+            );
+          }
 
-        for (const n of data.nodes) {
-          const { id, type, ...properties } = n;
-          const cleanType = type.replace(/[^a-zA-Z0-9_]/g, "");
-          await session.run(`
-            MERGE (node:${cleanType} {id: $id})
-            SET node = $properties
-            SET node.id = $id
-          `, { id, properties });
-        }
-        console.log(`[SEED] Neo4j seeded with ${data.nodes.length} nodes.`);
-
-        for (const e of data.edges) {
-          const serialized = serializeEdgeForNeo4j(e);
-          await session.run(buildNeo4jMergeEdgeCypher(serialized.cleanType), {
-            sourceId: serialized.sourceId,
-            targetId: serialized.targetId,
-            id: serialized.id,
-            props: serialized.props
-          });
-        }
-        console.log(`[SEED] Neo4j seeded with ${data.edges.length} edges.`);
+          for (const e of data.edges) {
+            const serialized = serializeEdgeForNeo4j(e);
+            await tx.run(buildNeo4jMergeEdgeCypher(serialized.cleanType), {
+              sourceId: serialized.sourceId,
+              targetId: serialized.targetId,
+              id: serialized.id,
+              props: serialized.props
+            });
+          }
+        });
+        console.log(`[SEED] Neo4j atomically seeded with ${data.nodes.length} nodes and ${data.edges.length} edges.`);
         return res.json({ success: true, message: `Neo4j databasen rensades och fylldes med ${data.nodes.length} noder och ${data.edges.length} relationer!` });
       } catch (neoErr) {
         console.warn("[POST /api/graph/seed] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
@@ -1109,7 +1161,8 @@ app.get("/api/graph/blast-radius/:nodeId", async (req, res) => {
                    targetId: endNode(rel).id,
                    type: type(rel),
                    coupling: rel.coupling,
-                   kontrakt: rel.kontrakt
+                   contract: coalesce(rel.contract, rel.kontrakt),
+                   kontrakt: coalesce(rel.kontrakt, rel.contract)
                  }] AS relationships,
                  length(path) AS distance
         `, { nodeId });
@@ -1119,7 +1172,8 @@ app.get("/api/graph/blast-radius/:nodeId", async (req, res) => {
 
         pathResult.records.forEach((row: any) => {
           const node = row.get("node");
-          const dist = row.get("distance");
+          const rawDist = row.get("distance");
+          const dist = typeof rawDist === "number" ? rawDist : Number(rawDist?.low ?? rawDist ?? 1);
           const rels = row.get("relationships");
 
           if (!affectedNodesMap.has(node.id)) {
@@ -1234,6 +1288,18 @@ app.get("/api/graph/blast-radius/:nodeId", async (req, res) => {
   }
 });
 
+let cachedVertexClient: { key: string; client: VertexAI } | null = null;
+function getVertexAiClient(projectId: string, region: string): VertexAI {
+  const cacheKey = `${projectId}:${region}`;
+  if (!cachedVertexClient || cachedVertexClient.key !== cacheKey) {
+    cachedVertexClient = {
+      key: cacheKey,
+      client: new VertexAI({ project: projectId, location: region })
+    };
+  }
+  return cachedVertexClient.client;
+}
+
 // 9. AI Copilot Chat (Fas 4 Generative AI SDK)
 app.post("/api/copilot/chat", async (req, res) => {
   const { message, query } = req.body || {};
@@ -1274,11 +1340,14 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
     const useVertex = process.env.NODE_ENV === "production" || process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GOOGLE_CLOUD_PROJECT;
 
     if (useVertex) {
-      console.log(`[COPILOT] Connecting to Vertex AI on project: ${projectId}, region: ${region} via ADC...`);
+      const modelName = process.env.VERTEX_AI_MODEL || "gemini-2.5-flash";
+      console.log(
+        `[COPILOT] Connecting to Vertex AI (${modelName}) on project: ${projectId}, region: ${region} via ADC...`
+      );
       try {
-        const vertexAI = new VertexAI({ project: projectId, location: region });
+        const vertexAI = getVertexAiClient(projectId, region);
         const generativeModel = vertexAI.getGenerativeModel({
-          model: "gemini-1.5-flash",
+          model: modelName,
           generationConfig: {
             maxOutputTokens: 1000,
             temperature: 0.3
@@ -1609,6 +1678,9 @@ app.post("/api/proposals/:id/decide", async (req, res) => {
     };
 
     if (decision === "accepted") {
+      if (!isSafeUpdatableNodeField(proposal.field)) {
+        return res.status(400).json({ error: `Fältet '${proposal.field}' får inte uppdateras dynamiskt.` });
+      }
       const { nodes } = await getActiveGraphData();
       const targetNode = nodes.find(n => n.id === proposal!.targetId);
       if (targetNode) {
@@ -2272,6 +2344,23 @@ if (process.env.NODE_ENV === "production") {
   });
 }
 
+// Global Express error handler (payload limits, malformed JSON & unexpected errors)
+app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  if (err?.type === "entity.too.large" || err?.status === 413) {
+    return res.status(413).json({ error: "Payloaden överskrider tillåten maxgräns (2 MB)." });
+  }
+  if (err instanceof SyntaxError && "body" in err) {
+    return res.status(400).json({ error: "Ogiltigt JSON-format i anropet." });
+  }
+  console.error("[EXPRESS UNHANDLED ERROR]:", err);
+  res.status(500).json({
+    error: process.env.NODE_ENV === "production" ? "Internt serverfel." : err?.message || "Internt serverfel."
+  });
+});
+
 // 1. Start the HTTP Server instance
 const server = app.listen(port, () => {
   console.log(`Server listening on port ${port}`);
@@ -2310,3 +2399,43 @@ server.on("upgrade", (request, socket, head) => {
     socket.destroy();
   }
 });
+
+// 4. Graceful Shutdown for Cloud Run (SIGTERM / SIGINT)
+let isShuttingDown = false;
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[SHUTDOWN] Received ${signal}. Draining HTTP, WebSocket and Neo4j connections...`);
+
+  const forceExitTimer = setTimeout(() => {
+    console.warn("[SHUTDOWN] Grace period elapsed; forcing process exit.");
+    process.exit(0);
+  }, 9_000);
+  forceExitTimer.unref();
+
+  for (const client of wss.clients) {
+    try {
+      client.close(1001, "Server restarting");
+    } catch {
+      // Ignore individual socket close errors
+    }
+  }
+
+  await new Promise<void>(resolve => wss.close(() => resolve()));
+  await new Promise<void>(resolve => server.close(() => resolve()));
+
+  if (driver && typeof driver.close === "function") {
+    try {
+      await driver.close();
+      console.log("[SHUTDOWN] Neo4j driver closed cleanly.");
+    } catch (err) {
+      console.warn("[SHUTDOWN] Error closing Neo4j driver:", err);
+    }
+  }
+
+  console.log("[SHUTDOWN] Clean shutdown complete.");
+  process.exit(0);
+}
+
+process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => void gracefulShutdown("SIGINT"));

@@ -211,7 +211,7 @@ export function parseManifestArtifacts(
             });
           }
         }
-        const deps = { ...(pkg?.dependencies || {}), ...(pkg?.devDependencies || {}) };
+        const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
         if (deps.react) {
           const v = normalizeCycleForSlug("react", String(deps.react));
           if (v) {

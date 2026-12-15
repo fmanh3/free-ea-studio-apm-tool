@@ -3,7 +3,6 @@ import { EANode, GraphStoreAdapter, resolveVendorDomain } from "../types/coreTyp
 import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 import {
   getInitiativeById,
-  listInitiatives,
   registerInitiativeImpactHook,
   InitiativeImpactRow
 } from "./initiativesEngine";

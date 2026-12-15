@@ -410,7 +410,7 @@ export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
     try {
       res.json(
         proposeMarketCandidate({
-          ...(req.body || {}),
+          ...req.body,
           procurementId: req.params.id,
           dryRun: req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true
         })
