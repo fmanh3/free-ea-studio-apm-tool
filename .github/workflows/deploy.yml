@@ -1,82 +1,98 @@
 name: GCP CI/CD Pipeline
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
 
 jobs:
-  build-and-deploy:
+  verify-and-test:
+    name: Build, Lint & Automated Test Suite
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Backend TypeScript Build & Domain Test Suite
+        working-directory: ./backend
+        run: |
+          npm install --no-audit
+          npm test
+
+      - name: Frontend Lint, Typecheck, Sanity Tests & Production Bundle
+        working-directory: ./frontend
+        run: |
+          npm install --no-audit
+          npm test
+          npm run build
+
+  deploy-production:
+    name: Terraform & Cloud Run Production Release
+    needs: verify-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: gcp-production-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
 
     steps:
-    - name: Checkout Code
-      uses: actions/checkout@v4
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
+      - name: Google Auth
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: 'projects/625737625145/locations/global/workloadIdentityPools/github-pool/providers/github-provider'
+          service_account: 'github-actions-deployer@joakim-hansson-lab.iam.gserviceaccount.com'
 
-    - name: Verify Backend TypeScript
-      working-directory: ./backend
-      run: |
-        npm install --no-audit
-        npx tsc --noEmit
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
 
-    - name: Verify Frontend Lint & TypeScript
-      working-directory: ./frontend
-      run: |
-        npm install --no-audit
-        npm run lint
-        npx tsc -b
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-    - name: Google Auth
-      id: auth
-      uses: google-github-actions/auth@v2
-      with:
-        workload_identity_provider: 'projects/625737625145/locations/global/workloadIdentityPools/github-pool/providers/github-provider'
-        service_account: 'github-actions-deployer@joakim-hansson-lab.iam.gserviceaccount.com'
+      - name: Configure Docker authentication
+        run: |
+          gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
 
-    - name: Set up Cloud SDK
-      uses: google-github-actions/setup-gcloud@v2
+      - name: Build and Push Unified Container
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest
 
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
 
-    - name: Configure Docker authentication
-      run: |
-        gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
+      - name: Terraform Init & Apply
+        working-directory: ./terraform
+        run: |
+          terraform init
+          if [ -n "${{ secrets.GOOGLE_CLIENT_ID }}" ]; then
+            terraform apply -auto-approve -var="google_client_id=${{ secrets.GOOGLE_CLIENT_ID }}"
+          else
+            terraform apply -auto-approve
+          fi
 
-    - name: Build and Push Unified Container
-      uses: docker/build-push-action@v5
-      with:
-        context: .
-        file: ./Dockerfile
-        push: true
-        tags: europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest
-
-    - name: Set up Terraform
-      uses: hashicorp/setup-terraform@v3
-      with:
-        terraform_version: 1.6.0
-
-    - name: Terraform Init & Apply
-      working-directory: ./terraform
-      run: |
-        terraform init
-        if [ -n "${{ secrets.GOOGLE_CLIENT_ID }}" ]; then
-          terraform apply -auto-approve -var="google_client_id=${{ secrets.GOOGLE_CLIENT_ID }}"
-        else
-          terraform apply -auto-approve
-        fi
-
-    - name: Deploy Revision to Cloud Run
-      run: |
-        gcloud run deploy free-apm-app \
-          --image europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest \
-          --region europe-west1 \
-          --quiet
+      - name: Deploy Revision to Cloud Run
+        run: |
+          gcloud run deploy free-apm-app \
+            --image europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest \
+            --region europe-west1 \
+            --quiet
