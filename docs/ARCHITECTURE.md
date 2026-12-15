@@ -114,7 +114,17 @@ sequenceDiagram
 
 ---
 
-## 5. Kvalitetssäkring & CI/CD-grindar
+## 5. Språk- & Namngivningsstandard (Ubiquitous Language)
+
+* **Programmatiska identifierare på konsekvent engelska (`#129`, `#135`):**
+  * Alla JSON-fältnamn i REST-DTO:er, TypeScript-gränssnitt och MCP-verktygsscheman ska namnges på engelska (t.ex. `propose_market_sounding`, `vendorDomain`, `contract`, `move`, `unlinkedRows`, `deliveryForms`, `requirementSelectionState`, `requirementType`, `typeOverrideRationale`, `referenceOptionId`, `observations`, `value`, `status`, `action`, `evidence`, `sourceClass`, `savedCount`, `retainedConfirmedKeys`).
+  * Tidigare svenskspråkiga JSON-nycklar exponeras endast som bakåtkompatibla alias så att äldre skript eller sparade snapshots aldrig bryts.
+* **Gränssnittstexter & Kanoniska Domänvärden på svenska:**
+  * Användargränssnittet, rapporttexter och etablerade svenska domänvärden (t.ex. `Uppfyllt / Delvis / Ej uppfyllt`, `Skall / Bör / Redogör`, `Oberoende / Leverantörens / Egen`, samt de 11 kanoniska objekttypetiketterna i `EAObjectType`) hålls på svenska.
+
+---
+
+## 6. Kvalitetssäkring & CI/CD-grindar
 
 * ** Enhetstester (`backend/src/__tests__/*.test.ts`):** Varje domänmotor verifieras isolerat med Node 20:s inbyggda testrunner (`npm --prefix backend test`).
 * ** Statisk analys & buntkontroll (`frontend`):** `oxlint`, strikt TypeScript (`tsc -b`), strukturella sanity-tester (`frontend/tests/frontendSanity.test.mjs`) samt modulär code-splitting i `vite.config.ts`.

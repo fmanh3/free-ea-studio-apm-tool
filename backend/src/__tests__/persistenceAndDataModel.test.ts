@@ -31,6 +31,7 @@ describe("Data Model Disambiguation, Neo4j Edge Serialization & Bimodal Persiste
       targetId: "info-0",
       type: "ACCESSES",
       coupling: 0.25,
+      contract: "asyncapi://events/customer-v2",
       kontrakt: "asyncapi://events/customer-v2",
       creates: true,
       reads: true,
@@ -40,6 +41,7 @@ describe("Data Model Disambiguation, Neo4j Edge Serialization & Bimodal Persiste
 
     const serialized = serializeEdgeForNeo4j(originalEdge);
     assert.equal(serialized.cleanType, "ACCESSES");
+    assert.equal(serialized.props.contract, "asyncapi://events/customer-v2");
     assert.equal(serialized.props.creates, true);
     assert.equal(serialized.props.reads, true);
     assert.equal(serialized.props.updates, false);
@@ -48,13 +50,15 @@ describe("Data Model Disambiguation, Neo4j Edge Serialization & Bimodal Persiste
     const cypher = buildNeo4jMergeEdgeCypher(serialized.cleanType);
     assert.ok(cypher.includes("MERGE (s)-[r:ACCESSES {id: $id}]->(t)"));
 
-    // Simulate Neo4j record returning null for unset `drag`
+    // Simulate Neo4j record returning null for unset `move`/`drag`
     const normalized = normalizeNeo4jEdgeRecord({
       id: serialized.id,
       sourceId: serialized.sourceId,
       targetId: serialized.targetId,
       type: serialized.cleanType,
       coupling: serialized.props.coupling,
+      contract: serialized.props.contract,
+      move: null,
       kontrakt: serialized.props.kontrakt,
       drag: null,
       creates: serialized.props.creates,
@@ -64,6 +68,7 @@ describe("Data Model Disambiguation, Neo4j Edge Serialization & Bimodal Persiste
     });
 
     assert.deepEqual(normalized, originalEdge);
+    assert.equal("move" in normalized, false, "Null Neo4j properties must not leak into normalized EAEdge");
     assert.equal("drag" in normalized, false, "Null Neo4j properties must not leak into normalized EAEdge");
   });
 

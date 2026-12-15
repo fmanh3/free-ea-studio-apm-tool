@@ -224,6 +224,8 @@ export interface EAEdge {
   targetId: string;
   type: EAEdgeType | string;
   coupling?: number;
+  contract?: string;
+  move?: string;
   kontrakt?: string;
   drag?: string;
   creates?: boolean;

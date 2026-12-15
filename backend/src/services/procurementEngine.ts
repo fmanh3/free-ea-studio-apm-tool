@@ -31,6 +31,12 @@ export interface ProcurementRequirementItem {
   sheet: ProcurementSheetName;
   area: string;
   requirementText: string;
+  // Kanoniska engelska fältnamn (#135)
+  catalogType?: "Skall" | "Bör";
+  requirementType?: ProcurementReqType;
+  typeChanged?: boolean;
+  typeOverrideRationale?: string;
+  // Bakåtkompatibla svenska alias
   catalogTyp?: "Skall" | "Bör";
   typ: ProcurementReqType;
   typChanged: boolean;
@@ -496,8 +502,10 @@ export function listProcurements(initiativeId?: string, nodes: EANode[] = []) {
     initiativeId: p.initiativeId,
     title: p.title,
     type: p.type,
+    requirementSelectionState: p.kravurvalState,
     kravurvalState: p.kravurvalState,
     requirementsCount: p.requirements.length,
+    typeChangedCount: p.requirements.filter(r => r.typChanged).length,
     typChangedCount: p.requirements.filter(r => r.typChanged).length,
     driversCount: p.requirements.filter(r => r.isDriver).length,
     reviewedObjectsCount: p.reviewedObjects.length,
@@ -527,17 +535,31 @@ export function getProcurementDetail(id: string, nodes: EANode[] = []) {
   const perSheet = (["1 Baskrav", "2 Funktionella krav", "3 Leverans- & SaaS-krav"] as ProcurementSheetName[]).map(
     sheet => {
       const inSheet = proc.requirements.filter(r => r.sheet === sheet);
+      const mustCount = inSheet.filter(r => r.typ === "Skall").length;
+      const shouldCount = inSheet.filter(r => r.typ === "Bör").length;
+      const describeCount = inSheet.filter(r => r.typ === "Redogör").length;
       return {
         sheet,
-        skall: inSheet.filter(r => r.typ === "Skall").length,
-        bor: inSheet.filter(r => r.typ === "Bör").length,
-        redogor: inSheet.filter(r => r.typ === "Redogör").length
+        mustCount,
+        shouldCount,
+        describeCount,
+        skall: mustCount,
+        bor: shouldCount,
+        redogor: describeCount
       };
     }
   );
 
   return {
     ...proc,
+    requirementSelectionState: proc.kravurvalState,
+    requirements: proc.requirements.map(r => ({
+      ...r,
+      catalogType: r.catalogType ?? r.catalogTyp,
+      requirementType: r.requirementType ?? r.typ,
+      typeChanged: r.typeChanged ?? r.typChanged,
+      typeOverrideRationale: r.typeOverrideRationale ?? r.typMotivering
+    })),
     initiativeName,
     availableImpacts,
     perSheet,
@@ -618,8 +640,11 @@ export function upsertProcurementRequirement(
     sheet?: ProcurementSheetName;
     area?: string;
     requirementText: string;
+    catalogType?: "Skall" | "Bör";
     catalogTyp?: "Skall" | "Bör";
-    typ: ProcurementReqType;
+    requirementType?: ProcurementReqType;
+    typ?: ProcurementReqType;
+    typeOverrideRationale?: string;
     typMotivering?: string;
     isDriver?: boolean;
     acceptanceCriterion?: string;
@@ -635,13 +660,15 @@ export function upsertProcurementRequirement(
     ? proc.requirements.find(r => r.key === input.key)
     : undefined;
 
-  const effectiveCatalogTyp = input.catalogTyp ?? existing?.catalogTyp;
-  const typChanged = Boolean(effectiveCatalogTyp && effectiveCatalogTyp !== input.typ);
+  const resolvedTyp = input.requirementType ?? input.typ ?? existing?.typ ?? "Skall";
+  const effectiveCatalogTyp = input.catalogType ?? input.catalogTyp ?? existing?.catalogTyp;
+  const resolvedRationale = input.typeOverrideRationale ?? input.typMotivering;
+  const typChanged = Boolean(effectiveCatalogTyp && effectiveCatalogTyp !== resolvedTyp);
 
-  // Regel A14: Överstyrning av katalogtyp kräver obligatorisk typMotivering
-  if (typChanged && (!input.typMotivering || !input.typMotivering.trim())) {
+  // Regel A14: Överstyrning av katalogtyp kräver obligatorisk typeOverrideRationale / typMotivering
+  if (typChanged && (!resolvedRationale || !resolvedRationale.trim())) {
     const err: any = new Error(
-      `Motivering krävs (A14) när kravtypen ändras från katalogens '${effectiveCatalogTyp}' till '${input.typ}'.`
+      `Motivering krävs (A14) när kravtypen ändras från katalogens '${effectiveCatalogTyp}' till '${resolvedTyp}'.`
     );
     err.statusCode = 400;
     throw err;
@@ -654,6 +681,7 @@ export function upsertProcurementRequirement(
     throw err;
   }
 
+  const trimmedRationale = typChanged ? resolvedRationale?.trim() : undefined;
   const item: ProcurementRequirementItem = {
     id: existing?.id || `preq-${crypto.randomUUID().split("-")[0]}`,
     source: input.source || existing?.source || "Manuell",
@@ -662,10 +690,14 @@ export function upsertProcurementRequirement(
     sheet: input.sheet || existing?.sheet || "2 Funktionella krav",
     area: input.area || existing?.area || "Verksamhet",
     requirementText: input.requirementText,
+    catalogType: effectiveCatalogTyp,
+    requirementType: resolvedTyp,
+    typeChanged: typChanged,
+    typeOverrideRationale: trimmedRationale,
     catalogTyp: effectiveCatalogTyp,
-    typ: input.typ,
+    typ: resolvedTyp,
     typChanged,
-    typMotivering: typChanged ? input.typMotivering?.trim() : undefined,
+    typMotivering: trimmedRationale,
     isDriver: Boolean(input.isDriver ?? existing?.isDriver),
     acceptanceCriterion: input.acceptanceCriterion?.trim() ?? existing?.acceptanceCriterion
   };
@@ -881,7 +913,9 @@ export function proposeRequirementsWithChecks(input: {
     area?: string;
     sheet?: ProcurementSheetName;
     requirementText: string;
+    requirementType?: ProcurementReqType;
     typ?: ProcurementReqType;
+    typeOverrideRationale?: string;
     typMotivering?: string;
     isDriver?: boolean;
     acceptanceCriterion?: string;
@@ -937,8 +971,8 @@ export function proposeRequirementsWithChecks(input: {
         area: raw.area || "Funktionellt",
         sheet: raw.sheet || "2 Funktionella krav",
         requirementText: raw.requirementText,
-        typ: raw.typ || "Skall",
-        typMotivering: raw.typMotivering,
+        typ: raw.requirementType ?? raw.typ ?? "Skall",
+        typMotivering: raw.typeOverrideRationale ?? raw.typMotivering,
         isDriver: raw.isDriver,
         acceptanceCriterion: raw.acceptanceCriterion,
         duplicateWarnings: itemDupes,
@@ -1025,7 +1059,8 @@ export function proposeMarketCandidate(input: {
   optionName: string;
   vendorName: string;
   legalName?: string;
-  domain: string;
+  vendorDomain?: string;
+  domain?: string;
   parentVendorId?: string;
   infraOwnerId?: string;
   productName?: string;
@@ -1034,7 +1069,7 @@ export function proposeMarketCandidate(input: {
   assessments?: NonNullable<StructuralProposalRecord["sonderingPayload"]>["assessments"];
 }) {
   const dryRun = input.dryRun !== false;
-  const cleanDomain = normalizeVendorDomain(input.domain);
+  const cleanDomain = normalizeVendorDomain(input.vendorDomain ?? input.domain ?? "");
   if (!cleanDomain) {
     throw new Error("Normaliserad leverantörsdomän (t.ex. 'brevo.com') krävs för att undvika namnkrockar.");
   }
@@ -1055,6 +1090,7 @@ export function proposeMarketCandidate(input: {
             optionName: input.optionName,
             vendorName: input.vendorName,
             legalName: input.legalName,
+            vendorDomain: cleanDomain,
             domain: cleanDomain,
             parentVendorId: input.parentVendorId,
             infraOwnerId: input.infraOwnerId,

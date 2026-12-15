@@ -65,7 +65,7 @@ import {
   getQuestionDetailById,
   buildDataQualityAndLeverageReport
 } from "../services/questionRegistryEngine";
-import type { EAEdge, EANode, GraphStoreAdapter } from "../types/coreTypes";
+import { resolveEdgeContract, type EAEdge, type EANode, type GraphStoreAdapter } from "../types/coreTypes";
 
 export interface McpContext {
   boardsDb: any[];
@@ -380,7 +380,7 @@ export async function handleMcpJsonRpc(
                   sourceApmId: r.sourceId,
                   targetApmId: r.targetId,
                   type: r.type,
-                  label: r.kontrakt || `${srcName} -> ${tgtName}`
+                  label: resolveEdgeContract(r) || `${srcName} -> ${tgtName}`
                 });
               }
             }
@@ -661,7 +661,7 @@ export async function handleMcpJsonRpc(
             getRequirementsForVersion({
               versionNumber: args.versionNumber,
               area: args.area,
-              leveransform: args.leveransform as DeliveryForm | undefined,
+              deliveryForm: (args.deliveryForm ?? args.leveransform) as DeliveryForm | undefined,
               initiativeId: args.initiativeId
             }),
             null,
@@ -700,7 +700,8 @@ export async function handleMcpJsonRpc(
                       targetId: args.targetId,
                       type: args.edgeType || "INTEGRATES",
                       coupling: args.coupling,
-                      kontrakt: args.kontrakt
+                      contract: args.contract ?? args.kontrakt,
+                      kontrakt: args.contract ?? args.kontrakt
                     }
                   : undefined
               }

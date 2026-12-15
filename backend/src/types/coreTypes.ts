@@ -274,13 +274,25 @@ export interface EAEdge {
   targetId: string;
   type: CanonicalEdgeType | (string & {});
   coupling?: number;
-  kontrakt?: string;
-  drag?: string;
+  contract?: string; // Kanoniskt engelskt fältnamn (#135)
+  move?: string;     // Kanoniskt engelskt fältnamn (#135)
+  kontrakt?: string; // Bakåtkompatibelt alias för contract
+  drag?: string;     // Bakåtkompatibelt alias för move
   // S/L/Ä kvalificering för informationsåtkomst (Spår C - Issue #90)
   creates?: boolean;
   reads?: boolean;
   updates?: boolean;
   viaComponentIds?: string[];
+}
+
+export function resolveEdgeContract(edge: Pick<EAEdge, "contract" | "kontrakt"> | undefined | null): string | undefined {
+  if (!edge) return undefined;
+  return edge.contract ?? edge.kontrakt;
+}
+
+export function resolveEdgeMove(edge: Pick<EAEdge, "move" | "drag"> | undefined | null): string | undefined {
+  if (!edge) return undefined;
+  return edge.move ?? edge.drag;
 }
 
 export interface GraphStoreAdapter {

@@ -6,8 +6,10 @@ export interface LibraryRequirement {
   title: string;
   requirementText: string;
   mustOrShould: "Skall" | "Bör";
-  leveransformer: DeliveryForm[];
-  motsvarigheter: string[]; // Dubbelriktade motsvarigheter för andra leveransformer
+  deliveryForms?: DeliveryForm[]; // Kanoniskt engelskt fältnamn (#135)
+  equivalents?: string[];         // Kanoniskt engelskt fältnamn (#135)
+  leveransformer: DeliveryForm[]; // Bakåtkompatibelt alias
+  motsvarigheter: string[];       // Bakåtkompatibelt alias
   aiScreenable: boolean;
   verificationEvidence: string;
   aiPromptHint: string;
@@ -31,6 +33,7 @@ export interface CustomRequirementRecord {
   title: string;
   requirementText: string;
   mustOrShould: "Skall" | "Bör";
+  deliveryForms?: DeliveryForm[];
   leveransformer: DeliveryForm[];
   createdBy: string;
   createdAt: string;
@@ -209,6 +212,7 @@ export function listRequirementLibraryVersions() {
 export function getRequirementsForVersion(options: {
   versionNumber?: number;
   area?: string;
+  deliveryForm?: DeliveryForm;
   leveransform?: DeliveryForm;
   includeCustom?: boolean;
   initiativeId?: string;
@@ -219,16 +223,23 @@ export function getRequirementsForVersion(options: {
 
   if (!ver) throw new Error(`Kravbiblioteksversion '${options.versionNumber}' hittades inte.`);
 
-  let reqs = [...ver.requirements];
+  const effectiveForm = options.deliveryForm ?? options.leveransform;
+  let reqs = ver.requirements.map(r => ({
+    ...r,
+    deliveryForms: r.deliveryForms ?? r.leveransformer,
+    equivalents: r.equivalents ?? r.motsvarigheter
+  }));
   if (options.area && options.area !== "ALL") {
     reqs = reqs.filter(r => r.area === options.area);
   }
-  if (options.leveransform) {
-    reqs = reqs.filter(r => r.leveransformer.includes(options.leveransform!));
+  if (effectiveForm) {
+    reqs = reqs.filter(r => (r.deliveryForms ?? r.leveransformer).includes(effectiveForm));
   }
 
   const custom = options.includeCustom !== false
-    ? customRequirementsStore.filter(c => !options.initiativeId || !c.initiativeId || c.initiativeId === options.initiativeId)
+    ? customRequirementsStore
+        .filter(c => !options.initiativeId || !c.initiativeId || c.initiativeId === options.initiativeId)
+        .map(c => ({ ...c, deliveryForms: c.deliveryForms ?? c.leveransformer }))
     : [];
 
   return {
@@ -336,8 +347,11 @@ export function importNewRequirementLibraryVersion(input: {
 export function createCustomRequirement(input: Omit<CustomRequirementRecord, "id" | "createdAt">): CustomRequirementRecord {
   const nextIdx = customRequirementsStore.length + 1;
   const id = `EGEN-${String(nextIdx).padStart(3, "0")}`;
+  const forms = input.deliveryForms ?? input.leveransformer;
   const rec: CustomRequirementRecord = {
     ...input,
+    deliveryForms: forms,
+    leveransformer: forms,
     id,
     createdAt: new Date().toISOString()
   };

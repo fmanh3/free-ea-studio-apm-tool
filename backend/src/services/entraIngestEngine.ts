@@ -18,6 +18,15 @@ export interface DerivedSaasIamEvidence {
   requirementKey: "SAAS-IAM-001";
   objectId: string;
   objectName: string;
+  // Kanoniska engelska fältnamn (#135)
+  value: "Uppfyllt" | "Ej uppfyllt" | "Okänt";
+  sourceClass: "Oberoende";
+  origin: "EntraIngest";
+  confidence: "Hög" | "Medel";
+  source: string;
+  quote: string;
+  date: string;
+  // Bakåtkompatibla svenska alias
   varde: "Uppfyllt" | "Ej uppfyllt" | "Okänt";
   kallklass: "Oberoende";
   ursprung: "EntraIngest";
@@ -131,45 +140,72 @@ export function deriveSaasIam001EvidenceForObject(node: EANode, refDate: Date = 
   const today = refDate.toISOString().slice(0, 10);
 
   if (ssoStatus === "VerifiedEntraSso" && ids.length > 0) {
+    const source = `Microsoft Entra ID (${ids.join(", ")})`;
+    const quote = `Aktiv federerad SSO (OIDC/SAML) verifierad i Entra ID med ${ids.length} kopplad(e) appregistrering(ar).`;
     return {
       requirementKey: "SAAS-IAM-001",
       objectId: node.id,
       objectName: node.name,
+      value: "Uppfyllt",
+      sourceClass: "Oberoende",
+      origin: "EntraIngest",
+      confidence: "Hög",
+      source,
+      quote,
+      date: today,
       varde: "Uppfyllt",
       kallklass: "Oberoende",
       ursprung: "EntraIngest",
       konfidens: "Hög",
-      kalla: `Microsoft Entra ID (${ids.join(", ")})`,
-      citat: `Aktiv federerad SSO (OIDC/SAML) verifierad i Entra ID med ${ids.length} kopplad(e) appregistrering(ar).`,
+      kalla: source,
+      citat: quote,
       datum: today
     };
   }
 
   if (ssoStatus === "RegisteredNoSso" || (ids.length > 0 && ssoStatus !== "VerifiedEntraSso")) {
+    const source = `Microsoft Entra ID (${ids.join(", ") || "utan aktiv federation"})`;
+    const quote = "Appregistrering finns i Entra ID men saknar aktiv OIDC/SAML-federation (t.ex. lokal lösenordsinloggning eller avstängd SSO).";
     return {
       requirementKey: "SAAS-IAM-001",
       objectId: node.id,
       objectName: node.name,
+      value: "Ej uppfyllt",
+      sourceClass: "Oberoende",
+      origin: "EntraIngest",
+      confidence: "Hög",
+      source,
+      quote,
+      date: today,
       varde: "Ej uppfyllt",
       kallklass: "Oberoende",
       ursprung: "EntraIngest",
       konfidens: "Hög",
-      kalla: `Microsoft Entra ID (${ids.join(", ") || "utan aktiv federation"})`,
-      citat: "Appregistrering finns i Entra ID men saknar aktiv OIDC/SAML-federation (t.ex. lokal lösenordsinloggning eller avstängd SSO).",
+      kalla: source,
+      citat: quote,
       datum: today
     };
   }
 
+  const source = "Microsoft Entra ID-avstämning";
+  const quote = "Ingen kopplad appregistrering (entraAppIds) hittades i Entra ID — SSO-efterlevnad obekräftad.";
   return {
     requirementKey: "SAAS-IAM-001",
     objectId: node.id,
     objectName: node.name,
+    value: "Okänt",
+    sourceClass: "Oberoende",
+    origin: "EntraIngest",
+    confidence: "Medel",
+    source,
+    quote,
+    date: today,
     varde: "Okänt",
     kallklass: "Oberoende",
     ursprung: "EntraIngest",
     konfidens: "Medel",
-    kalla: "Microsoft Entra ID-avstämning",
-    citat: "Ingen kopplad appregistrering (entraAppIds) hittades i Entra ID — SSO-efterlevnad obekräftad.",
+    kalla: source,
+    citat: quote,
     datum: today
   };
 }

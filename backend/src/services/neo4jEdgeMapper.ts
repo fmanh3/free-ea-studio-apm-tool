@@ -1,8 +1,8 @@
-import { EAEdge } from "../types/coreTypes";
+import { EAEdge, resolveEdgeContract, resolveEdgeMove } from "../types/coreTypes";
 
 /**
- * Kanonisk Cypher-projektion för alla `EAEdge`-egenskaper (inkl. S/L/Ä `creates`/`reads`/`updates`
- * samt mellanled `viaComponentIds` enligt Issue #128).
+ * Kanonisk Cypher-projektion för alla `EAEdge`-egenskaper (inkl. engelska `contract`/`move` + bakåtkompatibla alias
+ * samt S/L/Ä `creates`/`reads`/`updates` och `viaComponentIds` enligt Issue #128 & #135).
  */
 export const CYPHER_EDGE_RETURN_PROJECTION = `{
   id: r.id,
@@ -10,8 +10,10 @@ export const CYPHER_EDGE_RETURN_PROJECTION = `{
   targetId: t.id,
   type: type(r),
   coupling: r.coupling,
-  kontrakt: r.kontrakt,
-  drag: r.drag,
+  contract: coalesce(r.contract, r.kontrakt),
+  move: coalesce(r.move, r.drag),
+  kontrakt: coalesce(r.kontrakt, r.contract),
+  drag: coalesce(r.drag, r.move),
   creates: r.creates,
   reads: r.reads,
   updates: r.updates,
@@ -31,6 +33,8 @@ export interface SerializedNeo4jEdgeParams {
   props: {
     id: string;
     coupling: number | null;
+    contract: string | null;
+    move: string | null;
     kontrakt: string | null;
     drag: string | null;
     creates: boolean | null;
@@ -42,6 +46,8 @@ export interface SerializedNeo4jEdgeParams {
 
 export function serializeEdgeForNeo4j(edge: EAEdge): SerializedNeo4jEdgeParams {
   const cleanType = sanitizeRelationshipType(edge.type);
+  const resolvedContract = resolveEdgeContract(edge) ?? null;
+  const resolvedMove = resolveEdgeMove(edge) ?? null;
   return {
     id: edge.id,
     sourceId: edge.sourceId,
@@ -50,8 +56,10 @@ export function serializeEdgeForNeo4j(edge: EAEdge): SerializedNeo4jEdgeParams {
     props: {
       id: edge.id,
       coupling: typeof edge.coupling === "number" ? edge.coupling : null,
-      kontrakt: edge.kontrakt ?? null,
-      drag: edge.drag ?? null,
+      contract: resolvedContract,
+      move: resolvedMove,
+      kontrakt: resolvedContract,
+      drag: resolvedMove,
       creates: typeof edge.creates === "boolean" ? edge.creates : null,
       reads: typeof edge.reads === "boolean" ? edge.reads : null,
       updates: typeof edge.updates === "boolean" ? edge.updates : null,
@@ -84,8 +92,16 @@ export function normalizeNeo4jEdgeRecord(raw: Record<string, unknown>): EAEdge {
   };
 
   if (typeof raw.coupling === "number") edge.coupling = raw.coupling;
-  if (typeof raw.kontrakt === "string") edge.kontrakt = raw.kontrakt;
-  if (typeof raw.drag === "string") edge.drag = raw.drag;
+  const contractVal = typeof raw.contract === "string" ? raw.contract : typeof raw.kontrakt === "string" ? raw.kontrakt : undefined;
+  if (contractVal !== undefined) {
+    edge.contract = contractVal;
+    edge.kontrakt = contractVal;
+  }
+  const moveVal = typeof raw.move === "string" ? raw.move : typeof raw.drag === "string" ? raw.drag : undefined;
+  if (moveVal !== undefined) {
+    edge.move = moveVal;
+    edge.drag = moveVal;
+  }
   if (typeof raw.creates === "boolean") edge.creates = raw.creates;
   if (typeof raw.reads === "boolean") edge.reads = raw.reads;
   if (typeof raw.updates === "boolean") edge.updates = raw.updates;

@@ -81,16 +81,22 @@ export interface StructuralProposalRecord {
     optionName: string;
     vendorName: string;
     legalName?: string;
+    vendorDomain?: string;
     domain: string;
     parentVendorId?: string;
     infraOwnerId?: string;
     assessments: Array<{
       reqKey: string;
-      varde: "Uppfyllt" | "Delvis" | "Ej uppfyllt" | "Okänt";
-      kalla: string;
+      value?: "Uppfyllt" | "Delvis" | "Ej uppfyllt" | "Okänt";
+      varde?: "Uppfyllt" | "Delvis" | "Ej uppfyllt" | "Okänt";
+      source?: string;
+      kalla?: string;
+      quote?: string;
       citat?: string;
       url?: string;
+      confidence?: "Hög" | "Medel" | "Låg";
       konfidens?: "Hög" | "Medel" | "Låg";
+      sourceClass?: "Oberoende" | "Leverantörens" | "Egen";
       kallklass?: "Oberoende" | "Leverantörens" | "Egen";
     }>;
   };
