@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import { EANode, GraphStoreAdapter } from "../types/coreTypes";
 import { syncEndOfLifeProducts, buildLifecycleHorizonReport } from "./lifecycleEngine";
 import { flagNodeStewardshipReview } from "./sealEngine";
 import { computeCapabilityCoverage } from "./capabilityRealisation";

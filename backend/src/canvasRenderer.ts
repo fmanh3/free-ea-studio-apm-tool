@@ -30,7 +30,9 @@ function drawNode(n: any, lensStyle?: NodeLensStyle) {
   const w = n.width || n.style?.width || defaultWidth;
   const h = n.height || n.style?.height || defaultHeight;
   const lbl = escapeXml(n.data?.label || n.name || "");
-  const desc = escapeXml(n.data?.description || "");
+  const rawDesc = String(n.data?.description || "");
+  const truncatedDesc = rawDesc.length > 34 ? rawDesc.slice(0, 31) + "..." : rawDesc;
+  const desc = escapeXml(truncatedDesc);
   const changeStatus = n.data?.changeStatus as string | undefined;
 
   if (n.type === "swimlaneNode" || n.type === "swimlane") {
@@ -203,10 +205,10 @@ function drawNode(n: any, lensStyle?: NodeLensStyle) {
   return `
     <g transform="translate(${x}, ${y})" filter="url(#shadow-node)">
       <rect width="${w}" height="${h}" rx="8" fill="${bg}" stroke="${borderColor}" stroke-width="1.8" ${rectDash} />
-      <text x="12" y="20" fill="${badgeColor}" font-size="8" font-family="sans-serif" font-weight="bold" letter-spacing="1">${badgeText}</text>
+      <text x="12" y="20" fill="${badgeColor}" font-size="8" font-family="sans-serif" font-weight="bold" letter-spacing="1">${escapeXml(badgeText)}</text>
       ${statusChip}
       <text x="12" y="40" fill="${textColor}" font-size="13" font-family="sans-serif" font-weight="bold">${lbl}</text>
-      ${desc ? `<text x="12" y="55" fill="#94a3b8" font-size="9" font-family="sans-serif">${desc.length > 34 ? desc.slice(0, 31) + "..." : desc}</text>` : ""}
+      ${desc ? `<text x="12" y="55" fill="#94a3b8" font-size="9" font-family="sans-serif">${desc}</text>` : ""}
       ${pills}
     </g>
   `;
