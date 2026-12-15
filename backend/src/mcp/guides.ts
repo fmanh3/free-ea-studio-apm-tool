@@ -1,22 +1,33 @@
-export const AGENT_GUIDE = `# EA-Studio för autonoma arkitekturagenter
+export const AGENT_GUIDE = `# EA-Studio & APM Lens v2.0 — Guide för Autonoma Arkitekturagenter
 
-EA-Studio är den gemensamma rit- och modelleringsmiljön för enterprise-arkitektur. Människor modellerar i webbläsaren och agenter via dessa MCP-verktyg, på samma tavlor och i realtid.
+EA-Studio och APM Lens utgör en sammanhängande plattform för enterprise-arkitektur, portföljstyrning och evidensbaserade teknikbeslut. Människor arbetar i webbgränssnittet och AI-agenter via dessa 52 MCP-verktyg mot samma kanoniska graf och rittavlor.
 
 ## Grundläggande principer
-- **Tavlor (Boards) & Flikar (Pages):** En board har en eller flera flikar. En flik representerar en ritduk/canvas.
-- **Arkitekturobjekt:** Har en typ (kind), t.ex. \`process\`, \`application\`, \`applicationService\`, \`component\`, \`capability\`, \`productArea\`.
-- **Kanoniska APM-objekt:** Objekt knutna till APM-registret bär \`[APM]\`-märket och deras namn/attribut ägs av registret.
-- **Relationer:** Har en typ (kind), t.ex. \`precedes\`, \`serves\`, \`realizes\`, \`dependsOn\`, \`composition\`, \`replaces\`.
-- **Simbanor & Grupper:** Simbanor knyts till en roll eller aktör; grupper ger visuella inramningar; lappar är fria text-anteckningar.
-- **Arkitekturstatus:** Flikar har \`architectureState\` (\`current\`, \`transition\`, \`target\`) och \`reviewStatus\` (\`draft\`, \`review\`, \`reviewed\`).
+- **Människan äger baslinjen (Human-in-the-Loop):** Muterande förslags- och ingestverktyg körs med \`dryRun: true\` som standard och lägger vid skarpt anrop (\`dryRun: false\`) strukturerade förslag i granskningskön (\`list_proposals\`), där tidigare avslagna \`dedupKey\`s respekteras automatiskt.
+- **Tavlor (Boards), Flikar (Pages) & Linser:** En rittavla har en eller flera flikar (\`current\`, \`transition\`, \`target\`) och kan färgläggas med 9 datadrivna linser via \`set_lens\` eller \`get_canvas_preview\` (\`standard\`, \`time\`, \`lifecycle\`, \`tempo\`, \`seal\`, \`dataclass\`, \`deviation\`, \`domain\`, \`initiative\`).
+- **Kanoniska APM-objekt:** Objekt knutna till APM-registret bär \`[APM]\`-märket och hämtar metadata ur de 11 kanoniska objektkorgarna.
 
-## Arbetsslinga för agenter
-1. \`list_boards\` – Hitta rätt tavla och flik.
-2. \`describe_page\` & \`get_canvas_preview\` – Inspektera alltid både textsammanfattning och SVG-rendering så layouten är läsbar och fri från korsande linjer.
-3. \`apply_spec\` – Bygg eller uppdatera en flik deklarativt från en JSON-spec.
-4. \`find_apm\` – Sök bland officiella applikationer, tjänstekontrakt, komponenter, produktområden och förmågor i APM-registret.
-5. \`compare_apm\` – Jämför flikens ritade relationer med registrets sanning för att hitta dolda beroenden.
-6. \`undo\` – Ångra en tidigare ändring med hjälp av \`changeId\`.
+## Verktygsgrupper och Arbetsslingor för Agenter
+
+### A. Visuell Modellering i EA Studio
+1. \`list_boards\`, \`get_page\`, \`describe_page\` – Kartlägg befintliga rittavlor och flikar.
+2. \`find_apm\` & \`get_contract_template\` – Sök kanoniska objekt och läs MUST/SHOULD-fältkontrakt.
+3. \`apply_spec\`, \`auto_layout_canvas\`, \`validate_canvas_layout\`, \`delete_items\`, \`undo\` – Uppdatera ritduken atomärt med ortogonal A*-routing och validera att noder/etiketter inte överlappar.
+4. \`set_lens\`, \`compare_pages\`, \`save_version\`, \`list_versions\`, \`restore_version\`, \`diff_page\`, \`get_canvas_preview\` – Aktivera arkitekturlinser, spara snapshots, jämför 2–10 flikar sida vid sida och granska renderad SVG.
+
+### B. Produktområden, Matriser, Ingest & Livscykel
+1. \`get_product_domain_portfolio\` & \`get_cross_domain_seams\` – Analysera rekursiva produktområden, ansvarstriangel, tvärdomän-skjuvning (\`A8-04\`) och delade förmågor/informationsdomäner (\`A8-05\`).
+2. \`get_entra_sso_compliance\`, \`ingest_entra_applications\`, \`scan_repo_versions\`, \`sync_component_eol\`, \`scan_ecosystem_horizon_changes\` – Matcha Entra ID/SSO (härleder oberoende belägg för \`SAAS-IAM-001\`), skanna byggmanifester/molnruntimes och kör omvärldsradar.
+3. \`get_matrix\` & \`get_data_quality\` – Generera korsmatriser (inkl. S/L/Ä \`app_x_information\`) samt kvalitets- och sigillrapporter.
+
+### C. Zon 4 Förändringsstyrning, Upphandling & Evidensprövning
+1. \`list_initiatives\`, \`list_intersections\`, \`get_initiative_overlap\`, \`get_derived_impact\`, \`propose_impacts\` – Analysera initiativportföljen, hotspots och härledd BFS-påverkan i 1–3 led.
+2. \`get_procurement\`, \`list_requirement_libraries\`, \`get_requirements\`, \`compare_requirement_versions\` – Granska upphandlingens kravurval, versionsnotis, P23-jävsspärr och koncern-/molnkoncentration.
+3. \`propose_requirements\`, \`propose_procurement_reviews\`, \`propose_candidate\`, \`propose_market_sounding\` – Föreslå kravurval (med dubblettkontroll), P24-omprövning vid rollbyte, isolerade utredningskandidater (\`vendorDomain\`) eller sammansatta marknadssonderingar med källklassade belägg.
+4. \`get_decision_assessment\` & \`submit_decision_assessment\` – Läs och lämna in kravbedömningar mot referenslinjen (respekterar bekräftelseskydd och P23-jävsspärr).
+
+### D. Frågeregister & Datakvalitetshävstång
+1. \`list_questions\`, \`get_question_readiness\`, \`get_data_quality_leverage\` – Se vilka arkitekturfrågor (A1–A8, T1–T8) som är *Besvaras / Delvis / Blockerad* enligt \`>=50 %\`-regeln och vilket enskilt fält som har högst frågehävstång.
 
 ## Exempel på CanvasSpec för apply_spec:
 \`\`\`json
@@ -31,80 +42,35 @@ EA-Studio är den gemensamma rit- och modelleringsmiljön för enterprise-arkite
   ],
   "edges": [
     { "from": "portal", "to": "reg", "kind": "serves", "routing": "orthogonal" }
-  ],
-  "notes": [
-    { "text": "Antagande:\\n- Customer Web Portal exponerar Customer Profile REST API v2.", "x": 700, "y": 280, "width": 260, "height": 140 }
   ]
 }
 \`\`\`
 `;
 
-export const MODEL_GUIDE = `# Arkitekturmetamodell & Maskinella Klassningsregler för Agenter
+export const MODEL_GUIDE = `# Arkitekturmetamodell & Maskinella Klassningsregler (v2.0)
 
 ## Klassning och Zoner i Metamodellen (Beslut 1A & 1B)
 
 VIKTIGT: Objekttyperna \`System\` och \`Verksamhetsprodukt\` är permanent **avvecklade** för att garantera entydig maskinsortering:
-- I stället för \`Verksamhetsprodukt\` bär **Förmåga (L1–L3)** direkt affärskritikalitet och avbrottskonsekvens, medan **Produktområde (Domän)** hanterar organisatorisk och molntaggad portföljindelning.
+- I stället för \`Verksamhetsprodukt\` bär **Förmåga (L1–L3)** direkt affärskritikalitet och avbrottskonsekvens, medan **Produktområde (Domän)** hanterar rekursiv organisatorisk och molntaggad portföljindelning (\`parentDomainId\`, \`cloudDomainTag\`).
 - I stället för \`System\` används en platt, maskinverifierbar treklöver i Zon 2: **Applikation**, **Service** och **Komponent** (inga nästlade \`Applikation -> Applikation\`-träd).
 
-### Zon 1: Verksamhet, Organisation & Förmåga (Strategy & Business)
-1. **Team (\`Team\` / \`team\`):**
-   - Agil leverans- eller plattformsenhet enligt Team Topologies (\`Stream-aligned\`, \`Platform\`, \`Enabling\`, \`Complicated-subsystem\`).
-   - Kontaktvägar och externa system-ID:n (Entra ID-grupp, Jira, TargetProcess).
-2. **Person (\`Person\` / \`person\`):**
-   - Används strikt för styrroller (Informationsägare, CISO, Domänägare, Produktägare).
-3. **Produktområde / Domän (\`Produktomrade\` / \`productArea\`):**
-   - Organisatorisk och teknisk portföljgruppering. Bär \`cloudDomainTag\` (t.ex. \`domain:payments-billing\`), \`costCenter\` och domänägare.
-4. **Förmåga (\`Formaga\` / \`capability\`):**
-   - Enhetlig L1–L3-hierarki (\`CHILD_OF\`). Bär mognad (nuvarande 1–5, mål 1–5), strategisk typ (\`Differentiating\`, \`Core_Operational\`, \`Commodity\`), **kritikalitet** samt **avbrottskonsekvens i SEK/h** (\`downtimeImpactPerHourSek\`).
-   - **Uppåthärledning:** När en \`Applikation\` eller \`Service\` har \`REALISES\` mot en L3-förmåga ärvs realiseringen automatiskt uppåt till L2 och L1 vid läsning – skapa aldrig dubbla \`REALISES\`-kanter till föräldraförmågor!
+### Zon 1: Verksamhet, Organisation & Förmåga
+1. **Team (\`Team\` / \`team\`):** Agil leverans- eller plattformsenhet enligt Team Topologies (\`Stream-aligned\`, \`Platform\`, \`Enabling\`, \`Complicated-subsystem\`).
+2. **Person (\`Person\` / \`person\`):** Styr- och granskningsroller (Informationsägare, Domänägare, Oberoende P23/P25-granskare). Platshållarnamn (\`TBD\`, \`Vakant\`) avvisas som skenägarskap.
+3. **Produktområde / Domän (\`Produktomrade\` / \`productArea\`):** Bär \`parentDomainId\`, \`cloudDomainTag\`, \`costCenter\` och \`domainOwnerPersonId\`. Delade plattformsobjekt markeras med \`intentionallyCrossDomain: true\`.
+4. **Förmåga (\`Formaga\` / \`capability\`):** Enhetlig L1–L3-hierarki (\`CHILD_OF\`) med automatisk uppåthärledning av \`REALISES\` samt direkt \`downtimeImpactPerHourSek\`.
 
-### Zon 2: Applikationsportfölj & Integration (APM Core – Platt Treklöver)
-1. **Applikation (\`Applikation\` / \`application\`):**
-   - En självständigt driftsättningsbar och körbar exekveringsenhet (container/workload, mobilapp, COTS-instans eller SaaS-tenant) med egen livscykel (TIME: \`Tolerate\`, \`Invest\`, \`Migrate\`, \`Eliminate\`), eget deploy-tempo (\u03C4 i månader), SLO och utpekat ägarteam.
-   - Får **aldrig** nästlas i \`Applikation -> Applikation\`. Gruppering sker via \`BELONGS_TO_DOMAIN\` mot \`Produktomrade\`.
-2. **Service / Glidlager (\`Service\` / \`applicationService\`):**
-   - Ett över nätverk eller meddelandebuss exponerat, namngivet kontrakt/gränssnitt (\`REST_API\`, \`gRPC\`, \`GraphQL\`, \`SOAP\`, \`EventTopic\`, \`BatchQueue\`, \`MCP_Tool\`) som har externa konsumenter utöver den exponerande applikationen.
-   - Bär \`contractRef\`, \`targetAvailabilitySlo\` och eget kontrakts-/versionstempo (\u03C4), så det fungerar som **glidlager** i skjuvningsanalysen ($S = K \\cdot \\Delta\\tau$).
-3. **Komponent (\`Komponent\` / \`component\`):**
-   - Antingen **(a)** en **delad infrastruktur-/plattformstjänst** som nyttjas av **$\\ge 2$ applikationer** (t.ex. delat PostgreSQL-kluster, Kafka-kluster, API Gateway) ELLER **(b)** en **livscykelstyrd mjukvarubyggsten/runtime** (t.ex. Node.js, .NET, Spring Boot, DB2, internt Auth-SDK) som spåras för EOL/CVE via \`Komponentversion\` och \`endoflife.date\`.
-   - **Exkluderingsregel (1:1-resurs):** En privat databas, S3-bucket eller intern kö som **endast tillhör 1 enda applikation** (1:1 i nätverkspolicy/Terraform) ska **ALDRIG** skapas som en egen \`Komponent\`-nod – den tillhör applikationens inre kapsling! (Endast dess motorversion, t.ex. \`PostgreSQL 16\`, länkas via \`RUNS_ON_VERSION\`).
-4. **Integration (\`Integration\` / \`integration\`):**
-   - Konkret informations- och anropsflöde mellan parter med kopplingsgrad $K$, protokoll, initieringsmönster, mellanliggande komponenter (\`viaComponentIds\`) och transporterade informationsobjekt (\`TRANSPORTS\`).
-5. **Produkt & Leverantör (\`Produkt\`, \`Leverantor\`):**
-   - Kommersiella licenser/avtal och externa motparter (\`Myndighet\`, \`Leverantor\`, \`Kund\`, \`Partner\`, \`Koncernintern\`).
+### Zon 2: Applikationsportfölj, Integration & Leverantörskedja
+1. **Applikation (\`Applikation\` / \`application\`):** Självständigt driftsättningsbar exekveringsenhet med deploy-tempo (\u03C4), TIME-beslut, \`domainId\` samt Entra ID-styrning (\`entraAppIds\`, \`accessOwnerTeamId\`, \`ssoStatus\`).
+2. **Service / Glidlager (\`Service\` / \`applicationService\`):** Exponerat nätverks-/meddelandekontrakt (\`REST_API\`, \`gRPC\`, \`EventTopic\`, \`MCP_Tool\`) som fungerar som glidlager i skjuvningsanalysen ($S = K \\cdot \\Delta\\tau$).
+3. **Komponent (\`Komponent\` / \`component\`):** Delad plattformstjänst ($\\ge 2$ konsumenter) eller livscykelspårad runtime/byggsten mot \`endoflife.date\`. **1:1-exkludering:** Privat databas/kö som enbart tillhör 1 applikation skapas aldrig som egen \`Komponent\`.
+4. **Integration (\`Integration\` / \`integration\`):** Konkret anrops-/dataflöde med kopplingsgrad $K$ och mellanled \`viaComponentIds\`.
+5. **Produkt & Leverantör (\`Produkt\`, \`Leverantor\`):** Bär \`vendorDomain\` (normaliserad webbdomän, t.ex. \`stripe.com\` — strikt skild från \`Information.domain\`!), \`legalName\`, koncernkedja \`parentVendorId\`, molnberoende \`infraOwnerId\` samt \`isCandidate\` för isolerade utredningskandidater.
 
-## Deterministiska Regler för Maskinell Inläsning (Entra ID, Nätverkspolicys, CI/CD, SBOM)
-1. **Entra ID App Registrations & Grupper:**
-   - \`App Registration\` med egen produktions-redirect/workload -> kandidat till \`Applikation\`.
-   - \`App Roles / OAuth2 Scopes\` som exponeras mot andra appar -> kandidat till \`Service\` (\`EXPOSES_SERVICE\`) och beviljade klienter -> \`CONSUMES_SERVICE\`.
-   - \`Entra Security Group\` med team-/ägarprefix -> mappas mot \`Team.externalIds.entraGroup\` eller \`Produktomrade.cloudDomainTag\`.
-2. **Kubernetes NetworkPolicies / Firewall / Service Mesh:**
-   - Tillåten trafik App A -> App B över API/port -> föreslå \`CONSUMES_SERVICE\` (om kontrakt finns) eller \`INTEGRATES\` / \`Integration\`.
-   - Trafik App A -> Databas X där **endast App A** har access -> behandla X som intern kapsling i App A (skapa **ej** \`Komponent\`-nod).
-   - Trafik där **App A och App B ($\\ge 2$ appar)** når samma kluster/broker X -> klassificera X som delad \`Komponent\` med \`DEPENDS_ON\` (eller \`viaComponentIds\` om X är meddelandebroker/gateway).
-3. **CI/CD & Git-repon:**
-   - Deploy-pipeline som producerar självständigt driftsatt image/funktion -> \`Applikation\` (beräkna \u03C4 ur deployfrekvens).
-   - Paket-pipeline som publicerar internt bibliotek (npm/NuGet/Maven) konsumerat av $\\ge 2$ repon -> \`Komponent\` (\`SharedLibrary\`).
-4. **SBOM / Container-scanning (CycloneDX / SPDX):**
-   - Styrda runtimes och ramverk -> matcha mot \`Komponent\` + \`Komponentversion\` (\`RUNS_ON_VERSION\`). Skapa aldrig tusentals transitiva småpaket som arkitekturobjekt.
+### Zon 3: Data, S/L/Ä & Kvalitetssigill
+- **Informationsobjekt (\`Information\` / \`information\`):** Äger informationsdomän \`domain\`, K-R-T (\`K1..K4\`, \`R1..R4\`, \`T1..T4\`), GDPR, Artikel 9 och NIS2. Informationskanter bär **S/L/Ä** (\`creates\`, \`reads\`, \`updates\`) där \`creates: true\` definierar System of Record.
 
-### Zon 3: Data & Informationsarkitektur
-- **Informationsobjekt (\`Information\` / \`information\`):** Bär K-R-T (\`K1..K4\`, \`R1..R4\`, \`T1..T4\`), GDPR, Artikel 9 och NIS2. Koppling mot applikation kvalificeras med **S/L/Ä** (\`creates\`, \`reads\`, \`updates\`). Master (System of Record) härleds ur \`creates = true\` (flera skapare flaggas som masterkonflikt).
-
-### Zon 4: Initiativ, Kravbild & Beslut
-- **Initiativ (\`Initiativ\`):** Förändringsportfölj (*Kampanj › Slag*) med beslutsalternativ, villkorad påverkan, skärningspunkter (hotspots), fryst kravbild ur tre källor (*Härledd / Bibliotek / Manuell*) och oberoende P25-jävsprövning.
-
-## Tillåtna Kärnrelationer i Grafen
-- \`CHILD_OF\`: Hierarkisk nedbrytning inom samma typ (\`Formaga\` L3 -> L2 -> L1, \`Produktomrade\`, \`Information\`)
-- \`BELONGS_TO_DOMAIN\`: \`Applikation\`, \`Team\` eller \`Formaga\` tillhör \`Produktomrade\`
-- \`REALISES\`: \`Applikation\`, \`Service\` eller \`Komponent\` realiserar \`Formaga\` direkt
-- \`EXPOSES_SERVICE\` / \`CONSUMES_SERVICE\`: \`Applikation\` exponerar eller konsumerar \`Service\` (glidlager)
-- \`INTEGRATES\`: Direkt koppling mellan exekverande enheter (bär \`coupling\` $K$ och \`kontrakt\`)
-- \`DEPENDS_ON\`: Beroende mot delad \`Komponent\` (ingår i polymorf skjuvningsanalys och Blast Radius)
-- \`RUNS_ON_VERSION\`: \`Applikation\` eller delad \`Komponent\` kör specifik \`Komponentversion\`
-- \`MASTER_OF\`, \`READS\`, \`WRITES\`: Informationsåtkomst med S/L/Ä-flaggor (\`creates\`, \`reads\`, \`updates\`)
-- \`TRANSPORTS\`, \`PERSISTS\`: \`Integration\` transporterar / \`Komponent\` lagrar \`Information\`
-- \`USES_PRODUCT\`, \`SUPPLIED_BY\`: Kommersiell licens- och leverantörskedja
-- \`OWNED_BY\`, \`DEVELOPED_BY\`, \`OPERATED_BY\`, \`SECURED_BY\`, \`INTEGRATED_BY\`, \`SUPPORTED_BY\`: Multi-team ansvar
+### Zon 4: Initiativ, Upphandling & Evidensprövning
+- **Initiativ & Upphandling:** Hanterar *Kampanj › Slag*, kravurval (\`Skall / Bör / Redogör\` med A14-motivering vid avsteg från katalogtyp), P23 självbedömningsspärr vid jäv, P24 automatisk omprövning vid rollbyte, P25 oberoende arkitekturgranskning samt kravbedömningar med källklass (\`Oberoende\`, \`Leverantörens\`, \`Egen\`).
 `;
