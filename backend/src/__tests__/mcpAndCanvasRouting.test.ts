@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { handleMcpJsonRpc, MCP_TOOLS } from "../mcp/mcpServer";
+import { AGENT_GUIDE, MODEL_GUIDE } from "../mcp/guides";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
 import { placeEdgeLabels, routeCanvasEdges } from "../services/canvasRouting";
 
@@ -129,5 +132,34 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
     const overlapX = Math.abs(l1.x - l2.x) < (l1.width + l2.width) / 2;
     const overlapY = Math.abs(l1.y - l2.y) < (l1.height + l2.height) / 2;
     assert.equal(overlapX && overlapY, false, "Placed edge labels must not overlap each other");
+  });
+
+  it("keeps AGENT_GUIDE, MODEL_GUIDE, README.md and docs/ARCHITECTURE.md synchronized with v2.0 tools & metamodel (#130)", () => {
+    const repoRoot = path.resolve(__dirname, "../../..");
+    const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+    const archDoc = fs.readFileSync(path.join(repoRoot, "docs/ARCHITECTURE.md"), "utf8");
+
+    assert.ok(readme.includes("v2.0"), "README.md must reflect v2.0 release");
+    assert.ok(archDoc.includes("statePersistence.ts"), "ARCHITECTURE.md must document bimodal statePersistence");
+    assert.ok(archDoc.includes("neo4jEdgeMapper.ts"), "ARCHITECTURE.md must document neo4jEdgeMapper");
+    assert.ok(MODEL_GUIDE.includes("vendorDomain"), "MODEL_GUIDE must document Leverantor.vendorDomain disambiguation");
+
+    const requiredDocumentedTools = [
+      "apply_spec",
+      "set_lens",
+      "get_product_domain_portfolio",
+      "ingest_entra_applications",
+      "scan_repo_versions",
+      "propose_requirements",
+      "propose_market_sounding",
+      "get_decision_assessment",
+      "get_data_quality_leverage",
+      "get_contract_template"
+    ];
+    for (const toolName of requiredDocumentedTools) {
+      assert.ok(MCP_TOOLS.some(t => t.name === toolName), `Tool ${toolName} missing from MCP_TOOLS`);
+      assert.ok(AGENT_GUIDE.includes(toolName), `Tool ${toolName} missing from AGENT_GUIDE`);
+      assert.ok(readme.includes(toolName), `Tool ${toolName} missing from README.md`);
+    }
   });
 });
