@@ -1,10 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import type { Node, Edge } from "reactflow";
-
-const getApiUrl = (path: string) => {
-  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
-  return `${isDev ? "http://localhost:8080" : ""}${path}`;
-};
+import { getApiUrl } from "../apm-lens/apiClient";
 
 export interface ApmCompareModalProps {
   isOpen: boolean;

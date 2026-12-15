@@ -1,9 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-
-const getApiUrl = (path: string) => {
-  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
-  return `${isDev ? "http://localhost:8080" : ""}${path}`;
-};
+import { getApiUrl } from "./apiClient";
 
 export type QualitySealStatus = "Bekräftad" | "Behöver kontroll" | "Ej bekräftad";
 

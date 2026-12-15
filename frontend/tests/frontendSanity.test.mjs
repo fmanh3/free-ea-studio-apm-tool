@@ -36,4 +36,23 @@ describe("Frontend Structural & Metamodel Sanity Checks", () => {
       assert.equal(fs.existsSync(path.join(srcDir, rel)), true, `Missing required frontend module: ${rel}`);
     }
   });
+
+  it("ensures getApiUrl is centralized in apiClient.ts without inline duplicates across views (#129)", () => {
+    assert.equal(fs.existsSync(path.join(srcDir, "apm-lens/apiClient.ts")), true);
+    assert.equal(fs.existsSync(path.join(srcDir, "apm-lens/ApmIcons.tsx")), true);
+
+    const checkDirs = ["apm-lens", "ea-studio"];
+    for (const dir of checkDirs) {
+      for (const file of fs.readdirSync(path.join(srcDir, dir))) {
+        if (!file.endsWith(".tsx") && !file.endsWith(".ts")) continue;
+        if (file === "apiClient.ts") continue;
+        const content = fs.readFileSync(path.join(srcDir, dir, file), "utf8");
+        assert.equal(
+          content.includes("const getApiUrl ="),
+          false,
+          `Duplicate inline getApiUrl found in ${dir}/${file} — import from apiClient.ts instead`
+        );
+      }
+    }
+  });
 });

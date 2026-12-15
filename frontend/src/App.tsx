@@ -1,12 +1,8 @@
-import { useState, useEffect } from "react";
-import ApmLensApp from "./apm-lens/ApmLensApp";
-import EaStudioApp from "./ea-studio/EaStudioApp";
+import { useState, useEffect, lazy, Suspense } from "react";
+import { getApiUrl } from "./apm-lens/apiClient";
 
-const getApiUrl = (path: string) => {
-  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
-  const base = isDev ? "http://localhost:8080" : "";
-  return `${base}${path}`;
-};
+const ApmLensApp = lazy(() => import("./apm-lens/ApmLensApp"));
+const EaStudioApp = lazy(() => import("./ea-studio/EaStudioApp"));
 
 interface UserProfile {
   name: string;
@@ -228,8 +224,8 @@ export default function App() {
 
           <span className="text-slate-700 select-none">|</span>
 
-          <span className="text-[10px] text-purple-400 font-mono font-bold" title="Lokal EA-plattformskonfiguration">
-            v0.1 &bull; Build: #204-Prod
+          <span className="text-[10px] text-purple-400 font-mono font-bold" title="EA Studio & APM Lens v2.0">
+            v2.0 &bull; Hardened
           </span>
         </div>
         
@@ -258,7 +254,15 @@ export default function App() {
       </div>
 
       <div className="flex-1 overflow-hidden">
-        {currentApp === "apm" ? <ApmLensApp /> : <EaStudioApp />}
+        <Suspense
+          fallback={
+            <div className="h-full w-full flex items-center justify-center bg-slate-950 text-slate-400 text-xs font-mono">
+              Laddar arbetsyta...
+            </div>
+          }
+        >
+          {currentApp === "apm" ? <ApmLensApp /> : <EaStudioApp />}
+        </Suspense>
       </div>
     </div>
   );
