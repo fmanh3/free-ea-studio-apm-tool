@@ -8,6 +8,18 @@ export default defineConfig({
   cacheDir: "/tmp/vite-cache",
   build: {
     outDir: "dist",
-    assetsDir: ""
+    assetsDir: "",
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-canvas",
+              test: /node_modules[\\/](reactflow|@reactflow|d3-|dagre|yjs|y-websocket|lib0)/
+            }
+          ]
+        }
+      }
+    }
   }
 })

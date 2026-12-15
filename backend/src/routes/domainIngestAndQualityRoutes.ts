@@ -1,0 +1,156 @@
+import { Router } from "express";
+import { DomainRouteContext } from "./routeContext";
+import {
+  buildEntraSsoOverview,
+  ingestEntraApplications,
+  SAMPLE_ENTRA_APP_DUMP
+} from "../services/entraIngestEngine";
+import {
+  SAMPLE_MANIFEST_PRESETS,
+  scanAndIngestVersions
+} from "../services/versionDiscoveryEngine";
+import {
+  assignProductDomainBulk,
+  buildCrossDomainSeamsAndOverlap,
+  buildProductDomainPortfolio
+} from "../services/productDomainEngine";
+import {
+  getObjectContractTemplate,
+  listObjectContractTemplates
+} from "../services/dataQualityEngine";
+import {
+  buildDataQualityAndLeverageReport,
+  buildQuestionRegistryReport,
+  getQuestionDetailById
+} from "../services/questionRegistryEngine";
+
+export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Router {
+  const router = Router();
+
+  router.get("/api/ingest/entra-overview", async (_req, res) => {
+    try {
+      const { nodes } = await ctx.getActiveGraphData();
+      res.json(buildEntraSsoOverview(nodes));
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/ingest/entra-apps", async (req, res) => {
+    try {
+      const entries = Array.isArray(req.body?.entries) ? req.body.entries : SAMPLE_ENTRA_APP_DUMP;
+      const dryRun = req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true;
+      const result = await ingestEntraApplications(ctx.graphStoreAdapter, entries, {
+        dryRun,
+        agentSource: req.body?.agentSource || "Entra ID Ingest API"
+      });
+      res.json(result);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/ingest/version-presets", (_req, res) => {
+    res.json({ presets: SAMPLE_MANIFEST_PRESETS });
+  });
+
+  router.post("/api/ingest/version-scan", async (req, res) => {
+    try {
+      const { targetObjectId, artifacts, cloudRuntime } = req.body || {};
+      if (!targetObjectId) {
+        return res.status(400).json({ error: "targetObjectId krävs för versionsskanning." });
+      }
+      const dryRun = req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true;
+      const report = await scanAndIngestVersions(ctx.graphStoreAdapter, {
+        targetObjectId,
+        artifacts,
+        cloudRuntime,
+        dryRun
+      });
+      res.json(report);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/product-domains", async (req, res) => {
+    try {
+      const { nodes, edges } = await ctx.getActiveGraphData();
+      const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
+      const includeDescendants = req.query.includeDescendants !== "false";
+      res.json(buildProductDomainPortfolio(nodes, edges, { domainId, includeDescendants }));
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/product-domains/cross-seams", async (req, res) => {
+    try {
+      const { nodes, edges } = await ctx.getActiveGraphData();
+      const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
+      res.json(buildCrossDomainSeamsAndOverlap(nodes, edges, domainId));
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/product-domains/assign", async (req, res) => {
+    try {
+      const assignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+      const result = await assignProductDomainBulk(ctx.graphStoreAdapter, assignments);
+      res.json({ success: true, ...result });
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/questions", async (req, res) => {
+    try {
+      const { nodes, edges } = await ctx.getActiveGraphData();
+      const personas =
+        typeof req.query.persona === "string" && req.query.persona.trim()
+          ? req.query.persona.split(",").map(s => s.trim())
+          : undefined;
+      const themeId = typeof req.query.themeId === "string" ? req.query.themeId : undefined;
+      res.json(buildQuestionRegistryReport(nodes, edges, { personas, themeId }));
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/questions/:id", async (req, res) => {
+    try {
+      const { nodes, edges } = await ctx.getActiveGraphData();
+      const detail = getQuestionDetailById(req.params.id, nodes, edges);
+      if (!detail) {
+        return res.status(404).json({ error: `Fråge-ID '${req.params.id}' finns inte i katalogen.` });
+      }
+      res.json(detail);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/data-quality", async (_req, res) => {
+    try {
+      const { nodes, edges } = await ctx.getActiveGraphData();
+      res.json(buildDataQualityAndLeverageReport(nodes, edges));
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/data-quality/templates", (_req, res) => {
+    res.json({ templates: listObjectContractTemplates() });
+  });
+
+  router.get("/api/data-quality/templates/:objectType", (req, res) => {
+    const tpl = getObjectContractTemplate(req.params.objectType);
+    if (!tpl) {
+      return res.status(404).json({ error: `Ingen kontraktsmall för '${req.params.objectType}'.` });
+    }
+    res.json(tpl);
+  });
+
+  return router;
+}

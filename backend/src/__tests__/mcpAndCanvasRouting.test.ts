@@ -42,6 +42,69 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
     assert.ok(parsed.totalCount >= 5);
   });
 
+  it("enforces English MCP tool naming (propose_market_sounding) while preserving propose_sondering alias & bilingual DTO keys (#129)", async () => {
+    assert.ok(MCP_TOOLS.some(t => t.name === "propose_market_sounding"));
+    assert.equal(MCP_TOOLS.some(t => t.name === "propose_sondering"), false);
+
+    // Standalone context without getGraph uses canonical generateDecoupledLandscape() (>50 nodes)
+    const findRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 10,
+        method: "tools/call",
+        params: { name: "find_apm", arguments: { query: "" } }
+      },
+      { boardsDb: [] }
+    );
+    const allNodes = JSON.parse(findRes.result.content[0].text);
+    assert.ok(allNodes.length >= 45, "Fallback MCP graph must use full canonical seed landscape");
+
+    const soundingArgs = {
+      procurementId: "proc-billing-1",
+      optionName: "Adyen Enterprise",
+      vendorName: "Adyen N.V.",
+      vendorDomain: "adyen.com",
+      dryRun: true,
+      assessments: [{ reqKey: "IAM-001", varde: "Uppfyllt", kalla: "Adyen Docs" }]
+    };
+
+    const canonicalCall = await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 11,
+        method: "tools/call",
+        params: { name: "propose_market_sounding", arguments: soundingArgs }
+      },
+      { boardsDb: [] }
+    );
+    const aliasCall = await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 12,
+        method: "tools/call",
+        params: { name: "propose_sondering", arguments: soundingArgs }
+      },
+      { boardsDb: [] }
+    );
+    assert.equal(JSON.parse(canonicalCall.result.content[0].text).createdCount, 1);
+    assert.equal(JSON.parse(aliasCall.result.content[0].text).createdCount, 1);
+
+    const matrixRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 13,
+        method: "tools/call",
+        params: { name: "get_decision_assessment", arguments: { decisionOrProcId: "proc-billing-1" } }
+      },
+      { boardsDb: [] }
+    );
+    const matrix = JSON.parse(matrixRes.result.content[0].text);
+    const sampleCell = matrix.rows[0].cells[0];
+    assert.equal(sampleCell.value, sampleCell.varde);
+    assert.equal(sampleCell.status, sampleCell.lage);
+    assert.deepEqual(sampleCell.sourceClasses, sampleCell.kallklasser);
+  });
+
   it("routes orthogonal edges around obstacle nodes and places non-overlapping edge labels", () => {
     const nodes = [
       { id: "src", type: "appNode", position: { x: 100, y: 100 }, width: 180, height: 80 },

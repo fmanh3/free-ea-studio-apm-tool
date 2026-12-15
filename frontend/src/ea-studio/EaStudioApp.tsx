@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { getApiUrl } from "../apm-lens/apiClient";
 import ReactFlow, {
   MiniMap,
   Controls,
@@ -121,13 +122,6 @@ const PanelRightOpen = () => (
     <path d="m11 9-3 3 3 3" />
   </svg>
 );
-
-// Helper function to resolve relative/dev API paths
-const getApiUrl = (path: string) => {
-  const isDev = window.location.hostname === "localhost" && window.location.port !== "8080";
-  const base = isDev ? "http://localhost:8080" : "";
-  return `${base}${path}`;
-};
 
 // ==================== UNIVERSAL COLOR CODING HELPERS ====================
 const getBgClass = (

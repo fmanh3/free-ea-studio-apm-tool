@@ -476,17 +476,35 @@ export function buildDecisionComparisonMatrix(
         }
       }
 
+      const enrichedEvidence = belagg.map(b => ({
+        ...b,
+        // Engelska fältalias för konsistent API-ergonomi (#129)
+        value: b.varde,
+        source: b.kalla,
+        quote: b.citat,
+        date: b.datum,
+        confidence: b.konfidens,
+        origin: b.ursprung,
+        sourceClass: b.kallklass
+      }));
+
       return {
         optionId: opt.id,
         assessmentId: rec?.id,
         varde,
+        value: varde,
         symbol: symbolForValue(varde),
         lage: rec?.lage || null,
+        status: rec?.lage || null,
         atgard: rec?.atgard || null,
+        action: rec?.atgard || null,
         motivering: rec?.motivering || null,
+        rationale: rec?.motivering || null,
         obekraftat,
         antalBelagg: belagg.length,
+        evidenceCount: belagg.length,
         motstridiga,
+        conflictingEvidence: motstridiga,
         belaggVarden,
         ursprung: Array.from(new Set(belagg.map(b => b.ursprung))),
         nyaBelaggEfterBekraftelse: rec?.nyaBelaggEfterBekraftelse || 0,
@@ -495,8 +513,11 @@ export function buildDecisionComparisonMatrix(
         bekraftadAv: rec?.bekraftadAv,
         bekraftadAt: rec?.bekraftadAt,
         kallklasser,
+        sourceClasses: kallklasser,
         motReferens,
-        belagg
+        vsReference: motReferens,
+        belagg: enrichedEvidence,
+        evidence: enrichedEvidence
       };
     });
 
@@ -702,18 +723,46 @@ export function submitDecisionAssessments(input: {
     requirementId?: string;
     key?: string;
     varde?: AssessmentValue;
+    value?: AssessmentValue;
     motivering?: string;
+    rationale?: string;
     atgard?: "RFI-fråga" | "Uteslutning" | "ingen";
+    action?: "RFI-fråga" | "Uteslutning" | "ingen";
     bekrafta?: boolean;
+    confirm?: boolean;
     belagg?: Array<{
-      varde: AssessmentValue;
-      kalla: string;
+      varde?: AssessmentValue;
+      value?: AssessmentValue;
+      kalla?: string;
+      source?: string;
       citat?: string;
+      quote?: string;
       url?: string;
       datum?: string;
+      date?: string;
       konfidens?: "Hög" | "Medel" | "Låg";
+      confidence?: "Hög" | "Medel" | "Låg";
       ursprung?: EvidenceOrigin;
+      origin?: EvidenceOrigin;
       kallklass?: EvidenceSourceClass;
+      sourceClass?: EvidenceSourceClass;
+    }>;
+    evidence?: Array<{
+      varde?: AssessmentValue;
+      value?: AssessmentValue;
+      kalla?: string;
+      source?: string;
+      citat?: string;
+      quote?: string;
+      url?: string;
+      datum?: string;
+      date?: string;
+      konfidens?: "Hög" | "Medel" | "Låg";
+      confidence?: "Hög" | "Medel" | "Låg";
+      ursprung?: EvidenceOrigin;
+      origin?: EvidenceOrigin;
+      kallklass?: EvidenceSourceClass;
+      sourceClass?: EvidenceSourceClass;
     }>;
   }>;
 }) {
@@ -742,7 +791,13 @@ export function submitDecisionAssessments(input: {
     );
     const existing = existingIdx >= 0 ? assessmentsStore[existingIdx] : undefined;
 
-    if (r.varde === "Ej bedömt") {
+    const effectiveVarde = r.varde ?? r.value;
+    const effectiveMotivering = r.motivering ?? r.rationale;
+    const effectiveAtgard = r.atgard ?? r.action;
+    const effectiveBekrafta = Boolean(r.bekrafta ?? r.confirm);
+    const rawEvidence = r.belagg ?? r.evidence ?? [];
+
+    if (effectiveVarde === "Ej bedömt") {
       if (existingIdx >= 0 && !dryRun) {
         assessmentsStore.splice(existingIdx, 1);
       }
@@ -750,22 +805,22 @@ export function submitDecisionAssessments(input: {
       continue;
     }
 
-    const incomingEvidence: AssessmentEvidenceItem[] = (r.belagg || []).map(b => ({
+    const incomingEvidence: AssessmentEvidenceItem[] = rawEvidence.map(b => ({
       id: `bel-${crypto.randomUUID().split("-")[0]}`,
-      varde: b.varde,
-      kalla: b.kalla,
-      citat: b.citat,
+      varde: (b.varde ?? b.value ?? "Okänt") as AssessmentValue,
+      kalla: String(b.kalla ?? b.source ?? "Extern källa"),
+      citat: b.citat ?? b.quote,
       url: b.url,
-      datum: b.datum || now.slice(0, 10),
-      konfidens: b.konfidens || "Medel",
-      ursprung: b.ursprung || "Sondering",
-      kallklass: b.kallklass || "Leverantörens",
+      datum: b.datum ?? b.date ?? now.slice(0, 10),
+      konfidens: b.konfidens ?? b.confidence ?? "Medel",
+      ursprung: b.ursprung ?? b.origin ?? "Sondering",
+      kallklass: b.kallklass ?? b.sourceClass ?? "Leverantörens",
       registeredAt: now
     }));
     nyaBelagg += incomingEvidence.length;
 
-    // Confirmation protection (#113): never overwrite a Bekräftat cell unless r.bekrafta === true!
-    if (existing?.lage === "Bekräftat" && !r.bekrafta) {
+    // Confirmation protection (#113): never overwrite a Bekräftat cell unless r.bekrafta/confirm === true!
+    if (existing?.lage === "Bekräftat" && !effectiveBekrafta) {
       behollnaBekraftade.push(req.key || req.title);
       if (!dryRun && incomingEvidence.length > 0) {
         existing.belagg.push(...incomingEvidence);
@@ -774,9 +829,9 @@ export function submitDecisionAssessments(input: {
       continue;
     }
 
-    const nextAtgard = r.atgard === "ingen" ? undefined : r.atgard ?? existing?.atgard;
-    const nextLage: "Föreslaget" | "Bekräftat" = r.bekrafta ? "Bekräftat" : existing?.lage || "Föreslaget";
-    if (r.bekrafta) bekraftade++;
+    const nextAtgard = effectiveAtgard === "ingen" ? undefined : effectiveAtgard ?? existing?.atgard;
+    const nextLage: "Föreslaget" | "Bekräftat" = effectiveBekrafta ? "Bekräftat" : existing?.lage || "Föreslaget";
+    if (effectiveBekrafta) bekraftade++;
 
     const nextRecord: StoredCellAssessment = {
       id: existing?.id || `ass-${crypto.randomUUID().split("-")[0]}`,
@@ -784,15 +839,15 @@ export function submitDecisionAssessments(input: {
       decisionId: decision.id,
       optionId: input.optionId,
       requirementId: req.id,
-      varde: r.varde || existing?.varde || incomingEvidence[0]?.varde || "Okänt",
+      varde: effectiveVarde || existing?.varde || incomingEvidence[0]?.varde || "Okänt",
       lage: nextLage,
       atgard: nextAtgard,
-      motivering: r.motivering ?? existing?.motivering,
+      motivering: effectiveMotivering ?? existing?.motivering,
       bedomdAv: actor,
       bedomdAt: now,
-      bekraftadAv: r.bekrafta ? actor : existing?.bekraftadAv,
-      bekraftadAt: r.bekrafta ? now : existing?.bekraftadAt,
-      nyaBelaggEfterBekraftelse: r.bekrafta ? 0 : existing?.nyaBelaggEfterBekraftelse || 0,
+      bekraftadAv: effectiveBekrafta ? actor : existing?.bekraftadAv,
+      bekraftadAt: effectiveBekrafta ? now : existing?.bekraftadAt,
+      nyaBelaggEfterBekraftelse: effectiveBekrafta ? 0 : existing?.nyaBelaggEfterBekraftelse || 0,
       belagg: [...(existing?.belagg || []), ...incomingEvidence]
     };
 
