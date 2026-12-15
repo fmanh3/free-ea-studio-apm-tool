@@ -11,6 +11,11 @@ export type EAObjectType =
   | "Leverantor"
   | "Person";
 
+export type CriticalityLevel = "Low" | "Medium" | "High" | "Critical";
+export type TimeAction = "Tolerate" | "Invest" | "Migrate" | "Eliminate";
+export type ArchitectureState = "AsIs" | "Transition" | "Target";
+export type SecurityClassification = "Public" | "Internal" | "Confidential" | "Restricted";
+
 export interface EANode {
   id: string;
   type: EAObjectType;
@@ -18,11 +23,11 @@ export interface EANode {
   description: string;
 
   tempo?: number;
-  criticality?: string;
-  techDebt?: string;
-  state?: string;
-  action?: string;
-  security?: string;
+  criticality?: CriticalityLevel | (string & {});
+  techDebt?: CriticalityLevel | (string & {});
+  state?: ArchitectureState | (string & {});
+  action?: TimeAction | (string & {});
+  security?: SecurityClassification | (string & {});
 
   ownerTeamId?: string;
   developedByTeamId?: string;
@@ -154,9 +159,10 @@ export interface EANode {
   supplierRiskLevel?: string;
   dpaSigned?: boolean;
   nis2Audited?: boolean;
-  // Kandidatobjekt, Leverantörsidentitet & Koncern-/Infraberoende (Spår A - Issue #112)
+  // Kandidatobjekt, Leverantörsidentitet & Koncern-/Infraberoende (Spår A - Issue #112 & #128)
   isCandidate?: boolean;
   legalName?: string;
+  vendorDomain?: string;
   parentVendorId?: string;
   infraOwnerId?: string;
 
@@ -406,11 +412,12 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
   });
 
   const domains = [
-    { id: "dom-0", name: "Kund & Digitala Kanaler", tag: "domain:customer-channels", cc: "CC-1010", owner: "person-1", team: "team-0" },
-    { id: "dom-1", name: "Betalning & Fakturering", tag: "domain:payments-billing", cc: "CC-1020", owner: "person-3", team: "team-1" },
-    { id: "dom-2", name: "Supply Chain & Order", tag: "domain:supply-logistics", cc: "CC-1030", owner: "person-1", team: "team-2" },
-    { id: "dom-3", name: "Koncernekonomi & Reskontra", tag: "domain:core-finance", cc: "CC-1040", owner: "person-3", team: "team-3" },
-    { id: "dom-4", name: "Säkerhet & Molnplattform", tag: "domain:platform-security", cc: "CC-1060", owner: "person-0", team: "team-6" }
+    { id: "dom-0", name: "Kund & Digitala Kanaler", tag: "domain:customer-channels", cc: "CC-1010", owner: "person-1", team: "team-0", parent: undefined },
+    { id: "dom-1", name: "Betalning & Fakturering", tag: "domain:payments-billing", cc: "CC-1020", owner: "person-3", team: "team-1", parent: undefined },
+    { id: "dom-1a", name: "Realtidsclearing & Kort", tag: "domain:realtime-clearing", cc: "CC-1025", owner: "person-3", team: "team-1", parent: "dom-1" },
+    { id: "dom-2", name: "Supply Chain & Order", tag: "domain:supply-logistics", cc: "CC-1030", owner: "person-1", team: "team-2", parent: undefined },
+    { id: "dom-3", name: "Koncernekonomi & Reskontra", tag: "domain:core-finance", cc: "CC-1040", owner: "person-3", team: "team-3", parent: undefined },
+    { id: "dom-4", name: "Säkerhet & Molnplattform", tag: "domain:platform-security", cc: "CC-1060", owner: "person-0", team: "team-6", parent: undefined }
   ];
   domains.forEach(d => {
     seedNodes.push({
@@ -418,24 +425,28 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       type: "Produktomrade",
       name: d.name,
       description: `Organisatoriskt och tekniskt produktområde (molntagg ${d.tag}).`,
+      parentDomainId: d.parent,
       cloudDomainTag: d.tag,
       costCenter: d.cc,
       domainOwnerPersonId: d.owner,
       ownerTeamId: d.team,
       externalIds: { cloudTag: d.tag, finOpsUnit: d.cc }
     });
+    if (d.parent) {
+      seedEdges.push({ id: `edge-${d.id}-child-${d.parent}`, sourceId: d.id, targetId: d.parent, type: "CHILD_OF" });
+    }
   });
   teams.forEach(t => {
     seedEdges.push({ id: `edge-${t.id}-dom-${t.dom}`, sourceId: t.id, targetId: t.dom, type: "BELONGS_TO_DOMAIN" });
   });
 
   const vendors = [
-    { id: "vendor-0", name: "SAP Svenska AB", country: "Tyskland", org: "556000-0001", risk: "Low", orgType: "Leverantor" },
-    { id: "vendor-1", name: "Microsoft Corporation", country: "USA", org: "US-91-1144442", risk: "Low", orgType: "Leverantor" },
-    { id: "vendor-2", name: "Salesforce Inc", country: "USA", org: "US-94-3320693", risk: "Medium", orgType: "Leverantor" },
-    { id: "vendor-3", name: "Okta Inc", country: "USA", org: "US-26-4179438", risk: "Low", orgType: "Leverantor" },
-    { id: "vendor-4", name: "Skatteverket", country: "Sverige", org: "202100-5448", risk: "Low", orgType: "Myndighet" },
-    { id: "vendor-5", name: "Amazon Web Services EMEA", country: "Irland", org: "IE-9672880W", risk: "Low", orgType: "Leverantor" }
+    { id: "vendor-0", name: "SAP Svenska AB", vDom: "sap.com", country: "Tyskland", org: "556000-0001", risk: "Low", orgType: "Leverantor" },
+    { id: "vendor-1", name: "Microsoft Corporation", vDom: "microsoft.com", country: "USA", org: "US-91-1144442", risk: "Low", orgType: "Leverantor" },
+    { id: "vendor-2", name: "Salesforce Inc", vDom: "salesforce.com", country: "USA", org: "US-94-3320693", risk: "Medium", orgType: "Leverantor" },
+    { id: "vendor-3", name: "Okta Inc", vDom: "okta.com", country: "USA", org: "US-26-4179438", risk: "Low", orgType: "Leverantor" },
+    { id: "vendor-4", name: "Skatteverket", vDom: "skatteverket.se", country: "Sverige", org: "202100-5448", risk: "Low", orgType: "Myndighet" },
+    { id: "vendor-5", name: "Amazon Web Services EMEA", vDom: "aws.amazon.com", country: "Irland", org: "IE-9672880W", risk: "Low", orgType: "Leverantor" }
   ];
   vendors.forEach(v => {
     seedNodes.push({
@@ -443,6 +454,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       type: "Leverantor",
       name: v.name,
       description: `Extern motpart / leverantör (${v.orgType}): ${v.name}.`,
+      vendorDomain: v.vDom,
       contractUrl: `https://procurement.internal.org/vendors/${v.id}`,
       externalContractRef: `DEAL-${v.id.toUpperCase()}`,
       countryOfOrigin: v.country,

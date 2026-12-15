@@ -118,6 +118,13 @@ import {
   getQuestionDetailById,
   buildDataQualityAndLeverageReport
 } from "./services/questionRegistryEngine";
+import {
+  CYPHER_EDGE_RETURN_PROJECTION,
+  buildNeo4jMergeEdgeCypher,
+  normalizeNeo4jEdgeRecord,
+  serializeEdgeForNeo4j
+} from "./services/neo4jEdgeMapper";
+import { configureDomainPersistence, hydrateAllDomainSlices } from "./services/statePersistence";
 
 export { EAObjectType, EANode, EAEdge, GraphStoreAdapter };
 
@@ -137,6 +144,12 @@ if (process.env.NODE_ENV === "production") {
     db = new Firestore({
       databaseId: process.env.FIRESTORE_DATABASE_ID || undefined,
       ignoreUndefinedProperties: true
+    });
+    configureDomainPersistence(db);
+    void hydrateAllDomainSlices().then(({ hydratedKeys }) => {
+      if (hydratedKeys.length > 0) {
+        console.log(`[statePersistence] Hydrated domain slices from Firestore: ${hydratedKeys.join(", ")}`);
+      }
     });
     console.log(`Google Cloud Firestore active (Production). Database ID: ${process.env.FIRESTORE_DATABASE_ID || "(default)"}`);
   } catch (err) {
@@ -712,23 +725,11 @@ async function getActiveGraphData(): Promise<{ nodes: EANode[]; edges: EAEdge[] 
       `);
       const edgesRes = await session.run(`
         MATCH (s)-[r]->(t)
-        RETURN {
-          id: r.id,
-          sourceId: s.id,
-          targetId: t.id,
-          type: type(r),
-          coupling: r.coupling,
-          kontrakt: r.kontrakt,
-          drag: r.drag,
-          creates: r.creates,
-          reads: r.reads,
-          updates: r.updates,
-          viaComponentIds: r.viaComponentIds
-        } AS edge
+        RETURN ${CYPHER_EDGE_RETURN_PROJECTION} AS edge
       `);
       return {
         nodes: nodesRes.records.map((row: any) => row.get("node")),
-        edges: edgesRes.records.map((row: any) => row.get("edge"))
+        edges: edgesRes.records.map((row: any) => normalizeNeo4jEdgeRecord(row.get("edge")))
       };
     } catch (neoErr) {
       console.warn("[getActiveGraphData] Neo4j read failed. Dynamic failover to in-memory fallback.", neoErr);
@@ -792,30 +793,12 @@ async function upsertGraphEdge(edge: EAEdge): Promise<EAEdge> {
   if (driver) {
     const session = driver.session();
     try {
-      const cleanType = edge.type.replace(/[^a-zA-Z0-9_]/g, "");
-      await session.run(`
-        MATCH (s {id: $sourceId})
-        MATCH (t {id: $targetId})
-        MERGE (s)-[r:${cleanType} {id: $id}]->(t)
-        SET r.coupling = $coupling
-        SET r.kontrakt = $kontrakt
-        SET r.drag = $drag
-        SET r.creates = $creates
-        SET r.reads = $reads
-        SET r.updates = $updates
-        SET r.viaComponentIds = $viaComponentIds
-        RETURN r
-      `, {
-        sourceId: edge.sourceId,
-        targetId: edge.targetId,
-        id: edge.id,
-        coupling: edge.coupling ?? null,
-        kontrakt: edge.kontrakt ?? null,
-        drag: edge.drag ?? null,
-        creates: edge.creates ?? null,
-        reads: edge.reads ?? null,
-        updates: edge.updates ?? null,
-        viaComponentIds: edge.viaComponentIds ?? null
+      const serialized = serializeEdgeForNeo4j(edge);
+      await session.run(buildNeo4jMergeEdgeCypher(serialized.cleanType), {
+        sourceId: serialized.sourceId,
+        targetId: serialized.targetId,
+        id: serialized.id,
+        props: serialized.props
       });
       return edge;
     } catch (neoErr) {
@@ -896,17 +879,9 @@ app.get("/api/graph/edges", async (req, res) => {
       try {
         const result = await session.run(`
           MATCH (s)-[r]->(t)
-          RETURN {
-            id: r.id, 
-            sourceId: s.id, 
-            targetId: t.id, 
-            type: type(r), 
-            coupling: r.coupling, 
-            kontrakt: r.kontrakt, 
-            drag: r.drag
-          } AS edge
+          RETURN ${CYPHER_EDGE_RETURN_PROJECTION} AS edge
         `);
-        const list = result.records.map((row: any) => row.get("edge"));
+        const list = result.records.map((row: any) => normalizeNeo4jEdgeRecord(row.get("edge")));
         console.log(`[GET /api/graph/edges] Neo4j returned ${list.length} edges.`);
         return res.json(list);
       } catch (neoErr) {
@@ -993,23 +968,12 @@ app.post("/api/graph/edges", async (req, res) => {
     if (driver) {
       const session = driver.session();
       try {
-        const cleanType = edge.type.replace(/[^a-zA-Z0-9_]/g, "");
-        await session.run(`
-          MATCH (s {id: $sourceId})
-          MATCH (t {id: $targetId})
-          MERGE (s)-[r:${cleanType}]->(t)
-          SET r.id = $id
-          SET r.coupling = $coupling
-          SET r.kontrakt = $kontrakt
-          SET r.drag = $drag
-          RETURN r
-        `, {
-          sourceId: edge.sourceId,
-          targetId: edge.targetId,
-          id: edge.id,
-          coupling: edge.coupling || null,
-          kontrakt: edge.kontrakt || null,
-          drag: edge.drag || null
+        const serialized = serializeEdgeForNeo4j(edge);
+        await session.run(buildNeo4jMergeEdgeCypher(serialized.cleanType), {
+          sourceId: serialized.sourceId,
+          targetId: serialized.targetId,
+          id: serialized.id,
+          props: serialized.props
         });
         console.log(`[POST /api/graph/edges] Merged edge in Neo4j: ${edge.id}`);
         return res.json(edge);
@@ -1086,22 +1050,12 @@ app.post("/api/graph/seed", async (req, res) => {
         console.log(`[SEED] Neo4j seeded with ${data.nodes.length} nodes.`);
 
         for (const e of data.edges) {
-          const cleanType = e.type.replace(/[^a-zA-Z0-9_]/g, "");
-          await session.run(`
-            MATCH (s {id: $sourceId})
-            MATCH (t {id: $targetId})
-            MERGE (s)-[r:${cleanType}]->(t)
-            SET r.id = $id
-            SET r.coupling = $coupling
-            SET r.kontrakt = $kontrakt
-            SET r.drag = $drag
-          `, {
-            sourceId: e.sourceId,
-            targetId: e.targetId,
-            id: e.id,
-            coupling: e.coupling || null,
-            kontrakt: e.kontrakt || null,
-            drag: e.drag || null
+          const serialized = serializeEdgeForNeo4j(e);
+          await session.run(buildNeo4jMergeEdgeCypher(serialized.cleanType), {
+            sourceId: serialized.sourceId,
+            targetId: serialized.targetId,
+            id: serialized.id,
+            props: serialized.props
           });
         }
         console.log(`[SEED] Neo4j seeded with ${data.edges.length} edges.`);
@@ -1151,25 +1105,23 @@ app.post("/api/graph/bulk-import", async (req, res) => {
           }
 
           for (const e of edges) {
-            const cleanType = e.type.replace(/[^a-zA-Z0-9_]/g, "");
-            await tx.run(`
+            const serialized = serializeEdgeForNeo4j(e);
+            await tx.run(
+              `
               MATCH (s {id: $sourceId})
               MATCH (t {id: $targetId})
-              MERGE (s)-[r:${cleanType}]->(t)
+              MERGE (s)-[r:${serialized.cleanType} {id: $id}]->(t)
               SET r += $properties
-              SET r.id = $id
               SET r.sourceId = $sourceId
               SET r.targetId = $targetId
-            `, {
-              sourceId: e.sourceId,
-              targetId: e.targetId,
-              id: e.id,
-              properties: {
-                coupling: e.coupling || null,
-                kontrakt: e.kontrakt || null,
-                drag: e.drag || null
+            `,
+              {
+                sourceId: serialized.sourceId,
+                targetId: serialized.targetId,
+                id: serialized.id,
+                properties: serialized.props
               }
-            });
+            );
             importedEdges++;
           }
         });

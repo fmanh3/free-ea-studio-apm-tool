@@ -79,7 +79,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       name: v.name,
       description: `Extern motpart / leverantör (${v.orgType}): ${v.name}${v.cand ? " [Kandidat under utredning]" : ""}.`,
       legalName: v.legal,
-      domain: v.domain,
+      vendorDomain: v.domain,
       parentVendorId: v.parent,
       infraOwnerId: v.infra,
       isCandidate: v.cand,
@@ -320,10 +320,10 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
 
   // 9. Informationsobjekt (Zon 3 - S/L/Ä kvalificering förberedd)
   const informationNodes = [
-    { id: "info-0", name: "Customer Profiles", appMaster: "app-0", readers: ["app-1", "app-2"], gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T3" as const, comp: "comp-0" },
-    { id: "info-1", name: "Transaction Vault", appMaster: "app-4", readers: ["app-2", "app-3"], gdpr: true, art9: true, sec: "Restricted", k: "K4" as const, r: "R4" as const, t: "T4" as const, comp: "comp-3" },
-    { id: "info-2", name: "Invoice & Billing Ledger", appMaster: "app-3", readers: ["app-2"], gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T2" as const, comp: "comp-0" },
-    { id: "info-3", name: "Identity & Access Audits", appMaster: "app-6", readers: ["app-0"], gdpr: true, art9: false, sec: "Internal", k: "K2" as const, r: "R4" as const, t: "T3" as const, comp: "comp-1" }
+    { id: "info-0", name: "Customer Profiles", domain: "Kund & Digitala Kanaler", appMaster: "app-0", readers: ["app-1", "app-2"], gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T3" as const, comp: "comp-0" },
+    { id: "info-1", name: "Transaction Vault", domain: "Betalning & Fakturering", appMaster: "app-4", readers: ["app-2", "app-3"], gdpr: true, art9: true, sec: "Restricted", k: "K4" as const, r: "R4" as const, t: "T4" as const, comp: "comp-3" },
+    { id: "info-2", name: "Invoice & Billing Ledger", domain: "Koncernekonomi & Reskontra", appMaster: "app-3", readers: ["app-2"], gdpr: true, art9: false, sec: "Confidential", k: "K3" as const, r: "R3" as const, t: "T2" as const, comp: "comp-0" },
+    { id: "info-3", name: "Identity & Access Audits", domain: "Säkerhet & Identitet", appMaster: "app-6", readers: ["app-0"], gdpr: true, art9: false, sec: "Internal", k: "K2" as const, r: "R4" as const, t: "T3" as const, comp: "comp-1" }
   ];
   informationNodes.forEach(info => {
     seedNodes.push({
@@ -331,6 +331,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       type: "Information",
       name: info.name,
       description: `Auktoritär informationsmängd för ${info.name.toLowerCase()} (System of Record: ${info.appMaster}).`,
+      domain: info.domain,
       gdpr: info.gdpr,
       article9Sensitive: info.art9,
       security: info.sec,

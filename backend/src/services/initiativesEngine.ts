@@ -3,6 +3,7 @@ import { EANode, EAEdge } from "../types/coreTypes";
 import { DeliveryForm, getRequirementsForVersion } from "./requirementsEngine";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
 import { buildStewardshipAndQualitySummary } from "./sealEngine";
+import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 
 export type InitiativeLevel = "Kampanj" | "Slag";
 export type ImpactChangeType = "Införs" | "Förändras" | "Avvecklas" | "Tar över" | "Ej påverkad";
@@ -371,6 +372,7 @@ export function upsertInitiative(input: Partial<InitiativeRecord> & { name: stri
   const idx = initiativesStore.findIndex(i => i.id === id);
   if (idx !== -1) {
     initiativesStore[idx] = { ...initiativesStore[idx], ...input, id };
+    void persistDomainSlice("initiatives", initiativesStore);
     return initiativesStore[idx];
   }
   const created: InitiativeRecord = {
@@ -393,6 +395,7 @@ export function upsertInitiative(input: Partial<InitiativeRecord> & { name: stri
     p25Review: { status: "Ej prövad" }
   };
   initiativesStore.push(created);
+  void persistDomainSlice("initiatives", initiativesStore);
   return created;
 }
 
@@ -430,6 +433,7 @@ export function upsertInitiativeImpact(input: {
   };
   if (existingIdx !== -1) init.impacts[existingIdx] = row;
   else init.impacts.push(row);
+  void persistDomainSlice("initiatives", initiativesStore);
 
   if (onImpactMutatedHook) {
     onImpactMutatedHook(input.initiativeId, row);
@@ -757,6 +761,7 @@ export function previewOrFreezeRequirementBaseline(
       items
     };
     init.frozenBaselines.push(frozen);
+    void persistDomainSlice("initiatives", initiativesStore);
     return { frozen: true, baseline: frozen };
   }
 
@@ -812,6 +817,7 @@ export function submitIndependentP25Review(input: {
     decidedAt: new Date().toISOString(),
     comment: input.comment || "Oberoende P25-prövning genomförd utan jävsanmärkning."
   };
+  void persistDomainSlice("initiatives", initiativesStore);
   return { ok: true, p25Review: init.p25Review };
 }
 
@@ -935,3 +941,9 @@ export function getDerivedImpactBfs(
     }
   };
 }
+
+registerDomainSliceHydrator("initiatives", payload => {
+  if (Array.isArray(payload)) {
+    initiativesStore = payload as InitiativeRecord[];
+  }
+});

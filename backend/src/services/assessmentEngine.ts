@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { EANode } from "../types/coreTypes";
 import { deriveSaasIam001EvidenceForObject } from "./entraIngestEngine";
+import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 import {
   assertOptionScoringAllowed,
   evaluateProcurementConflictGuard,
@@ -84,7 +85,7 @@ export function symbolForValue(v: AssessmentValue): string {
 // - CloudPay internal option (predominantly Egen evidence -> triggers Evidensasymmetri S11!)
 // - Stripe SaaS candidate (conflicting evidence ⚠ on GDPR-001 + ❔ Okänt on SEC-001)
 // - MuleSoft & Salesforce candidates
-const assessmentsStore: StoredCellAssessment[] = [
+let assessmentsStore: StoredCellAssessment[] = [
   // Mainframe (Reference Baseline)
   {
     id: "ass-mf-2",
@@ -802,6 +803,10 @@ export function submitDecisionAssessments(input: {
     sparade++;
   }
 
+  if (!dryRun && (sparade > 0 || borttagna > 0)) {
+    void persistDomainSlice("assessments", assessmentsStore);
+  }
+
   return {
     dryRun,
     sparade,
@@ -840,5 +845,11 @@ registerSonderingAssessmentHook((procurementId, _decisionId, optionId, assessmen
     });
   } catch {
     // Ignorera om kravnyckel ej matchar
+  }
+});
+
+registerDomainSliceHydrator("assessments", payload => {
+  if (Array.isArray(payload)) {
+    assessmentsStore = payload as StoredCellAssessment[];
   }
 });
