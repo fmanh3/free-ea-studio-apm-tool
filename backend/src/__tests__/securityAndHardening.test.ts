@@ -188,8 +188,33 @@ test("generateCanvasSvg escapes special XML characters without splitting XML ent
 
 test("backend index.ts enforces disableLosslessIntegers, SIGTERM shutdown, and zero hardcoded passwords", () => {
   const indexSrc = fs.readFileSync(path.resolve(__dirname, "../../src/index.ts"), "utf8");
-  assert.equal(indexSrc.includes("labb-ea-2026"), false);
+  assert.equal(indexSrc.includes("labb-ea-"), false);
   assert.ok(indexSrc.includes("disableLosslessIntegers: true"));
   assert.ok(indexSrc.includes('process.on("SIGTERM"'));
   assert.ok(indexSrc.includes('app.disable("x-powered-by")'));
+});
+
+test("Dockerfile, Terraform and CI/CD pipeline adhere to non-root, immutable-tag and secret-free best practices (#140)", () => {
+  const repoRoot = path.resolve(__dirname, "../../..");
+
+  const dockerfile = fs.readFileSync(path.join(repoRoot, "Dockerfile"), "utf8");
+  assert.ok(dockerfile.includes("USER node"), "Production container must run as non-root USER node");
+  assert.ok(dockerfile.includes("npm ci --omit=dev"), "Production runner must use deterministic npm ci --omit=dev");
+  assert.ok(dockerfile.includes("HEALTHCHECK"), "Dockerfile must define a HEALTHCHECK");
+  assert.equal(fs.existsSync(path.join(repoRoot, "backend/Dockerfile")), false, "Obsolete backend/Dockerfile must be removed");
+
+  const dockerignore = fs.readFileSync(path.join(repoRoot, ".dockerignore"), "utf8");
+  assert.ok(dockerignore.includes("**/.env"), ".dockerignore must exclude .env files from build context");
+
+  const mainTf = fs.readFileSync(path.join(repoRoot, "terraform/main.tf"), "utf8");
+  assert.equal(mainTf.includes("labb-ea-"), false, "terraform/main.tf must contain zero plaintext passwords");
+  assert.ok(mainTf.includes("autoscaling.knative.dev/maxScale"), "Cloud Run must set maxScale cost protection");
+  assert.ok(mainTf.includes("startup_probe"), "Cloud Run must configure startup_probe");
+  assert.ok(mainTf.includes("liveness_probe"), "Cloud Run must configure liveness_probe");
+  assert.ok(mainTf.includes('name  = "SESSION_SECRET"'), "Cloud Run must inject SESSION_SECRET");
+
+  const deployYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8");
+  assert.ok(deployYml.includes("npm ci"), "CI must use deterministic npm ci");
+  assert.ok(deployYml.includes("${{ github.sha }}"), "CI must tag and deploy immutable commit SHA images");
+  assert.ok(deployYml.includes("terraform validate"), "CI must validate Terraform schema on pull requests");
 });

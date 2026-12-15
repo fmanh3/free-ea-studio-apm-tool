@@ -66,12 +66,18 @@ async function main() {
   });
 
   // Navigate & Log in
-  console.log("Navigating to production URL...");
-  await page.goto("https://free-apm-app-625737625145.europe-west1.run.app", { waitUntil: "networkidle2" });
+  const targetUrl = process.env.APP_BASE_URL || "https://free-apm-app-w7fsmra4yq-ew.a.run.app";
+  const sharedPassword = process.env.APP_SHARED_PASSWORD;
+  if (!sharedPassword) {
+    throw new Error("Set APP_SHARED_PASSWORD before running generate_assets.js");
+  }
 
-  console.log("Logging in with standard password...");
+  console.log(`Navigating to ${targetUrl}...`);
+  await page.goto(targetUrl, { waitUntil: "networkidle2" });
+
+  console.log("Logging in with configured password...");
   await page.waitForSelector('input[type="password"]', { timeout: 10000 });
-  await page.type('input[type="password"]', "labb-ea-2026");
+  await page.type('input[type="password"]', sharedPassword);
   await page.click('button[type="submit"]');
   await delay(4000); // Allow dashboard to load
 

@@ -10,8 +10,10 @@ on:
 
 jobs:
   verify-and-test:
-    name: Build, Lint & Automated Test Suite
+    name: Build, Lint, Validate & Automated Test Suite
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -20,19 +22,34 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
 
       - name: Backend TypeScript Build & Domain Test Suite
         working-directory: ./backend
         run: |
-          npm install --no-audit
+          npm ci --no-audit
           npm test
 
-      - name: Frontend Lint, Typecheck, Sanity Tests & Production Bundle
+      - name: Frontend Lint, Strict Typecheck, Sanity Tests & Production Bundle
         working-directory: ./frontend
         run: |
-          npm install --no-audit
+          npm ci --no-audit
           npm test
           npm run build
+
+      - name: Set up Terraform for Validation
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
+
+      - name: Validate Terraform Schema & Formatting
+        working-directory: ./terraform
+        run: |
+          terraform init -backend=false
+          terraform validate
 
   deploy-production:
     name: Terraform & Cloud Run Production Release
@@ -67,32 +84,33 @@ jobs:
         run: |
           gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
 
-      - name: Build and Push Unified Container
+      - name: Build and Push Unified Container (Immutable SHA + latest)
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./Dockerfile
           push: true
-          tags: europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest
+          tags: |
+            europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:${{ github.sha }}
+            europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.6.0
 
-      - name: Terraform Init & Apply
+      - name: Terraform Init & Apply Immutable Cloud Run Revision
         working-directory: ./terraform
+        env:
+          TF_VAR_image_tag: ${{ github.sha }}
+          TF_VAR_app_shared_password: ${{ secrets.APP_SHARED_PASSWORD }}
+          TF_VAR_session_secret: ${{ secrets.SESSION_SECRET }}
         run: |
           terraform init
           if [ -n "${{ secrets.GOOGLE_CLIENT_ID }}" ]; then
-            terraform apply -auto-approve -var="google_client_id=${{ secrets.GOOGLE_CLIENT_ID }}"
+            TF_VAR_google_client_id="${{ secrets.GOOGLE_CLIENT_ID }}" terraform apply -auto-approve
           else
             terraform apply -auto-approve
           fi
-
-      - name: Deploy Revision to Cloud Run
-        run: |
-          gcloud run deploy free-apm-app \
-            --image europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest \
-            --region europe-west1 \
-            --quiet

@@ -29,6 +29,18 @@ variable "gcp_region" {
   default     = "europe-west1"
 }
 
+variable "image_tag" {
+  type        = string
+  description = "Immutable container image tag (commit SHA) deployed to Cloud Run"
+  default     = "latest"
+}
+
+variable "max_instances" {
+  type        = string
+  description = "Maximum number of Cloud Run instances for cost protection"
+  default     = "5"
+}
+
 variable "google_client_id" {
   type        = string
   description = "The Google OAuth 2.0 Client ID for SSO. Leave empty to disable Google SSO."
@@ -41,64 +53,117 @@ variable "allowed_domains" {
   default     = "forefront.se"
 }
 
-# 1. Pub/Sub Topic for EA Event-Driven Architecture (Automation Rule Engine & AI Agents)
-resource "google_pubsub_topic" "ea_mutations" {
-  name = "ea-landscape-mutations"
-  
-  labels = {
-    environment = "dev"
-    app         = "free-apm-tool"
-  }
+variable "app_shared_password" {
+  type        = string
+  description = "Shared team fallback password injected via CI/CD secrets"
+  sensitive   = true
+  default     = ""
 }
 
-resource "google_pubsub_subscription" "agent_trigger" {
-  name  = "async-ai-agent-subscription"
-  topic = google_pubsub_topic.ea_mutations.name
-
-  # Retain messages for 1 day
-  message_retention_duration = "86400s"
+variable "session_secret" {
+  type        = string
+  description = "HMAC-SHA256 signing secret for stateless Cloud Run session tokens"
+  sensitive   = true
+  default     = ""
 }
 
-# 2. GCP Firestore in Native mode (for fast document search, user preferences, and caching)
+variable "vertex_ai_model" {
+  type        = string
+  description = "Default Vertex AI Gemini model identifier"
+  default     = "gemini-2.5-flash"
+}
+
+variable "neo4j_uri" {
+  type        = string
+  description = "Optional Neo4j AuraDB Bolt URI (leave empty/placeholder for bimodal fallback)"
+  default     = ""
+}
+
+variable "neo4j_user" {
+  type        = string
+  description = "Neo4j database username"
+  default     = "neo4j"
+}
+
+variable "neo4j_password" {
+  type        = string
+  description = "Neo4j database password"
+  sensitive   = true
+  default     = ""
+}
+
+# 1. GCP Firestore in Native mode (for boards, proposals, and bimodal domain state persistence)
 resource "google_firestore_database" "ea_document_db" {
   name        = "(default)"
   location_id = var.gcp_region
   type        = "FIRESTORE_NATIVE"
 }
 
-# Service Account for the Cloud Run App to enable ADC with Least Privilege
+# 2. Dedicated Service Account for the Cloud Run App (ADC with Least Privilege)
 resource "google_service_account" "free_apm_sa" {
   account_id   = "free-apm-sa"
   display_name = "Dedicated Service Account for Free APM Cloud Run App"
 }
 
-# Grant Vertex AI User role to the custom service account
 resource "google_project_iam_member" "vertex_ai_user" {
   project = var.gcp_project_id
   role    = "roles/aiplatform.user"
   member  = "serviceAccount:${google_service_account.free_apm_sa.email}"
 }
 
-# Grant Firestore (Datastore User) role to the custom service account
 resource "google_project_iam_member" "firestore_user" {
   project = var.gcp_project_id
   role    = "roles/datastore.user"
   member  = "serviceAccount:${google_service_account.free_apm_sa.email}"
 }
 
-# 3. Google Cloud Run Service for the Unified App (Serving both Static Frontend and Express API)
+# 3. Google Cloud Run Service for the Unified App (Static Frontend + Express API + Yjs WS)
 resource "google_cloud_run_service" "free_apm_app" {
-  name     = "free-apm-app"
-  location = var.gcp_region
+  name                       = "free-apm-app"
+  location                   = var.gcp_region
+  autogenerate_revision_name = true
 
   template {
     spec {
-      service_account_name = google_service_account.free_apm_sa.email
+      service_account_name  = google_service_account.free_apm_sa.email
+      container_concurrency = 80
+      timeout_seconds       = 300
+
       containers {
-        image = "europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-app:latest"
-        
+        image = "europe-west1-docker.pkg.dev/${var.gcp_project_id}/cloud-run-source-deploy/free-apm-app:${var.image_tag}"
+
         ports {
+          name           = "http1"
           container_port = 8080
+        }
+
+        resources {
+          limits = {
+            cpu    = "1000m"
+            memory = "512Mi"
+          }
+        }
+
+        startup_probe {
+          http_get {
+            path = "/healthz"
+            port = 8080
+          }
+          initial_delay_seconds = 2
+          period_seconds        = 5
+          timeout_seconds       = 3
+          failure_threshold     = 6
+        }
+
+        liveness_probe {
+          http_get {
+            path = "/healthz"
+            port = 8080
+          }
+          initial_delay_seconds = 15
+          period_seconds        = 30
+          timeout_seconds       = 5
+          failure_threshold     = 3
         }
 
         env {
@@ -107,7 +172,11 @@ resource "google_cloud_run_service" "free_apm_app" {
         }
         env {
           name  = "APP_SHARED_PASSWORD"
-          value = "labb-ea-2026" # Standard team-lösenord för inloggningsskärmen
+          value = var.app_shared_password
+        }
+        env {
+          name  = "SESSION_SECRET"
+          value = var.session_secret
         }
         env {
           name  = "GOOGLE_CLIENT_ID"
@@ -118,24 +187,28 @@ resource "google_cloud_run_service" "free_apm_app" {
           value = var.allowed_domains
         }
         env {
+          name  = "VERTEX_AI_MODEL"
+          value = var.vertex_ai_model
+        }
+        env {
           name  = "NEO4J_URI"
-          value = "bolt+routing://neo4j-aura-gcp-placeholder:7687"
+          value = var.neo4j_uri
         }
         env {
           name  = "NEO4J_USER"
-          value = "neo4j"
+          value = var.neo4j_user
         }
-        # Best practice: Fetch sensitive passwords from GCP Secret Manager in production scenarios
         env {
           name  = "NEO4J_PASSWORD"
-          value = "placeholder-auradb-secret"
+          value = var.neo4j_password
         }
       }
     }
 
     metadata {
       annotations = {
-        "autoscaling.knative.dev/minScale" = "0"
+        "autoscaling.knative.dev/minScale"  = "0"
+        "autoscaling.knative.dev/maxScale"  = var.max_instances
         "run.googleapis.com/sessionAffinity" = "true"
       }
     }
@@ -147,7 +220,7 @@ resource "google_cloud_run_service" "free_apm_app" {
   }
 }
 
-# Allow unauthenticated public access (so user login gate is accessible to testing team)
+# Allow public HTTPS entry so the application's Google SSO / login gate is reachable
 resource "google_cloud_run_service_iam_member" "public_access" {
   location = google_cloud_run_service.free_apm_app.location
   service  = google_cloud_run_service.free_apm_app.name

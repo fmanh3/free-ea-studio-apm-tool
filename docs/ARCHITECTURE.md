@@ -124,10 +124,16 @@ sequenceDiagram
 
 ---
 
-## 6. Kvalitetssäkring & CI/CD-grindar
+## 6. Kvalitetssäkring, Säkerhet & CI/CD-grindar
 
-* ** Enhetstester (`backend/src/__tests__/*.test.ts`):** Varje domänmotor verifieras isolerat med Node 20:s inbyggda testrunner (`npm --prefix backend test`).
-* ** Statisk analys & buntkontroll (`frontend`):** `oxlint`, strikt TypeScript (`tsc -b`), strukturella sanity-tester (`frontend/tests/frontendSanity.test.mjs`) samt modulär code-splitting i `vite.config.ts`.
-* ** GitHub Actions (`.github/workflows/deploy.yml`):**
-  1. `verify-and-test` körs på alla PR:er och pushar.
-  2. `deploy-production` körs enbart på grön `main`-push och serialiserar Terraform/Cloud Run-utrullningar med `concurrency: { group: gcp-production-deploy, cancel-in-progress: false }`.
+* **Säkerhet & Runtime-härdning (`backend/src/services/securityEngine.ts` + `index.ts`):**
+  * `SESSION_SECRET` är strikt frikopplad från lösenord (kryptografisk nyckel via GitHub Secrets/Cloud Run), lösenord och `MCP_API_KEY` valideras med `crypto.timingSafeEqual` över SHA-256, och `/api/auth/*` skyddas av IP-baserad rate-limiting.
+  * Express körs utan `x-powered-by`, med säkerhetsheaders (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), origin-kontrollerad CORS, `2mb` JSON-gräns, fältvitlistning mot mass-assignment samt kontrollerad `SIGTERM`-stängning av HTTP, Yjs WebSockets (`1001`) och Neo4j (`disableLosslessIntegers: true`).
+* **Container & IaC Best Practices (`Dockerfile`, `terraform/main.tf`):**
+  * Multi-stage Docker-bygget använder deterministiska `npm ci` / `npm ci --omit=dev`, körs som icke-privilegierad användare (`USER node`) och exponerar en inbyggd `HEALTHCHECK` mot `/healthz`.
+  * Cloud Run konfigureras i Terraform med immutabla `${{ github.sha }}`-avbildstaggar, `startup_probe` & `liveness_probe` mot `/healthz`, `maxScale`-kostnadsskydd och `sensitive = true`-variabler utan klartexthemligheter i versionshanterad kod.
+* **Enhetstester (`backend/src/__tests__/*.test.ts`):** Varje domän- och säkerhetsmotor verifieras isolerat med Node 20:s inbyggda testrunner (`npm --prefix backend test`).
+* **Statisk analys & buntkontroll (`frontend`):** `oxlint` (med skärpta `error`-regler för hooks och Fast Refresh), strikt TypeScript (`"strict": true`, `tsc -b`), `<WorkspaceErrorBoundary>` runt lazy-vyer, autentiserad Blob-nedladdning för `.xlsx` samt modulär code-splitting i `vite.config.ts`.
+* **GitHub Actions (`.github/workflows/deploy.yml`):**
+  1. `verify-and-test` kör `npm ci` (med npm-cache), backend- och frontendtester, produktionsbygge samt `terraform validate` på alla PR:er och pushar.
+  2. `deploy-production` bygger med Docker Buildx GHA-cache, pushar immutabel `:${{ github.sha }}` och rullar ut atomärt via Terraform under `concurrency: { group: gcp-production-deploy, cancel-in-progress: false }`.
