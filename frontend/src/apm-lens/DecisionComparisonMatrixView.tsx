@@ -68,11 +68,12 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
   };
 
   const handleOpenCell = (req: any, cell: any, altName: string) => {
+    const val = cell.value ?? cell.varde;
     setActiveCell({ req, cell, altName });
-    setEditVarde(cell.varde === "Ej bedömt" ? "Uppfyllt" : cell.varde);
-    setEditAtgard(cell.atgard || "ingen");
-    setEditMotivering(cell.motivering || "");
-    setEditBekrafta(cell.lage === "Bekräftat");
+    setEditVarde(val === "Ej bedömt" ? "Uppfyllt" : val);
+    setEditAtgard(cell.action ?? cell.atgard ?? "ingen");
+    setEditMotivering(cell.rationale ?? cell.motivering ?? "");
+    setEditBekrafta((cell.status ?? cell.lage) === "Bekräftat");
     setBelKalla("");
     setBelCitat("");
     setStatusMsg(null);
@@ -83,15 +84,15 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
     if (!activeCell || !matrix) return;
     setStatusMsg(null);
 
-    const belagg = belKalla.trim()
+    const evidence = belKalla.trim()
       ? [
           {
-            varde: editVarde,
-            kalla: belKalla.trim(),
-            citat: belCitat.trim() || undefined,
-            kallklass: belKallklass,
-            ursprung: "Egen prövning",
-            konfidens: "Hög"
+            value: editVarde,
+            source: belKalla.trim(),
+            quote: belCitat.trim() || undefined,
+            sourceClass: belKallklass,
+            origin: "Egen prövning",
+            confidence: "Hög"
           }
         ]
       : undefined;
@@ -106,11 +107,11 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
         rows: [
           {
             requirementId: activeCell.req.requirementId,
-            varde: editVarde,
-            atgard: editAtgard,
-            motivering: editMotivering,
-            bekrafta: editBekrafta,
-            belagg
+            value: editVarde,
+            action: editAtgard,
+            rationale: editMotivering,
+            confirm: editBekrafta,
+            evidence
           }
         ]
       })
@@ -120,8 +121,9 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
     if (!res.ok) {
       setStatusMsg({ ok: false, text: body.error || `Bedömning nekades (HTTP ${res.status})` });
     } else {
+      const keptKeys = body.retainedConfirmedKeys ?? body.behollnaBekraftade;
       const kept =
-        body.behollnaBekraftade?.length > 0
+        keptKeys?.length > 0
           ? ` (Obs: bekräftat cellvärde skyddades från överskrivning; belägg tillagt!)`
           : "";
       setStatusMsg({ ok: true, text: `Sparade bedömning!${kept}` });
@@ -152,7 +154,7 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
             <>
               <span className="text-xs text-slate-400">Referenslinje (Nuläge):</span>
               <select
-                value={matrix.referensAlternativId || ""}
+                value={matrix.referenceOptionId ?? matrix.referensAlternativId ?? ""}
                 onChange={e => handleSetReference(e.target.value)}
                 className="bg-slate-950 border border-sky-500/50 rounded-lg px-2.5 py-1.5 text-xs font-bold text-sky-300"
               >
@@ -191,14 +193,14 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
       )}
 
       {/* Metodiska iakttagelser (P11, S11) */}
-      {matrix && (matrix.iakttagelser || []).length > 0 && (
+      {matrix && (matrix.observations ?? matrix.iakttagelser ?? []).length > 0 && (
         <div className="p-4 rounded-xl bg-amber-950/25 border border-amber-500/50 space-y-1.5 text-xs">
           <div className="font-extrabold text-amber-300">
             🔍 Automatiska metodiska iakttagelser (Referenslinje, Drivkrafter &amp; Evidensasymmetri)
           </div>
-          {matrix.iakttagelser.map((obs: any, idx: number) => (
+          {(matrix.observations ?? matrix.iakttagelser).map((obs: any, idx: number) => (
             <div key={idx} className="text-amber-100/90">
-              • <strong>[{obs.typ}]</strong> {obs.text}
+              • <strong>[{obs.kind ?? obs.typ}]</strong> {obs.text}
             </div>
           ))}
         </div>
@@ -220,17 +222,17 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                       }`}
                     >
                       <div className="font-extrabold text-white">{alt.name}</div>
-                      <div className="text-[10px] font-mono text-purple-300 mt-0.5">{alt.kallklassSummary}</div>
-                      {alt.motReferens && (
+                      <div className="text-[10px] font-mono text-purple-300 mt-0.5">{alt.sourceClassSummary ?? alt.kallklassSummary}</div>
+                      {alt.vsReference && (
                         <div className="text-[10px] font-mono text-slate-400 mt-1">
-                          <span className="text-emerald-300">↑{alt.motReferens.battre}</span>{" "}
-                          <span className="text-rose-300">↓{alt.motReferens.samre}</span>{" "}
-                          <span>={alt.motReferens.lika}</span>
+                          <span className="text-emerald-300">↑{alt.vsReference.better}</span>{" "}
+                          <span className="text-rose-300">↓{alt.vsReference.worse}</span>{" "}
+                          <span>={alt.vsReference.equal}</span>
                         </div>
                       )}
-                      {alt.summa?.skallObekraftade > 0 && (
+                      {(alt.summary?.mustUnknownCount ?? alt.summa?.skallObekraftade ?? 0) > 0 && (
                         <div className="text-[10px] text-amber-300 font-mono mt-0.5">
-                          ❔ {alt.summa.skallObekraftade} obekräftade skallkrav
+                          ❔ {alt.summary?.mustUnknownCount ?? alt.summa?.skallObekraftade} obekräftade skallkrav
                         </div>
                       )}
                     </th>
@@ -247,7 +249,7 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                         {row.title}
                       </div>
                       <div className="text-[10px] font-mono text-slate-400 mt-0.5">
-                        {row.typ} • {row.sheet}
+                        {row.requirementType ?? row.typ} • {row.sheet}
                       </div>
                       {row.acceptanceCriterion && (
                         <div className="text-[10px] text-emerald-300/90 mt-1">
@@ -258,6 +260,12 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
 
                     {(row.cells || []).map((cell: any) => {
                       const alt = matrix.alternatives.find((a: any) => a.id === cell.optionId);
+                      const cellValue = cell.value ?? cell.varde;
+                      const cellStatus = cell.status ?? cell.lage;
+                      const cellAction = cell.action ?? cell.atgard;
+                      const cellVsRef = cell.vsReference ?? cell.motReferens;
+                      const evCount = cell.evidenceCount ?? cell.antalBelagg ?? 0;
+                      const hasConflict = Boolean(cell.conflictingEvidence ?? cell.motstridiga);
                       return (
                         <td
                           key={cell.optionId}
@@ -268,44 +276,44 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="text-sm font-extrabold">
-                              {cell.symbol} <span className="text-xs text-slate-200">{cell.varde}</span>
+                              {cell.symbol} <span className="text-xs text-slate-200">{cellValue}</span>
                             </span>
-                            {cell.motReferens && (
+                            {cellVsRef && (
                               <span
                                 className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded ${
-                                  cell.motReferens === "Bättre"
+                                  cellVsRef === "Bättre"
                                     ? "bg-emerald-950 text-emerald-300"
-                                    : cell.motReferens === "Sämre"
+                                    : cellVsRef === "Sämre"
                                     ? "bg-rose-950 text-rose-300"
                                     : "bg-slate-800 text-slate-300"
                                 }`}
                               >
-                                {cell.motReferens === "Bättre" ? "↑ Bättre" : cell.motReferens === "Sämre" ? "↓ Sämre" : "= Lika"}
+                                {cellVsRef === "Bättre" ? "↑ Bättre" : cellVsRef === "Sämre" ? "↓ Sämre" : "= Lika"}
                               </span>
                             )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1 mt-1.5 text-[10px] font-mono">
-                            {cell.lage && (
+                            {cellStatus && (
                               <span
                                 className={
-                                  cell.lage === "Bekräftat" ? "text-emerald-400 font-bold" : "text-slate-400"
+                                  cellStatus === "Bekräftat" ? "text-emerald-400 font-bold" : "text-slate-400"
                                 }
                               >
-                                {cell.lage}
+                                {cellStatus}
                               </span>
                             )}
-                            {cell.antalBelagg > 0 && (
-                              <span className="text-purple-300">• {cell.antalBelagg} belägg</span>
+                            {evCount > 0 && (
+                              <span className="text-purple-300">• {evCount} belägg</span>
                             )}
-                            {cell.motstridiga && (
+                            {hasConflict && (
                               <span className="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/60 font-bold">
                                 ⚠ Motstridiga ({cell.belaggVarden.join("/")})
                               </span>
                             )}
-                            {cell.atgard && (
+                            {cellAction && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-500/50">
-                                {cell.atgard}
+                                {cellAction}
                               </span>
                             )}
                           </div>
@@ -341,17 +349,17 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
             </button>
           </div>
 
-          {(activeCell.cell.belagg || []).length > 0 && (
+          {((activeCell.cell.evidence ?? activeCell.cell.belagg) || []).length > 0 && (
             <div className="space-y-2">
-              <div className="font-bold text-slate-300">Registrerade belägg ({activeCell.cell.belagg.length}):</div>
-              {activeCell.cell.belagg.map((b: any) => (
+              <div className="font-bold text-slate-300">Registrerade belägg ({(activeCell.cell.evidence ?? activeCell.cell.belagg).length}):</div>
+              {(activeCell.cell.evidence ?? activeCell.cell.belagg).map((b: any) => (
                 <div key={b.id} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <strong className="text-white">{b.varde}</strong> — {b.kalla}
-                    {b.citat && <div className="text-[11px] text-slate-400 italic">"{b.citat}"</div>}
+                    <strong className="text-white">{b.value ?? b.varde}</strong> — {b.source ?? b.kalla}
+                    {(b.quote ?? b.citat) && <div className="text-[11px] text-slate-400 italic">"{b.quote ?? b.citat}"</div>}
                   </div>
                   <span className="px-2 py-0.5 rounded bg-purple-950 text-purple-200 border border-purple-500/40 font-mono text-[10px]">
-                    {b.kallklass} · {b.ursprung}
+                    {b.sourceClass ?? b.kallklass} · {b.origin ?? b.ursprung}
                   </span>
                 </div>
               ))}

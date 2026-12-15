@@ -115,7 +115,7 @@ export function ProcurementWorkspacePanel({
     if (!res.ok) {
       setFeedback({ ok: false, text: body.error || `Åtgärden nekades (HTTP ${res.status})` });
     } else {
-      setFeedback({ ok: true, text: `Kravurvalsläge uppdaterat till '${body.kravurvalState}'.` });
+      setFeedback({ ok: true, text: `Kravurvalsläge uppdaterat till '${body.requirementSelectionState ?? body.kravurvalState}'.` });
       await loadList();
       await loadDetail();
     }
@@ -172,7 +172,7 @@ export function ProcurementWorkspacePanel({
       body: JSON.stringify({
         optionName: candOptionName.trim(),
         vendorName: candVendorName.trim(),
-        domain: candDomain.trim(),
+        vendorDomain: candDomain.trim(),
         dryRun: candDryRun
       })
     });
@@ -293,7 +293,7 @@ export function ProcurementWorkspacePanel({
                     Kravurval ({detail.requirements?.length || 0} krav)
                   </span>
                   <span className="ml-2 px-2 py-0.5 rounded bg-purple-950 text-purple-200 border border-purple-500/50 text-[10px] font-mono font-bold">
-                    Läge: {detail.kravurvalState}
+                    Läge: {detail.requirementSelectionState ?? detail.kravurvalState}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -308,7 +308,7 @@ export function ProcurementWorkspacePanel({
                       </option>
                     ))}
                   </select>
-                  {detail.kravurvalState === "Utkast" && (
+                  {(detail.requirementSelectionState ?? detail.kravurvalState) === "Utkast" && (
                     <button
                       type="button"
                       onClick={() => handleStateAction("freeze")}
@@ -317,7 +317,7 @@ export function ProcurementWorkspacePanel({
                       ❄ Frys kravurval
                     </button>
                   )}
-                  {detail.kravurvalState !== "Granskat" && (
+                  {(detail.requirementSelectionState ?? detail.kravurvalState) !== "Granskat" && (
                     <button
                       type="button"
                       onClick={() => handleStateAction("review_approve")}
@@ -347,14 +347,14 @@ export function ProcurementWorkspacePanel({
                       <div className="flex items-center gap-1.5 font-mono text-[10px]">
                         <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{r.sheet}</span>
                         <span className="px-2 py-0.5 rounded bg-purple-950 text-purple-200 border border-purple-500/40 font-bold">
-                          {r.typ}
-                          {r.typChanged ? ` (ändrad från ${r.catalogTyp})` : ""}
+                          {r.requirementType ?? r.typ}
+                          {(r.typeChanged ?? r.typChanged) ? ` (ändrad från ${r.catalogType ?? r.catalogTyp})` : ""}
                         </span>
                       </div>
                     </div>
                     <p className="text-[11px] text-slate-300">{r.requirementText}</p>
-                    {r.typChanged && r.typMotivering && (
-                      <div className="text-[10px] text-amber-300 italic">A14 Typmotivering: {r.typMotivering}</div>
+                    {(r.typeChanged ?? r.typChanged) && (r.typeOverrideRationale ?? r.typMotivering) && (
+                      <div className="text-[10px] text-amber-300 italic">A14 Typmotivering: {r.typeOverrideRationale ?? r.typMotivering}</div>
                     )}
                   </div>
                 ))}

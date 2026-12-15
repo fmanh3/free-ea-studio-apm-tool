@@ -563,7 +563,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       properties: {
         versionNumber: { type: "number" },
         area: { type: "string" },
-        leveransform: { type: "string", enum: ["SaaS", "Egen drift", "On-prem"] },
+        deliveryForm: { type: "string", enum: ["SaaS", "Egen drift", "On-prem"] },
+        leveransform: { type: "string", enum: ["SaaS", "Egen drift", "On-prem"], description: "Bakåtkompatibelt alias för deliveryForm" },
         initiativeId: { type: "string" }
       }
     }
@@ -605,7 +606,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         edgeType: { type: "string" },
         targetEdgeId: { type: "string" },
         coupling: { type: "number" },
-        kontrakt: { type: "string" },
+        contract: { type: "string", description: "Kontraktsreferens (t.ex. openapi://...)" },
+        kontrakt: { type: "string", description: "Bakåtkompatibelt alias för contract" },
         rationale: { type: "string" },
         confidence: { type: "number" },
         dryRun: { type: "boolean" }
@@ -692,8 +694,10 @@ export const MCP_TOOLS: McpToolDefinition[] = [
               area: { type: "string" },
               sheet: { type: "string", enum: ["1 Baskrav", "2 Funktionella krav", "3 Leverans- & SaaS-krav"] },
               requirementText: { type: "string" },
-              typ: { type: "string", enum: ["Skall", "Bör", "Redogör"] },
-              typMotivering: { type: "string" },
+              requirementType: { type: "string", enum: ["Skall", "Bör", "Redogör"] },
+              typeOverrideRationale: { type: "string" },
+              typ: { type: "string", enum: ["Skall", "Bör", "Redogör"], description: "Bakåtkompatibelt alias för requirementType" },
+              typMotivering: { type: "string", description: "Bakåtkompatibelt alias för typeOverrideRationale" },
               isDriver: { type: "boolean" },
               acceptanceCriterion: { type: "string" },
               rationale: { type: "string" }
@@ -759,14 +763,19 @@ export const MCP_TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
               reqKey: { type: "string" },
-              varde: { type: "string", enum: ["Uppfyllt", "Delvis", "Ej uppfyllt", "Okänt"] },
-              kalla: { type: "string" },
-              citat: { type: "string" },
+              value: { type: "string", enum: ["Uppfyllt", "Delvis", "Ej uppfyllt", "Okänt"] },
+              source: { type: "string" },
+              quote: { type: "string" },
               url: { type: "string" },
-              konfidens: { type: "string", enum: ["Hög", "Medel", "Låg"] },
-              kallklass: { type: "string", enum: ["Oberoende", "Leverantörens", "Egen"] }
+              confidence: { type: "string", enum: ["Hög", "Medel", "Låg"] },
+              sourceClass: { type: "string", enum: ["Oberoende", "Leverantörens", "Egen"] },
+              varde: { type: "string", enum: ["Uppfyllt", "Delvis", "Ej uppfyllt", "Okänt"], description: "Bakåtkompatibelt alias för value" },
+              kalla: { type: "string", description: "Bakåtkompatibelt alias för source" },
+              citat: { type: "string", description: "Bakåtkompatibelt alias för quote" },
+              konfidens: { type: "string", enum: ["Hög", "Medel", "Låg"], description: "Bakåtkompatibelt alias för confidence" },
+              kallklass: { type: "string", enum: ["Oberoende", "Leverantörens", "Egen"], description: "Bakåtkompatibelt alias för sourceClass" }
             },
-            required: ["reqKey", "varde", "kalla"]
+            required: ["reqKey"]
           }
         }
       },

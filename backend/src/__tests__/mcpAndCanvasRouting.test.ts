@@ -102,10 +102,75 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       { boardsDb: [] }
     );
     const matrix = JSON.parse(matrixRes.result.content[0].text);
+    assert.ok("referenceOptionId" in matrix);
+    assert.ok(Array.isArray(matrix.observations));
+    assert.ok("summary" in matrix.alternatives[0]);
+    assert.ok("fulfilled" in matrix.alternatives[0].summary);
+    assert.ok("requirementType" in matrix.rows[0]);
     const sampleCell = matrix.rows[0].cells[0];
     assert.equal(sampleCell.value, sampleCell.varde);
     assert.equal(sampleCell.status, sampleCell.lage);
     assert.deepEqual(sampleCell.sourceClasses, sampleCell.kallklasser);
+
+    // Pure English market sounding & requirement lookup (#135)
+    const engSounding = await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 14,
+        method: "tools/call",
+        params: {
+          name: "propose_market_sounding",
+          arguments: {
+            procurementId: "proc-billing-1",
+            optionName: "Mollie Payments",
+            vendorName: "Mollie B.V.",
+            vendorDomain: "mollie.com",
+            dryRun: true,
+            assessments: [{ reqKey: "IAM-001", value: "Uppfyllt", source: "Mollie Docs", sourceClass: "Oberoende" }]
+          }
+        }
+      },
+      { boardsDb: [] }
+    );
+    assert.equal(JSON.parse(engSounding.result.content[0].text).createdCount, 1);
+
+    const engReqs = await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 15,
+        method: "tools/call",
+        params: { name: "get_requirements", arguments: { deliveryForm: "SaaS" } }
+      },
+      { boardsDb: [] }
+    );
+    const reqList = JSON.parse(engReqs.result.content[0].text);
+    assert.ok(Array.isArray(reqList.requirements[0].deliveryForms));
+
+    const engCrossMatrix = await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 16,
+        method: "tools/call",
+        params: { name: "get_matrix", arguments: { preset: "app_x_information" } }
+      },
+      { boardsDb: [] }
+    );
+    const crossM = JSON.parse(engCrossMatrix.result.content[0].text);
+    assert.ok(Array.isArray(crossM.unlinkedRows));
+    assert.ok(Array.isArray(crossM.unlinkedCols));
+
+    const engEntra = await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 17,
+        method: "tools/call",
+        params: { name: "get_entra_sso_compliance", arguments: {} }
+      },
+      { boardsDb: [] }
+    );
+    const entraOverview = JSON.parse(engEntra.result.content[0].text);
+    assert.ok("sourceClass" in entraOverview.rows[0].saasIam001Evidence);
+    assert.ok("value" in entraOverview.rows[0].saasIam001Evidence);
   });
 
   it("routes orthogonal edges around obstacle nodes and places non-overlapping edge labels", () => {

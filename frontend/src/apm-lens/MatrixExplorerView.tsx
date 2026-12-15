@@ -46,6 +46,8 @@ export interface CrossMatrixResult {
   rows: MatrixAxisItem[];
   cols: MatrixAxisItem[];
   cells: MatrixCell[];
+  unlinkedRows?: MatrixAxisItem[];
+  unlinkedCols?: MatrixAxisItem[];
   raderUtanKoppling: MatrixAxisItem[];
   kolumnerUtanKoppling: MatrixAxisItem[];
   anomalies: MatrixAnomaly[];
@@ -280,13 +282,13 @@ export function MatrixExplorerView({
         Rubrik: a.title,
         Beskrivning: a.description
       })),
-      ...matrix.raderUtanKoppling.map(r => ({
+      ...(matrix.unlinkedRows ?? matrix.raderUtanKoppling).map(r => ({
         Kategori: `Rad utan koppling (${TYPE_LABELS_SV[r.type] || r.type})`,
         Objekt_ID: r.id,
         Rubrik: r.name,
         Beskrivning: "Saknar koppling i vald matrisvy"
       })),
-      ...matrix.kolumnerUtanKoppling.map(c => ({
+      ...(matrix.unlinkedCols ?? matrix.kolumnerUtanKoppling).map(c => ({
         Kategori: `Kolumn utan koppling (${TYPE_LABELS_SV[c.type] || c.type})`,
         Objekt_ID: c.id,
         Rubrik: c.name,
@@ -443,7 +445,7 @@ export function MatrixExplorerView({
             <span className="text-amber-300">
               Utan koppling:{" "}
               <strong>
-                {matrix.raderUtanKoppling.length} rader / {matrix.kolumnerUtanKoppling.length} kol
+                {(matrix.unlinkedRows ?? matrix.raderUtanKoppling).length} rader / {(matrix.unlinkedCols ?? matrix.kolumnerUtanKoppling).length} kol
               </strong>
             </span>
           </div>

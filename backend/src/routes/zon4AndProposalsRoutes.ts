@@ -146,10 +146,14 @@ export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
     try {
       const versionNumber = req.query.versionNumber ? Number(req.query.versionNumber) : undefined;
       const area = typeof req.query.area === "string" ? req.query.area : undefined;
-      const leveransform =
-        typeof req.query.leveransform === "string" ? (req.query.leveransform as DeliveryForm) : undefined;
+      const deliveryFormParam =
+        typeof req.query.deliveryForm === "string"
+          ? (req.query.deliveryForm as DeliveryForm)
+          : typeof req.query.leveransform === "string"
+          ? (req.query.leveransform as DeliveryForm)
+          : undefined;
       const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
-      res.json(getRequirementsForVersion({ versionNumber, area, leveransform, initiativeId }));
+      res.json(getRequirementsForVersion({ versionNumber, area, deliveryForm: deliveryFormParam, initiativeId }));
     } catch (err: unknown) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -178,19 +182,20 @@ export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
 
   router.post("/api/requirement-libraries/custom", (req: AuthenticatedRequest, res) => {
     try {
-      const { title, requirementText, area, mustOrShould, leveransformer, initiativeId, createdBy } = req.body || {};
+      const { title, requirementText, area, mustOrShould, deliveryForms, leveransformer, initiativeId, createdBy } = req.body || {};
       if (!title || !requirementText) {
         return res.status(400).json({ error: "title och requirementText krävs." });
       }
+      const rawForms = Array.isArray(deliveryForms) ? deliveryForms : leveransformer;
+      const resolvedForms =
+        Array.isArray(rawForms) && rawForms.length > 0 ? rawForms : ["SaaS", "Egen drift", "On-prem"];
       const created = createCustomRequirement({
         title,
         requirementText,
         area: area || "Verksamhetsspecifikt",
         mustOrShould: mustOrShould === "Bör" ? "Bör" : "Skall",
-        leveransformer:
-          Array.isArray(leveransformer) && leveransformer.length > 0
-            ? leveransformer
-            : ["SaaS", "Egen drift", "On-prem"],
+        deliveryForms: resolvedForms,
+        leveransformer: resolvedForms,
         initiativeId,
         createdBy: createdBy || req.user?.name || "Arkitekt"
       });

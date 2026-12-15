@@ -1,4 +1,4 @@
-import { EANode, EAEdge } from "../types/coreTypes";
+import { EANode, EAEdge, resolveEdgeContract } from "../types/coreTypes";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
 import { evaluateAllAppsLifecycle } from "./lifecycleEngine";
 
@@ -39,6 +39,8 @@ export interface CrossMatrixResult {
   rows: MatrixAxisItem[];
   cols: MatrixAxisItem[];
   cells: MatrixCell[];
+  unlinkedRows: MatrixAxisItem[];
+  unlinkedCols: MatrixAxisItem[];
   raderUtanKoppling: MatrixAxisItem[];
   kolumnerUtanKoppling: MatrixAxisItem[];
   anomalies: Array<{ severity: "critical" | "warning"; title: string; description: string; targetId: string }>;
@@ -295,7 +297,7 @@ export function buildCrossMatrix(
         colId: e.targetId,
         value: e.type,
         badgeTone: "sky",
-        detail: e.kontrakt || e.type
+        detail: resolveEdgeContract(e) || e.type
       });
     }
   }
@@ -332,6 +334,8 @@ export function buildCrossMatrix(
 
   if (transpose) {
     const flippedCells = validCells.map(c => ({ ...c, rowId: c.colId, colId: c.rowId }));
+    const unlinkedRows = colItems.filter(c => c.hasGap);
+    const unlinkedCols = rowItems.filter(r => r.hasGap);
     return {
       preset,
       title: `${title} (Transponerad)`,
@@ -342,12 +346,16 @@ export function buildCrossMatrix(
       rows: colItems,
       cols: rowItems,
       cells: flippedCells,
-      raderUtanKoppling: colItems.filter(c => c.hasGap),
-      kolumnerUtanKoppling: rowItems.filter(r => r.hasGap),
+      unlinkedRows,
+      unlinkedCols,
+      raderUtanKoppling: unlinkedRows,
+      kolumnerUtanKoppling: unlinkedCols,
       anomalies
     };
   }
 
+  const unlinkedRows = rowItems.filter(r => r.hasGap);
+  const unlinkedCols = colItems.filter(c => c.hasGap);
   return {
     preset,
     title,
@@ -358,8 +366,10 @@ export function buildCrossMatrix(
     rows: rowItems,
     cols: colItems,
     cells: validCells,
-    raderUtanKoppling: rowItems.filter(r => r.hasGap),
-    kolumnerUtanKoppling: colItems.filter(c => c.hasGap),
+    unlinkedRows,
+    unlinkedCols,
+    raderUtanKoppling: unlinkedRows,
+    kolumnerUtanKoppling: unlinkedCols,
     anomalies
   };
 }

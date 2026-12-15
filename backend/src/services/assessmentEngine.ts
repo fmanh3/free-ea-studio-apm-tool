@@ -527,6 +527,10 @@ export function buildDecisionComparisonMatrix(
       title: req.title,
       sheet: req.sheet,
       area: req.area,
+      requirementType: req.typ,
+      catalogType: req.catalogTyp,
+      typeChanged: req.typChanged,
+      typeOverrideRationale: req.typMotivering,
       typ: req.typ,
       catalogTyp: req.catalogTyp,
       typChanged: req.typChanged,
@@ -615,8 +619,30 @@ export function buildDecisionComparisonMatrix(
       isRecommended: Boolean(opt.isRecommended),
       conflictAffected: Boolean(opt.conflictAffected),
       isReference: Boolean(opt.isReference),
+      sourceClassSummary: kallklassSummary,
       kallklassSummary,
+      vsReference:
+        refOpt && opt.id !== refOpt.id
+          ? { better: battre, worse: samre, equal: lika, incomparable: ejJamforbara }
+          : null,
       motReferens: refOpt && opt.id !== refOpt.id ? { battre, samre, lika, ejJamforbara } : null,
+      summary: {
+        fulfilled: uppfyllt,
+        partial: delvis,
+        notFulfilled: ejUppfyllt,
+        unknown: okant,
+        unassessed: ejBedomt,
+        proposedCount: foreslagna,
+        confirmedCount: bekraftade,
+        conflictingCount: motstridiga,
+        mustNotFulfilledCount: skallEjUppfyllda,
+        mustUnknownCount: skallObekraftade,
+        mustUnknownWithoutActionCount: skallObekraftadeUtanAtgard,
+        rfiQuestionsCount: rfiFragor,
+        disqualificationGrounds: uteslutningsgrunder,
+        evidenceCount: antalBelagg,
+        sourceClasses: kallklasser
+      },
       summa: {
         uppfyllt,
         delvis,
@@ -699,15 +725,24 @@ export function buildDecisionComparisonMatrix(
     }
   }
 
+  const observations = iakttagelser.map(obs => ({
+    kind: obs.typ,
+    typ: obs.typ,
+    text: obs.text
+  }));
+
   return {
     decisionId: decision.id,
     decisionTitle: decision.title,
     procurementId: proc.id,
     procurementTitle: proc.title,
+    requirementSelectionState: proc.kravurvalState,
     kravurvalState: proc.kravurvalState,
     selfAssessmentBlockedMessage: guard.selfAssessmentBlocked ? guard.warnings[0] : null,
+    referenceOptionId: refOpt?.id || null,
     referensAlternativId: refOpt?.id || null,
-    iakttagelser,
+    observations,
+    iakttagelser: observations,
     alternatives,
     rows
   };
@@ -864,6 +899,11 @@ export function submitDecisionAssessments(input: {
 
   return {
     dryRun,
+    savedCount: sparade,
+    removedCount: borttagna,
+    newEvidenceCount: nyaBelagg,
+    confirmedCount: bekraftade,
+    retainedConfirmedKeys: behollnaBekraftade,
     sparade,
     borttagna,
     nyaBelagg,
@@ -883,17 +923,17 @@ registerSonderingAssessmentHook((procurementId, _decisionId, optionId, assessmen
       dryRun: false,
       rows: assessments.map(a => ({
         key: a.reqKey,
-        varde: a.varde,
-        bekrafta: false,
-        belagg: [
+        value: a.value ?? a.varde,
+        confirm: false,
+        evidence: [
           {
-            varde: a.varde,
-            kalla: a.kalla,
-            citat: a.citat,
+            value: a.value ?? a.varde ?? "Okänt",
+            source: a.source ?? a.kalla ?? "Marknadssondering",
+            quote: a.quote ?? a.citat,
             url: a.url,
-            konfidens: a.konfidens || "Medel",
-            ursprung: "Sondering",
-            kallklass: a.kallklass || "Leverantörens"
+            confidence: a.confidence ?? a.konfidens ?? "Medel",
+            origin: "Sondering",
+            sourceClass: a.sourceClass ?? a.kallklass ?? "Leverantörens"
           }
         ]
       }))
