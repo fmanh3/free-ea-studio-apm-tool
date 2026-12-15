@@ -99,7 +99,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
       }
     };
     loadInits();
-  }, []);
+  }, [getApiUrl]);
 
   // Run dry-run collision check ("Även i") whenever initiative or candidates change
   useEffect(() => {
@@ -148,7 +148,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
       } catch {}
     };
     runDry();
-  }, [selectedInitiativeId, selectedOptionId, candidates]);
+  }, [selectedInitiativeId, selectedOptionId, candidates, getApiUrl]);
 
   const activeInit = initiatives.find(i => i.id === selectedInitiativeId);
 

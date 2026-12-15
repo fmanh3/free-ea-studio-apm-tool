@@ -1,6 +1,6 @@
 import type { Edge, Node } from "reactflow";
 import { routeCanvasEdgesClient, placeEdgeLabelsClient } from "./orthogonalRouter";
-import type { LensEvaluationResult, NodeLensStyle } from "./LensLegendPanel";
+import type { LensEvaluationResult, NodeLensStyle } from "./lensTypes";
 
 const padding = 60;
 const defaultWidth = 180;

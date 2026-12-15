@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
-import { getApiUrl } from "../apm-lens/apiClient";
+import { getApiUrl, notifyIfUnauthorized } from "../apm-lens/apiClient";
 import ReactFlow, {
   MiniMap,
   Controls,
@@ -34,12 +34,8 @@ import {
   routeCanvasEdgesClient,
   placeEdgeLabelsClient
 } from "./orthogonalRouter";
-import {
-  LensLegendPanel,
-  LENS_OPTIONS,
-  type LensId,
-  type LensEvaluationResult
-} from "./LensLegendPanel";
+import { LensLegendPanel } from "./LensLegendPanel";
+import { LENS_OPTIONS, type LensId, type LensEvaluationResult } from "./lensTypes";
 import { PageCompareModal } from "./PageCompareModal";
 import { ProposeImpactsModal } from "./ProposeImpactsModal";
 import { WorkspaceToolsModal } from "./WorkspaceToolsModal";
@@ -1912,22 +1908,58 @@ function EaStudioAppContent() {
 
   const { setViewport } = useReactFlow();
   const rf = useReactFlow();
-  (window as any).__ea_rf = rf;
+
+  useEffect(() => {
+    (window as unknown as { __ea_rf?: unknown }).__ea_rf = rf;
+    return () => {
+      delete (window as unknown as { __ea_rf?: unknown }).__ea_rf;
+    };
+  }, [rf]);
 
   // ==================== WORKSPACE PERSISTENCE LOGIC (FIRESTORE) ====================
   
-  const checkAuthError = (res: Response) => {
-    if (res.status === 401) {
-      alert("Din session har löpt ut (backenden kan ha startats om). Vänligen logga in igen.");
-      localStorage.removeItem("labb_token");
-      localStorage.removeItem("labb_user");
-      window.location.reload();
-      return true;
-    }
-    return false;
-  };
+  const checkAuthError = useCallback((res: Response) => {
+    return notifyIfUnauthorized(res);
+  }, []);
 
-  const loadWorkspaceCatalog = async (searchQuery: string = "") => {
+  const handleLoadBoard = useCallback(async (boardId: string) => {
+    try {
+      const token = localStorage.getItem("labb_token");
+      const res = await fetch(getApiUrl(`/api/boards/${boardId}`), {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+
+      if (checkAuthError(res)) return;
+      if (res.ok) {
+        const board = await res.json();
+        
+        if (board.pages && board.pages.length > 0) {
+          setPages(board.pages);
+          const firstPage = board.pages[0];
+          setNodes(firstPage.nodes || []);
+          setEdges(firstPage.edges || []);
+          setActivePageId(firstPage.id);
+        } else {
+          setPages([{ id: "page-1", name: "Strategi & Förmågor", nodes: [], edges: [] }]);
+          setNodes([]);
+          setEdges([]);
+          setActivePageId("page-1");
+        }
+
+        setActiveBoardId(boardId);
+        setActiveBoardName(board.name);
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+        
+        // Auto-center viewport
+        setTimeout(() => setViewport({ x: 100, y: 100, zoom: 0.85 }), 100);
+      }
+    } catch (err) {
+      console.error("Kunde inte läsa in vald board:", err);
+    }
+  }, [checkAuthError, setEdges, setNodes, setViewport]);
+
+  const loadWorkspaceCatalog = useCallback(async (searchQuery: string = "") => {
     try {
       const token = localStorage.getItem("labb_token");
       const headers = { "Authorization": `Bearer ${token}` };
@@ -1951,17 +1983,17 @@ function EaStudioAppContent() {
         // Auto-load the EA Metamodel board on initial startup
         const defaultBoard = list.find((b: any) => b.id === "board-ea-workflows") || list[0];
         if (defaultBoard) {
-          handleLoadBoard(defaultBoard.id);
+          void handleLoadBoard(defaultBoard.id);
         }
       }
     } catch (err) {
       console.error("Kunde inte läsa in katalog-data från API:", err);
     }
-  };
+  }, [checkAuthError, handleLoadBoard]);
 
   useEffect(() => {
-    loadWorkspaceCatalog();
-  }, []);
+    void loadWorkspaceCatalog();
+  }, [loadWorkspaceCatalog]);
 
   // YJS Websocket Room Connection & State Synchronization (Fas 3 multiplayer)
   useEffect(() => {
@@ -2151,48 +2183,11 @@ function EaStudioAppContent() {
       providerRef.current = null;
       setOtherCursors([]);
     };
-  }, [activeBoardId, activePageId]);
+  }, [activeBoardId, activePageId, setEdges, setNodes, setViewport]);
 
   // Trigger semantic query fetch
   const handleTriggerSemanticSearch = () => {
-    loadWorkspaceCatalog(elementSearch);
-  };
-
-  const handleLoadBoard = async (boardId: string) => {
-    try {
-      const token = localStorage.getItem("labb_token");
-      const res = await fetch(getApiUrl(`/api/boards/${boardId}`), {
-        headers: { "Authorization": `Bearer ${token}` }
-      });
-
-      if (checkAuthError(res)) return;
-      if (res.ok) {
-        const board = await res.json();
-        
-        if (board.pages && board.pages.length > 0) {
-          setPages(board.pages);
-          const firstPage = board.pages[0];
-          setNodes(firstPage.nodes || []);
-          setEdges(firstPage.edges || []);
-          setActivePageId(firstPage.id);
-        } else {
-          setPages([{ id: "page-1", name: "Strategi & Förmågor", nodes: [], edges: [] }]);
-          setNodes([]);
-          setEdges([]);
-          setActivePageId("page-1");
-        }
-
-        setActiveBoardId(boardId);
-        setActiveBoardName(board.name);
-        setSelectedNodeId(null);
-        setSelectedEdgeId(null);
-        
-        // Auto-center viewport
-        setTimeout(() => setViewport({ x: 100, y: 100, zoom: 0.85 }), 100);
-      }
-    } catch (err) {
-      console.error("Kunde inte läsa in vald board:", err);
-    }
+    void loadWorkspaceCatalog(elementSearch);
   };
 
   const handleSaveBoard = async () => {
@@ -2357,9 +2352,9 @@ function EaStudioAppContent() {
   // Re-evaluate active lens when nodes/edges count changes
   useEffect(() => {
     if (activeLensId !== "standard") {
-      handleSelectLens(activeLensId, lensParameterId, lensOptionId);
+      void handleSelectLens(activeLensId, lensParameterId, lensOptionId);
     }
-  }, [nodes.length, edges.length]);
+  }, [nodes.length, edges.length, activeLensId, lensParameterId, lensOptionId, handleSelectLens]);
 
   // Spår A (#82): Create next architecture state tab (Nuläge -> Omställning -> Målbild)
   const handleCreateNextStatePage = async () => {

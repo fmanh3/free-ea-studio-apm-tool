@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 
 interface WorkspaceToolsModalProps {
   activeBoardId: string | null;
@@ -34,25 +34,28 @@ export const WorkspaceToolsModal: React.FC<WorkspaceToolsModalProps> = ({
   const [diffResult, setDiffResult] = useState<any | null>(null);
   const [loadingVersions, setLoadingVersions] = useState(false);
 
-  const loadCatalog = async (q = "") => {
-    setLoadingCatalog(true);
-    try {
-      const token = localStorage.getItem("labb_token") || "";
-      const res = await fetch(getApiUrl(`/api/workspace/catalog?q=${encodeURIComponent(q)}`), {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setEntries(data.entries || []);
+  const loadCatalog = useCallback(
+    async (q = "") => {
+      setLoadingCatalog(true);
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(getApiUrl(`/api/workspace/catalog?q=${encodeURIComponent(q)}`), {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setEntries(data.entries || []);
+        }
+      } catch (err) {
+        console.error("Kunde inte ladda modellkatalog:", err);
+      } finally {
+        setLoadingCatalog(false);
       }
-    } catch (err) {
-      console.error("Kunde inte ladda modellkatalog:", err);
-    } finally {
-      setLoadingCatalog(false);
-    }
-  };
+    },
+    [getApiUrl]
+  );
 
-  const loadVersions = async () => {
+  const loadVersions = useCallback(async () => {
     if (!activeBoardId || !activePageId) return;
     setLoadingVersions(true);
     try {
@@ -70,12 +73,12 @@ export const WorkspaceToolsModal: React.FC<WorkspaceToolsModalProps> = ({
     } finally {
       setLoadingVersions(false);
     }
-  };
+  }, [activeBoardId, activePageId, getApiUrl]);
 
   useEffect(() => {
-    if (tab === "catalog") loadCatalog(query);
-    else loadVersions();
-  }, [tab, activeBoardId, activePageId]);
+    if (tab === "catalog") void loadCatalog(query);
+    else void loadVersions();
+  }, [tab, query, loadCatalog, loadVersions]);
 
   const handleSaveSnapshot = async () => {
     if (!activeBoardId || !activePageId) return;

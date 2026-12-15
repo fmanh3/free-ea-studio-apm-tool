@@ -45,7 +45,7 @@ export function ProductDomainView({ onGraphUpdated }: { onGraphUpdated?: () => v
     loadAll();
   }, [loadAll]);
 
-  const domains: any[] = portfolioData?.domains || [];
+  const domains: any[] = useMemo(() => portfolioData?.domains || [], [portfolioData?.domains]);
   const rootDomains = useMemo(() => domains.filter(d => !d.parentDomainId), [domains]);
   const selectedDomain = useMemo(
     () => domains.find(d => d.id === selectedDomainId) || domains[0] || null,
