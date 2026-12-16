@@ -80,5 +80,12 @@ describe("Frontend Structural, Metamodel & React 19 Best-Practice Checks", () =>
       false,
       "Direct unauthenticated <a href> to protected /api/ endpoints must not be used"
     );
+
+    const frontendPkg = JSON.parse(fs.readFileSync(path.join(frontendRoot, "package.json"), "utf8"));
+    assert.equal(
+      Boolean(frontendPkg.dependencies?.xlsx),
+      false,
+      "Vulnerable xlsx package must remain removed from frontend/package.json (#145)"
+    );
   });
 });
