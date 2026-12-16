@@ -1,10 +1,79 @@
 import crypto from "crypto";
+import rateLimit from "express-rate-limit";
+
+export type SessionAuthMethod = "oidc" | "dev_password";
 
 export interface UserSession {
   name: string;
   email: string;
+  authMethod?: SessionAuthMethod;
   picture?: string;
   exp?: number;
+}
+
+export interface GovernanceDecisionAuthResult {
+  allowed: true;
+  reviewerName: string;
+  reviewerEmail: string;
+  authMethod: SessionAuthMethod;
+}
+
+export interface GovernanceDecisionDeniedResult {
+  allowed: false;
+  statusCode: 401 | 403;
+  error: string;
+}
+
+export function isValidMcpApiKeyHeader(params: {
+  authorizationHeader?: string;
+  mcpApiKeyHeader?: string;
+  configuredMcpApiKey?: string;
+}): boolean {
+  const configured = params.configuredMcpApiKey || "";
+  if (!configured) return false;
+
+  const authHeader = params.authorizationHeader || "";
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const apiKeyHeader = typeof params.mcpApiKeyHeader === "string" ? params.mcpApiKeyHeader.trim() : "";
+
+  return (
+    timingSafeSecretEquals(bearerToken, configured) ||
+    timingSafeSecretEquals(apiKeyHeader, configured)
+  );
+}
+
+export function authorizeHumanGovernanceDecision(params: {
+  user?: UserSession | null;
+  isMcpKeyAuth?: boolean;
+  nodeEnv?: string;
+}): GovernanceDecisionAuthResult | GovernanceDecisionDeniedResult {
+  if (params.isMcpKeyAuth) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      error: "Agenter och maskinnycklar (MCP_API_KEY) får inte fatta beslut i granskningskön eller utfärda kvalitetssigill (ADR 0009)."
+    };
+  }
+  if (!params.user || !params.user.email || !params.user.name) {
+    return {
+      allowed: false,
+      statusCode: 401,
+      error: "Oauktoriserad. Verifierad användarsession krävs."
+    };
+  }
+  if (params.nodeEnv === "production" && (params.user.authMethod === "dev_password" || params.user.email === "dev@example.org")) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      error: "Opersonliga delade lösenordskonton får inte fatta styrningsbeslut i produktion. Logga in med personlig SSO (ADR 0009)."
+    };
+  }
+  return {
+    allowed: true,
+    reviewerName: params.user.name,
+    reviewerEmail: params.user.email,
+    authMethod: params.user.authMethod || "oidc"
+  };
 }
 
 const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -18,8 +87,21 @@ const FORBIDDEN_NODE_UPDATE_FIELDS = new Set([
 ]);
 
 /**
- * Konstant-tidsjämförelse av hemligheter (lösenord, API-nycklar) via SHA-256-digest
- * så att varken innehåll eller längd läcker via exekveringstid.
+ * Skapar Express rate-limiting middleware för API- och styrningsroutrar.
+ */
+export function createApiRateLimiter(options?: { windowMs?: number; limit?: number }) {
+  return rateLimit({
+    windowMs: options?.windowMs ?? 60_000,
+    limit: options?.limit ?? 600,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "För många API-anrop. Vänta en stund och försök igen." }
+  });
+}
+
+/**
+ * Konstant-tidsjämförelse av hemligheter (lösenord, API-nycklar) via längd-inbäddad
+ * Buffer-padding och `crypto.timingSafeEqual` utan hashfunktioner.
  */
 export function timingSafeSecretEquals(
   candidate: string | undefined | null,
@@ -27,9 +109,16 @@ export function timingSafeSecretEquals(
 ): boolean {
   if (typeof candidate !== "string" || typeof expectedSecret !== "string") return false;
   if (candidate.length === 0 || expectedSecret.length === 0) return false;
-  const digestA = crypto.createHash("sha256").update(candidate, "utf8").digest();
-  const digestB = crypto.createHash("sha256").update(expectedSecret, "utf8").digest();
-  return crypto.timingSafeEqual(digestA, digestB);
+  const bufA = Buffer.from(candidate, "utf8");
+  const bufB = Buffer.from(expectedSecret, "utf8");
+  const bodyLen = Math.max(bufA.length, bufB.length);
+  const paddedA = Buffer.alloc(bodyLen + 4);
+  const paddedB = Buffer.alloc(bodyLen + 4);
+  bufA.copy(paddedA);
+  bufB.copy(paddedB);
+  paddedA.writeUInt32BE(bufA.length, bodyLen);
+  paddedB.writeUInt32BE(bufB.length, bodyLen);
+  return crypto.timingSafeEqual(paddedA, paddedB);
 }
 
 /**
@@ -77,6 +166,7 @@ export function createSignedSessionToken(
   const payload: UserSession = {
     name: session.name,
     email: session.email,
+    authMethod: session.authMethod,
     picture: session.picture,
     exp: Date.now() + ttlMs
   };

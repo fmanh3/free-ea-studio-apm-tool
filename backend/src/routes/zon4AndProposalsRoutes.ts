@@ -46,8 +46,10 @@ import {
 } from "../services/assessmentEngine";
 import { generateProcurementRfiXlsx } from "../services/xlsxExporter";
 
+import { authorizeHumanGovernanceDecision, createApiRateLimiter, UserSession } from "../services/securityEngine";
+
 interface AuthenticatedRequest extends Request {
-  user?: { name?: string; email?: string };
+  user?: UserSession;
 }
 
 function resolveHttpStatus(err: unknown, fallback = 500): number {
@@ -61,6 +63,7 @@ function resolveHttpStatus(err: unknown, fallback = 500): number {
 
 export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
   const router = Router();
+  router.use(createApiRateLimiter());
 
   router.get("/api/initiatives", (_req, res) => {
     try {
@@ -265,17 +268,25 @@ export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
 
   router.post("/api/structural-proposals/:id/decide", async (req: AuthenticatedRequest, res) => {
     try {
-      const { decision, comment, reviewerName } = req.body || {};
+      const auth = authorizeHumanGovernanceDecision({
+        user: req.user,
+        nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
+      });
+      if (!auth.allowed) {
+        return res.status(auth.statusCode).json({ error: auth.error });
+      }
+      const { decision, comment } = req.body || {};
       if (decision !== "accepted" && decision !== "rejected") {
         return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
       }
       const updated = await decideStructuralProposal(
         req.params.id,
         decision,
-        reviewerName || req.user?.name || "Arkitekt",
+        auth.reviewerName,
         comment,
         ctx.graphStoreAdapter,
-        impact => upsertInitiativeImpact(impact)
+        impact => upsertInitiativeImpact(impact),
+        auth.reviewerEmail
       );
       res.json({ success: true, proposal: updated });
     } catch (err: unknown) {
@@ -285,21 +296,29 @@ export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
 
   router.post("/api/structural-proposals/batch/:batchId/decide", async (req: AuthenticatedRequest, res) => {
     try {
-      const { decision, comment, reviewerName } = req.body || {};
+      const auth = authorizeHumanGovernanceDecision({
+        user: req.user,
+        nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
+      });
+      if (!auth.allowed) {
+        return res.status(auth.statusCode).json({ error: auth.error });
+      }
+      const { decision, comment } = req.body || {};
       if (decision !== "accepted" && decision !== "rejected") {
         return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
       }
       const updated = await decideStructuralBatch(
         req.params.batchId,
         decision,
-        reviewerName || req.user?.name || "Arkitekt",
+        auth.reviewerName,
         comment,
         ctx.graphStoreAdapter,
-        impact => upsertInitiativeImpact(impact)
+        impact => upsertInitiativeImpact(impact),
+        auth.reviewerEmail
       );
       res.json({ success: true, count: updated.length, proposals: updated });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveHttpStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 

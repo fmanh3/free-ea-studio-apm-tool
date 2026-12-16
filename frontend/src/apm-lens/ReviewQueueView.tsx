@@ -111,19 +111,6 @@ export interface IgnoredProposalKeyEntry {
   reason?: string;
 }
 
-function resolveReviewerName(): string {
-  try {
-    const userRaw = localStorage.getItem("labb_user");
-    if (userRaw) {
-      const parsed = JSON.parse(userRaw);
-      if (parsed?.name) return String(parsed.name);
-    }
-  } catch {
-    // Ignorera ogiltig JSON i localStorage
-  }
-  return "Arkitekt";
-}
-
 function getKindBadgeStyle(kind: StructuralProposalKind): { label: string; classes: string } {
   switch (kind) {
     case "NyRelation":
@@ -275,7 +262,6 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
     setProposals(prev => prev.map(p => (p.id === id ? { ...p, status: decision } : p)));
     try {
       const token = localStorage.getItem("labb_token") || "";
-      const reviewerName = resolveReviewerName();
       const comment = reviewComment.trim() || undefined;
       const res = await fetch(getApiUrl(`/api/proposals/${encodeURIComponent(id)}/decide`), {
         method: "POST",
@@ -283,7 +269,7 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ decision, comment, reviewerName })
+        body: JSON.stringify({ decision, comment })
       });
       if (res.ok) {
         const data = await res.json();
@@ -294,6 +280,8 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
           onProposalAccepted();
         }
       } else {
+        const body = await res.json().catch(() => ({}));
+        setErrorMsg(body.error || `Beslut misslyckades (HTTP ${res.status})`);
         await loadAllProposals();
       }
     } catch (err: any) {
@@ -311,7 +299,6 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
     setErrorMsg(null);
     try {
       const token = localStorage.getItem("labb_token") || "";
-      const reviewerName = resolveReviewerName();
       const comment = reviewComment.trim() || undefined;
       const res = await fetch(getApiUrl(`/api/structural-proposals/${encodeURIComponent(id)}/decide`), {
         method: "POST",
@@ -319,7 +306,7 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ decision, comment, reviewerName })
+        body: JSON.stringify({ decision, comment })
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -343,7 +330,6 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
     setErrorMsg(null);
     try {
       const token = localStorage.getItem("labb_token") || "";
-      const reviewerName = resolveReviewerName();
       const comment =
         reviewComment.trim() ||
         (decision === "accepted"
@@ -357,7 +343,7 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`
           },
-          body: JSON.stringify({ decision, comment, reviewerName })
+          body: JSON.stringify({ decision, comment })
         }
       );
       if (!res.ok) {
