@@ -138,7 +138,7 @@ let libraryVersionsStore: RequirementLibraryVersion[] = [
     versionNumber: 2,
     versionLabel: "v2.0 (2026 NIS2 & Glidlager)",
     publishedAt: "2026-02-10T10:30:00.000Z",
-    publishedBy: "Anna Lindqvist & Erik Bergström",
+    publishedBy: "Alex Exempel & Kim Exempel",
     immutable: true,
     changeSummary: "Tillagt INT-001 (versionerade API-kontrakt) och NIS2-001 (24h incidentrapportering & SIEM).",
     requirements: V2_REQUIREMENTS
@@ -154,7 +154,7 @@ let customRequirementsStore: CustomRequirementRecord[] = [
     requirementText: "Under övergångsfasen mellan Mainframe Billing Engine och CloudPay Target Ledger skall varje clearingpost bära deterministiskt korrelations-ID.",
     mustOrShould: "Skall",
     leveransformer: ["SaaS", "Egen drift"],
-    createdBy: "Mikael Ek",
+    createdBy: "Sam Exempel",
     createdAt: "2026-03-05T14:00:00.000Z"
   }
 ];

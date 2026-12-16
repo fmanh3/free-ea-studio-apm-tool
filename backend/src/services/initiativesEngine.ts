@@ -111,7 +111,7 @@ let initiativesStore: InitiativeRecord[] = [
     options: [],
     impacts: [],
     roles: [
-      { id: "role-k1", personId: "person-3", personName: "Mikael Ek", role: "Initiativägare", conflictDeclared: false }
+      { id: "role-k1", personId: "person-3", personName: "Sam Exempel", role: "Initiativägare", conflictDeclared: false }
     ],
     selectedLibraryReqIds: ["SEC-001", "IAM-001", "GDPR-001", "INT-001", "NIS2-001"],
     frozenBaselines: [],
@@ -199,9 +199,9 @@ let initiativesStore: InitiativeRecord[] = [
       }
     ],
     roles: [
-      { id: "role-s1", personId: "person-3", personName: "Mikael Ek", role: "Initiativägare", conflictDeclared: false },
-      { id: "role-s2", personId: "person-1", personName: "Erik Bergström", role: "Lösningsarkitekt", conflictDeclared: false },
-      { id: "role-s3", personId: "person-2", personName: "Karin Holmberg", role: "Kravställare", conflictDeclared: false }
+      { id: "role-s1", personId: "person-3", personName: "Sam Exempel", role: "Initiativägare", conflictDeclared: false },
+      { id: "role-s2", personId: "person-1", personName: "Kim Exempel", role: "Lösningsarkitekt", conflictDeclared: false },
+      { id: "role-s3", personId: "person-2", personName: "Robin Exempel", role: "Kravställare", conflictDeclared: false }
     ],
     selectedLibraryReqIds: ["SEC-001-DRIFT", "IAM-001", "GDPR-001", "INT-001", "NIS2-001"],
     frozenBaselines: [],
@@ -260,7 +260,7 @@ let initiativesStore: InitiativeRecord[] = [
       }
     ],
     roles: [
-      { id: "role-s20", personId: "person-3", personName: "Mikael Ek", role: "Initiativägare", conflictDeclared: false }
+      { id: "role-s20", personId: "person-3", personName: "Sam Exempel", role: "Initiativägare", conflictDeclared: false }
     ],
     selectedLibraryReqIds: ["IAM-001", "GDPR-001", "INT-001"],
     frozenBaselines: [],
@@ -298,7 +298,7 @@ let initiativesStore: InitiativeRecord[] = [
       }
     ],
     roles: [
-      { id: "role-p1", personId: "person-1", personName: "Erik Bergström", role: "Lösningsarkitekt", conflictDeclared: false }
+      { id: "role-p1", personId: "person-1", personName: "Kim Exempel", role: "Lösningsarkitekt", conflictDeclared: false }
     ],
     selectedLibraryReqIds: ["IAM-001"],
     frozenBaselines: [],
@@ -806,7 +806,7 @@ export function submitIndependentP25Review(input: {
     const roleNames = blockingRoles.map(r => (r.conflictDeclared ? `${r.role} (deklarerat jäv)` : r.role)).join(", ");
     return {
       ok: false,
-      conflictError: `Oberoendespärr (P25): ${input.reviewerName} (${input.reviewerPersonId}) innehar rollen '${roleNames}' på initiativet/kampanjen och får enligt P25 inte utföra oberoende arkitekturprövning (Jäv). Utse en oberoende granskare (t.ex. Anna Lindqvist, person-0).`
+      conflictError: `Oberoendespärr (P25): ${input.reviewerName} (${input.reviewerPersonId}) innehar rollen '${roleNames}' på initiativet/kampanjen och får enligt P25 inte utföra oberoende arkitekturprövning (Jäv). Utse en oberoende granskare (t.ex. Alex Exempel, person-0).`
     };
   }
 

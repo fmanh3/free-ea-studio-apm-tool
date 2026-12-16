@@ -52,15 +52,15 @@ test("resolveSessionSecret and resolveSharedPassword decouple session signing fr
 test("HMAC session tokens verify valid payloads and reject tampering or expiration", () => {
   const secret = "a1b2c3d4e5f60123456789abcdef0123456789abcdef";
   const token = createSignedSessionToken(
-    { name: "Anna Arkitekt", email: "anna@forefront.se" },
+    { name: "Alex Arkitekt", email: "alex@example.org" },
     secret,
     60_000
   );
 
   const verified = verifySignedSessionToken(token, secret);
   assert.ok(verified);
-  assert.equal(verified.email, "anna@forefront.se");
-  assert.equal(verified.name, "Anna Arkitekt");
+  assert.equal(verified.email, "alex@example.org");
+  assert.equal(verified.name, "Alex Arkitekt");
 
   // Wrong signing key must fail
   assert.equal(verifySignedSessionToken(token, "wrong-secret-key-0123456789abcdef"), null);
@@ -68,14 +68,14 @@ test("HMAC session tokens verify valid payloads and reject tampering or expirati
   // Tampered payload must fail
   const [, sig] = token.split(".");
   const forgedPayload = Buffer.from(
-    JSON.stringify({ name: "Hacker", email: "hacker@forefront.se", exp: Date.now() + 60_000 }),
+    JSON.stringify({ name: "Hacker", email: "hacker@example.org", exp: Date.now() + 60_000 }),
     "utf8"
   ).toString("base64url");
   assert.equal(verifySignedSessionToken(`${forgedPayload}.${sig}`, secret), null);
 
   // Expired token must fail
   const expiredToken = createSignedSessionToken(
-    { name: "Anna Arkitekt", email: "anna@forefront.se" },
+    { name: "Alex Arkitekt", email: "alex@example.org" },
     secret,
     -1_000
   );
@@ -130,8 +130,8 @@ test("CORS origin validation and security headers enforce production least privi
   assert.equal(isAllowedCorsOrigin({ origin: "http://localhost:5173", nodeEnv: "production" }), false);
   assert.equal(
     isAllowedCorsOrigin({
-      origin: "https://portal.forefront.se",
-      allowedOriginsEnv: "https://portal.forefront.se, https://ea.forefront.se",
+      origin: "https://portal.example.org",
+      allowedOriginsEnv: "https://portal.example.org, https://ea.example.org",
       nodeEnv: "production"
     }),
     true

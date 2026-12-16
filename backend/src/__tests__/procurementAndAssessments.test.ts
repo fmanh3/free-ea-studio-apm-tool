@@ -64,7 +64,7 @@ describe("Zon 4 Procurement, P23/P24, Evidence, Comparison Matrix & XLSX Export 
       (err: any) => err.statusCode === 409
     );
 
-    transitionKravurvalState(proc.id, "review_approve", "person-0", "Anna Lindqvist", "Oberoende godkänd");
+    transitionKravurvalState(proc.id, "review_approve", "person-0", "Alex Exempel", "Oberoende godkänd");
     assert.doesNotThrow(() => assertOptionScoringAllowed(proc.id, "opt-conf"));
 
     // Concentration warnings & duplicate detection on seeded proc-billing-1
@@ -110,7 +110,7 @@ describe("Zon 4 Procurement, P23/P24, Evidence, Comparison Matrix & XLSX Export 
   it("evaluates comparison matrix with reference baseline, confirmation protection, conflicts, and valid .xlsx ZIP", () => {
     const { nodes } = generateDecoupledLandscape();
     // Ensure proc-billing-1 is reviewed so scoring is allowed
-    transitionKravurvalState("proc-billing-1", "review_approve", "person-0", "Anna Lindqvist");
+    transitionKravurvalState("proc-billing-1", "review_approve", "person-0", "Alex Exempel");
 
     const matrix = buildDecisionComparisonMatrix("proc-billing-1", nodes);
     assert.equal(matrix.referensAlternativId, "opt-ref-mainframe");

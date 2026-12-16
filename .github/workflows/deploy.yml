@@ -225,11 +225,14 @@ jobs:
           TF_VAR_app_shared_password: ${{ secrets.APP_SHARED_PASSWORD }}
           TF_VAR_session_secret: ${{ secrets.SESSION_SECRET }}
           GOOGLE_CLIENT_ID_SECRET: ${{ secrets.GOOGLE_CLIENT_ID }}
+          ALLOWED_DOMAINS_SECRET: ${{ secrets.ALLOWED_DOMAINS }}
         run: |
           set -euo pipefail
           terraform init
           if [ -n "${GOOGLE_CLIENT_ID_SECRET}" ]; then
-            TF_VAR_google_client_id="${GOOGLE_CLIENT_ID_SECRET}" terraform apply -auto-approve
-          else
-            terraform apply -auto-approve
+            export TF_VAR_google_client_id="${GOOGLE_CLIENT_ID_SECRET}"
           fi
+          if [ -n "${ALLOWED_DOMAINS_SECRET}" ]; then
+            export TF_VAR_allowed_domains="${ALLOWED_DOMAINS_SECRET}"
+          fi
+          terraform apply -auto-approve

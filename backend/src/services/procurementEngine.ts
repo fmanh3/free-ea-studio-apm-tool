@@ -155,11 +155,11 @@ let procurementsStore: ProcurementRecord[] = [
     description:
       "Jämför befintlig Mainframe-reskontra (nuläge/referenslinje), intern målapplikation CloudPay Target Ledger (prövas vid rollbyte P24) samt två SaaS-kandidater (Stripe & MuleSoft/Salesforce).",
     createdAt: "2026-12-01T09:00:00.000Z",
-    createdBy: "Erik Bergström",
+    createdBy: "Kim Exempel",
     libraryVersionNumber: 1, // Avsiktligt v1 medan biblioteket har v2 -> visar Versionsnotis (Följ med / Stanna kvar)!
     kravurvalState: "Fryst",
     frozenAt: "2026-12-10T10:30:00.000Z",
-    frozenBy: "Erik Bergström",
+    frozenBy: "Kim Exempel",
     selectedImpactIds: ["imp-1", "imp-2", "imp-3"],
     selectedCapabilityIds: ["cap-3", "cap-11", "cap-21"],
     requirements: [
@@ -254,7 +254,7 @@ let procurementsStore: ProcurementRecord[] = [
       title: "Beslut 1 (Go/No-Go): Inleda formell prövning & marknadssondering för Reskontra",
       status: "Beslutat",
       selectedOptionId: "gng-go",
-      decidedBy: "Anna Lindqvist",
+      decidedBy: "Alex Exempel",
       decidedAt: "2026-12-05T14:00:00.000Z",
       options: [
         { id: "gng-go", name: "Go — Genomför full prövning (Internt + SaaS)", deliveryForm: "SaaS", isRecommended: true },
@@ -311,13 +311,13 @@ let procurementsStore: ProcurementRecord[] = [
       {
         timestamp: "2026-12-01T09:00:00.000Z",
         event: "Upphandling skapad",
-        actor: "Erik Bergström",
+        actor: "Kim Exempel",
         source: "APM Lens UI"
       },
       {
         timestamp: "2026-12-10T10:30:00.000Z",
         event: "Kravurval fryst (5 krav, 1 typändring motiverad)",
-        actor: "Erik Bergström",
+        actor: "Kim Exempel",
         source: "APM Lens UI"
       }
     ]

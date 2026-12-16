@@ -299,7 +299,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       operatedByTeamId: "team-6",
       securedByTeamId: "team-5",
       confirmedAt: new Date(Date.now() - 14 * 86400 * 1000).toISOString(),
-      confirmedBy: "Erik Bergström"
+      confirmedBy: "Kim Exempel"
     });
     seedEdges.push({ id: `edge-${app.id}-dom`, sourceId: app.id, targetId: app.dom, type: "BELONGS_TO_DOMAIN" });
     seedEdges.push({ id: `edge-${app.id}-cap`, sourceId: app.id, targetId: app.cap, type: "REALISES" });
@@ -457,10 +457,10 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
 
   // 10. Personer / Styrroller (Zon 1)
   const people = [
-    { id: "person-0", name: "Anna Lindqvist", role: "Chief Information Security Officer (CISO)", email: "anna.lindqvist@forefront.se", team: "team-5", gh: "annal-sec" },
-    { id: "person-1", name: "Erik Bergström", role: "Lead Enterprise Architect", email: "erik.bergstrom@forefront.se", team: "team-0", gh: "erikb-ea" },
-    { id: "person-2", name: "Karin Holmberg", role: "Informationsägare Kund & Finans", email: "karin.holmberg@forefront.se", team: "team-0", gh: "karinh-data" },
-    { id: "person-3", name: "Mikael Ek", role: "Domänägare Betalning & Ekonomi", email: "mikael.ek@forefront.se", team: "team-1", gh: "mikaele-po" }
+    { id: "person-0", name: "Alex Exempel", role: "Chief Information Security Officer (CISO)", email: "alex.ciso@example.org", team: "team-5", gh: "alex-ciso-example" },
+    { id: "person-1", name: "Kim Exempel", role: "Lead Enterprise Architect", email: "kim.architect@example.org", team: "team-0", gh: "kim-ea-example" },
+    { id: "person-2", name: "Robin Exempel", role: "Informationsägare Kund & Finans", email: "robin.data@example.org", team: "team-0", gh: "robin-data-example" },
+    { id: "person-3", name: "Sam Exempel", role: "Domänägare Betalning & Ekonomi", email: "sam.domain@example.org", team: "team-1", gh: "sam-po-example" }
   ];
   people.forEach(p => {
     seedNodes.push({

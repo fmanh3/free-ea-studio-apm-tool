@@ -2031,9 +2031,9 @@ function EaStudioAppContent() {
     }
 
     // Seed local user profile details into Yjs Awareness (for presence list)
-    const user = JSON.parse(localStorage.getItem("labb_user") || '{"name": "Gäst", "email": "labb@forefront.se"}');
-    const colorStyle = user.email?.endsWith("@forefront.se") 
-      ? "text-purple-400 font-bold border-purple-500" 
+    const user = JSON.parse(localStorage.getItem("labb_user") || '{"name": "Gäst", "email": "guest@example.org"}');
+    const colorStyle = Boolean(user.email && user.email !== "guest@example.org" && user.email !== "dev@example.org")
+      ? "text-purple-400 font-bold border-purple-500"
       : "text-slate-400 border-slate-500";
       
     provider.awareness.setLocalStateField("user", {
@@ -3057,7 +3057,7 @@ function EaStudioAppContent() {
     
     // Get creator metadata
     const userJson = localStorage.getItem("labb_user");
-    const user = userJson ? JSON.parse(userJson) : { name: "Gäst", email: "labb@forefront.se" };
+    const user = userJson ? JSON.parse(userJson) : { name: "Gäst", email: "guest@example.org" };
     const creatorName = user.name || "Gäst";
     const creationTime = new Date().toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
 
@@ -3243,7 +3243,7 @@ function EaStudioAppContent() {
     
     // Get creator metadata
     const userJson = localStorage.getItem("labb_user");
-    const user = userJson ? JSON.parse(userJson) : { name: "Gäst", email: "labb@forefront.se" };
+    const user = userJson ? JSON.parse(userJson) : { name: "Gäst", email: "guest@example.org" };
     const creatorName = user.name || "Gäst";
     const creationTime = new Date().toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
 
