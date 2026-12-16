@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { DomainRouteContext } from "./routeContext";
+import { createApiRateLimiter } from "../services/securityEngine";
 import {
   buildEntraSsoOverview,
   ingestEntraApplications,
@@ -26,6 +27,7 @@ import {
 
 export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Router {
   const router = Router();
+  router.use(createApiRateLimiter());
 
   router.get("/api/ingest/entra-overview", async (_req, res) => {
     try {

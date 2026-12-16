@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import rateLimit from "express-rate-limit";
 
 export type SessionAuthMethod = "oidc" | "dev_password";
 
@@ -86,8 +87,21 @@ const FORBIDDEN_NODE_UPDATE_FIELDS = new Set([
 ]);
 
 /**
- * Konstant-tidsjämförelse av hemligheter (lösenord, API-nycklar) via SHA-256-digest
- * så att varken innehåll eller längd läcker via exekveringstid.
+ * Skapar Express rate-limiting middleware för API- och styrningsroutrar.
+ */
+export function createApiRateLimiter(options?: { windowMs?: number; limit?: number }) {
+  return rateLimit({
+    windowMs: options?.windowMs ?? 60_000,
+    limit: options?.limit ?? 600,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "För många API-anrop. Vänta en stund och försök igen." }
+  });
+}
+
+/**
+ * Konstant-tidsjämförelse av hemligheter (lösenord, API-nycklar) via längd-inbäddad
+ * Buffer-padding och `crypto.timingSafeEqual` utan hashfunktioner.
  */
 export function timingSafeSecretEquals(
   candidate: string | undefined | null,
@@ -95,9 +109,16 @@ export function timingSafeSecretEquals(
 ): boolean {
   if (typeof candidate !== "string" || typeof expectedSecret !== "string") return false;
   if (candidate.length === 0 || expectedSecret.length === 0) return false;
-  const digestA = crypto.createHash("sha256").update(candidate, "utf8").digest();
-  const digestB = crypto.createHash("sha256").update(expectedSecret, "utf8").digest();
-  return crypto.timingSafeEqual(digestA, digestB);
+  const bufA = Buffer.from(candidate, "utf8");
+  const bufB = Buffer.from(expectedSecret, "utf8");
+  const bodyLen = Math.max(bufA.length, bufB.length);
+  const paddedA = Buffer.alloc(bodyLen + 4);
+  const paddedB = Buffer.alloc(bodyLen + 4);
+  bufA.copy(paddedA);
+  bufB.copy(paddedB);
+  paddedA.writeUInt32BE(bufA.length, bodyLen);
+  paddedB.writeUInt32BE(bufB.length, bodyLen);
+  return crypto.timingSafeEqual(paddedA, paddedB);
 }
 
 /**

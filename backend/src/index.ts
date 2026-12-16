@@ -47,6 +47,7 @@ import {
   UserSession,
   authorizeHumanGovernanceDecision,
   buildStandardSecurityHeaders,
+  createApiRateLimiter,
   createFixedWindowRateLimiter,
   createSignedSessionToken,
   isAllowedCorsOrigin,
@@ -435,6 +436,7 @@ const authMiddleware = (req: express.Request, res: express.Response, next: expre
   }
 };
 
+app.use("/api/", createApiRateLimiter());
 app.use(authMiddleware);
 
 // Public Config Endpoint (exposes Google Client ID to frontend dynamically)

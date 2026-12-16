@@ -18,6 +18,7 @@
     "dagre": "^0.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "express-rate-limit": "^8.7.6",
     "neo4j-driver": "^5.18.0",
     "ws": "^8.22.0",
     "y-websocket": "^1.5.4",

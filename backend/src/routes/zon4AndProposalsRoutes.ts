@@ -46,7 +46,7 @@ import {
 } from "../services/assessmentEngine";
 import { generateProcurementRfiXlsx } from "../services/xlsxExporter";
 
-import { authorizeHumanGovernanceDecision, UserSession } from "../services/securityEngine";
+import { authorizeHumanGovernanceDecision, createApiRateLimiter, UserSession } from "../services/securityEngine";
 
 interface AuthenticatedRequest extends Request {
   user?: UserSession;
@@ -63,6 +63,7 @@ function resolveHttpStatus(err: unknown, fallback = 500): number {
 
 export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
   const router = Router();
+  router.use(createApiRateLimiter());
 
   router.get("/api/initiatives", (_req, res) => {
     try {

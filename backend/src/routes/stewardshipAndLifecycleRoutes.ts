@@ -22,7 +22,7 @@ import {
   runEcosystemHorizonScan
 } from "../services/horizonEngine";
 
-import { authorizeHumanGovernanceDecision, UserSession } from "../services/securityEngine";
+import { authorizeHumanGovernanceDecision, createApiRateLimiter, UserSession } from "../services/securityEngine";
 
 interface AuthenticatedRequest extends Request {
   user?: UserSession;
@@ -30,6 +30,7 @@ interface AuthenticatedRequest extends Request {
 
 export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Router {
   const router = Router();
+  router.use(createApiRateLimiter());
 
   router.get("/api/matrix", async (req, res) => {
     try {
