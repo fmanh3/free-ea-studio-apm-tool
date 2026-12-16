@@ -37,8 +37,8 @@ variable "image_tag" {
 
 variable "max_instances" {
   type        = string
-  description = "Maximum number of Cloud Run instances for cost protection"
-  default     = "5"
+  description = "Maximum number of Cloud Run instances (pinned to 1 while state and Yjs rooms run single-instance)"
+  default     = "1"
 }
 
 variable "google_client_id" {
