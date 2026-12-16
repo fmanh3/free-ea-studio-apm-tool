@@ -1,0 +1,11 @@
+title = "Gitleaks configuration for free-apm-tool"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow deterministic unit-test HMAC/secret fixtures in test suites"
+paths = [
+  '''^backend/src/__tests__/.*\.test\.ts$''',
+  '''^frontend/tests/.*\.test\.mjs$'''
+]

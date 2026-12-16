@@ -1,0 +1,4 @@
+# Redan borttagna historiska strängar från tidigare commits före säkerhetshärdning
+0c5b9cbdefddf7a18bf07a922a19e0bd88cff0bb:backend/src/deploy_to_prod.ts:generic-api-key:6
+3f2c4827a186a205f2c0dcc06da8b5176cecc942:inspiration/gcp/secrets_and_cron.tf:generic-api-key:26
+3f2c4827a186a205f2c0dcc06da8b5176cecc942:inspiration/gcp/secrets_and_cron.tf:generic-api-key:39
