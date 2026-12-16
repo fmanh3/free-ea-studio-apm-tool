@@ -894,9 +894,7 @@ export default function ApmLensApp() {
 
   // ==================== ODS EXPORT FUNCTION ====================
   const handleExportODS = async () => {
-    const XLSX = await import("xlsx");
-    const wb = XLSX.utils.book_new();
-    let sheetsAdded = 0;
+    const sheets: Array<{ name: string; rows: Array<Record<string, unknown>> }> = [];
 
     // Plural mapping for sheet names to make them user-friendly in Swedish
     const pluralMap: Record<EAObjectType, string> = {
@@ -916,7 +914,7 @@ export default function ApmLensApp() {
     Object.entries(exportSelections).forEach(([type, isSelected]) => {
       if (!isSelected) return;
       const filtered = nodes.filter(n => n.type === type);
-      
+
       // Flatten the rows so they render beautifully as standard columns
       const flatRows = filtered.map(node => ({
         ID: node.id,
@@ -931,21 +929,22 @@ export default function ApmLensApp() {
         ...(node.contractUrl !== undefined && { "Avtals-Referens": node.contractUrl })
       }));
 
-      const ws = XLSX.utils.json_to_sheet(flatRows);
-      XLSX.utils.book_append_sheet(wb, ws, pluralMap[type as EAObjectType]);
-      sheetsAdded++;
+      sheets.push({
+        name: pluralMap[type as EAObjectType],
+        rows: flatRows
+      });
     });
 
-    if (sheetsAdded === 0) {
+    if (sheets.length === 0) {
       alert("Vänligen välj minst en objekttyp att exportera.");
       return;
     }
 
-    // Trigger true ODS browser download
-    XLSX.writeFile(wb, "ea_landscape_export.ods", { bookType: "ods" });
+    const { downloadOdsWorkbook } = await import("./spreadsheetCodec");
+    await downloadOdsWorkbook("ea_landscape_export.ods", sheets);
     setChatHistory(prev => [
       ...prev,
-      { sender: "ai", text: `Export slutförd! Genererade en ODS-katalog med ${sheetsAdded} flikar.` }
+      { sender: "ai", text: `Export slutförd! Genererade en ODS-katalog med ${sheets.length} flikar.` }
     ]);
   };
 
@@ -957,10 +956,10 @@ export default function ApmLensApp() {
     const reader = new FileReader();
     reader.onload = async (evt) => {
       try {
-        const XLSX = await import("xlsx");
+        const { parseSpreadsheetArchive } = await import("./spreadsheetCodec");
         const data = new Uint8Array(evt.target?.result as ArrayBuffer);
-        const workbook = XLSX.read(data, { type: "array" });
-        
+        const parsedSheets = await parseSpreadsheetArchive(data);
+
         const importedNodes: EANode[] = [];
         let totalImported = 0;
 
@@ -980,19 +979,16 @@ export default function ApmLensApp() {
           "Personer": "Person"
         };
 
-        workbook.SheetNames.forEach(sheetName => {
+        parsedSheets.forEach(({ name: sheetName, rows: rawRows }) => {
           const type = sheetToTypeMap[sheetName] || sheetToTypeMap[sheetName.trim()];
           if (!type) return; // Skip sheets that do not match our EA Object Types
 
-          const sheet = workbook.Sheets[sheetName];
-          const rawRows = XLSX.utils.sheet_to_json<any>(sheet);
-
-          rawRows.forEach((row, rIdx) => {
+          rawRows.forEach((row: Record<string, string>, rIdx: number) => {
             const name = row.Namn || row.name || row.Name || "";
             if (!name) return; // Skip empty rows
             
             // Normalize values safely using Swedish spreadsheet conventions
-            const parseBoolean = (val: any) => {
+            const parseBoolean = (val: unknown) => {
               if (typeof val === "boolean") return val;
               if (typeof val === "string") {
                 const lower = val.toLowerCase().trim();
@@ -1002,17 +998,17 @@ export default function ApmLensApp() {
             };
 
             // Heuristics: Automatic classification if fields are missing for Applikation/Service/Komponent
-            let tempoValue = row["Tempo (Månader)"] !== undefined ? Number(row["Tempo (Månader)"]) : undefined;
+            let tempoValue = row["Tempo (Månader)"] !== undefined && row["Tempo (Månader)"] !== "" ? Number(row["Tempo (Månader)"]) : undefined;
             if ((type === "Applikation" || type === "Service" || type === "Komponent") && (tempoValue === undefined || isNaN(tempoValue))) {
               tempoValue = type === "Komponent" ? 24 : 12;
             }
 
-            let criticalityValue = row.Kritikalitet !== undefined ? String(row.Kritikalitet) : undefined;
+            let criticalityValue = row.Kritikalitet ? String(row.Kritikalitet) : undefined;
             if ((type === "Applikation" || type === "Formaga") && !criticalityValue) {
               criticalityValue = "Medium";
             }
 
-            let techDebtValue = row["Teknisk Skuld"] !== undefined ? String(row["Teknisk Skuld"]) : undefined;
+            let techDebtValue = row["Teknisk Skuld"] ? String(row["Teknisk Skuld"]) : undefined;
             if (type === "Applikation" && !techDebtValue) {
               techDebtValue = "Low";
             }
@@ -1025,10 +1021,10 @@ export default function ApmLensApp() {
               tempo: tempoValue,
               criticality: criticalityValue,
               techDebt: techDebtValue,
-              security: row.Säkerhetsklass !== undefined ? String(row.Säkerhetsklass) : undefined,
-              gdpr: row["GDPR-känsligt"] !== undefined ? parseBoolean(row["GDPR-känsligt"]) : undefined,
-              slaAvailability: row["SLA Tillgänglighet"] !== undefined ? String(row["SLA Tillgänglighet"]) : undefined,
-              contractUrl: row["Avtals-Referens"] !== undefined ? String(row["Avtals-Referens"]) : undefined,
+              security: row.Säkerhetsklass ? String(row.Säkerhetsklass) : undefined,
+              gdpr: row["GDPR-känsligt"] ? parseBoolean(row["GDPR-känsligt"]) : undefined,
+              slaAvailability: row["SLA Tillgänglighet"] ? String(row["SLA Tillgänglighet"]) : undefined,
+              contractUrl: row["Avtals-Referens"] ? String(row["Avtals-Referens"]) : undefined,
               state: "AsIs",
               action: "Tolerate"
             });
@@ -1040,13 +1036,10 @@ export default function ApmLensApp() {
         const importedEdges: EAEdge[] = [];
         let totalEdgesImported = 0;
 
-        workbook.SheetNames.forEach(sheetName => {
+        parsedSheets.forEach(({ name: sheetName, rows: rawRows }) => {
           const nameTrimmed = sheetName.trim();
           if (["Relationer", "Kopplingar", "Relations", "Edges"].includes(nameTrimmed)) {
-            const sheet = workbook.Sheets[sheetName];
-            const rawRows = XLSX.utils.sheet_to_json<any>(sheet);
-            
-            rawRows.forEach((row, rIdx) => {
+            rawRows.forEach((row: Record<string, string>, rIdx: number) => {
               const sourceId = row["Källa (Source ID)"] || row.sourceId || row.SourceId || row.Source || "";
               const targetId = row["Mål (Target ID)"] || row.targetId || row.TargetId || row.Target || "";
               const type = row["Typ (Type)"] || row.type || row.Type || "INTEGRATES";
@@ -1058,7 +1051,7 @@ export default function ApmLensApp() {
                 sourceId,
                 targetId,
                 type: type as any,
-                coupling: row["Koppling (Coupling)"] !== undefined ? Number(row["Koppling (Coupling)"]) : 0.5,
+                coupling: row["Koppling (Coupling)"] !== undefined && row["Koppling (Coupling)"] !== "" ? Number(row["Koppling (Coupling)"]) : 0.5,
                 kontrakt: row["Kontrakt (Contract)"] || row.contract || row.Contract || "",
                 drag: row.Drag || row.drag || undefined
               });

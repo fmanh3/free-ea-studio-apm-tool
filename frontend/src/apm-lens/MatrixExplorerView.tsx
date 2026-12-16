@@ -253,8 +253,7 @@ export function MatrixExplorerView({
   const handleExportOds = async () => {
     if (!matrix) return;
 
-    const XLSX = await import("xlsx");
-    const wb = XLSX.utils.book_new();
+    const { downloadOdsWorkbook } = await import("./spreadsheetCodec");
     const rowLabelHeader = TYPE_LABELS_SV[matrix.rowType] || matrix.rowType;
 
     // Blad 1: Själva korsmatrisen
@@ -270,9 +269,6 @@ export function MatrixExplorerView({
       }
       return rowObj;
     });
-
-    const wsMatrix = XLSX.utils.json_to_sheet(matrixRows);
-    XLSX.utils.book_append_sheet(wb, wsMatrix, "Korsmatris");
 
     // Blad 2: Avvikelser & Luckanalys
     const gapAndAnomalyRows: Array<Record<string, string>> = [
@@ -296,13 +292,11 @@ export function MatrixExplorerView({
       }))
     ];
 
-    if (gapAndAnomalyRows.length > 0) {
-      const wsGaps = XLSX.utils.json_to_sheet(gapAndAnomalyRows);
-      XLSX.utils.book_append_sheet(wb, wsGaps, "Avvikelser & Luckor");
-    }
-
     const domainSuffix = domainId !== "ALL" ? `_${domainId}` : "";
-    XLSX.writeFile(wb, `ea_matris_${preset}${domainSuffix}.ods`, { bookType: "ods" });
+    await downloadOdsWorkbook(`ea_matris_${preset}${domainSuffix}.ods`, [
+      { name: "Korsmatris", rows: matrixRows },
+      ...(gapAndAnomalyRows.length > 0 ? [{ name: "Avvikelser & Luckor", rows: gapAndAnomalyRows }] : [])
+    ]);
   };
 
   const activePresetMeta = PRESET_OPTIONS.find(p => p.id === preset) || PRESET_OPTIONS[0];
