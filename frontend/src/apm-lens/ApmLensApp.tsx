@@ -26,10 +26,18 @@ import {
   Activity
 } from "./ApmIcons";
 import {
+  CRITICALITY_LEVELS,
+  SECURITY_CLASSIFICATIONS,
+  isCanonicalEdgeType,
+  type ArchitectureState,
+  type CriticalityLevel,
   type EAObjectType,
   type EANode,
   type EAEdge,
   type EAEdgeType,
+  type SecurityClassification,
+  type ServiceType,
+  type TimeAction,
   generateDecoupledLandscape,
   calculateClientPolymorphicSeams,
   computeClientCapabilityRealisers
@@ -1003,15 +1011,29 @@ export default function ApmLensApp() {
               tempoValue = type === "Komponent" ? 24 : 12;
             }
 
-            let criticalityValue = row.Kritikalitet ? String(row.Kritikalitet) : undefined;
+            const rawCrit = row.Kritikalitet ? String(row.Kritikalitet).trim() : undefined;
+            let criticalityValue: CriticalityLevel | undefined =
+              rawCrit && (CRITICALITY_LEVELS as readonly string[]).includes(rawCrit)
+                ? (rawCrit as CriticalityLevel)
+                : undefined;
             if ((type === "Applikation" || type === "Formaga") && !criticalityValue) {
               criticalityValue = "Medium";
             }
 
-            let techDebtValue = row["Teknisk Skuld"] ? String(row["Teknisk Skuld"]) : undefined;
+            const rawTechDebt = row["Teknisk Skuld"] ? String(row["Teknisk Skuld"]).trim() : undefined;
+            let techDebtValue: CriticalityLevel | undefined =
+              rawTechDebt && (CRITICALITY_LEVELS as readonly string[]).includes(rawTechDebt)
+                ? (rawTechDebt as CriticalityLevel)
+                : undefined;
             if (type === "Applikation" && !techDebtValue) {
               techDebtValue = "Low";
             }
+
+            const rawSecurity = row.Säkerhetsklass ? String(row.Säkerhetsklass).trim() : undefined;
+            const securityValue: SecurityClassification | undefined =
+              rawSecurity && (SECURITY_CLASSIFICATIONS as readonly string[]).includes(rawSecurity)
+                ? (rawSecurity as SecurityClassification)
+                : undefined;
 
             importedNodes.push({
               id: row.ID || row.id || `node-imported-${Date.now()}-${rIdx}`,
@@ -1021,7 +1043,7 @@ export default function ApmLensApp() {
               tempo: tempoValue,
               criticality: criticalityValue,
               techDebt: techDebtValue,
-              security: row.Säkerhetsklass ? String(row.Säkerhetsklass) : undefined,
+              security: securityValue,
               gdpr: row["GDPR-känsligt"] ? parseBoolean(row["GDPR-känsligt"]) : undefined,
               slaAvailability: row["SLA Tillgänglighet"] ? String(row["SLA Tillgänglighet"]) : undefined,
               contractUrl: row["Avtals-Referens"] ? String(row["Avtals-Referens"]) : undefined,
@@ -1042,7 +1064,8 @@ export default function ApmLensApp() {
             rawRows.forEach((row: Record<string, string>, rIdx: number) => {
               const sourceId = row["Källa (Source ID)"] || row.sourceId || row.SourceId || row.Source || "";
               const targetId = row["Mål (Target ID)"] || row.targetId || row.TargetId || row.Target || "";
-              const type = row["Typ (Type)"] || row.type || row.Type || "INTEGRATES";
+              const rawEdgeType = String(row["Typ (Type)"] || row.type || row.Type || "INTEGRATES").trim();
+              const edgeType: EAEdgeType = isCanonicalEdgeType(rawEdgeType) ? rawEdgeType : "INTEGRATES";
               
               if (!sourceId || !targetId) return;
 
@@ -1050,7 +1073,7 @@ export default function ApmLensApp() {
                 id: row.ID || row.id || `edge-imported-${Date.now()}-${rIdx}`,
                 sourceId,
                 targetId,
-                type: type as any,
+                type: edgeType,
                 coupling: row["Koppling (Coupling)"] !== undefined && row["Koppling (Coupling)"] !== "" ? Number(row["Koppling (Coupling)"]) : 0.5,
                 kontrakt: row["Kontrakt (Contract)"] || row.contract || row.Contract || "",
                 drag: row.Drag || row.drag || undefined
@@ -2214,7 +2237,7 @@ export default function ApmLensApp() {
                               <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kritikalitet</label>
                               <select
                                 value={editingNode.criticality || "Medium"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, criticality: e.target.value }))}
+                                onChange={e => setEditingNode(prev => ({ ...prev, criticality: e.target.value as CriticalityLevel }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
                                 <option value="Critical">Critical</option>
@@ -2279,7 +2302,7 @@ export default function ApmLensApp() {
                               <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Teknisk Skuld</label>
                               <select
                                 value={editingNode.techDebt || "Low"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, techDebt: e.target.value }))}
+                                onChange={e => setEditingNode(prev => ({ ...prev, techDebt: e.target.value as CriticalityLevel }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
                                 <option value="Critical">Critical</option>
@@ -2292,7 +2315,7 @@ export default function ApmLensApp() {
                               <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Arkitektur-status</label>
                               <select
                                 value={editingNode.state || "AsIs"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, state: e.target.value }))}
+                                onChange={e => setEditingNode(prev => ({ ...prev, state: e.target.value as ArchitectureState }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
                                 <option value="AsIs">AsIs (Befintligt Bestånd)</option>
@@ -2306,7 +2329,7 @@ export default function ApmLensApp() {
                               <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">TIME Åtgärd</label>
                               <select
                                 value={editingNode.action || "Tolerate"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, action: e.target.value }))}
+                                onChange={e => setEditingNode(prev => ({ ...prev, action: e.target.value as TimeAction }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
                                 <option value="Tolerate">Tolerate (TIME)</option>
@@ -2326,7 +2349,7 @@ export default function ApmLensApp() {
                               <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kontraktstyp</label>
                               <select
                                 value={editingNode.serviceType || "REST_API"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, serviceType: e.target.value }))}
+                                onChange={e => setEditingNode(prev => ({ ...prev, serviceType: e.target.value as ServiceType }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
                                 <option value="REST_API">REST API (OpenAPI)</option>
@@ -2576,7 +2599,7 @@ export default function ApmLensApp() {
                               <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kritikalitet</label>
                               <select
                                 value={editingNode.criticality || "Medium"}
-                                onChange={e => setEditingNode(prev => ({ ...prev, criticality: e.target.value }))}
+                                onChange={e => setEditingNode(prev => ({ ...prev, criticality: e.target.value as CriticalityLevel }))}
                                 className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                               >
                                 <option value="Critical">Critical</option>

@@ -3,23 +3,42 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  CANONICAL_EDGE_TYPES,
+  EA_OBJECT_TYPES,
+  validateEAEdgePayload,
+  validateEANodePayload
+} from "../../shared/dist/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, "..");
 const srcDir = path.resolve(frontendRoot, "src");
 
 describe("Frontend Structural, Metamodel & React 19 Best-Practice Checks", () => {
-  it("verifies retired System and Verksamhetsprodukt types are absent from EAObjectType in apmCoreTypes.ts", () => {
-    const coreTypesRaw = fs.readFileSync(path.join(srcDir, "apm-lens/apmCoreTypes.ts"), "utf8");
-    const enumBlock = coreTypesRaw.slice(0, coreTypesRaw.indexOf("export interface EANode"));
-    assert.equal(enumBlock.includes('"System"'), false, "System must remain retired from EAObjectType");
+  it("consumes closed shared EAObjectType and CanonicalEdgeType excluding System, Verksamhetsprodukt and REALIZES (#167)", () => {
+    assert.equal(EA_OBJECT_TYPES.includes("System"), false, "System must remain retired from EAObjectType");
     assert.equal(
-      enumBlock.includes('"Verksamhetsprodukt"'),
+      EA_OBJECT_TYPES.includes("Verksamhetsprodukt"),
       false,
       "Verksamhetsprodukt must remain retired from EAObjectType"
     );
-    assert.equal(enumBlock.includes('"Produktomrade"'), true);
-    assert.equal(enumBlock.includes('"Formaga"'), true);
+    assert.equal(EA_OBJECT_TYPES.includes("Produktomrade"), true);
+    assert.equal(EA_OBJECT_TYPES.includes("Formaga"), true);
+    assert.equal(CANONICAL_EDGE_TYPES.includes("REALISES"), true);
+    assert.equal(CANONICAL_EDGE_TYPES.includes("REALIZES"), false);
+
+    assert.equal(
+      validateEANodePayload({ id: "x", type: "System", name: "Old", description: "" }).valid,
+      false
+    );
+    assert.equal(
+      validateEAEdgePayload({ id: "e", sourceId: "a", targetId: "b", type: "REALIZES" }).valid,
+      false
+    );
+    assert.equal(
+      validateEAEdgePayload({ id: "e", sourceId: "a", targetId: "b", type: "REALISES" }).valid,
+      true
+    );
   });
 
   it("verifies all core APM Lens & EA Studio view modules exist and export components", () => {

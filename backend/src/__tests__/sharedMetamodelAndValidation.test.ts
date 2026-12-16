@@ -5,8 +5,11 @@ import {
   EA_OBJECT_TYPES,
   METAMODEL_VERSION,
   validateEAEdgePayload,
-  validateEANodePayload
+  validateEANodePayload,
+  type EAEdge,
+  type EANode
 } from "../../../shared";
+import { expandNodeFromApmGraph } from "../services/eaWorkspaceEngine";
 import { normalizeNeo4jEdgeRecord, serializeEdgeForNeo4j } from "../services/neo4jEdgeMapper";
 
 describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
@@ -87,5 +90,31 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
         }),
       /Odeklarerad relationstyp/
     );
+  });
+
+  it("expands realizing Applikation and Service onto EA Studio canvas via canonical REALISES edges (#167)", () => {
+    const nodes: EANode[] = [
+      { id: "cap-root", type: "Formaga", name: "Realtidsbetalning", description: "Förmåga" },
+      { id: "app-1", type: "Applikation", name: "Payment Gateway", description: "App", tempo: 3 },
+      { id: "srv-1", type: "Service", name: "Payment Clearing API", description: "Service", tempo: 6 }
+    ];
+    const edges: EAEdge[] = [
+      { id: "e-1", sourceId: "app-1", targetId: "cap-root", type: "REALISES" },
+      { id: "e-2", sourceId: "srv-1", targetId: "cap-root", type: "REALISES" }
+    ];
+
+    const result = expandNodeFromApmGraph(
+      { anchorNodeId: "canvas-cap-1", anchorX: 200, anchorY: 200, apmId: "cap-root" },
+      nodes,
+      edges
+    );
+
+    assert.equal(result.spawnedNodes.length, 2);
+    const spawnedApp = result.spawnedNodes.find(n => n.data?.reference === "app-1");
+    const spawnedSvc = result.spawnedNodes.find(n => n.data?.reference === "srv-1");
+    assert.equal(spawnedApp?.type, "appNode");
+    assert.equal(spawnedSvc?.type, "appServiceNode");
+    assert.equal(result.spawnedEdges.length, 2);
+    assert.equal(result.spawnedEdges.every(e => e.data?.relationType === "realizes"), true);
   });
 });
