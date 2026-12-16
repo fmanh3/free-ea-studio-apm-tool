@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 
 export type SessionAuthMethod = "oidc" | "dev_password";
 
@@ -241,6 +241,14 @@ export function buildStandardSecurityHeaders(): Record<string, string> {
  * - Explicit konfigurerade domäner i ALLOWED_ORIGINS tillåts.
  * - Localhost/127.0.0.1 tillåts utanför produktion (Vite dev-server).
  */
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 export function isAllowedCorsOrigin(params: {
   origin?: string;
   requestHost?: string;
@@ -250,7 +258,7 @@ export function isAllowedCorsOrigin(params: {
   const { origin, requestHost, allowedOriginsEnv, nodeEnv } = params;
   if (!origin) return true;
 
-  const normalizedOrigin = origin.trim().toLowerCase().replace(/\/+$/, "");
+  const normalizedOrigin = stripTrailingSlashes(origin.trim().toLowerCase());
 
   if (requestHost) {
     const cleanHost = requestHost.trim().toLowerCase();
@@ -262,7 +270,7 @@ export function isAllowedCorsOrigin(params: {
   if (allowedOriginsEnv) {
     const configured = allowedOriginsEnv
       .split(",")
-      .map(o => o.trim().toLowerCase().replace(/\/+$/, ""))
+      .map(o => stripTrailingSlashes(o.trim().toLowerCase()))
       .filter(Boolean);
     if (configured.includes("*") || configured.includes(normalizedOrigin)) {
       return true;

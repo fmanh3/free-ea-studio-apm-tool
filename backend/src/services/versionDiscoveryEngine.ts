@@ -300,17 +300,23 @@ export function parseManifestArtifacts(
 
     // 4. pyproject.toml / requirements.txt
     if (lowerName.endsWith("pyproject.toml") || lowerName.endsWith("requirements.txt")) {
-      const pyMatch = art.content.match(/requires-python\s*=\s*"[^0-9]*(\d+\.\d+)/i);
-      if (pyMatch) {
-        pushUnique({
-          productSlug: "python",
-          displayName: "Python Runtime",
-          versionCycle: pyMatch[1],
-          fullVersion: pyMatch[1],
-          sourceFile: art.fileName,
-          sourceRef: ref,
-          confidence: "High"
-        });
+      for (const rawLine of art.content.split("\n")) {
+        const keyIdx = rawLine.toLowerCase().indexOf("requires-python");
+        if (keyIdx === -1) continue;
+        const afterKey = rawLine.slice(keyIdx + "requires-python".length);
+        const pyMatch = afterKey.match(/^\s*=\s*["'][^\d"'\r\n]{0,12}(\d+\.\d+)/);
+        if (pyMatch) {
+          pushUnique({
+            productSlug: "python",
+            displayName: "Python Runtime",
+            versionCycle: pyMatch[1],
+            fullVersion: pyMatch[1],
+            sourceFile: art.fileName,
+            sourceRef: ref,
+            confidence: "High"
+          });
+          break;
+        }
       }
     }
 

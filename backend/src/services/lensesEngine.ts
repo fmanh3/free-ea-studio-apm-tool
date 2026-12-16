@@ -113,7 +113,7 @@ export function evaluatePageLens(
     };
   }
 
-  const nodeStyles: Record<string, NodeLensStyle> = {};
+  const nodeStylesMap = new Map<string, NodeLensStyle>();
   const bucketDefs = new Map<string, LensBucket>();
 
   const registerBucket = (key: string, label: string, color: { bg: string; border: string; text: string }) => {
@@ -128,9 +128,10 @@ export function evaluatePageLens(
     isDerived = false,
     detail?: string
   ) => {
+    if (nodeId === "__proto__" || nodeId === "constructor" || nodeId === "prototype") return;
     const b = bucketDefs.get(bucketKey)!;
     b.count += 1;
-    nodeStyles[nodeId] = {
+    nodeStylesMap.set(nodeId, {
       nodeId,
       bucketKey,
       bucketLabel: b.label,
@@ -139,7 +140,7 @@ export function evaluatePageLens(
       text: b.text,
       isDerived,
       detail
-    };
+    });
   };
 
   const archNodes = (pageNodes || []).filter(n => !isDecorNode(n.type));
@@ -178,7 +179,7 @@ export function evaluatePageLens(
       scaleType: "categorical",
       isDerivedLens: false,
       buckets: Array.from(bucketDefs.values()),
-      nodeStyles,
+      nodeStyles: Object.fromEntries(nodeStylesMap),
       availableInitiatives: initiativesSummary
     };
   }
@@ -240,7 +241,7 @@ export function evaluatePageLens(
       scaleType: "ordered",
       isDerivedLens: true,
       buckets: Array.from(bucketDefs.values()),
-      nodeStyles,
+      nodeStyles: Object.fromEntries(nodeStylesMap),
       availableInitiatives: initiativesSummary
     };
   }
@@ -276,7 +277,7 @@ export function evaluatePageLens(
       scaleType: "ordered",
       isDerivedLens: false,
       buckets: Array.from(bucketDefs.values()),
-      nodeStyles,
+      nodeStyles: Object.fromEntries(nodeStylesMap),
       availableInitiatives: initiativesSummary
     };
   }
@@ -307,7 +308,7 @@ export function evaluatePageLens(
       scaleType: "ordered",
       isDerivedLens: false,
       buckets: Array.from(bucketDefs.values()),
-      nodeStyles,
+      nodeStyles: Object.fromEntries(nodeStylesMap),
       availableInitiatives: initiativesSummary
     };
   }
@@ -363,7 +364,7 @@ export function evaluatePageLens(
       scaleType: "ordered",
       isDerivedLens: true,
       buckets: Array.from(bucketDefs.values()),
-      nodeStyles,
+      nodeStyles: Object.fromEntries(nodeStylesMap),
       availableInitiatives: initiativesSummary
     };
   }
@@ -440,7 +441,7 @@ export function evaluatePageLens(
       scaleType: "categorical",
       isDerivedLens: true,
       buckets: Array.from(bucketDefs.values()),
-      nodeStyles,
+      nodeStyles: Object.fromEntries(nodeStylesMap),
       availableInitiatives: initiativesSummary
     };
   }
@@ -484,7 +485,7 @@ export function evaluatePageLens(
       scaleType: "categorical",
       isDerivedLens: true,
       buckets: Array.from(bucketDefs.values()).filter(b => b.count > 0 || b.key.startsWith("dom-")),
-      nodeStyles,
+      nodeStyles: Object.fromEntries(nodeStylesMap),
       availableInitiatives: initiativesSummary
     };
   }
@@ -548,7 +549,7 @@ export function evaluatePageLens(
     optionId: options.optionId,
     isDerivedLens: false,
     buckets: Array.from(bucketDefs.values()),
-    nodeStyles,
+    nodeStyles: Object.fromEntries(nodeStylesMap),
     availableInitiatives: initiativesSummary
   };
 }
