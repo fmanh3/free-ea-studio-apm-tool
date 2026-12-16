@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
 import { calculatePolymorphicSeams, applyPolymorphicSeamMove, SEAM_BUDGET_S_MAX } from "../services/seamsEngine";
 import { computeCapabilityCoverage } from "../services/capabilityRealisation";
-import { GraphStoreAdapter } from "../types/coreTypes";
+import { GraphStoreAdapter, isEAObjectType } from "../types/coreTypes";
 
 describe("Ontology (Beslut 1A & 1B) and Polymorphic Shearing Layers", () => {
   it("retires legacy System and Verksamhetsprodukt and seeds only canonical 11 EAObjectTypes", () => {
     const { nodes, edges } = generateDecoupledLandscape();
-    const retired = nodes.filter(n => n.type === "System" || n.type === "Verksamhetsprodukt");
+    const retired = nodes.filter(n => !isEAObjectType(n.type));
     assert.equal(retired.length, 0, "No retired System or Verksamhetsprodukt nodes allowed");
     assert.ok(nodes.some(n => n.type === "Applikation"));
     assert.ok(nodes.some(n => n.type === "Service"));

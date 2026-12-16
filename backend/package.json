@@ -5,11 +5,11 @@
   "description": "Enterprise Architecture Management Tool Backend API",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc",
-    "test": "tsc && node --test dist/__tests__/*.test.js",
-    "test:coverage": "tsc && node --test --experimental-test-coverage dist/__tests__/*.test.js",
+    "build": "tsc -b",
+    "test": "tsc -b && node --test dist/__tests__/*.test.js",
+    "test:coverage": "tsc -b && node --test --experimental-test-coverage dist/__tests__/*.test.js",
     "start": "node dist/index.js",
-    "dev": "tsx watch src/index.ts"
+    "dev": "tsc -b ../shared && tsx watch src/index.ts"
   },
   "dependencies": {
     "@google-cloud/firestore": "^7.7.0",

@@ -542,12 +542,12 @@ export function buildCrossDomainSeamsAndOverlap(
       const domId = resolveEffectiveDomainId(other, nodeMap, edges);
       if (!domId || !domainMap.has(domId)) continue;
 
-      let role = e.type;
+      let role: string = e.type;
       let creates = Boolean(e.creates);
       if (target.type === "Information") {
         const flags = [e.creates ? "Skapar" : "", e.updates ? "Ändrar" : "", e.reads ? "Läser" : ""].filter(Boolean);
         if (flags.length > 0) role = flags.join("/");
-        else if (e.type === "WRITES" || e.type === "CREATES") {
+        else if (e.type === "WRITES" || e.type === "MASTER_OF") {
           role = "Skapar";
           creates = true;
         }

@@ -1,4 +1,10 @@
-import { EAEdge, resolveEdgeContract, resolveEdgeMove } from "../types/coreTypes";
+import {
+  CanonicalEdgeType,
+  EAEdge,
+  isCanonicalEdgeType,
+  resolveEdgeContract,
+  resolveEdgeMove
+} from "../types/coreTypes";
 
 /**
  * Kanonisk Cypher-projektion för alla `EAEdge`-egenskaper (inkl. engelska `contract`/`move` + bakåtkompatibla alias
@@ -20,16 +26,19 @@ export const CYPHER_EDGE_RETURN_PROJECTION = `{
   viaComponentIds: r.viaComponentIds
 }`;
 
-export function sanitizeRelationshipType(rawType: string): string {
+export function sanitizeRelationshipType(rawType: string): CanonicalEdgeType {
   const cleaned = String(rawType || "").replace(/[^a-zA-Z0-9_]/g, "");
-  return cleaned || "RELATES_TO";
+  if (!isCanonicalEdgeType(cleaned)) {
+    throw new Error(`Icke-kanonisk relationstyp '${String(rawType)}' avvisad av stängd metamodell (ADR 0017).`);
+  }
+  return cleaned;
 }
 
 export interface SerializedNeo4jEdgeParams {
   id: string;
   sourceId: string;
   targetId: string;
-  cleanType: string;
+  cleanType: CanonicalEdgeType;
   props: {
     id: string;
     coupling: number | null;
@@ -84,11 +93,15 @@ export function buildNeo4jMergeEdgeCypher(cleanType: string): string {
  * utan `null`-läckage, så att Neo4j-läsningar och In-Memory-läsningar har identisk form.
  */
 export function normalizeNeo4jEdgeRecord(raw: Record<string, unknown>): EAEdge {
+  const rawType = String(raw.type ?? "");
+  if (!isCanonicalEdgeType(rawType)) {
+    throw new Error(`Odeklarerad relationstyp '${rawType}' från Neo4j-post '${String(raw.id ?? "")}'.`);
+  }
   const edge: EAEdge = {
     id: String(raw.id ?? ""),
     sourceId: String(raw.sourceId ?? ""),
     targetId: String(raw.targetId ?? ""),
-    type: String(raw.type ?? "RELATES_TO")
+    type: rawType
   };
 
   if (typeof raw.coupling === "number") edge.coupling = raw.coupling;

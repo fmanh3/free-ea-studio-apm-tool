@@ -13,7 +13,14 @@ import { handleMcpJsonRpc, MCP_TOOLS } from "./mcp/mcpServer";
 import { SpecBuilder } from "./mcp/specBuilder";
 import { workflowSpecs } from "./workflows";
 import { generateCanvasSvg } from "./canvasRenderer";
-import { EAObjectType, EANode, EAEdge, GraphStoreAdapter } from "./types/coreTypes";
+import {
+  EAObjectType,
+  EANode,
+  EAEdge,
+  GraphStoreAdapter,
+  validateEAEdgePayload,
+  validateEANodePayload
+} from "./types/coreTypes";
 import { generateDecoupledLandscape } from "./services/seedLandscape";
 import { calculatePolymorphicSeams, applyPolymorphicSeamMove, SEAM_BUDGET_S_MAX, SeamMoveAction } from "./services/seamsEngine";
 import { computeCapabilityCoverage } from "./services/capabilityRealisation";
@@ -864,10 +871,11 @@ app.get("/api/graph/edges", async (req, res) => {
 
 // 3. Save Node
 app.post("/api/graph/nodes", async (req, res) => {
-  const node = req.body;
-  if (!node.id || !node.type || !node.name) {
-    return res.status(400).json({ error: "id, type och name saknas." });
+  const validation = validateEANodePayload(req.body);
+  if (!validation.valid) {
+    return res.status(400).json({ error: validation.errors.join(" ") });
   }
+  const node = validation.value;
   console.log(`[POST /api/graph/nodes] Node: ${node.name} (${node.type}). Neo4j active: ${!!driver}`);
 
   try {
@@ -912,10 +920,11 @@ app.delete("/api/graph/nodes/:id", async (req, res) => {
 
 // 5. Save Edge
 app.post("/api/graph/edges", async (req, res) => {
-  const edge = req.body;
-  if (!edge.id || !edge.sourceId || !edge.targetId || !edge.type) {
-    return res.status(400).json({ error: "id, sourceId, targetId och type saknas." });
+  const validation = validateEAEdgePayload(req.body);
+  if (!validation.valid) {
+    return res.status(400).json({ error: validation.errors.join(" ") });
   }
+  const edge = validation.value;
   if (edge.type === "INTEGRATES" || edge.type === "FLOWS_TO") {
     const { nodes: gNodes } = await getActiveGraphData();
     const srcNode = gNodes.find(n => n.id === edge.sourceId);

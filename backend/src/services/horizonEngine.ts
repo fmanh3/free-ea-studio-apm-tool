@@ -254,7 +254,7 @@ export async function runEcosystemHorizonScan(
         }
         if (intermediateIds.has(e.sourceId)) {
           const tgt = nodeById.get(e.targetId);
-          if (tgt && (e.type === "SUPPLIES" || e.type === "PACKAGES")) {
+          if (tgt && (e.type === "SUPPLIES" || e.type === "USES_PRODUCT")) {
             intermediateIds.add(tgt.id);
             if (tgt.type === "Applikation") affectedAppIds.add(tgt.id);
           }
