@@ -368,10 +368,10 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
     examplePayload: {
       id: "person-ciso",
       type: "Person",
-      name: "Anna Lindqvist",
+      name: "Alex Exempel",
       description: "CISO och oberoende granskare.",
       roleTitle: "CISO",
-      email: "anna.lindqvist@corp.se",
+      email: "alex.ciso@example.org",
       employmentType: "Anställd"
     }
   }

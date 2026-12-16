@@ -50,7 +50,7 @@ variable "google_client_id" {
 variable "allowed_domains" {
   type        = string
   description = "Comma-separated list of allowed email domains for Google SSO"
-  default     = "forefront.se"
+  default     = "example.org"
 }
 
 variable "app_shared_password" {

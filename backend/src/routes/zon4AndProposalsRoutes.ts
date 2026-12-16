@@ -349,7 +349,7 @@ export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
 
   router.post("/api/procurements/:id/state", (req, res) => {
     try {
-      const { action, actorPersonId = "person-0", actorName = "Anna Lindqvist", comment } = req.body || {};
+      const { action, actorPersonId = "person-0", actorName = "Alex Exempel", comment } = req.body || {};
       res.json(transitionKravurvalState(req.params.id, action, actorPersonId, actorName, comment));
     } catch (err: unknown) {
       res.status(resolveHttpStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });

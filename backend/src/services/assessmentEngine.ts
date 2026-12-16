@@ -96,7 +96,7 @@ let assessmentsStore: StoredCellAssessment[] = [
     varde: "Uppfyllt",
     lage: "Bekräftat",
     motivering: "Körs i egen hall i Sverige (EU/EES), men saknar automatiserad fältgallring utan batchjobb.",
-    bekraftadAv: "Anna Lindqvist",
+    bekraftadAv: "Alex Exempel",
     bekraftadAt: "2026-12-08T10:00:00.000Z",
     nyaBelaggEfterBekraftelse: 0,
     belagg: [
@@ -122,7 +122,7 @@ let assessmentsStore: StoredCellAssessment[] = [
     varde: "Ej uppfyllt",
     lage: "Bekräftat",
     motivering: "Nattlig batchclearing (24h fördröjning) — klarar ej realtidskravet.",
-    bekraftadAv: "Erik Bergström",
+    bekraftadAv: "Kim Exempel",
     bekraftadAt: "2026-12-08T10:00:00.000Z",
     nyaBelaggEfterBekraftelse: 0,
     belagg: [
@@ -147,7 +147,7 @@ let assessmentsStore: StoredCellAssessment[] = [
     varde: "Ej uppfyllt",
     lage: "Bekräftat",
     motivering: "Exponerar direkt DB2-tabell och fastbredds-MQ utan OpenAPI/AsyncAPI.",
-    bekraftadAv: "Erik Bergström",
+    bekraftadAv: "Kim Exempel",
     bekraftadAt: "2026-12-08T10:00:00.000Z",
     nyaBelaggEfterBekraftelse: 0,
     belagg: []
@@ -291,7 +291,7 @@ let assessmentsStore: StoredCellAssessment[] = [
     requirementId: "preq-3",
     varde: "Uppfyllt",
     lage: "Bekräftat",
-    bekraftadAv: "Anna Lindqvist",
+    bekraftadAv: "Alex Exempel",
     bekraftadAt: "2026-12-11T08:00:00.000Z",
     nyaBelaggEfterBekraftelse: 0,
     belagg: [
@@ -315,7 +315,7 @@ let assessmentsStore: StoredCellAssessment[] = [
     requirementId: "preq-4",
     varde: "Uppfyllt",
     lage: "Bekräftat",
-    bekraftadAv: "Erik Bergström",
+    bekraftadAv: "Kim Exempel",
     bekraftadAt: "2026-12-11T08:00:00.000Z",
     nyaBelaggEfterBekraftelse: 0,
     belagg: [
@@ -340,7 +340,7 @@ let assessmentsStore: StoredCellAssessment[] = [
     requirementId: "preq-5",
     varde: "Uppfyllt",
     lage: "Bekräftat",
-    bekraftadAv: "Anna Lindqvist",
+    bekraftadAv: "Alex Exempel",
     bekraftadAt: "2026-12-11T08:00:00.000Z",
     nyaBelaggEfterBekraftelse: 0,
     belagg: [

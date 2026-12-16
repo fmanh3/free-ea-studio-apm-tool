@@ -253,9 +253,9 @@ export function InitiativesHubView({
     return list.length > 0
       ? list
       : [
-          { id: "person-0", name: "Anna Lindqvist", roleTitle: "CISO (Oberoende)" },
-          { id: "person-1", name: "Erik Bergström", roleTitle: "Lösningsarkitekt" },
-          { id: "person-3", name: "Mikael Ek", roleTitle: "Initiativägare" }
+          { id: "person-0", name: "Alex Exempel", roleTitle: "CISO (Oberoende)" },
+          { id: "person-1", name: "Kim Exempel", roleTitle: "Lösningsarkitekt" },
+          { id: "person-3", name: "Sam Exempel", roleTitle: "Initiativägare" }
         ];
   }, [nodes]);
 

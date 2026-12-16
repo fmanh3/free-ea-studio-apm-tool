@@ -241,7 +241,7 @@ if (process.env.NODE_ENV === "production" && isEphemeralSessionSecret) {
   );
 }
 
-const ALLOWED_DOMAINS = (process.env.ALLOWED_DOMAINS || "forefront.se")
+const ALLOWED_DOMAINS = (process.env.ALLOWED_DOMAINS || "example.org")
   .split(",")
   .map(d => d.trim().toLowerCase())
   .filter(Boolean);
@@ -291,7 +291,7 @@ app.post("/api/auth/login", (req, res) => {
   const { password } = req.body || {};
   if (typeof password === "string" && timingSafeSecretEquals(password, APP_SHARED_PASSWORD)) {
     authRateLimiter.reset(`login:${clientIp}`);
-    const userSession: UserSession = { name: "Team Medlem", email: "labb@forefront.se" };
+    const userSession: UserSession = { name: "Team Medlem", email: "dev@example.org" };
     const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
     ACTIVE_SESSIONS.set(sessionToken, userSession);
     res.json({
@@ -344,7 +344,7 @@ app.post("/api/auth/google", async (req, res) => {
     const email = payload.email || "";
     const domain = email.substring(email.lastIndexOf("@") + 1).toLowerCase();
 
-    // Enforce that the user belongs to forefront.se or other configured domains
+    // Enforce that the user belongs to one of the configured ALLOWED_DOMAINS
     const isDomainAllowed = ALLOWED_DOMAINS.some(d => domain === d);
     if (!isDomainAllowed) {
       return res.status(403).json({
