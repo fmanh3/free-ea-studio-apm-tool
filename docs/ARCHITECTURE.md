@@ -1,6 +1,6 @@
 # Arkitekturdokumentation — `free-apm-tool` (v2.0)
 
-Detta dokument beskriver modulindelning, datamodell, bimodal persistens samt flöden för mänsklig granskning (Human-in-the-Loop) och CI/CD i `free-apm-tool`.
+Detta dokument beskriver modulindelning, datamodell, portabla lagringsadaptrar och felhantering samt flöden för mänsklig granskning (Human-in-the-Loop) och CI/CD i `free-apm-tool`. Se även [arkitekturbesluten (ADR)](adr/README.md).
 
 ---
 
@@ -40,10 +40,11 @@ flowchart TD
     E4["Kvalitet & Canvas: dataQualityEngine, questionRegistryEngine, matrixEngine, lensesEngine, eaWorkspaceEngine, canvasRouting"]
   end
 
-  subgraph Persistence["Bimodal Persistence Layer"]
-    NeoMapper["neo4jEdgeMapper.ts -> Neo4j AuraDB / In-Memory Graph"]
-    StatePers["statePersistence.ts -> Firestore apm_domain_state / Memory Mirror"]
-    BoardsPers["Firestore boards + Yjs Rooms / In-Memory Boards"]
+  subgraph Persistence["Persistence Ports & Adapters (ADR 0003 / 0004)"]
+    GraphRepo["GraphRepository (postgres | firestore | memory | neo4j + neo4jEdgeMapper.ts)"]
+    GovRepo["GovernanceRepository (postgres | firestore | memory)"]
+    TransRepo["TransformationRepository (postgres | firestore | memory)"]
+    WorkRepo["WorkspaceRepository (postgres | firestore | memory)"]
   end
 
   ApiClient -->|REST & WS| Index
@@ -57,10 +58,12 @@ flowchart TD
   Mcp --> E2
   Mcp --> E3
   Mcp --> E4
-  Index --> NeoMapper
-  Index --> BoardsPers
-  E2 --> StatePers
-  E3 --> StatePers
+  Index --> GraphRepo
+  Index --> WorkRepo
+  Mcp --> WorkRepo
+  E2 --> GovRepo
+  E3 --> GovRepo
+  E3 --> TransRepo
 ```
 
 ---
@@ -78,14 +81,52 @@ För att förhindra "spaghetti-objekt" är `EANode` i `backend/src/types/coreTyp
 
 ---
 
-## 3. Bimodal Persistens & Scale-to-Zero-Säkerhet
+## 3. Lagringsstrategi, domänportar och felhantering
 
-Cloud Run skalar ned instanser till noll vid inaktivitet. Systemet kombinerar molnpersistens med nolltolerans mot driftavbrott (Regel 1):
+Beslut: [ADR 0003](adr/0003-portabel-lagringsstrategi-och-data-adaptrar.md) och [ADR 0004](adr/0004-ingen-tyst-in-memory-fallback.md). Två principer styr lagringen:
+- **Lagringsmotor väljs uttryckligen vid start** utifrån miljöprofil.
+- **Tyst failover till minnet är förbjuden:** när en konfigurerad databas kastar fel returnerar systemet ett synligt fel (`503`).
 
-1. **Grafdata (`Neo4j` ↔ `graphNodesDb` / `graphEdgesDb`):**
-   * `neo4jEdgeMapper.ts` garanterar att samtliga Cypher-läsningar och skrivningar bevarar `coupling`, `kontrakt`, `drag`, `creates`, `reads`, `updates` och `viaComponentIds` samt matchar relationer på `{id: $id}`. Om Neo4j saknas sker transparent växling till minnesgrafen.
-2. **Domäntillstånd (`Firestore apm_domain_state` ↔ `memoryMirror`):**
-   * `statePersistence.ts` persisterar sex domänslices (`initiatives`, `procurements`, `assessments`, `proposals`, `lifecycle`, `horizon`) till Firestore vid mutation och hydrerar dem automatiskt vid serverstart. Vid lokal utveckling eller Firestore-fel fortsätter tjänsten utan avbrott mot minnesspegeln.
+### 3.1 Miljöprofiler och konfiguration
+
+| Miljöprofil | `GRAPH_STORE` | `STATE_STORE` | Syfte & driftkaraktär |
+| :--- | :--- | :--- | :--- |
+| **Lokal utveckling & tester** | `memory` | `memory` | Snabb lokal körning utan externa beroenden *(förbjuden när `NODE_ENV=production`)* |
+| **GCP Sandbox / Demo** | `firestore` | `firestore` | Billig serverlös drift på Cloud Run med `onSnapshot`-läscache |
+| **Portabel standardproduktion** | `postgres` | `postgres` | Valfritt moln eller on-premise med ACID-transaktioner och SQL-migreringar |
+| **Enterprise grafanalys (tillval)** | `neo4j` | `postgres` *(eller `firestore`)* | Dedikerad grafdatabas när djupa graftraverseringar motiverar egen instans |
+
+* Båda variablerna `GRAPH_STORE` och `STATE_STORE` är obligatoriska vid start och byts aldrig under körning. Saknas en av dem, eller om `memory` anges i `NODE_ENV=production`, startar servern inte.
+* AuraDB Free är olämplig för produktion (pausar efter 72 timmar utan aktivitet); `neo4j` används med egen driftad instans eller AuraDB Professional.
+
+### 3.2 De fyra domänportarna (Repositories)
+
+All lagring partitioneras per entitet och `id` bakom fyra teknikoberoende portar så att domänmotorerna förblir rena, tillståndslösa funktioner:
+
+1. **`GraphRepository` (`memory`, `firestore`, `postgres`, `neo4j`):**
+   * Hanterar `EANode` och `EAEdge` (CRUD, batch-upsert, kaskadradering och `traverseNeighborhood`).
+   * `Neo4jGraphRepository` går alltid via `neo4jEdgeMapper.ts` så att `coupling`, `contract`, `move`, `creates`, `reads`, `updates` och `viaComponentIds` bevaras och relationer matchas på `{id: $id}`.
+2. **`GovernanceRepository` (`memory`, `firestore`, `postgres`):**
+   * Lagrar fält- och strukturförslag, avslags-ignoreringslista (`dedupKey`), livscykel-/ersättnings-/omvärldsposter och immutabel `audit_events`-logg med optimistisk låsning (`status = 'pending'`).
+3. **`TransformationRepository` (`memory`, `firestore`, `postgres`):**
+   * Lagrar initiativ, påverkan, scenarier, kravbiblioteksversioner, upphandlingar (`Utkast → Fryst → Granskat`), bedömningar och marknadssonderingar med revisionskontroll.
+4. **`WorkspaceRepository` (`memory`, `firestore`, `postgres`):**
+   * Lagrar mappar (`folders`), tavlor (`boards`) och sidversioner (`page_versions`) samt ersätter direkta `db.collection(...)`-anrop i REST och MCP. Yjs hanterar endast realtidsredigering och klientavbrott ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)).
+
+> *Övergångsnotis:* Under införandet av dessa entitetsbaserade portar avvecklas successivt de tidigare list-klumparna i `statePersistence.ts` (samt direkta `db.collection`-anrop i `index.ts` och `mcpServer.ts`) till förmån för direkt entitetslagring per `id`.
+
+### 3.3 Felhantering, transaktioner och läscache
+
+* **Synliga fel (`503`):** Kan en läsning eller skrivning mot en konfigurerad databas inte genomföras svarar API:t `503 Service Unavailable` (eller JSON-RPC-fel i MCP). Ingen mock-data (`mockScenarios`) eller gammal minnesspegel returneras. Tomma `catch {}` i lagringsanrop är förbjudna.
+* **Transaktioner i PostgreSQL:** Med `postgres` + `postgres` utförs godkännande i granskningskön, graf-/domänändring och `audit_events` i en och samma ACID-transaktion.
+* **Läscache med `onSnapshot` i Firestore:** För att skona Firestores läskvot håller `FirestoreGraphRepository` en läscache uppdaterad via `onSnapshot`. Skrivningar går alltid först till Firestore och returnerar `503` vid fel utan att ändra cachen.
+
+### 3.4 Hälsokontroller och scale-to-zero
+
+* **`/livez` (liveness-probe):** Kontrollerar att Node-processen svarar utan databasberoende (undviker omstartsloop vid tillfälligt databasavbrott).
+* **`/readyz` (startup-/readiness-probe & larm):** Kontrollerar de konfigurerade motorerna (`GRAPH_STORE`, `STATE_STORE`), `METAMODEL_VERSION` samt eventuell `onSnapshot`-lyssnare; svarar `503` vid fel.
+* **`/healthz`:** Behålls tills vidare som alias för `/livez`.
+* **Scale-to-zero:** Eftersom all varaktig data och domänstate ligger i databasadaptrarna och aldrig i lokalt processminne tål systemet nedskalning till noll.
 
 ---
 
@@ -136,5 +177,5 @@ sequenceDiagram
 * **Statisk analys, nollberoende kalkylblad & buntkontroll (`frontend`):** `oxlint`, strikt TypeScript (`"strict": true`, `tsc -b`), `<WorkspaceErrorBoundary>` runt lazy-vyer, autentiserad Blob-nedladdning för `.xlsx`, nollberoende webbstandard-codec (`spreadsheetCodecCore.mjs` för `.ods`/`.xlsx` utan sårbara externa Excel-paket) samt modulär code-splitting i `vite.config.ts`.
 * **DevSecOps & CI/CD-grindar (`.github/workflows/deploy.yml`, `codeql.yml`, `dependabot.yml`):**
   1. `verify-and-test`: `npm ci` (med npm-cache), `oxlint --deny-warnings` över `backend/src`, Node 20-täckningsrapport i `$GITHUB_STEP_SUMMARY`, frontendtest/bygge samt `terraform fmt -check` & `terraform validate`.
-  2. `security-gate` & `CodeQL`: GitHub CodeQL (`javascript-typescript` + `actions`, `security-extended`), `dependency-review-action`, `npm audit --omit=dev --audit-level=high`, Gitleaks MIT hemlighetsscanning, `hadolint`, Aqua Trivy `config` (IaC) & `image` (`CRITICAL,HIGH`), `zizmor` workflow-audit, 40-teckens commit-SHA-pinning på samtliga Actions samt automatiska Dependabot-uppdateringar.
+  2. `security-gate` & `CodeQL`: GitHub CodeQL (`javascript-typescript` + `actions`, `security-extended`), `dependency-review-action` ([ADR 0018](adr/0018-beroendelicenser-i-ci.md)), `npm audit --omit=dev --audit-level=high`, Gitleaks MIT hemlighetsscanning, `hadolint`, Aqua Trivy `config` (IaC) & `image` (`CRITICAL,HIGH`), `zizmor` workflow-audit, 40-teckens commit-SHA-pinning på samtliga Actions samt automatiska Dependabot-uppdateringar.
   3. `deploy-production`: körs enbart när både `verify-and-test` och `security-gate` är gröna på `main`, skannar byggd container med Trivy **före** push till Artifact Registry och rullar ut immutabel `:${{ github.sha }}` via Terraform under `concurrency: { group: gcp-production-deploy, cancel-in-progress: false }`.

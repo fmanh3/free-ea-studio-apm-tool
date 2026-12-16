@@ -1,10 +1,11 @@
 # free-apm-tool (v2.0)
 
 > **Free Enterprise Architecture (EA) & Application Portfolio Management (APM) Platform**
-> En samlad plattform för kollaborativ arkitekturmodellering (**EA Studio**), evidensbaserad portfölj- och förändringsstyrning (**APM Lens**) samt autonom AI-samverkan via **Model Context Protocol (MCP)**. Drivs av en modulär Node.js/Express-backend, React 19 + Vite 8 med code-splitting, GCP Cloud Run, Firestore, Neo4j och Yjs WebSockets.
+> En samlad plattform för kollaborativ arkitekturmodellering (**EA Studio**), evidensbaserad portfölj- och förändringsstyrning (**APM Lens**) samt autonom AI-samverkan via **Model Context Protocol (MCP)**. Drivs av en modulär Node.js/Express-backend, React 19 + Vite 8 med code-splitting, **PostgreSQL** som portabel produktionsstandard, GCP Cloud Run + Firestore (sandbox/demo), Neo4j (tillval för avancerad grafanalys) samt Yjs WebSockets.
 
 🌐 **Live Production Deployment:** [https://free-apm-app-w7fsmra4yq-ew.a.run.app](https://free-apm-app-w7fsmra4yq-ew.a.run.app)
 📐 **Teknisk Arkitekturdokumentation:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+📜 **Arkitekturbeslut (ADR):** [docs/adr/README.md](docs/adr/README.md)
 
 ---
 
@@ -52,17 +53,24 @@ Exponerad via JSON-RPC 2.0 på `POST /api/mcp` (samt kataloginspektion via `GET 
 
 Vid all vidareutveckling gäller följande arkitekturregler:
 
-1. **Bimodal / Hybrid Safety:**
-   * Samtliga grafoperationer (Neo4j via `neo4jEdgeMapper.ts`), whiteboards (Firestore `boards`) och domäntillstånd (Firestore `apm_domain_state` via `statePersistence.ts`) **måste** fungera helt offline med automatisk, kraschfri failover till In-Memory om molndatabaser saknas eller kastar fel.
-2. **Entydig Datamodell & Kantpersistens:**
-   * Använd endast de 11 kanoniska `EAObjectType` i `backend/src/types/coreTypes.ts` (återinför aldrig `System` eller `Verksamhetsprodukt`).
+1. **Uttrycklig lagringsmotor, ingen tyst fallback ([ADR 0003](docs/adr/0003-portabel-lagringsstrategi-och-data-adaptrar.md), [ADR 0004](docs/adr/0004-ingen-tyst-in-memory-fallback.md)):**
+   * Lagringsmotor väljs **en gång vid start** via `GRAPH_STORE=memory|firestore|postgres|neo4j` och `STATE_STORE=memory|firestore|postgres`, och byts aldrig under körning.
+   * **`postgres`** är portabel standard för produktion (valfritt moln eller on-premise), **`firestore`** är billig sandbox/demo i GCP, **`neo4j`** är tillval för graflagret vid avancerad grafanalys, och **`memory`** är **endast** för lokal utveckling och automatiska tester (`NODE_ENV=production` vägrar starta med `memory`).
+   * All lagring går via de fyra domänportarna (`GraphRepository`, `GovernanceRepository`, `TransformationRepository`, `WorkspaceRepository`) **per entitet (`id`)** – ingen *"försök databasen, annars minne"*-logik och inga stora list-klumpar.
+   * **Ingen tyst failover:** när en konfigurerad databas kastar fel returneras `503 Service Unavailable`, och inga tomma `catch {}` tillåts i lagringsanrop.
+   * Läscache via `onSnapshot` är tillåten i `FirestoreGraphRepository` med Firestore som enda sanningskälla; i EA Studio hanterar Yjs nätverksavbrott ([ADR 0005](docs/adr/0005-realtidssamarbete-med-yjs.md)).
+2. **Entydig Stängd Datamodell & Kantpersistens ([ADR 0006](docs/adr/0006-beslut-1a-platt-exekveringstreklover.md), [ADR 0007](docs/adr/0007-beslut-1b-avveckling-av-system-och-verksamhetsprodukt.md), [ADR 0017](docs/adr/0017-gemensam-stangd-metamodell.md)):**
+   * Använd endast de 11 kanoniska `EAObjectType` (återinför aldrig `System` eller `Verksamhetsprodukt`) och samla den delade, stängda metamodellen i `shared/` utan öppna strängflyktvägar som `| (string & {})` (kanonisk stavning är `REALISES`, [ADR 0008](docs/adr/0008-uppatharledning-av-realises.md)).
    * Håll `Information.domain` (informationsdomän) strikt separerad från `Leverantor.vendorDomain` (normaliserad webbdomän, med `resolveVendorDomain`-fallback för äldre payloads).
    * Alla Neo4j-kantfrågor ska gå via `neo4jEdgeMapper.ts` så att S/L/Ä (`creates`, `reads`, `updates`) och `viaComponentIds` bevaras.
-3. **Modulära Routers & Centraliserad API-klient:**
+3. **Modulära Routers & Centraliserad API-klient ([ADR 0002](docs/adr/0002-monorepo-och-modulara-paketgranser.md)):**
    * Nya REST-endpoints läggs i domänroutrar under `backend/src/routes/`, inte direkt i `backend/src/index.ts`.
    * I frontend importeras `getApiUrl` och `getAuthHeaders` alltid från `frontend/src/apm-lens/apiClient.ts` (inga lokala kopior).
-4. **Yjs State Synchronization & Flikisolering:**
+4. **Yjs State Synchronization & Flikisolering ([ADR 0005](docs/adr/0005-realtidssamarbete-med-yjs.md)):**
    * Använd alltid `sanitizeNodeForYjs` / `sanitizeEdgeForYjs` före skrivning till Yjs, undvik `.has()` på `Y.Map`, isolera rum per `${activeBoardId}-${activePageId}` och filtrera lokala transaktioner (`if (event.transaction.local) return;`).
+5. **Sessionsbunden Granskningsattestering & Leverantörsneutral Kod ([ADR 0009](docs/adr/0009-granskningsko-sessionsattestering-och-agentsparr.md), [ADR 0020](docs/adr/0020-leverantorsneutral-kodbas-och-exempeldata.md)):**
+   * Beslut i granskningskön tar alltid granskarens identitet från verifierad session (`req.user`), aldrig från `req.body.reviewerName`, och blockerar maskinnycklar (`MCP_API_KEY`) samt delade demokonton i produktion.
+   * Källkod, standardkonfiguration och seeddata ska vara leverantörsneutrala med `example.org` (inga organisationsdomäner eller personnamn i publik kod).
 
 ---
 
@@ -82,12 +90,12 @@ npm --prefix frontend test
 npm --prefix frontend run build
 npm --prefix backend run build
 
-# 4. Starta lokalt på http://localhost:8080 (In-Memory fallback aktiveras automatiskt utan .env)
-cd backend && NODE_ENV=production npm start
+# 4. Starta lokalt på http://localhost:8080 (sätt GRAPH_STORE=memory och STATE_STORE=memory i backend/.env för att köra utan extern databas)
+cd backend && NODE_ENV=development npm start
 ```
 
 ### Automatiserad Testsvit & GitHub Actions-pipeline (`.github/workflows/deploy.yml`)
-* **Backend (`npm --prefix backend test`):** Kompilerar med `tsc` och exekverar 8 domäntestsviter (20+ tester med Node 20 `node --test`) över ontologi, skjuvningssömmar, livscykel/sigill, produktområden, Entra/manifest-ingest, Zon 4 upphandling/P23/P24/XLSX, frågeregister/hävstång, Neo4j-kantmappning, bimodal persistens samt MCP/A*-routing.
+* **Backend (`npm --prefix backend test`):** Kompilerar med `tsc` och exekverar domäntestsviter med Node 20 (`node --test`) över ontologi, skjuvningssömmar, livscykel/sigill, produktområden, Entra/manifest-ingest, Zon 4 upphandling/P23/P24/XLSX, frågeregister/hävstång, Neo4j-kantmappning, lagringsadaptrar och felhantering samt MCP/A*-routing ([ADR 0019](docs/adr/0019-beteendetester-och-adapterkontrakt.md)).
 * **Frontend (`npm --prefix frontend test`):** Kör `oxlint`, `tsc -b` samt strukturella arkitekturtester (`node --test tests/*.test.mjs`).
 * **CI/CD:** Varje Pull Request och push till `main` måste passera jobbet `verify-and-test` innan `deploy-production` bygger Docker-imagen, applicerar Terraform (skyddad av `concurrency: gcp-production-deploy`) och rullar ut till Google Cloud Run.
 
