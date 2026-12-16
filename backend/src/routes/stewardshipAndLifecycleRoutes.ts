@@ -22,8 +22,10 @@ import {
   runEcosystemHorizonScan
 } from "../services/horizonEngine";
 
+import { authorizeHumanGovernanceDecision, UserSession } from "../services/securityEngine";
+
 interface AuthenticatedRequest extends Request {
-  user?: { name?: string; email?: string };
+  user?: UserSession;
 }
 
 export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Router {
@@ -106,8 +108,14 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
 
   router.post("/api/stewardship/:nodeId/confirm", async (req: AuthenticatedRequest, res) => {
     try {
-      const reviewer = req.body?.reviewerName || req.user?.name || "Förvaltningsansvarig";
-      const updated = await confirmNodeStewardshipSeal(ctx.graphStoreAdapter, req.params.nodeId, reviewer);
+      const auth = authorizeHumanGovernanceDecision({
+        user: req.user,
+        nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
+      });
+      if (!auth.allowed) {
+        return res.status(auth.statusCode).json({ error: auth.error });
+      }
+      const updated = await confirmNodeStewardshipSeal(ctx.graphStoreAdapter, req.params.nodeId, auth.reviewerName);
       res.json({ success: true, node: updated });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);

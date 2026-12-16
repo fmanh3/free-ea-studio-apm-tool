@@ -332,14 +332,13 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
     setStewardshipError(null);
     try {
       const token = localStorage.getItem("labb_token") || "";
-      const reviewerName = getCurrentUserName("Förvaltningsansvarig");
       const res = await fetch(getApiUrl(`/api/stewardship/${encodeURIComponent(nodeId)}/confirm`), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ reviewerName })
+        body: JSON.stringify({})
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));

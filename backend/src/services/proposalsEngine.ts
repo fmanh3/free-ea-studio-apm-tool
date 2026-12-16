@@ -25,6 +25,7 @@ export interface StructuralProposalRecord {
   status: "pending" | "accepted" | "rejected";
   createdAt: string;
   reviewedBy?: string;
+  reviewedByEmail?: string;
   reviewedAt?: string;
   reviewComment?: string;
 
@@ -335,16 +336,30 @@ export async function decideStructuralProposal(
   reviewerName: string,
   comment: string | undefined,
   store: GraphStoreAdapter,
-  applyImpactCallback?: (impact: NonNullable<StructuralProposalRecord["impactPayload"]>) => void
+  applyImpactCallback?: (impact: NonNullable<StructuralProposalRecord["impactPayload"]>) => void,
+  reviewerEmail?: string
 ): Promise<StructuralProposalRecord> {
   const idx = structuralProposalsStore.findIndex(p => p.id === proposalId);
-  if (idx === -1) throw new Error(`Strukturförslag '${proposalId}' hittades inte.`);
+  if (idx === -1) {
+    const err = new Error(`Strukturförslag '${proposalId}' hittades inte.`) as Error & { statusCode?: number };
+    err.statusCode = 404;
+    throw err;
+  }
 
   const current = structuralProposalsStore[idx];
+  if (current.status !== "pending") {
+    const err = new Error(
+      `Strukturförslag '${proposalId}' har redan status '${current.status}' och kan inte beslutas på nytt.`
+    ) as Error & { statusCode?: number };
+    err.statusCode = 409;
+    throw err;
+  }
+
   const updated: StructuralProposalRecord = {
     ...current,
     status: decision,
-    reviewedBy: reviewerName || "Arkitekt",
+    reviewedBy: reviewerName,
+    ...(reviewerEmail ? { reviewedByEmail: reviewerEmail } : {}),
     reviewedAt: new Date().toISOString(),
     reviewComment: comment
   };
@@ -383,12 +398,34 @@ export async function decideStructuralBatch(
   reviewerName: string,
   comment: string | undefined,
   store: GraphStoreAdapter,
-  applyImpactCallback?: (impact: NonNullable<StructuralProposalRecord["impactPayload"]>) => void
+  applyImpactCallback?: (impact: NonNullable<StructuralProposalRecord["impactPayload"]>) => void,
+  reviewerEmail?: string
 ): Promise<StructuralProposalRecord[]> {
-  const pendingInBatch = structuralProposalsStore.filter(p => p.batchId === batchId && p.status === "pending");
+  const allInBatch = structuralProposalsStore.filter(p => p.batchId === batchId);
+  if (allInBatch.length === 0) {
+    const err = new Error(`Förslagsomgång '${batchId}' hittades inte.`) as Error & { statusCode?: number };
+    err.statusCode = 404;
+    throw err;
+  }
+  const pendingInBatch = allInBatch.filter(p => p.status === "pending");
+  if (pendingInBatch.length === 0) {
+    const err = new Error(
+      `Alla förslag i omgång '${batchId}' är redan beslutade och kan inte beslutas på nytt.`
+    ) as Error & { statusCode?: number };
+    err.statusCode = 409;
+    throw err;
+  }
   const results: StructuralProposalRecord[] = [];
   for (const p of pendingInBatch) {
-    const res = await decideStructuralProposal(p.id, decision, reviewerName, comment, store, applyImpactCallback);
+    const res = await decideStructuralProposal(
+      p.id,
+      decision,
+      reviewerName,
+      comment,
+      store,
+      applyImpactCallback,
+      reviewerEmail
+    );
     results.push(res);
   }
   return results;

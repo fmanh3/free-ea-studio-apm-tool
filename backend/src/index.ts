@@ -45,11 +45,13 @@ import {
 import { configureDomainPersistence, hydrateAllDomainSlices } from "./services/statePersistence";
 import {
   UserSession,
+  authorizeHumanGovernanceDecision,
   buildStandardSecurityHeaders,
   createFixedWindowRateLimiter,
   createSignedSessionToken,
   isAllowedCorsOrigin,
   isSafeUpdatableNodeField,
+  isValidMcpApiKeyHeader,
   resolveSessionSecret,
   resolveSharedPassword,
   timingSafeSecretEquals,
@@ -255,11 +257,13 @@ function verifySessionToken(token?: string | null): UserSession | null {
 function isAuthorizedMcp(req: express.Request): boolean {
   const authHeader = req.headers.authorization;
   const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  const apiKeyHeader = typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"].trim() : "";
 
   if (
-    MCP_API_KEY &&
-    (timingSafeSecretEquals(bearerToken, MCP_API_KEY) || timingSafeSecretEquals(apiKeyHeader, MCP_API_KEY))
+    isValidMcpApiKeyHeader({
+      authorizationHeader: authHeader,
+      mcpApiKeyHeader: typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"] : undefined,
+      configuredMcpApiKey: MCP_API_KEY
+    })
   ) {
     return true;
   }
@@ -291,7 +295,7 @@ app.post("/api/auth/login", (req, res) => {
   const { password } = req.body || {};
   if (typeof password === "string" && timingSafeSecretEquals(password, APP_SHARED_PASSWORD)) {
     authRateLimiter.reset(`login:${clientIp}`);
-    const userSession: UserSession = { name: "Team Medlem", email: "dev@example.org" };
+    const userSession: UserSession = { name: "Team Medlem", email: "dev@example.org", authMethod: "dev_password" };
     const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
     ACTIVE_SESSIONS.set(sessionToken, userSession);
     res.json({
@@ -359,6 +363,7 @@ app.post("/api/auth/google", async (req, res) => {
     const userSession: UserSession = {
       name: payload.name || "Namnlös användare",
       email: email,
+      authMethod: "oidc",
       picture: payload.picture
     };
     const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
@@ -404,8 +409,22 @@ const authMiddleware = (req: express.Request, res: express.Response, next: expre
   }
 
   const authHeader = req.headers.authorization;
-  const token = authHeader && authHeader.split(" ")[1];
+  const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : undefined;
   const session = verifySessionToken(token);
+
+  if (
+    !session &&
+    isValidMcpApiKeyHeader({
+      authorizationHeader: authHeader,
+      mcpApiKeyHeader: typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"] : undefined,
+      configuredMcpApiKey: MCP_API_KEY
+    })
+  ) {
+    return res.status(403).json({
+      success: false,
+      error: "Maskinnyckel (MCP_API_KEY) har endast åtkomst till /api/mcp och får inte anropa mänskliga API- eller beslutsendpoints (ADR 0009)."
+    });
+  }
 
   if (session) {
     (req as any).user = session;
@@ -1423,6 +1442,7 @@ interface ProposalRecord {
   status: "pending" | "accepted" | "rejected";
   timestamp: string;
   reviewedBy?: string;
+  reviewedByEmail?: string;
   reviewedAt?: string;
   reviewComment?: string;
 }
@@ -1656,8 +1676,16 @@ app.post("/api/proposals", async (req, res) => {
 });
 
 app.post("/api/proposals/:id/decide", async (req, res) => {
+  const auth = authorizeHumanGovernanceDecision({
+    user: (req as any).user,
+    nodeEnv: process.env.NODE_ENV
+  });
+  if (!auth.allowed) {
+    return res.status(auth.statusCode).json({ error: auth.error });
+  }
+
   const { id } = req.params;
-  const { decision, comment, reviewerName } = req.body || {};
+  const { decision, comment } = req.body || {};
   if (decision !== "accepted" && decision !== "rejected") {
     return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
   }
@@ -1676,12 +1704,17 @@ app.post("/api/proposals/:id/decide", async (req, res) => {
     if (!proposal) {
       return res.status(404).json({ error: "Förslag hittades inte." });
     }
+    if (proposal.status !== "pending") {
+      return res.status(409).json({
+        error: `Förslag '${id}' har redan status '${proposal.status}' och kan inte beslutas på nytt.`
+      });
+    }
 
-    const reviewer = reviewerName || (req as any).user?.name || "Arkitekt";
     const updated: ProposalRecord = {
       ...proposal,
       status: decision,
-      reviewedBy: reviewer,
+      reviewedBy: auth.reviewerName,
+      reviewedByEmail: auth.reviewerEmail,
       reviewedAt: new Date().toISOString(),
       reviewComment: comment
     };
@@ -2095,7 +2128,8 @@ app.delete("/api/boards/:id", async (req, res) => {
 // ==================== MODULÄRA DOMÄNROUTERS (#129) ====================
 const domainRouteCtx = {
   getActiveGraphData,
-  graphStoreAdapter
+  graphStoreAdapter,
+  nodeEnv: process.env.NODE_ENV
 };
 app.use(createStewardshipAndLifecycleRouter(domainRouteCtx));
 app.use(createZon4AndProposalsRouter(domainRouteCtx));

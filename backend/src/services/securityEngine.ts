@@ -1,10 +1,78 @@
 import crypto from "crypto";
 
+export type SessionAuthMethod = "oidc" | "dev_password";
+
 export interface UserSession {
   name: string;
   email: string;
+  authMethod?: SessionAuthMethod;
   picture?: string;
   exp?: number;
+}
+
+export interface GovernanceDecisionAuthResult {
+  allowed: true;
+  reviewerName: string;
+  reviewerEmail: string;
+  authMethod: SessionAuthMethod;
+}
+
+export interface GovernanceDecisionDeniedResult {
+  allowed: false;
+  statusCode: 401 | 403;
+  error: string;
+}
+
+export function isValidMcpApiKeyHeader(params: {
+  authorizationHeader?: string;
+  mcpApiKeyHeader?: string;
+  configuredMcpApiKey?: string;
+}): boolean {
+  const configured = params.configuredMcpApiKey || "";
+  if (!configured) return false;
+
+  const authHeader = params.authorizationHeader || "";
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const apiKeyHeader = typeof params.mcpApiKeyHeader === "string" ? params.mcpApiKeyHeader.trim() : "";
+
+  return (
+    timingSafeSecretEquals(bearerToken, configured) ||
+    timingSafeSecretEquals(apiKeyHeader, configured)
+  );
+}
+
+export function authorizeHumanGovernanceDecision(params: {
+  user?: UserSession | null;
+  isMcpKeyAuth?: boolean;
+  nodeEnv?: string;
+}): GovernanceDecisionAuthResult | GovernanceDecisionDeniedResult {
+  if (params.isMcpKeyAuth) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      error: "Agenter och maskinnycklar (MCP_API_KEY) får inte fatta beslut i granskningskön eller utfärda kvalitetssigill (ADR 0009)."
+    };
+  }
+  if (!params.user || !params.user.email || !params.user.name) {
+    return {
+      allowed: false,
+      statusCode: 401,
+      error: "Oauktoriserad. Verifierad användarsession krävs."
+    };
+  }
+  if (params.nodeEnv === "production" && (params.user.authMethod === "dev_password" || params.user.email === "dev@example.org")) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      error: "Opersonliga delade lösenordskonton får inte fatta styrningsbeslut i produktion. Logga in med personlig SSO (ADR 0009)."
+    };
+  }
+  return {
+    allowed: true,
+    reviewerName: params.user.name,
+    reviewerEmail: params.user.email,
+    authMethod: params.user.authMethod || "oidc"
+  };
 }
 
 const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -77,6 +145,7 @@ export function createSignedSessionToken(
   const payload: UserSession = {
     name: session.name,
     email: session.email,
+    authMethod: session.authMethod,
     picture: session.picture,
     exp: Date.now() + ttlMs
   };
