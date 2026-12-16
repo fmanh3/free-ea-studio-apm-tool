@@ -27,3 +27,10 @@ Projektet publiceras som öppen källkod med målet att myndigheter, kommuner oc
 
 **Negativa**
 - Tillåter att tredje part paketerar om koden i kommersiella eller slutna varianter, förutsatt att licens- och `NOTICE`-krav uppfylls.
+
+## Förtydligande om upphovsrätt och e-postadress i Git-historiken
+
+- Commits mellan 2026-10-06 och 2026-12-10 är gjorda med en felkonfigurerad e-postadress.
+- Koden är skriven av grundaren privat och utan koppling till TRR.
+- TRR-forken är ett separat projekt.
+- Upphovsrätten tillhör grundaren.
