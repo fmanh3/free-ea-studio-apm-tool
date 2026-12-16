@@ -186,12 +186,16 @@ test("generateCanvasSvg escapes special XML characters without splitting XML ent
   assert.equal(/&(?!(?:amp|lt|gt|apos|quot);)/.test(svg), false);
 });
 
-test("backend index.ts enforces disableLosslessIntegers, SIGTERM shutdown, and zero hardcoded passwords", () => {
-  const indexSrc = fs.readFileSync(path.resolve(__dirname, "../../src/index.ts"), "utf8");
-  assert.equal(indexSrc.includes("labb-ea-"), false);
-  assert.ok(indexSrc.includes("disableLosslessIntegers: true"));
-  assert.ok(indexSrc.includes('process.on("SIGTERM"'));
-  assert.ok(indexSrc.includes('app.disable("x-powered-by")'));
+test("backend index.ts, app.ts and server.ts enforce disableLosslessIntegers, SIGTERM shutdown, and zero hardcoded passwords", () => {
+  const entrypointSrc = [
+    fs.readFileSync(path.resolve(__dirname, "../../src/index.ts"), "utf8"),
+    fs.readFileSync(path.resolve(__dirname, "../../src/app.ts"), "utf8"),
+    fs.readFileSync(path.resolve(__dirname, "../../src/server.ts"), "utf8")
+  ].join("\n");
+  assert.equal(entrypointSrc.includes("labb-ea-"), false);
+  assert.ok(entrypointSrc.includes("disableLosslessIntegers: true"));
+  assert.ok(entrypointSrc.includes('process.on("SIGTERM"'));
+  assert.ok(entrypointSrc.includes('app.disable("x-powered-by")'));
 });
 
 test("Dockerfile, Terraform and CI/CD pipeline adhere to non-root, immutable-tag and secret-free best practices (#140)", () => {

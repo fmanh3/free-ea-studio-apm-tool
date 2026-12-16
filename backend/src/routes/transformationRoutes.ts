@@ -2,7 +2,6 @@ import { Router, Request } from "express";
 import { DomainRouteContext } from "./routeContext";
 import {
   detectPortfolioIntersections,
-  findOtherInitiativesTouchingObject,
   getDerivedImpactBfs,
   getInitiativeById,
   getInitiativeCapabilityOverlap,
@@ -21,13 +20,6 @@ import {
   listRequirementLibraryVersions
 } from "../services/requirementsEngine";
 import {
-  clearIgnoredProposalKey,
-  decideStructuralBatch,
-  decideStructuralProposal,
-  listStructuralProposals,
-  submitStructuralProposalsBatch
-} from "../services/proposalsEngine";
-import {
   createOrUpdateProcurement,
   getProcurementDetail,
   listProcurements,
@@ -45,8 +37,7 @@ import {
   submitDecisionAssessments
 } from "../services/assessmentEngine";
 import { generateProcurementRfiXlsx } from "../services/xlsxExporter";
-
-import { authorizeHumanGovernanceDecision, createApiRateLimiter, UserSession } from "../services/securityEngine";
+import { createApiRateLimiter, UserSession } from "../services/securityEngine";
 
 interface AuthenticatedRequest extends Request {
   user?: UserSession;
@@ -61,7 +52,10 @@ function resolveHttpStatus(err: unknown, fallback = 500): number {
   return fallback;
 }
 
-export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
+/**
+ * Modul 4: Initiativ, krav & upphandling (Zon 4).
+ */
+export function createTransformationRouter(ctx: DomainRouteContext): Router {
   const router = Router();
   router.use(createApiRateLimiter());
 
@@ -242,89 +236,6 @@ export function createZon4AndProposalsRouter(ctx: DomainRouteContext): Router {
     } catch (err: unknown) {
       res.status(resolveHttpStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
-  });
-
-  router.get("/api/structural-proposals", (req, res) => {
-    const status = typeof req.query.status === "string" ? req.query.status : undefined;
-    const batchId = typeof req.query.batchId === "string" ? req.query.batchId : undefined;
-    res.json(listStructuralProposals(status, batchId));
-  });
-
-  router.post("/api/structural-proposals", (req, res) => {
-    try {
-      if (!Array.isArray(req.body?.items)) {
-        return res.status(400).json({ error: "items[] krävs." });
-      }
-      res.json(
-        submitStructuralProposalsBatch({
-          ...req.body,
-          alsoAffectedLookup: findOtherInitiativesTouchingObject
-        })
-      );
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
-    }
-  });
-
-  router.post("/api/structural-proposals/:id/decide", async (req: AuthenticatedRequest, res) => {
-    try {
-      const auth = authorizeHumanGovernanceDecision({
-        user: req.user,
-        nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
-      });
-      if (!auth.allowed) {
-        return res.status(auth.statusCode).json({ error: auth.error });
-      }
-      const { decision, comment } = req.body || {};
-      if (decision !== "accepted" && decision !== "rejected") {
-        return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
-      }
-      const updated = await decideStructuralProposal(
-        req.params.id,
-        decision,
-        auth.reviewerName,
-        comment,
-        ctx.graphStoreAdapter,
-        impact => upsertInitiativeImpact(impact),
-        auth.reviewerEmail
-      );
-      res.json({ success: true, proposal: updated });
-    } catch (err: unknown) {
-      res.status(resolveHttpStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
-    }
-  });
-
-  router.post("/api/structural-proposals/batch/:batchId/decide", async (req: AuthenticatedRequest, res) => {
-    try {
-      const auth = authorizeHumanGovernanceDecision({
-        user: req.user,
-        nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
-      });
-      if (!auth.allowed) {
-        return res.status(auth.statusCode).json({ error: auth.error });
-      }
-      const { decision, comment } = req.body || {};
-      if (decision !== "accepted" && decision !== "rejected") {
-        return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
-      }
-      const updated = await decideStructuralBatch(
-        req.params.batchId,
-        decision,
-        auth.reviewerName,
-        comment,
-        ctx.graphStoreAdapter,
-        impact => upsertInitiativeImpact(impact),
-        auth.reviewerEmail
-      );
-      res.json({ success: true, count: updated.length, proposals: updated });
-    } catch (err: unknown) {
-      res.status(resolveHttpStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
-    }
-  });
-
-  router.delete("/api/structural-proposals/ignored/:dedupKey", (req, res) => {
-    const removed = clearIgnoredProposalKey(decodeURIComponent(req.params.dedupKey));
-    res.json({ success: true, removed });
   });
 
   router.get("/api/procurements", async (req, res) => {

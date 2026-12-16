@@ -1,0 +1,96 @@
+import dotenv from "dotenv";
+import { Server } from "http";
+import { WebSocketServer } from "ws";
+import { createAppBundle } from "./app";
+
+const { setupWSConnection, docs: yjsDocs } = require("y-websocket/bin/utils");
+
+export interface StartedServer {
+  server: Server;
+  wss: WebSocketServer;
+  shutdown: (signal: string) => Promise<void>;
+}
+
+export function startServer(portOverride?: number): StartedServer {
+  dotenv.config();
+  const port = portOverride ?? (process.env.PORT || 8080);
+
+  const bundle = createAppBundle({
+    nodeEnv: process.env.NODE_ENV,
+    enableFirestore: process.env.NODE_ENV === "production",
+    firestoreDatabaseId: process.env.FIRESTORE_DATABASE_ID,
+    neo4jUri: process.env.NEO4J_URI,
+    neo4jUser: process.env.NEO4J_USER,
+    neo4jPassword: process.env.NEO4J_PASSWORD,
+    seedWorkflows: true,
+    yjsDocsMap: yjsDocs
+  });
+
+  const server = bundle.app.listen(port, () => {
+    console.log(`Server listening on port ${port}`);
+  });
+
+  const wss = new WebSocketServer({ noServer: true });
+
+  wss.on("connection", (ws, req) => {
+    setupWSConnection(ws, req, { gc: true });
+  });
+
+  server.on("upgrade", (request, socket, head) => {
+    const url = new URL(request.url || "", `http://${request.headers.host || "localhost"}`);
+    const pathname = url.pathname;
+
+    if (pathname.startsWith("/ws/")) {
+      const authHeader = request.headers.authorization;
+      const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const queryToken = url.searchParams.get("token") || "";
+      const session = bundle.verifySessionToken(queryToken || bearerToken);
+
+      if (!session) {
+        console.warn("[WS AUTH FAIL] Rejected unauthenticated WebSocket upgrade.");
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit("connection", ws, request);
+      });
+    } else {
+      socket.destroy();
+    }
+  });
+
+  let isShuttingDown = false;
+  async function gracefulShutdown(signal: string): Promise<void> {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`[SHUTDOWN] Received ${signal}. Draining HTTP, WebSocket and database connections...`);
+
+    const forceExitTimer = setTimeout(() => {
+      console.warn("[SHUTDOWN] Grace period elapsed; forcing process exit.");
+      process.exit(0);
+    }, 9_000);
+    forceExitTimer.unref();
+
+    for (const client of wss.clients) {
+      try {
+        client.close(1001, "Server restarting");
+      } catch {
+        // Ignore individual socket close errors
+      }
+    }
+
+    await new Promise<void>(resolve => wss.close(() => resolve()));
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await bundle.closeResources();
+
+    console.log("[SHUTDOWN] Clean shutdown complete.");
+    process.exit(0);
+  }
+
+  process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
+  process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
+
+  return { server, wss, shutdown: gracefulShutdown };
+}

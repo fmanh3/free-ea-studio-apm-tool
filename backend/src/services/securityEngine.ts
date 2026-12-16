@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 
 export type SessionAuthMethod = "oidc" | "dev_password";
 

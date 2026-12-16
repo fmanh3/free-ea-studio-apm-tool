@@ -2,6 +2,93 @@ import crypto from "crypto";
 import { EANode, EAEdge, GraphStoreAdapter, resolveVendorDomain } from "../types/coreTypes";
 import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 
+export interface FieldProposalRecord {
+  id: string;
+  title: string;
+  agentSource: string;
+  targetId: string;
+  targetEntity: string;
+  targetType: string;
+  field: string;
+  currentValue: string;
+  proposedValue: string;
+  source?: string;
+  confidence: number;
+  rationale: string;
+  status: "pending" | "accepted" | "rejected";
+  timestamp: string;
+  reviewedBy?: string;
+  reviewedByEmail?: string;
+  reviewedAt?: string;
+  reviewComment?: string;
+}
+
+export interface CreateFieldProposalInput {
+  objectId: string;
+  fieldName: string;
+  proposedValue: string;
+  source?: string;
+  rationale?: string;
+  confidence?: number;
+  agentSource?: string;
+  title?: string;
+}
+
+export function createDefaultFieldProposals(): FieldProposalRecord[] {
+  return [
+    {
+      id: "prop-1",
+      title: "Uppdatera SLO-mål för Customer Web Portal",
+      agentSource: "Codebase Scanner Agent",
+      targetId: "app-0",
+      targetEntity: "Customer Web Portal",
+      targetType: "Applikation",
+      field: "targetAvailabilitySlo",
+      currentValue: "99.95%",
+      proposedValue: "99.99%",
+      source: "Terraform / Cloud Run SLA config",
+      confidence: 94,
+      rationale: "Observerad multi-region failover och redundant Cloud Run-konfiguration stödjer 99.99% tillgänglighet.",
+      status: "pending",
+      timestamp: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+    },
+    {
+      id: "prop-2",
+      title: "Justera teknisk skuld för Payment Broker Gateway",
+      agentSource: "Repo & Runtime Analyzer",
+      targetId: "app-2",
+      targetEntity: "Payment Broker Gateway",
+      targetType: "Applikation",
+      field: "techDebt",
+      currentValue: "Medium",
+      proposedValue: "High",
+      source: "Dependency Audit / SBOM",
+      confidence: 89,
+      rationale: "Synkron koppling mot Mainframe Billing Engine ökar förändringskostnaden tills glidlagret är infört.",
+      status: "pending",
+      timestamp: new Date(Date.now() - 5 * 3600 * 1000).toISOString()
+    },
+    {
+      id: "prop-3",
+      title: "Rekommendera TIME-åtgärd Eliminate för Mainframe Billing Engine",
+      agentSource: "AURA Portfolio Agent",
+      targetId: "app-4",
+      targetEntity: "Mainframe Billing Engine",
+      targetType: "Applikation",
+      field: "action",
+      currentValue: "Migrate",
+      proposedValue: "Eliminate",
+      source: "Scenario ADR & TCO-kalkyl",
+      confidence: 91,
+      rationale: "Hög underhållskostnad och 60-månaders releasecykel motiverar avveckling efter CloudPay Target Ledger-migrering.",
+      status: "accepted",
+      timestamp: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
+      reviewedBy: "Chefsarkitekt",
+      reviewedAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString()
+    }
+  ];
+}
+
 export type StructuralProposalKind =
   | "NyRelation"
   | "TaBortRelation"
