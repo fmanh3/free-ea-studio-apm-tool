@@ -40,16 +40,20 @@ flowchart TD
     E4["Kvalitet & Canvas: dataQualityEngine, questionRegistryEngine, matrixEngine, lensesEngine, eaWorkspaceEngine, canvasRouting"]
   end
 
-  subgraph Persistence["PostgreSQL Persistence Layer (ADR 0003 / 0004)"]
+  subgraph Persistence["PostgreSQL Persistence Layer (ADR 0003 / 0004 / 0021)"]
     GraphRepo["graphRepo (ea_nodes JSONB + ea_edges)"]
-    GovRepo["governanceRepo (proposals, audit_events, lifecycle)"]
+    PortRepo["portfolioRepo (lifecycle, replacements, horizon)"]
+    GovRepo["governanceRepo (proposals, audit_events, seals)"]
     TransRepo["transformationRepo (initiatives, procurements, assessments)"]
     WorkRepo["workspaceRepo (folders, boards, page_versions)"]
+    SessRepo["sessionRepo (user_sessions)"]
     PgDb[("PostgreSQL 16+ (ACID + JSONB + WITH RECURSIVE)")]
     GraphRepo --> PgDb
+    PortRepo --> PgDb
     GovRepo --> PgDb
     TransRepo --> PgDb
     WorkRepo --> PgDb
+    SessRepo --> PgDb
   end
 
   ApiClient -->|REST & WS| Index
@@ -65,7 +69,9 @@ flowchart TD
   Mcp --> E4
   Index --> GraphRepo
   Index --> WorkRepo
+  Index --> SessRepo
   Mcp --> WorkRepo
+  E2 --> PortRepo
   E2 --> GovRepo
   E3 --> GovRepo
   E3 --> TransRepo
@@ -102,21 +108,25 @@ Kärnschemat bygger enbart på standard-PostgreSQL (relationstabeller, `JSONB` m
 | **Demo / Sandbox** | Serverless PostgreSQL (t.ex. Neon) | `DATABASE_URL` | Scale-to-zero utan särkod |
 | **Produktion** | Hanterad eller egen PostgreSQL 16+ | `DATABASE_URL` | AWS RDS, Azure, GCP Cloud SQL, EU-moln eller on-prem |
 
-### 3.2 Schemaupplägg och de fyra repository-modulerna
+### 3.2 Schemaupplägg och de sex repository-modulerna (ett per modul)
 
-All persistens hanteras via fyra tunna moduler ovanpå `pg` (`Pool | PoolClient`) så att domänmotorerna förblir rena, tillståndslösa funktioner:
+All persistens hanteras via sex tunna moduler ovanpå `pg` (`Pool | PoolClient`) så att domänmotorerna förblir rena, tillståndslösa funktioner:
 
-1. **`graphRepo` (`ea_nodes`, `ea_edges`):**
+1. **`graphRepo` *(Modul 1 – `ea_nodes`, `ea_edges`)*:**
    * `ea_nodes` bär fasta kolumner (`id`, `type`, `name`, `description`, `revision`, `updated_at`) med `CHECK`-constraint mot de 11 kanoniska `EAObjectType` samt `props JSONB` för zonspecifika attribut.
    * `ea_edges` lagrar `source_id`, `target_id` (`ON DELETE CASCADE`), `type` (`CHECK` mot `CanonicalEdgeType`), `coupling`, `contract`, `move`, S/L/Ä (`creates`, `reads`, `updates`) och `via_component_ids`. L3→L1-hierarki och 1–3-stegs grannskap körs med `WITH RECURSIVE`.
-2. **`governanceRepo` (`proposals`, `ignored_dedup_keys`, `audit_events`, `lifecycle_records`, `horizon_signals`):**
+2. **`portfolioRepo` *(Modul 2 – `lifecycle_records`, `replacements`, `horizon_signals`)*:**
+   * Lagrar teknisk livscykel, ersättningsplaner och omvärldsbevakning åtskilt från granskningskön.
+3. **`governanceRepo` *(Modul 3 – `proposals`, `ignored_dedup_keys`, `audit_events`, sigill)*:**
    * En rad per entitet med optimistisk låsning (`status = 'pending'`) och en tilläggsbaserad (*append-only*) `audit_events`-tabell.
-3. **`transformationRepo` (`initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`):**
+4. **`transformationRepo` *(Modul 4 – `initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`)*:**
    * Relationer + `JSONB` för versionsfrysta krav- och bedömningsstrukturer med `revision`.
-4. **`workspaceRepo` (`folders`, `boards`, `page_versions`):**
-   * Varaktiga mappar, tavlor (`JSONB` + `revision`) och oföränderliga sidversioner. Yjs hanterar endast realtidssynkronisering under aktiv session ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)).
+5. **`workspaceRepo` *(Modul 5 – `folders`, `boards`, `page_versions`)*:**
+   * Varaktiga mappar, tavlor (`JSONB` + `revision`) och oföränderliga sidversioner. Yjs hanterar realtidssynkronisering under aktiv session ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)); `max_instances = "1"` gäller tills rumssynk via PostgreSQL `LISTEN / NOTIFY` införts.
+6. **`sessionRepo` *(Modul 7 – `user_sessions`)*:**
+   * Lagrar aktiva sessioner (`token_hash`, `user_email`, `user_name`, `auth_method`, `expires_at`, `revoked_at`) i PostgreSQL i stället för `ACTIVE_SESSIONS` i RAM ([ADR 0021](adr/0021-sessionshantering-i-postgresql.md)).
 
-> *Övergångsnotis:* Under migreringen till PostgreSQL ersätter dessa fyra SQL-moduler de äldre lagren (`neo4jEdgeMapper.ts`, `statePersistence.ts`, in-memory-tabeller och direkta `db.collection(...)`-anrop i `index.ts` och `mcpServer.ts`), som därefter avvecklas.
+> *Övergångsnotis:* Under migreringen till PostgreSQL ersätter dessa sex SQL-moduler de äldre lagren (`neo4jEdgeMapper.ts`, `statePersistence.ts`, in-memory-tabeller, `ACTIVE_SESSIONS` och direkta `db.collection(...)`-anrop i `index.ts` och `mcpServer.ts`), samt kör en verifierad engångsmigrering av befintlig Firestore-demodata (`scripts/migrate-firestore-to-postgres.ts`).
 
 ### 3.3 ACID-transaktioner och synlig felhantering (`503`)
 
@@ -126,9 +136,9 @@ All persistens hanteras via fyra tunna moduler ovanpå `pg` (`Pool | PoolClient`
 ### 3.4 Hälsokontroller och scale-to-zero
 
 * **`/livez` (liveness-probe):** Kontrollerar att Node-processen svarar utan databasberoende (undviker omstartsloop vid tillfälligt databasavbrott).
-* **`/readyz` (startup-/readiness-probe & larm):** Kör `SELECT 1` mot PostgreSQL och kontrollerar `METAMODEL_VERSION` i `schema_migrations`; svarar `503` vid fel.
+* **`/readyz` (startup-/readiness-probe & larm):** Kör `SELECT 1` mot PostgreSQL och gör **två skilda versionskontroller**: (1) att alla SQL-migreringsfiler finns applicerade i `schema_migrations`, och (2) att `system_metadata.metamodel_version` matchar kodens `METAMODEL_VERSION` ([ADR 0016](adr/0016-metamodellversionering-och-migreringar.md)). Svarar `503` vid avvikelse.
 * **`/healthz`:** Behålls tills vidare som alias för `/livez`.
-* **Scale-to-zero:** Eftersom allt tillstånd lagras i PostgreSQL tål backend full nedskalning till noll utan dataförlust.
+* **Scale-to-zero:** Eftersom all varaktig data, domänstate och aktiva sessioner lagras i PostgreSQL tål API:t full nedskalning till noll; `max_instances = "1"` gäller tills Yjs-rummen synkas via `LISTEN / NOTIFY`.
 
 ---
 

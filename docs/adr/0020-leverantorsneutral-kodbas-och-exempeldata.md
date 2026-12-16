@@ -4,7 +4,7 @@
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Metamodell & graf, Plattform
-- **Samverkar med:** [ADR 0009](0009-granskningsko-sessionsattestering-och-agentsparr.md), [ADR 0013](0013-licens-gpl-3-0.md)
+- **Samverkar med:** [ADR 0009](0009-granskningsko-sessionsattestering-och-agentsparr.md), [ADR 0013](0013-licens-apache-2-0.md)
 
 ## Sammanhang
 

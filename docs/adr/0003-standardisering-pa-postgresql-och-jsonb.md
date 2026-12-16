@@ -15,7 +15,7 @@ Under det inledande arkitekturarbetet utreddes att bygga abstrakta portar och ad
 1. **Verklig datavolym och frågemönster:** En EA/APM-portfölj för en organisation består av hundratals till tiotusentals objekt och kanter – inte hundratals miljoner. Nästan all graflogik (L3→L1 uppåthärledning, skjuvning, matriser, livscykel) arbetar över delmängder eller 1–3-stegs traverseringar, vilket standard-PostgreSQL löser på några få millisekunder med vanliga index och `WITH RECURSIVE`.
 2. **Dyr komplexitet i flermotor-lösning:** Att stödja både Neo4j, Firestore och egen minnesmotor tvingar fram dubbla miljövariabler, `onSnapshot`-läscache för att skona Firestores läskvot, specialkod för saknade gemensamma transaktioner mellan graf och granskningskö, samt dubblerad testmatris där minnesadaptern riskerar att glida isär från verklig databas.
 3. **Klumpdokument och låsning:** `statePersistence.ts` sparar hela domänarrayer som sex JSON-klumpar (risk för *lost updates* och 1 MiB-gränser), samtidigt som Firestore låser applikationen till GCP och Neo4j AuraDB Free pausar efter 72 timmar utan aktivitet.
-4. **C-tillägg som Apache AGE skapar ny inlåsning:** Även om PostgreSQL har grafutökningen Apache AGE stöds inte `CREATE EXTENSION age` i de vanligaste hanterade molndatabaserna (bl.a. GCP Cloud SQL och AWS RDS). Ren standard-SQL + `JSONB` + `WITH RECURSIVE` ger all funktionalitet utan specialtillägg.
+4. **C-tillägg som Apache AGE skapar ny inlåsning:** Även om PostgreSQL har grafutökningen Apache AGE kräver den C-kod via `shared_preload_libraries`, vilket inte stöds i **Google Cloud SQL** eller **AWS RDS** (endast Azure Database for PostgreSQL Flexible Server tillåter den som tillval bland de stora molnleverantörerna). Ren standard-SQL + `JSONB` + `WITH RECURSIVE` ger all funktionalitet utan specialtillägg.
 
 ## Beslut
 
@@ -27,15 +27,27 @@ Under det inledande arkitekturarbetet utreddes att bygga abstrakta portar och ad
    - **Graf (`ea_nodes`, `ea_edges`):**
      - `ea_nodes` har fasta, indexerade kolumner (`id`, `type`, `name`, `description`, `revision`, `updated_at`) med `CHECK`-constraint mot de 11 kanoniska `EAObjectType`, samt `props JSONB` (med GIN-index) för zonspecifika attribut (`TIME`, `vendorDomain`, `K-R-T`, EOL m.m.).
      - `ea_edges` är en kanonisk kanttabell med främmande nycklar (`REFERENCES ea_nodes(id) ON DELETE CASCADE`), `CHECK`-constraint mot `CanonicalEdgeType`, kolumner för S/L/Ä (`creates`, `reads`, `updates`), `coupling`, `contract`, `move` samt `via_component_ids`. Hierarki (L3→L1) och 1–3-stegs grannskap (`blast radius`) körs med standard-SQL `WITH RECURSIVE`.
-   - **Förvaltning & styrning (`proposals`, `ignored_dedup_keys`, `audit_events`, `lifecycle_records`, `horizon_signals`):**
-     En rad per entitet och `id` med optimistisk låsning (`status = 'pending'`, `revision`) samt en tilläggsbaserad (*append-only*) `audit_events`-tabell ([ADR 0009](0009-granskningsko-sessionsattestering-och-agentsparr.md)).
+   - **Portfölj & livscykel (`lifecycle_records`, `replacements`, `horizon_signals`):**
+     En rad per komponent-/systempost och signal så att Modul 2 äger sina egna data utan sammanblandning med granskningskön.
+   - **Förvaltning & styrning (`proposals`, `ignored_dedup_keys`, `audit_events` + kvalitetssigill):**
+     En rad per entitet och `id` med optimistisk låsning (`status = 'pending'`, `revision`) samt en tilläggsbaserad (*append-only*) `audit_events`-tabell ([ADR 0009](0009-granskningsko-sessionsattestering-och-agentsparr.md), [ADR 0010](0010-kvalitetssigill-och-automatisk-brytare.md)).
    - **Zon 4 (`initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`):**
      Relationstabeller kombinerade med `JSONB` för versionsfrysta krav- och bedömningsstrukturer samt `revision`.
    - **EA Studio (`folders`, `boards`, `page_versions`):**
      Varaktiga mappar, tavlor (`JSONB` + `revision`) och oföränderliga sidversioner.
+   - **Plattform & sessioner (`user_sessions`, `schema_migrations`, `system_metadata`):**
+     Server-side verifierade sessioner i stället för RAM ([ADR 0021](0021-sessionshantering-i-postgresql.md)) samt separat spårning av SQL-migreringar och metamodellversion ([ADR 0016](0016-metamodellversionering-och-migreringar.md)).
 
-3. **Fyra enkla PostgreSQL-repositories ovanpå `pg` (`Pool | PoolClient`):**
-   Databasåtkomsten organiseras längs domängränserna i fyra tunna moduler (`graphRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`) med ren parametriserad SQL via `pg` – utan tung ORM och utan abstrakta multi-databasadaptrar. Domänmotorerna under `backend/src/services/` hålls som rena, tillståndslösa funktioner utan muterbara modulglobala arrayer i RAM.
+3. **Sex tunna PostgreSQL-repositories ovanpå `pg` (`Pool | PoolClient`) – ett per domänmodul:**
+   Databasåtkomsten organiseras längs modulgränserna i sex tunna moduler med ren parametriserad SQL via `pg` – utan tung ORM och utan abstrakta multi-databasadaptrar:
+   - `graphRepo` *(Modul 1: `ea_nodes`, `ea_edges`)*
+   - `portfolioRepo` *(Modul 2: `lifecycle_records`, `replacements`, `horizon_signals`)*
+   - `governanceRepo` *(Modul 3: `proposals`, `ignored_dedup_keys`, `audit_events`, sigill)*
+   - `transformationRepo` *(Modul 4: `initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`)*
+   - `workspaceRepo` *(Modul 5: `folders`, `boards`, `page_versions`)*
+   - `sessionRepo` *(Modul 7: `user_sessions`, [ADR 0021](0021-sessionshantering-i-postgresql.md))*
+
+   Domänmotorerna under `backend/src/services/` hålls som rena, tillståndslösa funktioner utan muterbara modulglobala arrayer i RAM.
 
 4. **Äkta ACID-transaktioner över hela systemet:**
    Godkännande i granskningskön, uppdatering av `ea_nodes`/`ea_edges`, eventuell automatisk sigillbrytare ([ADR 0010](0010-kvalitetssigill-och-automatisk-brytare.md)) och loggning i `audit_events` sker i en enda `BEGIN ... COMMIT`-transaktion.
@@ -44,6 +56,12 @@ Under det inledande arkitekturarbetet utreddes att bygga abstrakta portar och ad
    - **Lokal utveckling & självdrift:** `docker compose up -d postgres` (`postgres:17-alpine`) med `DATABASE_URL`.
    - **Automatiska tester:** PGlite (`@electric-sql/pglite`, riktig PostgreSQL kompilerad till WASM i Node, `Apache-2.0`) för snabba tester lokalt utan Docker, samt en riktig `postgres:17-alpine` service-container i GitHub Actions ([ADR 0019](0019-beteendetester-och-databastester.md)). Exakt samma SQL-migreringar och constraints körs överallt – inga handskrivna in-memory-mockar behövs.
    - **Billig demo/sandbox (t.ex. Cloud Run):** Ansluter med `DATABASE_URL` mot serverless PostgreSQL med scale-to-zero (t.ex. Neon) eller en liten hanterad Postgres-instans.
+
+6. **Kontrollerad migrering av befintlig demodata från Firestore:**
+   Innan Firestore avvecklas i den pågående demomiljön ska befintliga tavlor, mappar och domänposter föras över utan dataförlust via ett engångsverktyg (`scripts/migrate-firestore-to-postgres.ts`):
+   1. Exportera samtliga Firestore-kollektioner (`boards`, `folders`, `proposals`, `obsolescence`, `replacements`, `apm_domain_state`) till en tidsstämplad JSON-backup.
+   2. Normalisera och importera all data i en transaktion mot PostgreSQL-tabellerna.
+   3. Kör efterkontroll av radantal, referensintegritet och stickprov på tavlor och förslag innan trafiken pekas om.
 
 ## Konsekvenser
 
@@ -60,10 +78,11 @@ Under det inledande arkitekturarbetet utreddes att bygga abstrakta portar och ad
 ## Genomförande
 
 1. Uppdatera dokumentation och `backend/.env.example` till `DATABASE_URL`.
-2. **Akut skydd i Cloud Run-demo:** sätt `max_instances = "1"` i `terraform/main.tf` tills PostgreSQL-migreringen driftsatts i Cloud Run.
-3. Skapa `migrations/0001_initial_schema.sql` (+ `schema_migrations`) och de fyra tunna modulerna (`graphRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`) med injicerbar `Pool | PoolClient`.
-4. Refaktorera domänmotorerna till tillståndslösa funktioner och ersätt alla in-memory-tabeller, `statePersistence.ts`, `neo4jEdgeMapper.ts` och direkta `db.collection(...)`-anrop med SQL-repositories.
-5. Städa ut `neo4j-driver` och `@google-cloud/firestore` ur `backend/package.json` samt lägg till `postgres:17-alpine` i `docker-compose.yml` och GitHub Actions CI.
+2. **Akut skydd i Cloud Run-demo:** `max_instances = "1"` i `terraform/main.tf` (genomfört inför databasmigrering och Yjs-synk).
+3. Skapa `migrations/0001_initial_schema.sql` (+ `schema_migrations` och `system_metadata`) och de sex tunna modulerna (`graphRepo`, `portfolioRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`, `sessionRepo`) med injicerbar `Pool | PoolClient`.
+4. Refaktorera domänmotorerna till tillståndslösa funktioner och ersätt alla in-memory-tabeller (`ACTIVE_SESSIONS`, `proposalsDb`, `boardsDb`, `statePersistence.ts`, `neo4jEdgeMapper.ts`) och direkta `db.collection(...)`-anrop med SQL-repositories.
+5. Kör engångsmigreringen av befintlig Firestore-demodata (`scripts/migrate-firestore-to-postgres.ts`: export → import → kontroll) innan Firestore-läsning stängs av.
+6. Städa ut `neo4j-driver` och `@google-cloud/firestore` ur `backend/package.json` samt lägg till `postgres:17-alpine` i `docker-compose.yml` och GitHub Actions CI.
 
 ## Alternativ som övervägts
 

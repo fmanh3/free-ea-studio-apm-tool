@@ -55,9 +55,9 @@ Vid all vidareutveckling gäller följande arkitekturregler:
 
 1. **PostgreSQL som enda databas (`DATABASE_URL`), ingen tyst fallback ([ADR 0003](docs/adr/0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](docs/adr/0004-ingen-tyst-in-memory-fallback.md)):**
    * All varaktig lagring sker i ren standard-**PostgreSQL** (relationstabeller + `JSONB` + `WITH RECURSIVE`, utan specialtillägg som Apache AGE). Systemet konfigureras med en enda databasvariabel: `DATABASE_URL`.
-   * Databasåtkomsten organiseras via fyra tunna moduler (`graphRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`) ovanpå `pg` med äkta ACID-transaktioner. Domänmotorerna hålls som rena, tillståndslösa funktioner.
-   * **Ingen tyst failover eller reservlagring i RAM:** saknas databasanslutning startar servern inte, och vid databasfel rullas transaktionen tillbaka och API:t svarar `503 Service Unavailable`. Inga tomma `catch {}` tillåts i lagringsanrop.
-   * I EA Studio hanterar Yjs nätverksavbrott under sessionen ([ADR 0005](docs/adr/0005-realtidssamarbete-med-yjs.md)); varaktig sparning sker i PostgreSQL och visar fel i UI om sparning misslyckas.
+   * Databasåtkomsten organiseras via sex tunna moduler (`graphRepo`, `portfolioRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`, `sessionRepo`) ovanpå `pg` med äkta ACID-transaktioner. Domänmotorerna hålls som rena, tillståndslösa funktioner.
+   * **Ingen tyst failover eller reservlagring i RAM:** saknas databasanslutning startar servern inte (`user_sessions` ersätter även `ACTIVE_SESSIONS` i RAM, [ADR 0021](docs/adr/0021-sessionshantering-i-postgresql.md)); vid databasfel rullas transaktionen tillbaka och API:t svarar `503 Service Unavailable`. Inga tomma `catch {}` tillåts i lagringsanrop.
+   * I EA Studio hanterar Yjs nätverksavbrott under sessionen ([ADR 0005](docs/adr/0005-realtidssamarbete-med-yjs.md)); `max_instances = 1` gäller tills `LISTEN / NOTIFY`-synk är på plats, och varaktig sparning sker i PostgreSQL med tydligt fel i UI om sparning misslyckas.
 2. **Entydig Stängd Datamodell & Kantpersistens ([ADR 0006](docs/adr/0006-beslut-1a-platt-exekveringstreklover.md), [ADR 0007](docs/adr/0007-beslut-1b-avveckling-av-system-och-verksamhetsprodukt.md), [ADR 0017](docs/adr/0017-gemensam-stangd-metamodell.md)):**
    * Använd endast de 11 kanoniska `EAObjectType` (återinför aldrig `System` eller `Verksamhetsprodukt`) och samla den delade, stängda metamodellen i `shared/` utan öppna strängflyktvägar som `| (string & {})` (kanonisk stavning är `REALISES`, [ADR 0008](docs/adr/0008-uppatharledning-av-realises.md)).
    * Håll `Information.domain` (informationsdomän) strikt separerad från `Leverantor.vendorDomain` (normaliserad webbdomän, med `resolveVendorDomain`-fallback för äldre payloads).
@@ -101,4 +101,4 @@ cd backend && NODE_ENV=development npm start
 ---
 
 ## ⚖️ Licens
-Licensierad under **GNU General Public License v3.0 (GPL-3.0)**. Se [LICENSE](LICENSE).
+Licensierad under **Apache License 2.0 (`Apache-2.0`)**. Se [LICENSE](LICENSE), [NOTICE](NOTICE) och [ADR 0013](docs/adr/0013-licens-apache-2-0.md). Externa bidrag tas emot enligt Apache-2.0 §5 – se [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,39 +1,31 @@
 # ADR 0018: Beroendelicenser i CI (`AGPL-3.0` och `GPL-3.0` nekas)
 
-- **Status:** Accepterat
+- **Status:** Accepterat (uppdaterad 2026-12-16 efter licensbyte till Apache-2.0)
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Plattform
-- **Samverkar med:** [ADR 0013](0013-licens-gpl-3-0.md), [ADR 0014](0014-pr-kvalitetsgrind-och-devsecops-kedja.md)
+- **Samverkar med:** [ADR 0013](0013-licens-apache-2-0.md), [ADR 0014](0014-pr-kvalitetsgrind-och-devsecops-kedja.md)
 
 ## Sammanhang
 
-Projektets egen källkod är licensierad under **GNU GPL-3.0** ([LICENSE](../../LICENSE), [ADR 0013](0013-licens-gpl-3-0.md)). Samtidigt nekar vår säkerhetsgrind i `.github/workflows/deploy.yml` (`dependency-review-action`) nya tredjepartsberoenden med licenserna `AGPL-3.0` och `GPL-3.0`.
-
-Utifrån en oberoende granskning uppstod frågan varför beroendekontrollen stoppar `GPL-3.0` när projektet självt använder `GPL-3.0`. Utan ett dokumenterat beslut ser regeln ut som en motsägelse.
+Projektets egen källkod är licensierad under **Apache License 2.0** ([LICENSE](../../LICENSE), [ADR 0013](0013-licens-apache-2-0.md)). Vår säkerhetsgrind i `.github/workflows/deploy.yml` (`dependency-review-action`) nekar nya tredjepartsberoenden med licenserna `AGPL-3.0` och `GPL-3.0`.
 
 ## Beslut
 
-Vi behåller `deny-licenses: AGPL-3.0, GPL-3.0` i `.github/workflows/deploy.yml` av två skilda och medvetna skäl:
+Vi behåller `deny-licenses: AGPL-3.0, GPL-3.0` i `.github/workflows/deploy.yml` eftersom regeln är direkt nödvändig för vår egen projektlicens:
 
-1. **`AGPL-3.0` nekas alltid:**
-   AGPL-3.0 innehåller nätverkscopyleft (§13), vilket skapar särskilda skyldigheter och compliance-risker när applikationen tillhandahålls över nätverk som webbtjänst (t.ex. Cloud Run eller en intern plattformstjänst).
-
-2. **`GPL-3.0` nekas i tredjepartsberoenden:**
-   - **Rena, tillåtande beroendekedjor för mottagare:** Genom att hålla alla npm- och containerberoenden till tillåtande licenser (`MIT`, `Apache-2.0`, `BSD-2/3-Clause`, `ISC`) blir tredjeparts-SBOM:en okomplicerad att godkänna i säkerhets- och juristgranskningar hos användande organisationer.
-   - **Bevarad omlicensieringsfrihet för projektägaren:** Ett eget GPL-3.0-projekt kan av upphovsrättsinnehavarna senare dubbel- eller omlicensieras (t.ex. till `Apache-2.0` eller `MIT` för större spridning), **men endast** så länge projektet inte är länkat mot hård copyleft (`GPL-3.0`) från tredje part som man inte äger rättigheterna till.
-
-Skulle ett oersättligt `GPL-3.0`-beroende i framtiden bedömas som nödvändigt krävs ett nytt ADR-beslut som uttryckligen väger den tekniska vinsten mot förlusten av framtida omlicensieringsfrihet.
+1. **Licenskompatibilitet med `Apache-2.0`:**
+   Starka copyleft-licenser (`GPL-3.0` och `AGPL-3.0`) är oförenliga med att distribuera och licensiera projektet som helhet under `Apache-2.0`. Alla npm- och runtime-beroenden ska därför ha tillåtande licenser (`MIT`, `Apache-2.0`, `BSD-2/3-Clause`, `ISC` eller motsvarande).
+2. **`AGPL-3.0` och nätverkscopyleft:**
+   `AGPL-3.0` utlöser dessutom nätverkscopyleft (§13) när plattformen tillhandahålls som driftad webbtjänst.
+3. **Externa bidrag (Apache-2.0 §5):**
+   Externa kodbidrag via Pull Requests licensieras automatiskt under Apache-2.0 §5 i enlighet med [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Konsekvenser
 
 **Positiva**
-- Tydlig juridisk policy som förklarar CI-grinden för både granskare och externa bidragsgivare.
-- Projektägaren behåller full frihet över framtida licensmodell samtidigt som beroendekedjan förblir maximalt portabel.
+- 100 % konsekvent licenskedja mellan egen projektlicens (`Apache-2.0`) och tillåtna tredjepartsberoenden.
+- Enkel SBOM-granskning för organisationer som inför plattformen.
 
 **Negativa**
-- Eventuella `GPL-3.0`-licensierade npm-paket blockeras automatiskt i PR:er tills ett tillåtande alternativ valts eller ett nytt ADR-beslut fattats.
-
-## Alternativ som övervägts
-
-- **Endast neka `AGPL-3.0` (tillåta `GPL-3.0`-beroenden):** Förkastat för närvarande eftersom det i onödan binder upp projektet mot tredjepartscopyleft när utmärkta `MIT`/`Apache-2.0`-alternativ finns för vår teknikstack.
+- Eventuella `GPL-3.0`- eller `AGPL-3.0`-licensierade paket stoppas automatiskt i PR:er tills ett kompatibelt alternativ valts.

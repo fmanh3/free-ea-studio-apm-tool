@@ -1,0 +1,54 @@
+# AGENTS.md — Riktlinjer för AI-agenter och utvecklare i `free-apm-tool`
+
+Detta dokument sammanfattar bindande regler för all kodutveckling i detta arkiv. Läs alltid [docs/adr/README.md](docs/adr/README.md) (`0001`–`0021`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
+
+---
+
+## 1. De 7 modulerna och deras PostgreSQL-repositories
+
+Systemet är organiserat i 7 domänmoduler. Databasåtkomst sker enbart via 6 tunna moduler ovanpå `pg` (`Pool | PoolClient`) enligt [ADR 0003](docs/adr/0003-standardisering-pa-postgresql-och-jsonb.md) och [ADR 0021](docs/adr/0021-sessionshantering-i-postgresql.md):
+
+1. **Metamodell & graf** → `graphRepo` (`ea_nodes`, `ea_edges`)
+2. **Portfölj & livscykel** → `portfolioRepo` (`lifecycle_records`, `replacements`, `horizon_signals`)
+3. **Förvaltning & kvalitet** → `governanceRepo` (`proposals`, `ignored_dedup_keys`, `audit_events`, sigill)
+4. **Initiativ, krav & upphandling** → `transformationRepo` (`initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`)
+5. **Ritmiljö (EA Studio)** → `workspaceRepo` (`folders`, `boards`, `page_versions`)
+6. **AI- och agentgränssnitt** → MCP-server (`POST /api/mcp`) och `LlmProvider`
+7. **Plattform** → `sessionRepo` (`user_sessions`), autentisering, hälsokontroller och CI/CD
+
+Domänmotorerna under `backend/src/services/` ska vara rena, tillståndslösa funktioner utan muterbara globala arrayer i RAM.
+
+---
+
+## 2. Bindande regler (får aldrig brytas)
+
+1. **Endast PostgreSQL (`DATABASE_URL`), ingen tyst fallback ([ADR 0003](docs/adr/0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](docs/adr/0004-ingen-tyst-in-memory-fallback.md), [ADR 0021](docs/adr/0021-sessionshantering-i-postgresql.md)):**
+   * Inför aldrig ny lagring i minnet (`Map`/arrayer för noder, förslag, tavlor eller sessioner) och bygg aldrig *"försök databasen, annars minne"*-logik.
+   * Använd ren standard-PostgreSQL (relationstabeller + `JSONB` + `WITH RECURSIVE`), utan C-tillägg som Apache AGE.
+   * Svälj aldrig fel i lagringsanrop: noll tomma `catch {}`. Databasfel ska ge `ROLLBACK` och returnera `503 Service Unavailable` (eller JSON-RPC-fel i MCP).
+2. **Gemensam, stängd metamodell ([ADR 0006](docs/adr/0006-beslut-1a-platt-exekveringstreklover.md), [ADR 0007](docs/adr/0007-beslut-1b-avveckling-av-system-och-verksamhetsprodukt.md), [ADR 0008](docs/adr/0008-uppatharledning-av-realises.md), [ADR 0017](docs/adr/0017-gemensam-stangd-metamodell.md)):**
+   * All kanonisk datamodell hör hemma i det gemensamma `shared/`-paketet. Duplicera inte typer mellan `backend/` och `frontend/`.
+   * **Förbjudet:** `| (string & {})` på objekttyper, relationstyper eller skalor, samt de pensionerade typerna `System` och `Verksamhetsprodukt`.
+   * Kanonisk stavning är **`REALISES`** (aldrig `REALIZES`), med automatisk uppåthärledning `L3 → L2 → L1` längs `CHILD_OF`.
+   * Ändringar i metamodellen kräver ADR, uppräknad `METAMODEL_VERSION` och SQL-migrering ([ADR 0016](docs/adr/0016-metamodellversionering-och-migreringar.md)).
+3. **Human-in-the-Loop & sessionsbunden attestering ([ADR 0009](docs/adr/0009-granskningsko-sessionsattestering-och-agentsparr.md)):**
+   * AI-agenter via MCP får endast föreslå ändringar (`dryRun: true` som standard), aldrig godkänna eller avslå i granskningskön.
+   * Godkännande-endpoints tar alltid granskarens identitet uteslutande från den verifierade sessionen (`req.user`), aldrig från `req.body.reviewerName`. Maskinnycklar (`MCP_API_KEY`) och delade demokonton ska nekas med `403 Forbidden`.
+4. **Riktiga beteendetester ([ADR 0019](docs/adr/0019-beteendetester-och-databastester.md)):**
+   * Skriv HTTP- och MCP-tester mot injicerbar `createApp(db)` med PGlite / `postgres:17`, inklusive behörighet (`401`/`403`), konflikter (`409`) och databasfel (`503`).
+   * Skriv **aldrig** nya tester som använder `fs.readFileSync` för att leta efter textsträngar i källkod, Dockerfile eller konfiguration.
+5. **Leverantörsneutral kod & Apache-2.0 ([ADR 0013](docs/adr/0013-licens-apache-2-0.md), [ADR 0018](docs/adr/0018-beroendelicenser-i-ci.md), [ADR 0020](docs/adr/0020-leverantorsneutral-kodbas-och-exempeldata.md)):**
+   * Lägg aldrig in kund- eller företagsspecifika domäner eller verkliga personnamn i kod, `.env.example`, Terraform-defaults, tester eller seeddata – använd `example.org`.
+   * Projektet använder **Apache License 2.0**; lägg inte till beroenden under `GPL-3.0` eller `AGPL-3.0`.
+6. **Git/OneDrive-hygien i arbetsmiljön:**
+   * Använd platta branchnamn utan `/` om arbetet sker i en OneDrive-synkad mapp, och kör aldrig `git add .` (exkludera eventuella tillfälliga filer under `output/`).
+
+---
+
+## 3. Verifieringskommandon före PR
+
+```bash
+npm --prefix backend test
+npm --prefix frontend test
+terraform -chdir=terraform fmt -check
+```

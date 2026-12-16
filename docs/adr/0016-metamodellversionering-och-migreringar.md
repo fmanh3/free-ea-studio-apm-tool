@@ -18,11 +18,13 @@ Tidigare har nya objekttyper, fältnamn eller relationstyper lagts till direkt i
    - en uppräkning av konstanten `METAMODEL_VERSION` i det delade `shared/`-paketet ([ADR 0017](0017-gemensam-stangd-metamodell.md)), och
    - en idempotent, versionsstyrd SQL-migrering i PostgreSQL.
 
-2. **En enda schemakontroll i PostgreSQL:**
-   Numrerade SQL-migreringsfiler (`migrations/0001_...sql`) körs och spåras i tabellen `schema_migrations` (inklusive aktiv `metamodel_version`), med `CHECK`-constraints för tillåtna `EAObjectType` och `CanonicalEdgeType`, främmande nycklar med `ON DELETE CASCADE` samt index på nyckelkolumner och `JSONB` (GIN).
+2. **Två separata schemakontroller i PostgreSQL:**
+   Alla databasmigreringar ändrar inte metamodellen – exempelvis ett nytt prestandaindex eller skapandet av `user_sessions` förändrar bara databasschemat. Därför hålls dessa två kontroller strikt åtskilda:
+   - **Schemaversion (`schema_migrations`):** Spårar vilka numrerade SQL-migreringsfiler (`migrations/0001_...sql`, `0002_...sql` osv.) som applicerats.
+   - **Metamodellversion (`system_metadata`):** Lagrar aktiv `metamodel_version` samt `CHECK`-constraints för tillåtna `EAObjectType` och `CanonicalEdgeType` och uppdateras enbart vid migreringar som ändrar metamodellen.
 
 3. **Start- och `/readyz`-verifiering:**
-   Backend kontrollerar vid uppstart (och exponerar via `/readyz`) att databasens migrerade schema matchar applikationens förväntade `METAMODEL_VERSION`.
+   Backend kontrollerar vid uppstart och i `/readyz` **både** (a) att det inte finns några oapplicerade SQL-migreringsfiler i `schema_migrations`, **och** (b) att `system_metadata.metamodel_version` matchar kodens `METAMODEL_VERSION`. Vid avvikelse svarar `/readyz` `503`.
 
 ## Konsekvenser
 

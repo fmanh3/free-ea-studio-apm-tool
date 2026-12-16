@@ -4,7 +4,7 @@
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Förvaltning & kvalitet, AI- och agentgränssnitt, Plattform
-- **Samverkar med:** [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0011](0011-mcp-som-primart-agentgranssnitt.md), [ADR 0020](0020-leverantorsneutral-kodbas-och-exempeldata.md)
+- **Samverkar med:** [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0011](0011-mcp-som-primart-agentgranssnitt.md), [ADR 0020](0020-leverantorsneutral-kodbas-och-exempeldata.md), [ADR 0021](0021-sessionshantering-i-postgresql.md)
 
 ## Sammanhang
 
@@ -21,8 +21,8 @@ Granskning av `backend/src/index.ts` och `backend/src/routes/zon4AndProposalsRou
 1. **Agenter föreslår, människor beslutar:**
    AI-agenter via MCP eller automatiska ingest-jobb får endast skapa eller simulera förslag (`dryRun: true` som standard) och aldrig fatta beslut i granskningskön.
 
-2. **Identiteten tas uteslutande från den verifierade sessionen:**
-   Vid varje anrop till `POST /api/proposals/:id/decide`, `POST /api/structural-proposals/:id/decide` och batchbeslut tas beslutsfattarens identitet (`email`, `name` och `authMethod`) enbart från den kryptografiskt verifierade sessionen (`req.user`). Fältet `reviewerName` i `req.body` ignoreras helt (eller ger `400 Bad Request` vid försök att ange annan person).
+2. **Identiteten tas uteslutande från den verifierade PostgreSQL-sessionen:**
+   Vid varje anrop till `POST /api/proposals/:id/decide`, `POST /api/structural-proposals/:id/decide` och batchbeslut tas beslutsfattarens identitet (`email`, `name` och `authMethod`) enbart från den verifierade sessionen i `user_sessions` (`req.user`, [ADR 0021](0021-sessionshantering-i-postgresql.md)). Fältet `reviewerName` i `req.body` ignoreras helt (eller ger `400 Bad Request` vid försök att ange annan person).
 
 3. **Hård teknisk spärr (`403 Forbidden`) mot maskiner och delade konton:**
    - Anrop autentiserade med `MCP_API_KEY` eller annan maskinidentitet nekas alltid med `403 Forbidden` på beslutsendpoints.

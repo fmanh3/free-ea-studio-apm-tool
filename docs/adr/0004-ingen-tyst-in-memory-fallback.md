@@ -4,7 +4,7 @@
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Metamodell & graf, Förvaltning & kvalitet, Ritmiljö (EA Studio), AI- och agentgränssnitt, Plattform
-- **Samverkar med:** [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0005](0005-realtidssamarbete-med-yjs.md), [ADR 0019](0019-beteendetester-och-databastester.md)
+- **Samverkar med:** [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0005](0005-realtidssamarbete-med-yjs.md), [ADR 0019](0019-beteendetester-och-databastester.md), [ADR 0021](0021-sessionshantering-i-postgresql.md)
 
 ## Sammanhang
 
@@ -29,7 +29,7 @@ Därefter har mönstret spridits till APM Lens och domäntillståndet och skrivi
 ## Beslut
 
 1. **En databas (`DATABASE_URL`), ingen reservlagring i applikationsminnet:**
-   I enlighet med [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md) lagras all varaktig data i PostgreSQL. Samtliga in-memory-reservtabeller (`graphNodesDb`, `proposalsDb`, `boardsDb`, `statePersistence.ts`) och all logik av typen *"försök databasen, annars minne"* tas bort ur koden.
+   I enlighet med [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md) och [ADR 0021](0021-sessionshantering-i-postgresql.md) lagras all varaktig data och aktiva användarsessioner i PostgreSQL. Samtliga in-memory-reservtabeller (`ACTIVE_SESSIONS`, `graphNodesDb`, `proposalsDb`, `boardsDb`, `statePersistence.ts`) och all logik av typen *"försök databasen, annars minne"* tas bort ur koden.
 
 2. **Tydligt startkrav utan gissning:**
    Applikationen kräver en konfigurerad `DATABASE_URL` vid start (eller en injicerad testdatabas som PGlite i automatiska tester enligt [ADR 0019](0019-beteendetester-och-databastester.md)) och vägrar starta om anslutningen saknas eller migreringarna inte kan verifieras.
@@ -42,7 +42,7 @@ Därefter har mönstret spridits till APM Lens och domäntillståndet och skrivi
 
 5. **Hälsokontrollen delas upp:**
    - `/livez`: processen lever. Används som liveness-probe. Kontrollerar inte databasen, så att orkestratorn (Cloud Run / Kubernetes) inte startar om instanser i en loop vid tillfälligt databasavbrott.
-   - `/readyz`: PostgreSQL svarar (`SELECT 1`) och migreringsversionen matchar `METAMODEL_VERSION`. Svarar `503` annars. Används som startup-probe, readiness-probe och för driftlarm.
+   - `/readyz`: PostgreSQL svarar (`SELECT 1`), samtliga SQL-migreringar i `schema_migrations` är applicerade **och** `system_metadata.metamodel_version` matchar kodens `METAMODEL_VERSION` (två skilda kontroller, [ADR 0016](0016-metamodellversionering-och-migreringar.md)). Svarar `503` annars. Används som startup-probe, readiness-probe och för driftlarm.
    - `/healthz` behålls tills vidare som alias för `/livez`.
 
 6. **Kollaborativ editering (EA Studio):**
@@ -67,9 +67,9 @@ Därefter har mönstret spridits till APM Lens och domäntillståndet och skrivi
 ## Genomförande
 
 1. Uppdatera `README.md`, `docs/ARCHITECTURE.md` och `backend/.env.example` enligt ADR 0003 och detta beslut.
-2. **Akut skydd i Cloud Run-demo:** sätt `max_instances = "1"` i `terraform/main.tf` tills PostgreSQL-migreringen driftsatts i Cloud Run.
-3. Inför uppdelningen `/livez` och `/readyz` och uppdatera `startup_probe`/`liveness_probe` i `terraform/main.tf`.
-4. Flytta lagring route för route till de fyra PostgreSQL-repositories från ADR 0003 och ta bort all fallback-logik samt `statePersistence.ts`.
+2. **Akut skydd i Cloud Run-demo:** lås `max_instances = "1"` i `terraform/main.tf` tills PostgreSQL-migreringen, `user_sessions` och Yjs-synk driftsatts i Cloud Run.
+3. Inför uppdelningen `/livez` och `/readyz` (med separat kontroll av `schema_migrations` och `system_metadata.metamodel_version`) och uppdatera `startup_probe`/`liveness_probe` i `terraform/main.tf`.
+4. Flytta lagring och sessioner (`ACTIVE_SESSIONS`) route för route till de sex PostgreSQL-repositories från ADR 0003/0021 och ta bort all fallback-logik samt `statePersistence.ts`.
 5. Ta bort samtliga tomma `catch {}` i REST- och MCP-lagring, och visa felnotis i EA Studio vid misslyckat sparande.
 6. Flytta `mockScenarios` och seed-data till explicit seed-kommando.
 
