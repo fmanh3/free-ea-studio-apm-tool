@@ -1,6 +1,6 @@
 # Arkitekturdokumentation — `free-apm-tool` (v2.0)
 
-Detta dokument beskriver modulindelning, datamodell, bimodal persistens samt flöden för mänsklig granskning (Human-in-the-Loop) och CI/CD i `free-apm-tool`.
+Detta dokument beskriver modulindelning, datamodell, datalagring i PostgreSQL och felhantering samt flöden för mänsklig granskning (Human-in-the-Loop) och CI/CD i `free-apm-tool`. Se även [arkitekturbesluten (ADR)](adr/README.md).
 
 ---
 
@@ -40,10 +40,20 @@ flowchart TD
     E4["Kvalitet & Canvas: dataQualityEngine, questionRegistryEngine, matrixEngine, lensesEngine, eaWorkspaceEngine, canvasRouting"]
   end
 
-  subgraph Persistence["Bimodal Persistence Layer"]
-    NeoMapper["neo4jEdgeMapper.ts -> Neo4j AuraDB / In-Memory Graph"]
-    StatePers["statePersistence.ts -> Firestore apm_domain_state / Memory Mirror"]
-    BoardsPers["Firestore boards + Yjs Rooms / In-Memory Boards"]
+  subgraph Persistence["PostgreSQL Persistence Layer (ADR 0003 / 0004 / 0021)"]
+    GraphRepo["graphRepo (ea_nodes JSONB + ea_edges)"]
+    PortRepo["portfolioRepo (lifecycle, replacements, horizon)"]
+    GovRepo["governanceRepo (proposals, audit_events, seals)"]
+    TransRepo["transformationRepo (initiatives, procurements, assessments)"]
+    WorkRepo["workspaceRepo (folders, boards, page_versions)"]
+    SessRepo["sessionRepo (user_sessions)"]
+    PgDb[("PostgreSQL 16+ (ACID + JSONB + WITH RECURSIVE)")]
+    GraphRepo --> PgDb
+    PortRepo --> PgDb
+    GovRepo --> PgDb
+    TransRepo --> PgDb
+    WorkRepo --> PgDb
+    SessRepo --> PgDb
   end
 
   ApiClient -->|REST & WS| Index
@@ -57,10 +67,14 @@ flowchart TD
   Mcp --> E2
   Mcp --> E3
   Mcp --> E4
-  Index --> NeoMapper
-  Index --> BoardsPers
-  E2 --> StatePers
-  E3 --> StatePers
+  Index --> GraphRepo
+  Index --> WorkRepo
+  Index --> SessRepo
+  Mcp --> WorkRepo
+  E2 --> PortRepo
+  E2 --> GovRepo
+  E3 --> GovRepo
+  E3 --> TransRepo
 ```
 
 ---
@@ -73,19 +87,58 @@ För att förhindra "spaghetti-objekt" är `EANode` i `backend/src/types/coreTyp
 | :--- | :--- | :--- |
 | **Zon 1: Verksamhet & Domän** | `Produktomrade`, `Formaga`, `Team`, `Person` | `Produktomrade` stöder rekursiv `parentDomainId` och `cloudDomainTag`. `Formaga` (L1–L3) bär `criticality` och `downtimeImpactPerHourSek` med automatisk uppåthärledning av `REALISES`. |
 | **Zon 2: Exekvering & Leverantör** | `Applikation`, `Service`, `Komponent`, `Integration`, `Produkt`, `Leverantor` | Platt treklöver (`Applikation` får aldrig nästlas i `Applikation`). Privata 1:1-resurser exkluderas som `Komponent` (Beslut 1A). `Leverantor` använder **`vendorDomain`** (skilt från `Information.domain`) samt `parentVendorId` och `infraOwnerId`. |
-| **Zon 3: Information & Sigill** | `Information` + `EAEdge` (S/L/Ä) | `Information` äger `domain` (informationsdomän), K-R-T (`K1..K4`, `R1..R4`, `T1..T4`), GDPR/Art. 9/NIS2. `EAEdge` bär `creates`, `reads`, `updates` och `viaComponentIds` hela vägen genom `neo4jEdgeMapper.ts`. |
+| **Zon 3: Information & Sigill** | `Information` + `EAEdge` (S/L/Ä) | `Information` äger `domain` (informationsdomän), K-R-T (`K1..K4`, `R1..R4`, `T1..T4`), GDPR/Art. 9/NIS2. `EAEdge` bär `creates`, `reads`, `updates` och `viaComponentIds` i `ea_edges`. |
 | **Zon 4: Initiativ & Evidens** | Domänentiteter i `initiativesEngine`, `procurementEngine`, `assessmentEngine` | Kampanj › Slag, kravbiblioteksversioner, upphandlingskravurval (`Utkast -> Fryst -> Granskat`), P23/P24/P25-vakter, isolerade kandidater (`isCandidate`) samt kravbedömningar med källklass (`Oberoende / Leverantörens / Egen`). |
 
 ---
 
-## 3. Bimodal Persistens & Scale-to-Zero-Säkerhet
+## 3. Datalagring i PostgreSQL, transaktioner och felhantering
 
-Cloud Run skalar ned instanser till noll vid inaktivitet. Systemet kombinerar molnpersistens med nolltolerans mot driftavbrott (Regel 1):
+Beslut: [ADR 0003](adr/0003-standardisering-pa-postgresql-och-jsonb.md) och [ADR 0004](adr/0004-ingen-tyst-in-memory-fallback.md). Systemet använder **en enda databas: standard-PostgreSQL** (`DATABASE_URL`).
 
-1. **Grafdata (`Neo4j` ↔ `graphNodesDb` / `graphEdgesDb`):**
-   * `neo4jEdgeMapper.ts` garanterar att samtliga Cypher-läsningar och skrivningar bevarar `coupling`, `kontrakt`, `drag`, `creates`, `reads`, `updates` och `viaComponentIds` samt matchar relationer på `{id: $id}`. Om Neo4j saknas sker transparent växling till minnesgrafen.
-2. **Domäntillstånd (`Firestore apm_domain_state` ↔ `memoryMirror`):**
-   * `statePersistence.ts` persisterar sex domänslices (`initiatives`, `procurements`, `assessments`, `proposals`, `lifecycle`, `horizon`) till Firestore vid mutation och hydrerar dem automatiskt vid serverstart. Vid lokal utveckling eller Firestore-fel fortsätter tjänsten utan avbrott mot minnesspegeln.
+### 3.1 En databas över alla miljöer (inga specialtillägg)
+
+Kärnschemat bygger enbart på standard-PostgreSQL (relationstabeller, `JSONB` med GIN-index och `WITH RECURSIVE` – inget beroende på C-tillägg som Apache AGE), så koden fungerar likadant i alla moln och on-premise:
+
+| Miljö | Databas | Konfiguration | Användning |
+| :--- | :--- | :--- | :--- |
+| **Lokal utveckling & självdrift** | PostgreSQL (`postgres:17-alpine`) | `DATABASE_URL` (`docker compose`) | Identiskt schema och constraints som produktion |
+| **Snabba tester lokalt** | PGlite (`@electric-sql/pglite`, WASM) | Injicerad DB-instans i `createApp(db)` | Kör riktiga SQL-migreringar utan Docker |
+| **CI-pipeline** | PostgreSQL (`postgres:17-alpine` service) | `DATABASE_URL` | API-, migrations- och transaktionstester |
+| **Demo / Sandbox** | Serverless PostgreSQL (t.ex. Neon) | `DATABASE_URL` | Scale-to-zero utan särkod |
+| **Produktion** | Hanterad eller egen PostgreSQL 16+ | `DATABASE_URL` | AWS RDS, Azure, GCP Cloud SQL, EU-moln eller on-prem |
+
+### 3.2 Schemaupplägg och de sex repository-modulerna (ett per modul)
+
+All persistens hanteras via sex tunna moduler ovanpå `pg` (`Pool | PoolClient`) så att domänmotorerna förblir rena, tillståndslösa funktioner:
+
+1. **`graphRepo` *(Modul 1 – `ea_nodes`, `ea_edges`)*:**
+   * `ea_nodes` bär fasta kolumner (`id`, `type`, `name`, `description`, `revision`, `updated_at`) med `CHECK`-constraint mot de 11 kanoniska `EAObjectType` samt `props JSONB` för zonspecifika attribut.
+   * `ea_edges` lagrar `source_id`, `target_id` (`ON DELETE CASCADE`), `type` (`CHECK` mot `CanonicalEdgeType`), `coupling`, `contract`, `move`, S/L/Ä (`creates`, `reads`, `updates`) och `via_component_ids`. L3→L1-hierarki och 1–3-stegs grannskap körs med `WITH RECURSIVE`.
+2. **`portfolioRepo` *(Modul 2 – `lifecycle_records`, `replacements`, `horizon_signals`)*:**
+   * Lagrar teknisk livscykel, ersättningsplaner och omvärldsbevakning åtskilt från granskningskön.
+3. **`governanceRepo` *(Modul 3 – `proposals`, `ignored_dedup_keys`, `audit_events`, sigill)*:**
+   * En rad per entitet med optimistisk låsning (`status = 'pending'`) och en tilläggsbaserad (*append-only*) `audit_events`-tabell.
+4. **`transformationRepo` *(Modul 4 – `initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`)*:**
+   * Relationer + `JSONB` för versionsfrysta krav- och bedömningsstrukturer med `revision`.
+5. **`workspaceRepo` *(Modul 5 – `folders`, `boards`, `page_versions`)*:**
+   * Varaktiga mappar, tavlor (`JSONB` + `revision`) och oföränderliga sidversioner. Yjs hanterar realtidssynkronisering under aktiv session ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)); `max_instances = "1"` gäller tills rumssynk via PostgreSQL `LISTEN / NOTIFY` införts.
+6. **`sessionRepo` *(Modul 7 – `user_sessions`)*:**
+   * Lagrar aktiva sessioner (`token_hash`, `user_email`, `user_name`, `auth_method`, `expires_at`, `revoked_at`) i PostgreSQL i stället för `ACTIVE_SESSIONS` i RAM ([ADR 0021](adr/0021-sessionshantering-i-postgresql.md)).
+
+> *Övergångsnotis:* Under migreringen till PostgreSQL ersätter dessa sex SQL-moduler de äldre lagren (`neo4jEdgeMapper.ts`, `statePersistence.ts`, in-memory-tabeller, `ACTIVE_SESSIONS` och direkta `db.collection(...)`-anrop i `index.ts` och `mcpServer.ts`), samt kör en verifierad engångsmigrering av befintlig Firestore-demodata (`scripts/migrate-firestore-to-postgres.ts`).
+
+### 3.3 ACID-transaktioner och synlig felhantering (`503`)
+
+* **Gemensamma transaktioner:** Godkännande i granskningskön, ändring i `ea_nodes`/`ea_edges`, eventuell sigillbrytare och skrivning i `audit_events` sker i en enda `BEGIN ... COMMIT`-transaktion.
+* **Synliga fel utan fallback:** Saknas `DATABASE_URL` vid start vägrar servern att starta. Kan en fråga eller transaktion inte genomföras rullas den tillbaka och API:t svarar `503 Service Unavailable` (eller JSON-RPC-fel i MCP). Tomma `catch {}` och tysta minnesreserver är förbjudna.
+
+### 3.4 Hälsokontroller och scale-to-zero
+
+* **`/livez` (liveness-probe):** Kontrollerar att Node-processen svarar utan databasberoende (undviker omstartsloop vid tillfälligt databasavbrott).
+* **`/readyz` (startup-/readiness-probe & larm):** Kör `SELECT 1` mot PostgreSQL och gör **två skilda versionskontroller**: (1) att alla SQL-migreringsfiler finns applicerade i `schema_migrations`, och (2) att `system_metadata.metamodel_version` matchar kodens `METAMODEL_VERSION` ([ADR 0016](adr/0016-metamodellversionering-och-migreringar.md)). Svarar `503` vid avvikelse.
+* **`/healthz`:** Behålls tills vidare som alias för `/livez`.
+* **Scale-to-zero:** Eftersom all varaktig data, domänstate och aktiva sessioner lagras i PostgreSQL tål API:t full nedskalning till noll; `max_instances = "1"` gäller tills Yjs-rummen synkas via `LISTEN / NOTIFY`.
 
 ---
 
@@ -136,5 +189,5 @@ sequenceDiagram
 * **Statisk analys, nollberoende kalkylblad & buntkontroll (`frontend`):** `oxlint`, strikt TypeScript (`"strict": true`, `tsc -b`), `<WorkspaceErrorBoundary>` runt lazy-vyer, autentiserad Blob-nedladdning för `.xlsx`, nollberoende webbstandard-codec (`spreadsheetCodecCore.mjs` för `.ods`/`.xlsx` utan sårbara externa Excel-paket) samt modulär code-splitting i `vite.config.ts`.
 * **DevSecOps & CI/CD-grindar (`.github/workflows/deploy.yml`, `codeql.yml`, `dependabot.yml`):**
   1. `verify-and-test`: `npm ci` (med npm-cache), `oxlint --deny-warnings` över `backend/src`, Node 20-täckningsrapport i `$GITHUB_STEP_SUMMARY`, frontendtest/bygge samt `terraform fmt -check` & `terraform validate`.
-  2. `security-gate` & `CodeQL`: GitHub CodeQL (`javascript-typescript` + `actions`, `security-extended`), `dependency-review-action`, `npm audit --omit=dev --audit-level=high`, Gitleaks MIT hemlighetsscanning, `hadolint`, Aqua Trivy `config` (IaC) & `image` (`CRITICAL,HIGH`), `zizmor` workflow-audit, 40-teckens commit-SHA-pinning på samtliga Actions samt automatiska Dependabot-uppdateringar.
+  2. `security-gate` & `CodeQL`: GitHub CodeQL (`javascript-typescript` + `actions`, `security-extended`), `dependency-review-action` ([ADR 0018](adr/0018-beroendelicenser-i-ci.md)), `npm audit --omit=dev --audit-level=high`, Gitleaks MIT hemlighetsscanning, `hadolint`, Aqua Trivy `config` (IaC) & `image` (`CRITICAL,HIGH`), `zizmor` workflow-audit, 40-teckens commit-SHA-pinning på samtliga Actions samt automatiska Dependabot-uppdateringar.
   3. `deploy-production`: körs enbart när både `verify-and-test` och `security-gate` är gröna på `main`, skannar byggd container med Trivy **före** push till Artifact Registry och rullar ut immutabel `:${{ github.sha }}` via Terraform under `concurrency: { group: gcp-production-deploy, cancel-in-progress: false }`.
