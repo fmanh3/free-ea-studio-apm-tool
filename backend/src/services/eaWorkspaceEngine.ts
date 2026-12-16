@@ -511,34 +511,17 @@ export function expandNodeFromApmGraph(
           });
         }
       }
-      // Direct REALIZES -> root
-      if (e.type === "REALIZES" && e.targetId === root.id) {
+      // Direct REALISES -> root
+      if (e.type === "REALISES" && e.targetId === root.id) {
         const realizer = nodeById.get(e.sourceId);
         if (realizer) {
           candidates.push({
             apmNode: realizer,
-            rfType: realizer.type === "Process" ? "processNode" : "appNode",
+            rfType: realizer.type === "Service" ? "appServiceNode" : "appNode",
             relationType: "realizes",
             edgeLabel: "Realiserar",
             direction: "toAnchor"
           });
-          // Also apps realizing that process
-          if (realizer.type === "Process") {
-            for (const pe of graphEdges) {
-              if ((pe.type === "REALIZES" || pe.type === "SUPPORTS") && pe.targetId === realizer.id) {
-                const app = nodeById.get(pe.sourceId);
-                if (app && app.type === "Applikation") {
-                  candidates.push({
-                    apmNode: app,
-                    rfType: "appNode",
-                    relationType: "realizes",
-                    edgeLabel: "Realiserar (indirekt)",
-                    direction: "toAnchor"
-                  });
-                }
-              }
-            }
-          }
         }
       }
     }
@@ -547,11 +530,11 @@ export function expandNodeFromApmGraph(
       if (e.targetId === root.id) {
         const actor = nodeById.get(e.sourceId);
         if (!actor) continue;
-        const isMaster = e.type === "IS_MASTER_FOR" || Boolean((e as any).creates);
+        const isMaster = e.type === "MASTER_OF" || Boolean(e.creates);
         const sla: string[] = [];
-        if ((e as any).creates) sla.push("S");
-        if ((e as any).reads) sla.push("L");
-        if ((e as any).updates) sla.push("Ä");
+        if (e.creates) sla.push("S");
+        if (e.reads) sla.push("L");
+        if (e.updates) sla.push("Ä");
         candidates.push({
           apmNode: actor,
           rfType: actor.type === "Applikation" ? "appNode" : "actorNode",
@@ -560,14 +543,14 @@ export function expandNodeFromApmGraph(
           direction: "toAnchor"
         });
       }
-      if (e.sourceId === root.id && e.type === "CATEGORIZED_AS") {
+      if (e.sourceId === root.id && e.type === "BELONGS_TO_DOMAIN") {
         const cat = nodeById.get(e.targetId);
         if (cat) {
           candidates.push({
             apmNode: cat,
             rfType: "infoNode",
             relationType: "association",
-            edgeLabel: "Datakategori",
+            edgeLabel: "Domän",
             direction: "fromAnchor"
           });
         }
@@ -590,7 +573,7 @@ export function expandNodeFromApmGraph(
                 : tgt.type === "Information"
                 ? "infoNode"
                 : "appNode",
-            relationType: e.type === "USES_COMPONENT" ? "dependsOn" : e.type === "EXPOSES_SERVICE" ? "realizes" : "dataFlow",
+            relationType: e.type === "DEPENDS_ON" ? "dependsOn" : e.type === "EXPOSES_SERVICE" ? "realizes" : "dataFlow",
             edgeLabel: e.kontrakt || e.type,
             direction: "fromAnchor"
           });

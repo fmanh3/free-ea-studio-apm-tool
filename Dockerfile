@@ -1,6 +1,7 @@
 # Stage 1: Build React 19 / Vite 8 Frontend
 FROM node:20-alpine AS frontend-builder
 WORKDIR /frontend
+COPY shared /shared
 COPY frontend/package*.json ./
 RUN npm ci --no-audit
 COPY frontend/ ./
@@ -9,6 +10,7 @@ RUN npm run build
 # Stage 2: Build TypeScript / Express Backend
 FROM node:20-alpine AS backend-builder
 WORKDIR /backend
+COPY shared /shared
 COPY backend/package*.json backend/tsconfig.json ./
 RUN npm ci --no-audit
 COPY backend/src ./src
@@ -30,7 +32,9 @@ RUN npm ci --omit=dev --no-audit \
   && npm cache clean --force \
   && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /opt/yarn* /root/.npm /tmp/*
 
-# Copy compiled backend and static frontend bundle with non-root ownership
+# Copy compiled shared metamodel, backend, and static frontend bundle with non-root ownership
+COPY --chown=node:node --from=backend-builder /shared/package.json /shared/package.json
+COPY --chown=node:node --from=backend-builder /shared/dist /shared/dist
 COPY --chown=node:node --from=backend-builder /backend/dist ./dist
 COPY --chown=node:node --from=frontend-builder /frontend/dist ./frontend/dist
 

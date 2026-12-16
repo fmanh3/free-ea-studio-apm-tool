@@ -9,6 +9,8 @@ build/
 **/build/
 .tsbuildinfo
 **/.tsbuildinfo
+*.tsbuildinfo
+**/*.tsbuildinfo
 
 # Environmental variables & secrets
 .env
