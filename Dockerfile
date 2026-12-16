@@ -21,9 +21,14 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=8080
 
-# Install deterministic production-only dependencies and clean npm cache
+# Apply latest Alpine security patches in base image
+RUN apk --no-cache upgrade
+
+# Install deterministic production-only dependencies, then strip build/package-manager tooling from runtime
 COPY --chown=node:node backend/package*.json ./
-RUN npm ci --omit=dev --no-audit && npm cache clean --force
+RUN npm ci --omit=dev --no-audit \
+  && npm cache clean --force \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /opt/yarn* /root/.npm /tmp/*
 
 # Copy compiled backend and static frontend bundle with non-root ownership
 COPY --chown=node:node --from=backend-builder /backend/dist ./dist

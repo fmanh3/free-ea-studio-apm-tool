@@ -207,8 +207,8 @@ resource "google_cloud_run_service" "free_apm_app" {
 
     metadata {
       annotations = {
-        "autoscaling.knative.dev/minScale"  = "0"
-        "autoscaling.knative.dev/maxScale"  = var.max_instances
+        "autoscaling.knative.dev/minScale"   = "0"
+        "autoscaling.knative.dev/maxScale"   = var.max_instances
         "run.googleapis.com/sessionAffinity" = "true"
       }
     }

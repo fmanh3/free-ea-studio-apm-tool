@@ -214,7 +214,7 @@ test("Dockerfile, Terraform and CI/CD pipeline adhere to non-root, immutable-tag
   assert.ok(mainTf.includes('name  = "SESSION_SECRET"'), "Cloud Run must inject SESSION_SECRET");
 
   const deployYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8");
-  assert.ok(deployYml.includes("npm ci"), "CI must use deterministic npm ci");
+  assert.match(deployYml, /npm(?:\s+--prefix\s+\S+)?\s+ci\b/, "CI must use deterministic npm ci");
   assert.ok(deployYml.includes("${{ github.sha }}"), "CI must tag and deploy immutable commit SHA images");
   assert.ok(deployYml.includes("terraform validate"), "CI must validate Terraform schema on pull requests");
 
@@ -222,4 +222,48 @@ test("Dockerfile, Terraform and CI/CD pipeline adhere to non-root, immutable-tag
   const frontendLock = fs.readFileSync(path.join(repoRoot, "frontend/package-lock.json"), "utf8");
   assert.equal(backendLock.includes("CloudStorage"), false, "backend/package-lock.json must be OS/symlink-portable");
   assert.equal(frontendLock.includes("CloudStorage"), false, "frontend/package-lock.json must be OS/symlink-portable");
+});
+
+test("DevSecOps workflows enforce SHA-pinned actions, CodeQL, Trivy, Gitleaks, Zizmor, and zero vulnerable deps (#145, #146)", () => {
+  const repoRoot = path.resolve(__dirname, "../../..");
+
+  const backendPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "backend/package.json"), "utf8"));
+  const frontendPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "frontend/package.json"), "utf8"));
+  assert.equal(Boolean(frontendPkg.dependencies?.xlsx), false, "xlsx must remain removed (#145)");
+  assert.equal(Boolean(backendPkg.devDependencies?.["ts-node-dev"]), false, "ts-node-dev must remain replaced by tsx (#145)");
+
+  const deployYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8");
+  const codeqlYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/codeql.yml"), "utf8");
+
+  for (const [label, src] of [
+    ["deploy.yml", deployYml],
+    ["codeql.yml", codeqlYml]
+  ]) {
+    assert.ok(src.includes("permissions: {}"), `${label} must set top-level permissions: {}`);
+    const usesMatches = [...src.matchAll(/uses:\s*([^\s#]+)/g)].map(m => m[1]);
+    assert.ok(usesMatches.length > 0, `${label} must contain GitHub Actions uses references`);
+    for (const ref of usesMatches) {
+      assert.match(ref, /@[0-9a-f]{40}$/, `${label} action '${ref}' must be pinned to a 40-char commit SHA`);
+    }
+    for (const stepChunk of src.split(/\n\s*-\s+name:/).slice(1)) {
+      const runIdx = stepChunk.search(/\n\s+run:\s*/);
+      if (runIdx !== -1) {
+        const runSection = stepChunk.slice(runIdx);
+        assert.equal(
+          runSection.includes("${{ secrets."),
+          false,
+          `${label} must pass secrets via env:, not inline in run:`
+        );
+      }
+    }
+  }
+
+  for (const requiredToken of ["security-gate", "trivy-action", "hadolint-action", "zizmor-action", "gitleaks", "dependency-review-action"]) {
+    assert.ok(deployYml.includes(requiredToken), `deploy.yml must include '${requiredToken}'`);
+  }
+
+  const dependabotYml = fs.readFileSync(path.join(repoRoot, ".github/dependabot.yml"), "utf8");
+  for (const eco of ["npm", "docker", "terraform", "github-actions"]) {
+    assert.ok(dependabotYml.includes(`package-ecosystem: "${eco}"`), `dependabot.yml must monitor '${eco}'`);
+  }
 });
