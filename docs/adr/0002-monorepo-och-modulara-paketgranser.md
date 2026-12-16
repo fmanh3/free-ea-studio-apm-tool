@@ -4,7 +4,7 @@
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Alla moduler
-- **Samverkar med:** [ADR 0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md), [ADR 0017](0017-gemensam-stangd-metamodell.md)
+- **Samverkar med:** [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0017](0017-gemensam-stangd-metamodell.md)
 
 ## Sammanhang
 

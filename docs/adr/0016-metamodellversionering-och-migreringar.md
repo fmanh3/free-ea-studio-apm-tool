@@ -4,11 +4,11 @@
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Metamodell & graf, Plattform
-- **Samverkar med:** [ADR 0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md), [ADR 0017](0017-gemensam-stangd-metamodell.md)
+- **Samverkar med:** [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0017](0017-gemensam-stangd-metamodell.md)
 
 ## Sammanhang
 
-Tidigare har nya objekttyper, fältnamn eller relationstyper lagts till direkt i kodbasen utan gemensamt schema, constraints eller databas-migreringar. I drift med varaktig lagring i PostgreSQL, Firestore eller Neo4j leder ohanterade schemaändringar till inkonsistent data, trasiga vyer och tysta bortfall av relationer.
+Tidigare har nya objekttyper, fältnamn eller relationstyper lagts till direkt i kodbasen utan gemensamt schema, constraints eller databas-migreringar. I drift med varaktig lagring i PostgreSQL leder ohanterade schemaändringar till inkonsistent data, trasiga vyer och tysta bortfall av relationer.
 
 ## Beslut
 
@@ -16,12 +16,10 @@ Tidigare har nya objekttyper, fältnamn eller relationstyper lagts till direkt i
    Varje tillägg, borttagning eller namnändring av objekttyper, kanoniska relationstyper eller bärande domänattribut kräver:
    - en dokumenterad ADR (eller uppdatering av befintlig),
    - en uppräkning av konstanten `METAMODEL_VERSION` i det delade `shared/`-paketet ([ADR 0017](0017-gemensam-stangd-metamodell.md)), och
-   - en idempotent, versionsstyrd migrering för lagren.
+   - en idempotent, versionsstyrd SQL-migrering i PostgreSQL.
 
-2. **Schemakontroll i databaserna:**
-   - **`postgres`:** Numrerade SQL-migreringsfiler (`migrations/0001_...sql`) som spåras i tabellen `schema_migrations`, med constraints för tillåtna `EAObjectType` och `CanonicalEdgeType` samt index på nyckelkolumner.
-   - **`neo4j`:** Unikhets-constraints på nod-`id` och kant-`id` samt registrerad `METAMODEL_VERSION`.
-   - **`firestore`:** Metadata-dokument som registrerar aktiv schema- och metamodellversion vid migrering.
+2. **En enda schemakontroll i PostgreSQL:**
+   Numrerade SQL-migreringsfiler (`migrations/0001_...sql`) körs och spåras i tabellen `schema_migrations` (inklusive aktiv `metamodel_version`), med `CHECK`-constraints för tillåtna `EAObjectType` och `CanonicalEdgeType`, främmande nycklar med `ON DELETE CASCADE` samt index på nyckelkolumner och `JSONB` (GIN).
 
 3. **Start- och `/readyz`-verifiering:**
    Backend kontrollerar vid uppstart (och exponerar via `/readyz`) att databasens migrerade schema matchar applikationens förväntade `METAMODEL_VERSION`.

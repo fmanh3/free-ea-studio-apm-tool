@@ -13,7 +13,7 @@ AI-agenter som analyserar kodbaser, ritar diagram eller inventerar system behöv
 ## Beslut
 
 1. Plattformen exponerar en MCP-server (Model Context Protocol) över JSON-RPC 2.0 på `POST /api/mcp` (med verktygskatalog på `GET /api/mcp`).
-2. **Samma kärna, samma validering:** MCP-verktygen ska anropa samma domänmotorer och repository-portar som REST-API:t och validera indata mot den stängda metamodellen ([ADR 0017](0017-gemensam-stangd-metamodell.md)).
+2. **Samma kärna, samma validering:** MCP-verktygen ska anropa samma domänmotorer och PostgreSQL-repositories som REST-API:t och validera indata mot den stängda metamodellen ([ADR 0017](0017-gemensam-stangd-metamodell.md)).
 3. **Säkerhetsgränser för agenter:**
    - Muterande APM-/upphandlingsverktyg använder `dryRun: true` som standard och skickar skarpa förändringsförslag genom granskningskön.
    - MCP får aldrig fatta egna beslut i granskningskön ([ADR 0009](0009-granskningsko-sessionsattestering-och-agentsparr.md)).
@@ -25,4 +25,4 @@ AI-agenter som analyserar kodbaser, ritar diagram eller inventerar system behöv
 - Återanvändbart, självbeskrivande gränssnitt för flera AI-klienter ovanpå identisk affärslogik.
 
 **Negativa**
-- Höga krav på testtäckning av `mcpServer.ts` (beteendetester per verktygskategori enligt [ADR 0019](0019-beteendetester-och-adapterkontrakt.md)).
+- Höga krav på testtäckning av `mcpServer.ts` (beteendetester per verktygskategori mot riktig databas enligt [ADR 0019](0019-beteendetester-och-databastester.md)).

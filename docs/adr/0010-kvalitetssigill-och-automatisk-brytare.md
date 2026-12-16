@@ -21,4 +21,4 @@ Ett arkitekturbeslut eller en applikationsklassning tappar snabbt trovärdighet 
 - Ger levande förtroende för portföljdatan i stället för statiska årsgenomgångar.
 
 **Negativa**
-- Kräver konsekvent persistens av både sigillstatus och sigillbrott via repository-lagret ([ADR 0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md), [ADR 0004](0004-ingen-tyst-in-memory-fallback.md)).
+- Kräver konsekvent persistens av både sigillstatus och sigillbrott i PostgreSQL inom samma transaktion som den ändring som utlöser brottet ([ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-ingen-tyst-in-memory-fallback.md)).

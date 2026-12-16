@@ -4,7 +4,7 @@
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Ritmiljö (EA Studio), Plattform
-- **Samverkar med:** [ADR 0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md), [ADR 0004](0004-ingen-tyst-in-memory-fallback.md)
+- **Samverkar med:** [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-ingen-tyst-in-memory-fallback.md)
 
 ## Sammanhang
 
@@ -16,7 +16,7 @@ EA Studio stöder samtidig ritning av flera användare på samma ritduk. Tidigt 
 2. **Sessionsverifiering och sanitering:** WebSocket-uppgradering verifierar giltig användarsession, skrivningar passerar `sanitizeNodeForYjs`/`sanitizeEdgeForYjs`, `.has()` på `Y.Map` undviks och lokala transaktioner filtreras (`if (event.transaction.local) return;`).
 3. **Tydlig ansvarsgräns mellan CRDT och databas ([ADR 0004](0004-ingen-tyst-in-memory-fallback.md)):**
    - Yjs hanterar tillfälliga nätverksavbrott i webbläsaren och sessionscache under pågående redigering.
-   - Varaktig lagring av mappar, tavlor och versionsögonblicksbilder sker uteslutande via `WorkspaceRepository` (PostgreSQL eller Firestore). Kan en tavla inte sparas ska felet synas tydligt i EA Studio.
+   - Varaktig lagring av mappar, tavlor och versionsögonblicksbilder sker uteslutande i PostgreSQL via `workspaceRepo`. Kan en tavla inte sparas ska felet synas tydligt i EA Studio.
 
 ## Konsekvenser
 

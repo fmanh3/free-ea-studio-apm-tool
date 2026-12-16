@@ -1,6 +1,6 @@
 # Arkitekturdokumentation — `free-apm-tool` (v2.0)
 
-Detta dokument beskriver modulindelning, datamodell, portabla lagringsadaptrar och felhantering samt flöden för mänsklig granskning (Human-in-the-Loop) och CI/CD i `free-apm-tool`. Se även [arkitekturbesluten (ADR)](adr/README.md).
+Detta dokument beskriver modulindelning, datamodell, datalagring i PostgreSQL och felhantering samt flöden för mänsklig granskning (Human-in-the-Loop) och CI/CD i `free-apm-tool`. Se även [arkitekturbesluten (ADR)](adr/README.md).
 
 ---
 
@@ -40,11 +40,16 @@ flowchart TD
     E4["Kvalitet & Canvas: dataQualityEngine, questionRegistryEngine, matrixEngine, lensesEngine, eaWorkspaceEngine, canvasRouting"]
   end
 
-  subgraph Persistence["Persistence Ports & Adapters (ADR 0003 / 0004)"]
-    GraphRepo["GraphRepository (postgres | firestore | memory | neo4j + neo4jEdgeMapper.ts)"]
-    GovRepo["GovernanceRepository (postgres | firestore | memory)"]
-    TransRepo["TransformationRepository (postgres | firestore | memory)"]
-    WorkRepo["WorkspaceRepository (postgres | firestore | memory)"]
+  subgraph Persistence["PostgreSQL Persistence Layer (ADR 0003 / 0004)"]
+    GraphRepo["graphRepo (ea_nodes JSONB + ea_edges)"]
+    GovRepo["governanceRepo (proposals, audit_events, lifecycle)"]
+    TransRepo["transformationRepo (initiatives, procurements, assessments)"]
+    WorkRepo["workspaceRepo (folders, boards, page_versions)"]
+    PgDb[("PostgreSQL 16+ (ACID + JSONB + WITH RECURSIVE)")]
+    GraphRepo --> PgDb
+    GovRepo --> PgDb
+    TransRepo --> PgDb
+    WorkRepo --> PgDb
   end
 
   ApiClient -->|REST & WS| Index
@@ -76,57 +81,54 @@ För att förhindra "spaghetti-objekt" är `EANode` i `backend/src/types/coreTyp
 | :--- | :--- | :--- |
 | **Zon 1: Verksamhet & Domän** | `Produktomrade`, `Formaga`, `Team`, `Person` | `Produktomrade` stöder rekursiv `parentDomainId` och `cloudDomainTag`. `Formaga` (L1–L3) bär `criticality` och `downtimeImpactPerHourSek` med automatisk uppåthärledning av `REALISES`. |
 | **Zon 2: Exekvering & Leverantör** | `Applikation`, `Service`, `Komponent`, `Integration`, `Produkt`, `Leverantor` | Platt treklöver (`Applikation` får aldrig nästlas i `Applikation`). Privata 1:1-resurser exkluderas som `Komponent` (Beslut 1A). `Leverantor` använder **`vendorDomain`** (skilt från `Information.domain`) samt `parentVendorId` och `infraOwnerId`. |
-| **Zon 3: Information & Sigill** | `Information` + `EAEdge` (S/L/Ä) | `Information` äger `domain` (informationsdomän), K-R-T (`K1..K4`, `R1..R4`, `T1..T4`), GDPR/Art. 9/NIS2. `EAEdge` bär `creates`, `reads`, `updates` och `viaComponentIds` hela vägen genom `neo4jEdgeMapper.ts`. |
+| **Zon 3: Information & Sigill** | `Information` + `EAEdge` (S/L/Ä) | `Information` äger `domain` (informationsdomän), K-R-T (`K1..K4`, `R1..R4`, `T1..T4`), GDPR/Art. 9/NIS2. `EAEdge` bär `creates`, `reads`, `updates` och `viaComponentIds` i `ea_edges`. |
 | **Zon 4: Initiativ & Evidens** | Domänentiteter i `initiativesEngine`, `procurementEngine`, `assessmentEngine` | Kampanj › Slag, kravbiblioteksversioner, upphandlingskravurval (`Utkast -> Fryst -> Granskat`), P23/P24/P25-vakter, isolerade kandidater (`isCandidate`) samt kravbedömningar med källklass (`Oberoende / Leverantörens / Egen`). |
 
 ---
 
-## 3. Lagringsstrategi, domänportar och felhantering
+## 3. Datalagring i PostgreSQL, transaktioner och felhantering
 
-Beslut: [ADR 0003](adr/0003-portabel-lagringsstrategi-och-data-adaptrar.md) och [ADR 0004](adr/0004-ingen-tyst-in-memory-fallback.md). Två principer styr lagringen:
-- **Lagringsmotor väljs uttryckligen vid start** utifrån miljöprofil.
-- **Tyst failover till minnet är förbjuden:** när en konfigurerad databas kastar fel returnerar systemet ett synligt fel (`503`).
+Beslut: [ADR 0003](adr/0003-standardisering-pa-postgresql-och-jsonb.md) och [ADR 0004](adr/0004-ingen-tyst-in-memory-fallback.md). Systemet använder **en enda databas: standard-PostgreSQL** (`DATABASE_URL`).
 
-### 3.1 Miljöprofiler och konfiguration
+### 3.1 En databas över alla miljöer (inga specialtillägg)
 
-| Miljöprofil | `GRAPH_STORE` | `STATE_STORE` | Syfte & driftkaraktär |
+Kärnschemat bygger enbart på standard-PostgreSQL (relationstabeller, `JSONB` med GIN-index och `WITH RECURSIVE` – inget beroende på C-tillägg som Apache AGE), så koden fungerar likadant i alla moln och on-premise:
+
+| Miljö | Databas | Konfiguration | Användning |
 | :--- | :--- | :--- | :--- |
-| **Lokal utveckling & tester** | `memory` | `memory` | Snabb lokal körning utan externa beroenden *(förbjuden när `NODE_ENV=production`)* |
-| **GCP Sandbox / Demo** | `firestore` | `firestore` | Billig serverlös drift på Cloud Run med `onSnapshot`-läscache |
-| **Portabel standardproduktion** | `postgres` | `postgres` | Valfritt moln eller on-premise med ACID-transaktioner och SQL-migreringar |
-| **Enterprise grafanalys (tillval)** | `neo4j` | `postgres` *(eller `firestore`)* | Dedikerad grafdatabas när djupa graftraverseringar motiverar egen instans |
+| **Lokal utveckling & självdrift** | PostgreSQL (`postgres:17-alpine`) | `DATABASE_URL` (`docker compose`) | Identiskt schema och constraints som produktion |
+| **Snabba tester lokalt** | PGlite (`@electric-sql/pglite`, WASM) | Injicerad DB-instans i `createApp(db)` | Kör riktiga SQL-migreringar utan Docker |
+| **CI-pipeline** | PostgreSQL (`postgres:17-alpine` service) | `DATABASE_URL` | API-, migrations- och transaktionstester |
+| **Demo / Sandbox** | Serverless PostgreSQL (t.ex. Neon) | `DATABASE_URL` | Scale-to-zero utan särkod |
+| **Produktion** | Hanterad eller egen PostgreSQL 16+ | `DATABASE_URL` | AWS RDS, Azure, GCP Cloud SQL, EU-moln eller on-prem |
 
-* Båda variablerna `GRAPH_STORE` och `STATE_STORE` är obligatoriska vid start och byts aldrig under körning. Saknas en av dem, eller om `memory` anges i `NODE_ENV=production`, startar servern inte.
-* AuraDB Free är olämplig för produktion (pausar efter 72 timmar utan aktivitet); `neo4j` används med egen driftad instans eller AuraDB Professional.
+### 3.2 Schemaupplägg och de fyra repository-modulerna
 
-### 3.2 De fyra domänportarna (Repositories)
+All persistens hanteras via fyra tunna moduler ovanpå `pg` (`Pool | PoolClient`) så att domänmotorerna förblir rena, tillståndslösa funktioner:
 
-All lagring partitioneras per entitet och `id` bakom fyra teknikoberoende portar så att domänmotorerna förblir rena, tillståndslösa funktioner:
+1. **`graphRepo` (`ea_nodes`, `ea_edges`):**
+   * `ea_nodes` bär fasta kolumner (`id`, `type`, `name`, `description`, `revision`, `updated_at`) med `CHECK`-constraint mot de 11 kanoniska `EAObjectType` samt `props JSONB` för zonspecifika attribut.
+   * `ea_edges` lagrar `source_id`, `target_id` (`ON DELETE CASCADE`), `type` (`CHECK` mot `CanonicalEdgeType`), `coupling`, `contract`, `move`, S/L/Ä (`creates`, `reads`, `updates`) och `via_component_ids`. L3→L1-hierarki och 1–3-stegs grannskap körs med `WITH RECURSIVE`.
+2. **`governanceRepo` (`proposals`, `ignored_dedup_keys`, `audit_events`, `lifecycle_records`, `horizon_signals`):**
+   * En rad per entitet med optimistisk låsning (`status = 'pending'`) och en tilläggsbaserad (*append-only*) `audit_events`-tabell.
+3. **`transformationRepo` (`initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`):**
+   * Relationer + `JSONB` för versionsfrysta krav- och bedömningsstrukturer med `revision`.
+4. **`workspaceRepo` (`folders`, `boards`, `page_versions`):**
+   * Varaktiga mappar, tavlor (`JSONB` + `revision`) och oföränderliga sidversioner. Yjs hanterar endast realtidssynkronisering under aktiv session ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)).
 
-1. **`GraphRepository` (`memory`, `firestore`, `postgres`, `neo4j`):**
-   * Hanterar `EANode` och `EAEdge` (CRUD, batch-upsert, kaskadradering och `traverseNeighborhood`).
-   * `Neo4jGraphRepository` går alltid via `neo4jEdgeMapper.ts` så att `coupling`, `contract`, `move`, `creates`, `reads`, `updates` och `viaComponentIds` bevaras och relationer matchas på `{id: $id}`.
-2. **`GovernanceRepository` (`memory`, `firestore`, `postgres`):**
-   * Lagrar fält- och strukturförslag, avslags-ignoreringslista (`dedupKey`), livscykel-/ersättnings-/omvärldsposter och immutabel `audit_events`-logg med optimistisk låsning (`status = 'pending'`).
-3. **`TransformationRepository` (`memory`, `firestore`, `postgres`):**
-   * Lagrar initiativ, påverkan, scenarier, kravbiblioteksversioner, upphandlingar (`Utkast → Fryst → Granskat`), bedömningar och marknadssonderingar med revisionskontroll.
-4. **`WorkspaceRepository` (`memory`, `firestore`, `postgres`):**
-   * Lagrar mappar (`folders`), tavlor (`boards`) och sidversioner (`page_versions`) samt ersätter direkta `db.collection(...)`-anrop i REST och MCP. Yjs hanterar endast realtidsredigering och klientavbrott ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)).
+> *Övergångsnotis:* Under migreringen till PostgreSQL ersätter dessa fyra SQL-moduler de äldre lagren (`neo4jEdgeMapper.ts`, `statePersistence.ts`, in-memory-tabeller och direkta `db.collection(...)`-anrop i `index.ts` och `mcpServer.ts`), som därefter avvecklas.
 
-> *Övergångsnotis:* Under införandet av dessa entitetsbaserade portar avvecklas successivt de tidigare list-klumparna i `statePersistence.ts` (samt direkta `db.collection`-anrop i `index.ts` och `mcpServer.ts`) till förmån för direkt entitetslagring per `id`.
+### 3.3 ACID-transaktioner och synlig felhantering (`503`)
 
-### 3.3 Felhantering, transaktioner och läscache
-
-* **Synliga fel (`503`):** Kan en läsning eller skrivning mot en konfigurerad databas inte genomföras svarar API:t `503 Service Unavailable` (eller JSON-RPC-fel i MCP). Ingen mock-data (`mockScenarios`) eller gammal minnesspegel returneras. Tomma `catch {}` i lagringsanrop är förbjudna.
-* **Transaktioner i PostgreSQL:** Med `postgres` + `postgres` utförs godkännande i granskningskön, graf-/domänändring och `audit_events` i en och samma ACID-transaktion.
-* **Läscache med `onSnapshot` i Firestore:** För att skona Firestores läskvot håller `FirestoreGraphRepository` en läscache uppdaterad via `onSnapshot`. Skrivningar går alltid först till Firestore och returnerar `503` vid fel utan att ändra cachen.
+* **Gemensamma transaktioner:** Godkännande i granskningskön, ändring i `ea_nodes`/`ea_edges`, eventuell sigillbrytare och skrivning i `audit_events` sker i en enda `BEGIN ... COMMIT`-transaktion.
+* **Synliga fel utan fallback:** Saknas `DATABASE_URL` vid start vägrar servern att starta. Kan en fråga eller transaktion inte genomföras rullas den tillbaka och API:t svarar `503 Service Unavailable` (eller JSON-RPC-fel i MCP). Tomma `catch {}` och tysta minnesreserver är förbjudna.
 
 ### 3.4 Hälsokontroller och scale-to-zero
 
 * **`/livez` (liveness-probe):** Kontrollerar att Node-processen svarar utan databasberoende (undviker omstartsloop vid tillfälligt databasavbrott).
-* **`/readyz` (startup-/readiness-probe & larm):** Kontrollerar de konfigurerade motorerna (`GRAPH_STORE`, `STATE_STORE`), `METAMODEL_VERSION` samt eventuell `onSnapshot`-lyssnare; svarar `503` vid fel.
+* **`/readyz` (startup-/readiness-probe & larm):** Kör `SELECT 1` mot PostgreSQL och kontrollerar `METAMODEL_VERSION` i `schema_migrations`; svarar `503` vid fel.
 * **`/healthz`:** Behålls tills vidare som alias för `/livez`.
-* **Scale-to-zero:** Eftersom all varaktig data och domänstate ligger i databasadaptrarna och aldrig i lokalt processminne tål systemet nedskalning till noll.
+* **Scale-to-zero:** Eftersom allt tillstånd lagras i PostgreSQL tål backend full nedskalning till noll utan dataförlust.
 
 ---
 

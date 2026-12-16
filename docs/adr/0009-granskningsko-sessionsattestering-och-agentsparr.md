@@ -4,7 +4,7 @@
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Förvaltning & kvalitet, AI- och agentgränssnitt, Plattform
-- **Samverkar med:** [ADR 0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md), [ADR 0011](0011-mcp-som-primart-agentgranssnitt.md), [ADR 0020](0020-leverantorsneutral-kodbas-och-exempeldata.md)
+- **Samverkar med:** [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0011](0011-mcp-som-primart-agentgranssnitt.md), [ADR 0020](0020-leverantorsneutral-kodbas-och-exempeldata.md)
 
 ## Sammanhang
 
@@ -30,8 +30,8 @@ Granskning av `backend/src/index.ts` och `backend/src/routes/zon4AndProposalsRou
 
 4. **Atomär statuskontroll, avslagsminne och oföränderlig revisionslogg:**
    - Ett förslag kan bara beslutas när `status === "pending"` (optimistisk låsning ger `409 Conflict` vid dubbelbeslut).
-   - Avslag lagrar `dedupKey` i `GovernanceRepository` så att samma agentförslag inte återuppstår automatiskt.
-   - Varje beslut loggas i en tilläggsbaserad (*append-only*) `audit_events`-logg med `proposalId`, `decision`, `actorEmail`, `actorName`, `timestamp` och `comment`.
+   - Avslag lagrar `dedupKey` i `governanceRepo` (PostgreSQL) så att samma agentförslag inte återuppstår automatiskt.
+   - Varje beslut loggas i samma ACID-transaktion i en tilläggsbaserad (*append-only*) `audit_events`-tabell med `proposalId`, `decision`, `actorEmail`, `actorName`, `timestamp` och `comment`.
 
 5. **Neutral exempeldata:**
    Hårdkodade beslutsfattare i seed- och exempeldata rensas från organisationsspecifika namn/domäner enligt [ADR 0020](0020-leverantorsneutral-kodbas-och-exempeldata.md).

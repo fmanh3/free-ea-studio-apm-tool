@@ -23,16 +23,17 @@ Regler för utvecklare och AI-agenter (se [ADR 0001](0001-arkitekturbeslut-som-a
 
 ---
 
-## Miljöprofiler för datalagring (översikt)
+## En enda databas över alla miljöer (PostgreSQL + JSONB)
 
-Se [ADR 0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md) och [ADR 0004](0004-ingen-tyst-in-memory-fallback.md).
+Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-ingen-tyst-in-memory-fallback.md) och [ADR 0019](0019-beteendetester-och-databastester.md).
 
-| Miljöprofil | `GRAPH_STORE` | `STATE_STORE` | Användningsområde |
+| Miljö | Databas | Konfiguration | Användningsområde |
 |---|---|---|---|
-| **Lokal utveckling & tester** | `memory` | `memory` | Snabb lokal körning och deterministiska tester utan externa databaser |
-| **GCP Sandbox / Demo** | `firestore` | `firestore` | Kostnadseffektiv Cloud Run-drift med scale-to-zero och `onSnapshot`-läscache |
-| **Portabel standardproduktion** | `postgres` | `postgres` | Valfritt moln (AWS, Azure, GCP, EU-moln) eller on-prem med ACID-transaktioner |
-| **Enterprise grafanalys (tillval)** | `neo4j` | `postgres` *(eller `firestore`)* | Dedikerad grafdatabas för djupa traverseringar och stora portföljer |
+| **Lokal utveckling & självdrift** | PostgreSQL (`postgres:17-alpine`) | `DATABASE_URL` via `docker compose` | Identiskt schema, constraints och SQL som i produktion |
+| **Snabba tester lokalt** | PGlite (`@electric-sql/pglite`, WASM) | Injicerad DB-anslutning i `createApp(db)` | Riktig PostgreSQL i Node utan Docker-starttid |
+| **CI-pipeline (GitHub Actions)** | PostgreSQL (`postgres:17-alpine` service) | `DATABASE_URL` | Full API-, migrations- och transaktionsverifiering |
+| **Demo / Sandbox** | Serverless PostgreSQL (t.ex. Neon) eller liten Cloud SQL | `DATABASE_URL` | Billig drift med scale-to-zero utan särkod |
+| **Produktion** | Hanterad eller egen driftad PostgreSQL 16+ | `DATABASE_URL` | Valfritt moln (AWS, Azure, GCP, EU-moln) eller on-prem |
 
 ---
 
@@ -42,7 +43,7 @@ Se [ADR 0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md) och [ADR 0004
 |---|---|---|---|
 | [0001](0001-arkitekturbeslut-som-adr.md) | Vi dokumenterar arkitekturbeslut som ADR:er | Accepterat | Alla moduler |
 | [0002](0002-monorepo-och-modulara-paketgranser.md) | Monorepo med `shared/`, `backend/` och `frontend/` samt modulära gränser | Accepterat | Alla moduler |
-| [0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md) | Portabel lagringsstrategi och fyra domänportar (`memory`, `firestore`, `postgres`, `neo4j`) | Accepterat *(reviderad)* | Modul 1, 3, 4, 5, 7 |
+| [0003](0003-standardisering-pa-postgresql-och-jsonb.md) | Standardisering på PostgreSQL och JSONB som enda databas | Accepterat *(reviderad)* | Modul 1, 3, 4, 5, 7 |
 | [0004](0004-ingen-tyst-in-memory-fallback.md) | Ingen tyst in-memory-fallback i produktion | Accepterat | Modul 1, 3, 5, 6, 7 |
 | [0005](0005-realtidssamarbete-med-yjs.md) | Realtidssamarbete med Yjs CRDT, rum per sida | Accepterat | Modul 5, 7 |
 | [0006](0006-beslut-1a-platt-exekveringstreklover.md) | Beslut 1A: platt exekveringstreklöver (`Applikation`, `Service`, `Komponent`) | Accepterat | Modul 1, 2 |
@@ -55,8 +56,8 @@ Se [ADR 0003](0003-portabel-lagringsstrategi-och-data-adaptrar.md) och [ADR 0004
 | [0013](0013-licens-gpl-3-0.md) | Projektet licensieras under GNU GPL-3.0 | Accepterat | Plattform |
 | [0014](0014-pr-kvalitetsgrind-och-devsecops-kedja.md) | PR-kvalitetsgrind och härdad DevSecOps-kedja i CI/CD | Accepterat | Plattform |
 | [0015](0015-personuppgiftsbehandlingsregister-utanfor-apm.md) | Art. 30-register (personuppgiftsbehandling) ligger utanför APM | Accepterat | Modul 1, 3 |
-| [0016](0016-metamodellversionering-och-migreringar.md) | Ändringar i metamodellen kräver ADR, migrering och `METAMODEL_VERSION` | Accepterat | Modul 1, 7 |
+| [0016](0016-metamodellversionering-och-migreringar.md) | Ändringar i metamodellen kräver ADR, SQL-migrering och `METAMODEL_VERSION` | Accepterat | Modul 1, 7 |
 | [0017](0017-gemensam-stangd-metamodell.md) | Gemensam stängd metamodell i `shared/` utan öppna strängar | Accepterat | Modul 1, 5, 6 |
 | [0018](0018-beroendelicenser-i-ci.md) | Beroendelicenser: varför `AGPL-3.0` och `GPL-3.0` nekas i tredjepartsberoenden | Accepterat | Plattform |
-| [0019](0019-beteendetester-och-adapterkontrakt.md) | Tester verifierar beteende, API-kontrakt och adapterkontrakt, inte källkodstext | Accepterat | Alla moduler |
+| [0019](0019-beteendetester-och-databastester.md) | Tester verifierar beteende mot riktig PostgreSQL, inte källkodstext | Accepterat | Alla moduler |
 | [0020](0020-leverantorsneutral-kodbas-och-exempeldata.md) | Leverantörsneutral kodbas och exempeldata (`example.org`) | Accepterat | Modul 1, 7 |

@@ -23,8 +23,8 @@ Detta har redan orsakat verklig drift och buggar i koden:
 2. **Stängda unioner – inga `| (string & {})`:**
    Öppna typflyktvägar som `| (string & {})` på objekttyper, relationstyper och värdeskalor förbjuds i kodbasen. TypeScript-kompilatorn ska omedelbart stoppa stavfel som `REALIZES` eller odeklarerade relationstyper.
 
-3. **Körningsvalidering i systemgränserna:**
-   Inkommande data i REST-API:er, MCP-verktyg, import/seed och Neo4j/Firestore-mappning valideras vid körning (t.ex. med strikta Zod-scheman eller motsvarande typvakter genererade från samma kanoniska listor). Neo4j-etiketter och relationstyper får aldrig interpoleras från godtyckliga strängar utan att först passera den stängda whitelist-kontrollen.
+3. **Körnings- och databasvalidering i systemgränserna:**
+   Inkommande data i REST-API:er, MCP-verktyg och import/seed valideras vid körning (t.ex. med strikta Zod-scheman eller motsvarande typvakter genererade från samma kanoniska listor) och skyddas dessutom i PostgreSQL via `CHECK`-constraints på `ea_nodes.type` och `ea_edges.type` ([ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0016](0016-metamodellversionering-och-migreringar.md)).
 
 4. **Driftstädning av befintliga avvikelser:**
    `REALIZES` rättas till `REALISES`, och samtliga övriga odokumenterade relationstyper (`OPERATED_BY`, `USES_PRODUCT`, `PERSISTS`, `USES_COMPONENT`, `PACKAGES`, `RELATES_TO`) ska antingen mappas till befintliga kanoniska typer eller uttryckligen beslutas in i `CanonicalEdgeType` genom uppdatering av metamodellen enligt [ADR 0016](0016-metamodellversionering-och-migreringar.md).
