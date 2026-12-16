@@ -390,7 +390,14 @@ export async function ingestEntraApplications(
         }
       }
 
-      const cleanTitle = raw.displayName.replace(/\s*\(Shadow SaaS\)\s*/i, "").trim();
+      const shadowToken = "(shadow saas)";
+      const rawTitle = String(raw.displayName || "");
+      const shadowIdx = rawTitle.toLowerCase().indexOf(shadowToken);
+      const cleanTitle = (
+        shadowIdx !== -1
+          ? `${rawTitle.slice(0, shadowIdx).trimEnd()} ${rawTitle.slice(shadowIdx + shadowToken.length).trimStart()}`
+          : rawTitle
+      ).trim();
       const ssoStatus: SsoStatusKind =
         raw.isEnabled !== false && (raw.ssoMode === "OIDC" || raw.ssoMode === "SAML")
           ? "VerifiedEntraSso"

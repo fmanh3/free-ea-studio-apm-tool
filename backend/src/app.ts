@@ -728,8 +728,8 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
           props: serialized.props
         });
         return edge;
-      } catch (neoErr) {
-        console.warn("[upsertGraphEdge] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
+      } catch {
+        console.warn("[upsertGraphEdge] Neo4j failed. Dynamic failover to in-memory fallback.");
       } finally {
         await session.close();
       }
@@ -791,7 +791,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
       const result = await applyPolymorphicSeamMove(graphStoreAdapter, seamId, action);
       res.json(result);
     } catch (err: any) {
-      console.error("[POST /api/seams/:seamId/action] Error:", err);
+      console.error("[POST /api/seams/:seamId/action] Seam move failed.");
       res.status(err.message?.includes("hittades inte") ? 404 : 400).json({ error: err.message });
     }
   });
@@ -957,8 +957,8 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
             props: serialized.props
           });
           return res.json(edge);
-        } catch (neoErr) {
-          console.warn("[POST /api/graph/edges] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
+        } catch {
+          console.warn("[POST /api/graph/edges] Neo4j failed. Dynamic failover to in-memory fallback.");
         } finally {
           await session.close();
         }
@@ -1100,8 +1100,8 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
           });
 
           return res.json({ success: true, message: `Neo4j uppdaterades (merge) med ${importedNodes} noder och ${importedEdges} kopplingar.` });
-        } catch (neoErr) {
-          console.warn("[POST /api/graph/bulk-import] Neo4j failed. Dynamic failover to in-memory fallback.", neoErr);
+        } catch {
+          console.warn("[POST /api/graph/bulk-import] Neo4j failed. Dynamic failover to in-memory fallback.");
         } finally {
           await session.close();
         }
