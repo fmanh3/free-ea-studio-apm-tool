@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "oxlint && tsc -b && node --test tests/*.test.mjs",
+    "test": "oxlint && tsc -b && tsc -p ../shared/tsconfig.json --ignoreDeprecations 6.0 && node --test tests/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
