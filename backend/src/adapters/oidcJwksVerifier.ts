@@ -98,7 +98,11 @@ function validateHttpUrl(rawUrl: string, label: string): string {
 }
 
 function normalizeIssuer(rawIssuer: string): string {
-  return rawIssuer.trim().replace(/\/+$/, "");
+  let normalized = rawIssuer.trim();
+  while (normalized.endsWith("/")) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
 }
 
 function decodeBase64UrlJson<T>(segment: string, partName: string): T {

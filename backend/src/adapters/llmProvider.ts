@@ -53,7 +53,11 @@ function validateBaseUrl(rawUrl: string): string {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error("OPENAI_BASE_URL måste använda http eller https.");
   }
-  return parsed.toString().replace(/\/+$/, "");
+  let normalized = parsed.toString();
+  while (normalized.endsWith("/")) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
 }
 
 async function defaultVertexGenerate(input: {

@@ -84,7 +84,8 @@ export function resolveRouteErrorStatus(err: unknown, fallback = 500): number {
 export function sendRouteError(res: Response, err: unknown, label?: string, fallback = 500): void {
   const status = resolveRouteErrorStatus(err, fallback);
   if (status >= 500 && label) {
-    console.error(`[${label}] Error:`, err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    console.error(`[${label}] Error: ${rawMsg.replace(/[\r\n]/g, " ")}`);
   }
   res.status(status).json({
     error: err instanceof Error ? err.message : String(err)
