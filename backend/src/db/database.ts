@@ -20,6 +20,57 @@ export interface SqlDatabase extends SqlExecutor {
 }
 
 /**
+ * Thrown when an optimistic locking revision check fails during write.
+ */
+export class OptimisticLockConflictError extends Error {
+  readonly statusCode = 409 as const;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly expectedRevision: number;
+  readonly actualRevision: number | null;
+
+  constructor(
+    entityType: string,
+    entityId: string,
+    expectedRevision: number,
+    actualRevision: number | null
+  ) {
+    super(
+      `Konflikt vid samtidig uppdatering av ${entityType} '${entityId}': förväntade revision ${expectedRevision}, aktuell är ${actualRevision ?? "saknas"}.`
+    );
+    this.name = "OptimisticLockConflictError";
+    this.entityType = entityType;
+    this.entityId = entityId;
+    this.expectedRevision = expectedRevision;
+    this.actualRevision = actualRevision;
+  }
+}
+
+export function parseJsonColumn<T>(value: unknown, fallback: T): T {
+  if (value === null || value === undefined) {
+    return fallback;
+  }
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return value as T;
+}
+
+export function toIsoTimestamp(value: unknown): string {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  return String(value ?? "");
+}
+
+/**
  * Structural interface for in-process PGlite instances used in automated tests.
  * Keeps @electric-sql/pglite as a devDependency with zero runtime imports in production.
  */
