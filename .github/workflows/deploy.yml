@@ -35,6 +35,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Vendor-Neutral Domain Check (ADR 0020)
         run: |
@@ -42,6 +43,18 @@ jobs:
             echo "::error::Organisationsspecifik domän hittades i versionshanterade filer — använd example.org (ADR 0020)."
             exit 1
           fi
+
+      - name: Agent Instruction & Pointer Gate (#201)
+        run: node ./scripts/check-agent-instructions.cjs
+
+      - name: DCO Sign-off Gate (#207)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node ./scripts/check-dco.cjs
 
       - name: Set up Node.js 20
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -69,6 +82,15 @@ jobs:
         run: |
           npm --prefix backend run db:seed
           npm --prefix backend run db:seed
+
+      - name: Test-First Two-Commits Gate (#218)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DATABASE_URL: postgres://apm:apm@localhost:5432/free_apm_test
+        run: node ./scripts/check-test-first-commits.cjs
 
       - name: Backend TypeScript Build, Tests & Coverage Report
         env:
@@ -198,6 +220,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Vendor-Neutral Domain Check (ADR 0020)
         run: |
@@ -205,6 +228,18 @@ jobs:
             echo "::error::Organisationsspecifik domän hittades i versionshanterade filer — använd example.org (ADR 0020)."
             exit 1
           fi
+
+      - name: Agent Instruction & Pointer Gate (#201)
+        run: node ./scripts/check-agent-instructions.cjs
+
+      - name: DCO Sign-off Gate (#207)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node ./scripts/check-dco.cjs
 
       - name: Google Auth
         id: auth

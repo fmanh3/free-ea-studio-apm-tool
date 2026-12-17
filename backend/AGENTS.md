@@ -15,7 +15,7 @@
 - **Tester:** Skriv HTTP-/MCP-/DB-beteendetester mot `createAppBundle()`/`startServer()` med PGlite eller `postgres:17`, aldrig textgreppande `fs.readFileSync`-tester över källkod.
 
 ## Styrande ADR:er
-[ADR 0002](../docs/adr/0002-monorepo-och-modulara-paketgranser.md), [ADR 0003](../docs/adr/0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](../docs/adr/0004-ingen-tyst-in-memory-fallback.md), [ADR 0005](../docs/adr/0005-realtidssamarbete-med-yjs.md), [ADR 0009](../docs/adr/0009-granskningsko-sessionsattestering-och-agentsparr.md), [ADR 0011](../docs/adr/0011-mcp-forst-agentgranssnitt.md), [ADR 0012](../docs/adr/0012-moln-och-ai-portabilitet.md), [ADR 0016](../docs/adr/0016-metamodellversionering-och-migreringar.md), [ADR 0019](../docs/adr/0019-beteendetester-och-databastester.md), [ADR 0021](../docs/adr/0021-sessionshantering-i-postgresql.md).
+[ADR 0002](../docs/adr/0002-monorepo-och-modulara-paketgranser.md), [ADR 0003](../docs/adr/0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](../docs/adr/0004-ingen-tyst-in-memory-fallback.md), [ADR 0005](../docs/adr/0005-realtidssamarbete-med-yjs.md), [ADR 0009](../docs/adr/0009-granskningsko-sessionsattestering-och-agentsparr.md), [ADR 0011](../docs/adr/0011-mcp-som-primart-agentgranssnitt.md), [ADR 0012](../docs/adr/0012-moln-och-ai-portabilitet.md), [ADR 0016](../docs/adr/0016-metamodellversionering-och-migreringar.md), [ADR 0019](../docs/adr/0019-beteendetester-och-databastester.md), [ADR 0021](../docs/adr/0021-sessionshantering-i-postgresql.md).
 
 ## Bygg, lint & test
 ```bash

@@ -34,3 +34,8 @@ Projektet publiceras som öppen källkod med målet att myndigheter, kommuner oc
 - Koden är skriven av grundaren privat och utan koppling till TRR.
 - TRR-forken är ett separat projekt.
 - Upphovsrätten tillhör grundaren.
+
+## Redan publicerade versioner och Developer Certificate of Origin (DCO)
+
+- **Tidigare GPL-3.0-versioner består:** Versioner och commits som distribuerades före licensbytet 2026-12-16 under `GPL-3.0` fortsätter att gälla under `GPL-3.0` för den som redan mottagit dessa kopior, eftersom beviljade öppen källkods-licenser inte kan återkallas retroaktivt.
+- **Apache-2.0 och DCO från 2026-12-16 framåt:** Kodbasen på `main` och efterföljande releaser licensieras under **Apache License 2.0**. Utöver Apache-2.0 §5 intygar varje bidragsgivare ursprung och licensrätt via **DCO 1.1 (`Signed-off-by: Namn <epost>`)** i commit-meddelandet (`git commit -s`) eller i Pull Request-beskrivningen, vilket verifieras automatiskt i CI.

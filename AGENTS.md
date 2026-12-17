@@ -7,7 +7,9 @@ Detta dokument (tillsammans med modulvisa `AGENTS.md` i `backend/`, `frontend/` 
 ## 0. Arbetsflöde och grindar för agenter
 
 1. **Granskad scope (`ready`):** Agenter får **enbart** påbörja implementation av GitHub-issues som har etiketten **`ready`** (granskade av människa avseende mål, moduler och ADR-påverkan).
-2. **Risk och mänsklig granskning:** Känsliga ändringar i `shared/`, migreringar, auth, `adapters/`, `.github/` eller `terraform/` ska granskas av människa. Agenter får enbart höja riskklassning, aldrig sänka `risk:high`.
+2. **Test först i två commits (`enhancement`):** PR:er med etiketten `enhancement` ska börja med en första commit som enbart ändrar/lägger till tester och faller mot `main`, följt av implementationscommit(s) som gör sviten grön (#218).
+3. **DCO (`Signed-off-by`):** Varje bidrag ska intygas enligt Developer Certificate of Origin via `git commit -s` eller raden `Signed-off-by: Namn <epost>` i PR-beskrivningen (#207).
+4. **Risk och mänsklig granskning:** Känsliga ändringar i `shared/`, migreringar, auth, `adapters/`, `.github/` eller `terraform/` ska granskas av människa. Agenter får enbart höja riskklassning, aldrig sänka `risk:high`.
 
 ---
 
@@ -53,6 +55,7 @@ Domänmotorerna under `backend/src/services/` ska vara rena, tillståndslösa fu
 ## 3. Verifieringskommandon före PR
 
 ```bash
+npm --prefix backend run lint:agents
 npm --prefix backend run lint:boundaries
 npm --prefix backend test
 npm --prefix frontend test
