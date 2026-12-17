@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const ts = require("../backend/node_modules/typescript");
+const { tokenizeTs } = require("./tsLiteLexer.cjs");
 
 function toPosix(p) {
   return p.split(path.sep).join("/");
@@ -24,57 +24,155 @@ function walkSourceFiles(dir, out = []) {
   return out;
 }
 
-function collectImports(filePath, sourceText) {
-  const sf = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
+function areAllBraceBindingsTypeOnly(tokens, openBraceIdx, closeBraceIdx) {
+  const elements = [];
+  let current = [];
+  for (let idx = openBraceIdx + 1; idx < closeBraceIdx; idx += 1) {
+    const t = tokens[idx];
+    if (t.value === ",") {
+      if (current.length > 0) elements.push(current);
+      current = [];
+    } else {
+      current.push(t);
+    }
+  }
+  if (current.length > 0) elements.push(current);
+  if (elements.length === 0) return false;
+  return elements.every(
+    seg => seg.length >= 2 && seg[0].type === "ident" && seg[0].value === "type" && seg[1].type === "ident"
+  );
+}
+
+function findMatchingCloseBrace(tokens, openIdx) {
+  let depth = 0;
+  for (let idx = openIdx; idx < tokens.length; idx += 1) {
+    if (tokens[idx].value === "{") depth += 1;
+    else if (tokens[idx].value === "}") {
+      depth -= 1;
+      if (depth === 0) return idx;
+    }
+  }
+  return -1;
+}
+
+function collectImports(_filePath, sourceText) {
+  const tokens = tokenizeTs(sourceText);
   const imports = [];
 
-  function addSpec(specifier, node, isTypeOnly) {
-    const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-    imports.push({
-      specifier,
-      line: pos.line + 1,
-      isTypeOnly
-    });
-  }
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    const prev = i > 0 ? tokens[i - 1] : null;
+    if (prev && (prev.value === "." || prev.value === "?.")) continue;
 
-  function visit(node) {
-    if (ts.isImportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      const clause = node.importClause;
+    if (tok.type === "ident" && tok.value === "import") {
+      const next = tokens[i + 1];
+      if (!next || next.value === "(" || next.value === ".") continue;
+
+      if (next.type === "string") {
+        imports.push({ specifier: next.value, line: tok.line, isTypeOnly: false });
+        i += 1;
+        continue;
+      }
+
+      let cursor = i + 1;
       let isTypeOnly = false;
-      if (clause) {
-        if (clause.isTypeOnly) {
-          isTypeOnly = true;
-        } else if (
-          !clause.name &&
-          clause.namedBindings &&
-          ts.isNamedImports(clause.namedBindings) &&
-          clause.namedBindings.elements.length > 0 &&
-          clause.namedBindings.elements.every(el => el.isTypeOnly)
-        ) {
-          isTypeOnly = true;
+      if (
+        tokens[cursor]?.type === "ident" &&
+        tokens[cursor].value === "type" &&
+        !(tokens[cursor + 1]?.type === "ident" && tokens[cursor + 1].value === "from")
+      ) {
+        isTypeOnly = true;
+        cursor += 1;
+      }
+
+      let braceOnlyType = false;
+      if (tokens[cursor]?.value === "{") {
+        const closeIdx = findMatchingCloseBrace(tokens, cursor);
+        if (closeIdx > cursor) {
+          braceOnlyType = areAllBraceBindingsTypeOnly(tokens, cursor, closeIdx);
+          cursor = closeIdx + 1;
         }
       }
-      addSpec(node.moduleSpecifier.text, node, isTypeOnly);
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      addSpec(node.moduleSpecifier.text, node, Boolean(node.isTypeOnly));
-    } else if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "require" &&
-      node.arguments.length === 1 &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      addSpec(node.arguments[0].text, node, false);
+
+      while (cursor < tokens.length) {
+        const cur = tokens[cursor];
+        if (cur.value === ";") break;
+        if (cur.value === "{") {
+          const closeIdx = findMatchingCloseBrace(tokens, cursor);
+          if (closeIdx > cursor) {
+            cursor = closeIdx + 1;
+            continue;
+          }
+        }
+        if (cur.type === "ident" && cur.value === "from" && tokens[cursor + 1]?.type === "string") {
+          imports.push({
+            specifier: tokens[cursor + 1].value,
+            line: tok.line,
+            isTypeOnly: isTypeOnly || braceOnlyType
+          });
+          i = cursor + 1;
+          break;
+        }
+        cursor += 1;
+      }
+      continue;
     }
 
-    ts.forEachChild(node, visit);
+    if (tok.type === "ident" && tok.value === "export") {
+      let cursor = i + 1;
+      let isTypeOnly = false;
+      if (tokens[cursor]?.type === "ident" && tokens[cursor].value === "type") {
+        isTypeOnly = true;
+        cursor += 1;
+      }
+
+      if (tokens[cursor]?.value === "*") {
+        cursor += 1;
+        if (tokens[cursor]?.type === "ident" && tokens[cursor].value === "as") {
+          cursor += 2;
+        }
+        if (tokens[cursor]?.type === "ident" && tokens[cursor].value === "from" && tokens[cursor + 1]?.type === "string") {
+          imports.push({ specifier: tokens[cursor + 1].value, line: tok.line, isTypeOnly });
+          i = cursor + 1;
+        }
+        continue;
+      }
+
+      if (tokens[cursor]?.value === "{") {
+        const closeIdx = findMatchingCloseBrace(tokens, cursor);
+        if (closeIdx > cursor) {
+          const braceType = areAllBraceBindingsTypeOnly(tokens, cursor, closeIdx);
+          const after = cursor === closeIdx ? -1 : closeIdx + 1;
+          if (
+            after > 0 &&
+            tokens[after]?.type === "ident" &&
+            tokens[after].value === "from" &&
+            tokens[after + 1]?.type === "string"
+          ) {
+            imports.push({
+              specifier: tokens[after + 1].value,
+              line: tok.line,
+              isTypeOnly: isTypeOnly || braceType
+            });
+            i = after + 1;
+          }
+        }
+      }
+      continue;
+    }
+
+    if (
+      tok.type === "ident" &&
+      tok.value === "require" &&
+      tokens[i + 1]?.value === "(" &&
+      tokens[i + 2]?.type === "string" &&
+      tokens[i + 3]?.value === ")"
+    ) {
+      imports.push({ specifier: tokens[i + 2].value, line: tok.line, isTypeOnly: false });
+      i += 3;
+    }
   }
 
-  visit(sf);
   return imports;
 }
 

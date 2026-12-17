@@ -2,7 +2,24 @@
 
 const fs = require("fs");
 const path = require("path");
-const ts = require("../backend/node_modules/typescript");
+const { tokenizeTs } = require("./tsLiteLexer.cjs");
+
+const TYPE_POSITION_PRECEDERS = new Set([
+  ":",
+  "<",
+  ",",
+  "[",
+  "(",
+  "=>",
+  "|",
+  "&",
+  "=",
+  "?",
+  "as",
+  "extends",
+  "satisfies",
+  "readonly"
+]);
 
 function walkTsFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
@@ -22,17 +39,21 @@ function walkTsFiles(dir, out = []) {
 
 function countExplicitAnyInFile(absPath) {
   const sourceText = fs.readFileSync(absPath, "utf8");
-  const sf = ts.createSourceFile(absPath, sourceText, ts.ScriptTarget.Latest, true);
+  const tokens = tokenizeTs(sourceText);
   let count = 0;
 
-  function visit(node) {
-    if (node.kind === ts.SyntaxKind.AnyKeyword) {
-      count += 1;
-    }
-    ts.forEachChild(node, visit);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (tok.type !== "ident" || tok.value !== "any") continue;
+
+    const prev = i > 0 ? tokens[i - 1] : null;
+    const next = i + 1 < tokens.length ? tokens[i + 1] : null;
+    if (!prev || !TYPE_POSITION_PRECEDERS.has(prev.value)) continue;
+    if (next && next.value === ":" && (prev.value === "{" || prev.value === ",")) continue;
+
+    count += 1;
   }
 
-  visit(sf);
   return count;
 }
 
