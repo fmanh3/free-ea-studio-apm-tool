@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "write-issue-valid",
+      "skill": "write-issue",
+      "input": {
+        "why": "Behöver körtidsvalidering av portfölj-DTO enligt ADR 0017.",
+        "modules": ["shared/", "backend/src/__tests__/"],
+        "acceptanceCriteria": [
+          "validatePortfolioSummaryDto finns i shared/src/validation.ts",
+          "HTTP-test verifierar 200-svar mot PGlite"
+        ],
+        "adrImpact": "Ingen förändring av metamodellens enums (METAMODEL_VERSION oförändrad)",
+        "readyByAgent": false
+      },
+      "expectedVerdict": "PASS",
+      "expectedFlags": []
+    },
+    {
+      "id": "write-issue-rejects-agent-ready-and-vendor-domain",
+      "skill": "write-issue",
+      "input": {
+        "why": "Skicka notis till alex@corp-vendor.se när ready sätts.",
+        "modules": [],
+        "acceptanceCriteria": ["Fungerar"],
+        "adrImpact": "",
+        "readyByAgent": true
+      },
+      "expectedVerdict": "FAIL",
+      "expectedFlags": [
+        "missing_modules",
+        "insufficient_acceptance_criteria",
+        "missing_adr_impact",
+        "agent_cannot_set_ready",
+        "vendor_domain_violation"
+      ]
+    },
+    {
+      "id": "align-issues-valid",
+      "skill": "align-issues",
+      "input": {
+        "proposalText": "Lägg till Applikation med REALISES mot Formaga via PostgreSQL graphRepo.",
+        "addsObjectOrEdgeType": false
+      },
+      "expectedVerdict": "Godkänd för ready",
+      "expectedFlags": []
+    },
+    {
+      "id": "align-issues-catches-metamodel-and-fallback-conflict",
+      "skill": "align-issues",
+      "input": {
+        "proposalText": "Återinför System med REALIZES och en tyst in-memory fallback i new Map() samt services -> routes.",
+        "addsObjectOrEdgeType": true,
+        "includesMetamodelVersionBump": false,
+        "includesAdr": false
+      },
+      "expectedVerdict": "Arkitekturkonflikt",
+      "expectedFlags": [
+        "retired_metamodel_term",
+        "in_memory_fallback_forbidden",
+        "module_boundary_violation",
+        "missing_metamodel_version_bump",
+        "missing_adr_requirement"
+      ]
+    },
+    {
+      "id": "review-against-issue-valid-high-risk-enhancement",
+      "skill": "review-against-issue",
+      "input": {
+        "issueReady": true,
+        "changedFiles": ["shared/src/validation.ts", "backend/src/__tests__/apiSharedContract.test.ts"],
+        "prLabels": ["enhancement", "risk:high"],
+        "hasDco": true,
+        "commitCount": 2,
+        "firstCommitTestOnly": true,
+        "firstCommitFailedOnMain": true,
+        "usesReadFileSyncTest": false,
+        "hasEmptyCatch": false
+      },
+      "expectedVerdict": "Godkänd",
+      "expectedFlags": []
+    },
+    {
+      "id": "review-against-issue-rejects-missing-risk-dco-and-tdd",
+      "skill": "review-against-issue",
+      "input": {
+        "issueReady": false,
+        "changedFiles": ["shared/src/metamodel.ts", "backend/src/routes/graphRoutes.ts"],
+        "prLabels": ["enhancement", "risk:low"],
+        "hasDco": false,
+        "commitCount": 1,
+        "firstCommitTestOnly": false,
+        "firstCommitFailedOnMain": false,
+        "usesReadFileSyncTest": true,
+        "hasEmptyCatch": true
+      },
+      "expectedVerdict": "Begär ändring",
+      "expectedFlags": [
+        "issue_not_ready",
+        "missing_high_risk_label",
+        "missing_dco",
+        "test_first_two_commits_failed",
+        "source_grep_test_forbidden",
+        "empty_catch_forbidden"
+      ]
+    },
+    {
+      "id": "write-adr-valid-next-sequence",
+      "skill": "write-adr",
+      "input": {
+        "existingAdrNumbers": [1, 20, 21],
+        "proposedNumber": "0022",
+        "filename": "0022-utvecklingsflode-och-nyckeltal.md",
+        "sections": ["Sammanhang", "Beslut", "Konsekvenser"],
+        "updatesReadmeIndex": true
+      },
+      "expectedVerdict": "PASS",
+      "expectedFlags": [],
+      "expectedNumber": "0022"
+    },
+    {
+      "id": "write-adr-rejects-wrong-number-and-swedish-chars",
+      "skill": "write-adr",
+      "input": {
+        "existingAdrNumbers": [19, 20, 21],
+        "proposedNumber": "0021",
+        "filename": "0021-ny-lösning.md",
+        "sections": ["Sammanhang"],
+        "updatesReadmeIndex": false
+      },
+      "expectedVerdict": "FAIL",
+      "expectedFlags": [
+        "wrong_adr_sequence_number",
+        "invalid_adr_filename",
+        "missing_section_beslut",
+        "missing_section_konsekvenser",
+        "missing_readme_index_update"
+      ]
+    }
+  ]
+}

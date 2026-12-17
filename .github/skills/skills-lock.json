@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "skills": {
+    "align-issues": {
+      "path": ".github/skills/align-issues/SKILL.md",
+      "version": "1.0.0",
+      "sha256": "ec827cfa28d7ff485de4599349cd4d96c5cb7c527a84604e2f13c1b88d9536b4"
+    },
+    "horizon-scanning": {
+      "path": ".github/skills/horizon-scanning/SKILL.md",
+      "version": "1.0.0",
+      "sha256": "c709a4f883369344e9ce0d40a792b122b6364cc66157041d3824f8089c2c0359"
+    },
+    "kravurval": {
+      "path": ".github/skills/kravurval/SKILL.md",
+      "version": "1.0.0",
+      "sha256": "7d6944b8044a956e60a0a33dbc91305c10ce81be83cdbb36b717b1ab3b35485b"
+    },
+    "paverkansanalys": {
+      "path": ".github/skills/paverkansanalys/SKILL.md",
+      "version": "1.0.0",
+      "sha256": "d00f931e4afc94189b01c104d3c2a23548652e568a4144c3feffbbd0e9d00c49"
+    },
+    "review-against-issue": {
+      "path": ".github/skills/review-against-issue/SKILL.md",
+      "version": "1.0.0",
+      "sha256": "fa487a3d39ea21bc45ad9d4bc78b66f198907792bdfa60253e3b38578a864fa8"
+    },
+    "write-adr": {
+      "path": ".github/skills/write-adr/SKILL.md",
+      "version": "1.0.0",
+      "sha256": "886b33bbf3879d66ac3595ec8261f3d86ecfe8a14ec2dd6d9808b30ff60f016b"
+    },
+    "write-issue": {
+      "path": ".github/skills/write-issue/SKILL.md",
+      "version": "1.0.0",
+      "sha256": "0b3037188731e8c0e51c2bfc892fc24e8efe1ecd032d9b58f13785508172dadd"
+    }
+  }
+}

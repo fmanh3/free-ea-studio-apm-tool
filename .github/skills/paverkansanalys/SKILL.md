@@ -1,5 +1,6 @@
 ---
 name: paverkansanalys
+version: "1.0.0"
 description: Metodisk påverkansanalys i 4 steg för initiativ, beslutsalternativ och Make-vs-Buy i APM Lens och EA Studio via MCP.
 ---
 
