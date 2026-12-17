@@ -36,6 +36,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Vendor-Neutral Domain Check (ADR 0020)
+        run: |
+          if git grep -n -i "fore[f]ront\.se"; then
+            echo "::error::Organisationsspecifik domän hittades i versionshanterade filer — använd example.org (ADR 0020)."
+            exit 1
+          fi
+
       - name: Set up Node.js 20
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -188,6 +195,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Vendor-Neutral Domain Check (ADR 0020)
+        run: |
+          if git grep -n -i "fore[f]ront\.se"; then
+            echo "::error::Organisationsspecifik domän hittades i versionshanterade filer — använd example.org (ADR 0020)."
+            exit 1
+          fi
 
       - name: Google Auth
         id: auth

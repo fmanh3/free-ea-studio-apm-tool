@@ -9,9 +9,9 @@
 ## Sammanhang
 
 Detta är ett publikt open source-projekt. Vid granskning av kodbasen kvarstår organisationsspecifika spår från prototyputvecklingen:
-- Standardvärdet för `ALLOWED_DOMAINS` i `backend/src/index.ts`, `backend/.env.example` och `terraform/main.tf` är `forefront.se`.
-- Fallback-användare och UI-strängar i `index.ts` och `EaStudioApp.tsx` använder `labb@forefront.se`.
-- Exempeldata (`seedLandscape.ts` och frontend-kopian `apmCoreTypes.ts`) innehåller namngivna personposter med `@forefront.se`-e-postadresser.
+- Standardvärdet för `ALLOWED_DOMAINS` i `backend/src/index.ts`, `backend/.env.example` och `terraform/main.tf` var en specifik konsultdomän.
+- Fallback-användare och UI-strängar i `index.ts` och `EaStudioApp.tsx` använde `<användare>@<organisationsdomän>`.
+- Exempeldata (`seedLandscape.ts` och frontend-kopian `apmCoreTypes.ts`) innehöll namngivna personposter med organisationsspecifika e-postadresser.
 
 Att exponera en specifik organisations domän eller namn som ser ut som verkliga personer i ett publikt arkiv strider mot open source-hygien och innebär onödig risk kring personuppgifter.
 

@@ -1,0 +1,118 @@
+name: PR Path Risk Classification
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, unlabeled]
+
+permissions: {}
+
+jobs:
+  classify-risk:
+    name: Path-Based Risk Label Gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Classify PR Risk From Changed Paths
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_ACTION: ${{ github.event.action }}
+          UNLABELED_NAME: ${{ github.event.label.name }}
+          IS_SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require("child_process");
+
+          const repo = process.env.REPO || "";
+          const prNumber = process.env.PR_NUMBER || "";
+          const eventAction = process.env.EVENT_ACTION || "";
+          const unlabeledName = process.env.UNLABELED_NAME || "";
+          const isSameRepo = process.env.IS_SAME_REPO === "true";
+
+          if (!repo || !prNumber) {
+            throw new Error("Missing REPO or PR_NUMBER environment variables.");
+          }
+
+          const HIGH_RISK_PREFIXES = [
+            "shared/",
+            "backend/src/db/migrations/",
+            "backend/src/adapters/",
+            ".github/",
+            "terraform/"
+          ];
+          const HIGH_RISK_EXACT = new Set([
+            "backend/src/routes/authRoutes.ts"
+          ]);
+
+          function isHighRiskPath(filePath) {
+            if (HIGH_RISK_EXACT.has(filePath)) return true;
+            return HIGH_RISK_PREFIXES.some(prefix => filePath.startsWith(prefix));
+          }
+
+          function ghApi(endpoint, method = "GET", payload = null) {
+            const args = ["api", "-X", method, endpoint];
+            let input;
+            if (payload !== null) {
+              args.push("--input", "-");
+              input = JSON.stringify(payload);
+            }
+            const out = execFileSync("gh", args, { input, encoding: "utf8" });
+            return out.trim() ? JSON.parse(out) : null;
+          }
+
+          function listAllPrFiles() {
+            const all = [];
+            for (let page = 1; page <= 20; page += 1) {
+              const batch = ghApi(`repos/${repo}/pulls/${prNumber}/files?per_page=100&page=${page}`);
+              if (!Array.isArray(batch) || batch.length === 0) break;
+              all.push(...batch.map(f => String(f.filename || "")));
+              if (batch.length < 100) break;
+            }
+            return all;
+          }
+
+          const changedFiles = listAllPrFiles();
+          const matchedHighRisk = changedFiles.filter(isHighRiskPath);
+          const currentLabelsRaw = ghApi(`repos/${repo}/issues/${prNumber}/labels`) || [];
+          const currentLabels = new Set(currentLabelsRaw.map(l => String(l.name || "")));
+
+          // Raise-only: risk:high stannar kvar även om någon försöker ta bort den manuellt
+          const wasHighRemoved = eventAction === "unlabeled" && unlabeledName === "risk:high";
+          const targetRisk =
+            matchedHighRisk.length > 0 || currentLabels.has("risk:high") || wasHighRemoved
+              ? "risk:high"
+              : "risk:low";
+
+          if (isSameRepo) {
+            if (targetRisk === "risk:high") {
+              if (!currentLabels.has("risk:high")) {
+                ghApi(`repos/${repo}/issues/${prNumber}/labels`, "POST", { labels: ["risk:high"] });
+              }
+              if (currentLabels.has("risk:low")) {
+                ghApi(`repos/${repo}/issues/${prNumber}/labels/${encodeURIComponent("risk:low")}`, "DELETE");
+              }
+            } else {
+              if (!currentLabels.has("risk:low")) {
+                ghApi(`repos/${repo}/issues/${prNumber}/labels`, "POST", { labels: ["risk:low"] });
+              }
+            }
+          }
+
+          const fs = require("fs");
+          const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+          if (summaryFile) {
+            const lines = [
+              `### PR Risk Classification: \`${targetRisk}\``,
+              `- Changed files inspected: ${changedFiles.length}`,
+              `- High-risk path matches: ${matchedHighRisk.length > 0 ? matchedHighRisk.join(", ") : "None"}`,
+              targetRisk === "risk:high"
+                ? "- **Policy:** Mänsklig granskning krävs före merge. Etiketten `risk:high` kan inte nedgraderas av agenter."
+                : "- **Policy:** Normal granskning enligt PR-checklista."
+            ];
+            fs.appendFileSync(summaryFile, lines.join("\n") + "\n", "utf8");
+          }
+          console.log(`[PR RISK] #${prNumber} classified as ${targetRisk} (${matchedHighRisk.length} high-risk path match(es)).`);
+          NODE
