@@ -1,36 +1,20 @@
 import type { Request, Response } from "express";
 import type { LlmProvider } from "../adapters/llmProvider";
 import type { DbRepositories, SqlDatabase } from "../db";
-import type { EAEdge, EANode, GraphStoreAdapter } from "../types/coreTypes";
+import type {
+  CanvasEdgeRecord,
+  CanvasNodeRecord,
+  EAEdge,
+  EANode,
+  GraphStoreAdapter
+} from "../types/coreTypes";
 import type { CreateFieldProposalInput, FieldProposalRecord } from "../services/proposalsEngine";
 import type { UserSession } from "../services/securityEngine";
 
+export type { CanvasEdgeRecord, CanvasNodeRecord };
+
 export interface AuthenticatedRequest extends Request {
   user?: UserSession;
-}
-
-export interface CanvasNodeRecord {
-  id: string;
-  type?: string;
-  name?: string;
-  position?: { x: number; y: number };
-  width?: number;
-  height?: number;
-  style?: Record<string, unknown>;
-  data?: Record<string, unknown>;
-}
-
-export interface CanvasEdgeRecord {
-  id: string;
-  source: string;
-  target: string;
-  sourceHandle?: string;
-  targetHandle?: string;
-  type?: string;
-  label?: string;
-  markerEnd?: Record<string, unknown>;
-  style?: Record<string, unknown>;
-  data?: Record<string, unknown>;
 }
 
 export interface BoardPageRecord {

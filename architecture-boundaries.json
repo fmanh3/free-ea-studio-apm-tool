@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "scanRoots": ["shared/src", "backend/src", "frontend/src"],
+  "ignorePrefixes": ["backend/src/__tests__/", "backend/src/export_svgs.ts"],
+  "rules": [
+    {
+      "id": "shared-no-outer-deps",
+      "description": "shared/ är den stängda metamodellen och får aldrig importera backend/, frontend/ eller HTTP/DB/UI-ramverk (ADR 0002, 0017).",
+      "fromPrefixes": ["shared/src/"],
+      "forbidTargetPrefixes": ["backend/", "frontend/"],
+      "forbidPackages": ["express", "pg", "react", "react-dom", "ws", "yjs"]
+    },
+    {
+      "id": "frontend-no-backend-imports",
+      "description": "frontend/ får endast kommunicera med backend via REST/WS och dela typer via @shared (ADR 0002).",
+      "fromPrefixes": ["frontend/src/"],
+      "forbidTargetPrefixes": ["backend/"],
+      "forbidPackages": ["express", "pg"]
+    },
+    {
+      "id": "backend-types-only-shared",
+      "description": "backend/src/types/ får bara bero på shared/ och backend/src/types/.",
+      "fromPrefixes": ["backend/src/types/"],
+      "allowInternalPrefixes": ["shared", "backend/src/types/"],
+      "forbidPackages": ["express", "pg", "react"]
+    },
+    {
+      "id": "backend-adapters-isolated",
+      "description": "Portabilitetsadaptrar (backend/src/adapters/) ska vara isolerade från domänmotorer, db och routes (ADR 0012).",
+      "fromPrefixes": ["backend/src/adapters/"],
+      "forbidTargetPrefixes": [
+        "backend/src/routes/",
+        "backend/src/mcp/",
+        "backend/src/services/",
+        "backend/src/db",
+        "backend/src/app",
+        "backend/src/server",
+        "backend/src/index",
+        "frontend/"
+      ]
+    },
+    {
+      "id": "backend-db-no-transport-or-service-runtime",
+      "description": "backend/src/db/ får inte importera routes, mcp, adapters eller sammansättning, och bara typimportera från services/.",
+      "fromPrefixes": ["backend/src/db/"],
+      "excludeFiles": ["backend/src/db/seed.ts", "backend/src/db/seedCli.ts"],
+      "forbidTargetPrefixes": [
+        "backend/src/routes/",
+        "backend/src/mcp/",
+        "backend/src/adapters/",
+        "backend/src/app",
+        "backend/src/server",
+        "backend/src/index",
+        "frontend/"
+      ],
+      "forbidValueTargetPrefixes": ["backend/src/services/"]
+    },
+    {
+      "id": "backend-services-no-transport-or-adapters",
+      "description": "Domänmotorer i backend/src/services/ får inte bero på HTTP-routes, MCP, adapters, frontend eller app/server (ADR 0002).",
+      "fromPrefixes": ["backend/src/services/"],
+      "forbidTargetPrefixes": [
+        "backend/src/routes/",
+        "backend/src/mcp/",
+        "backend/src/adapters/",
+        "backend/src/canvasRenderer",
+        "backend/src/app",
+        "backend/src/server",
+        "backend/src/index",
+        "frontend/"
+      ]
+    },
+    {
+      "id": "backend-routes-no-sibling-routes-or-raw-pg",
+      "description": "Domänroutrar i backend/src/routes/ får inte importera andra *Routes-moduler, app/server eller pg direkt (ADR 0002, 0003).",
+      "fromPrefixes": ["backend/src/routes/"],
+      "forbidTargetPrefixes": [
+        "backend/src/app",
+        "backend/src/server",
+        "backend/src/index",
+        "frontend/"
+      ],
+      "forbidSiblingRouteModules": true,
+      "forbidPackages": ["pg", "pg-pool"]
+    },
+    {
+      "id": "backend-mcp-no-routes-or-raw-pg",
+      "description": "MCP-lagret i backend/src/mcp/ får inte importera routes, adapters, app/server eller pg direkt.",
+      "fromPrefixes": ["backend/src/mcp/"],
+      "forbidTargetPrefixes": [
+        "backend/src/routes/",
+        "backend/src/adapters/",
+        "backend/src/app",
+        "backend/src/server",
+        "backend/src/index",
+        "frontend/"
+      ],
+      "forbidPackages": ["pg", "pg-pool"]
+    }
+  ]
+}

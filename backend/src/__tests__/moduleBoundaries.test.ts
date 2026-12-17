@@ -1,0 +1,82 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "os";
+import path from "path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
+const REPO_ROOT = path.resolve(__dirname, "../../..");
+const SCRIPT_PATH = path.join(REPO_ROOT, "scripts", "check-module-boundaries.cjs");
+const CONFIG_PATH = path.join(REPO_ROOT, "architecture-boundaries.json");
+
+async function runBoundaryCheck(targetRoot: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [
+      SCRIPT_PATH,
+      "--root",
+      targetRoot,
+      "--config",
+      CONFIG_PATH
+    ]);
+    return { code: 0, stdout, stderr };
+  } catch (err: unknown) {
+    const execErr = err as { code?: number; stdout?: string; stderr?: string };
+    return {
+      code: typeof execErr.code === "number" ? execErr.code : 1,
+      stdout: execErr.stdout ?? "",
+      stderr: execErr.stderr ?? ""
+    };
+  }
+}
+
+describe("Epic: Modulgränser (#209) — CI AST Module Boundary Gate", () => {
+  it("passes with zero boundary violations across the live repository", async () => {
+    const res = await runBoundaryCheck(REPO_ROOT);
+    assert.equal(res.code, 0, `Expected 0 boundary violations, got stderr:\n${res.stderr}`);
+    assert.ok(res.stdout.includes("0 violations"), `Unexpected output: ${res.stdout}`);
+  });
+
+  it("detects cross-layer violations across shared, frontend, services, db, and routes while allowing type-only db->services imports", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-boundaries-"));
+    try {
+      const files: Record<string, string> = {
+        "shared/src/badShared.ts": `import type { EANode } from "../../backend/src/types/coreTypes";\nexport const x: EANode | null = null;\n`,
+        "frontend/src/badUi.tsx": `import { calculatePolymorphicSeams } from "../../backend/src/services/seamsEngine";\nexport const fn = calculatePolymorphicSeams;\n`,
+        "backend/src/services/badService.ts": `import { createGraphRouter } from "../routes/graphRoutes";\nexport const r = createGraphRouter;\n`,
+        "backend/src/routes/badRoute.ts": `import { Pool } from "pg";\nimport { createGraphRouter } from "./graphRoutes";\nexport { Pool, createGraphRouter };\n`,
+        "backend/src/db/repos/badRepo.ts": `import { evaluateSealFreshness } from "../../services/sealEngine";\nexport const check = evaluateSealFreshness;\n`,
+        "backend/src/db/repos/okRepo.ts": `import type { SealEvaluation } from "../../services/sealEngine";\nexport type { SealEvaluation };\n`
+      };
+
+      for (const [relPath, content] of Object.entries(files)) {
+        const full = path.join(tmpRoot, relPath);
+        await fs.mkdir(path.dirname(full), { recursive: true });
+        await fs.writeFile(full, content, "utf8");
+      }
+
+      const res = await runBoundaryCheck(tmpRoot);
+      assert.notEqual(res.code, 0, "Synthetic cross-layer imports must fail the boundary gate");
+
+      const expectedRules = [
+        "shared-no-outer-deps",
+        "frontend-no-backend-imports",
+        "backend-services-no-transport-or-adapters",
+        "backend-routes-no-sibling-routes-or-raw-pg",
+        "backend-db-no-transport-or-service-runtime"
+      ];
+      for (const ruleId of expectedRules) {
+        assert.ok(res.stderr.includes(`[${ruleId}]`), `Expected violation for [${ruleId}] in:\n${res.stderr}`);
+      }
+      assert.equal(
+        res.stderr.includes("okRepo.ts"),
+        false,
+        "Type-only import in db/repos from services/ must remain allowed"
+      );
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+});
