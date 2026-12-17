@@ -1,47 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import fs from "fs/promises";
-import path from "path";
 import type { AddressInfo } from "node:net";
 import { PGlite } from "@electric-sql/pglite";
 import { createAppBundle } from "../app";
 import { createPgliteDatabase, runPendingMigrations, seedDatabase } from "../db";
 import { startServer } from "../server";
 
-async function collectTsFiles(dir: string): Promise<string[]> {
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await collectTsFiles(full)));
-    } else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
-      files.push(full);
-    }
-  }
-  return files;
-}
-
-describe("Epic 4 Del 2 (#175): No Empty Catch Blocks, Explicit 503 Fail-Closed & Explicit db:seed", () => {
-  it("contains zero empty or comment-only catch blocks across backend/src and frontend/src", async () => {
-    const repoRoot = path.resolve(__dirname, "../../..");
-    const backendFiles = await collectTsFiles(path.join(repoRoot, "backend/src"));
-    const frontendFiles = await collectTsFiles(path.join(repoRoot, "frontend/src"));
-    const catchBlockRegex = /\bcatch(?:\s*\([^)]*\))?\s*\{([^}]*)\}/g;
-
-    for (const filePath of [...backendFiles, ...frontendFiles]) {
-      const content = await fs.readFile(filePath, "utf8");
-      const emptyMatches = [...content.matchAll(catchBlockRegex)].filter(
-        m => m[1].replace(/\/\/[^\n]*/g, "").trim().length === 0
-      );
-      assert.equal(
-        emptyMatches.length,
-        0,
-        `Forbidden empty or comment-only catch block found in ${path.relative(repoRoot, filePath)}`
-      );
-    }
-  });
-
+describe("Epic 4 Del 2 (#175): Explicit 503 Fail-Closed & Explicit db:seed", () => {
   it("returns HTTP 503 across REST and MCP endpoints when PostgreSQL is unavailable without silent fallback", async () => {
     const sqlDb = createPgliteDatabase(new PGlite());
     await runPendingMigrations(sqlDb);

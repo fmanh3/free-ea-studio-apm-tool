@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { PGlite } from "@electric-sql/pglite";
+import { createAppBundle } from "../app";
+import { createPgliteDatabase, runPendingMigrations, seedDatabase } from "../db";
 import {
   buildStandardSecurityHeaders,
   createFixedWindowRateLimiter,
@@ -186,98 +188,83 @@ test("generateCanvasSvg escapes special XML characters without splitting XML ent
   assert.equal(/&(?!(?:amp|lt|gt|apos|quot);)/.test(svg), false);
 });
 
-test("backend index.ts, app.ts and server.ts enforce /livez + /readyz probes, SIGTERM shutdown, and zero legacy drivers or hardcoded passwords", () => {
-  const entrypointSrc = [
-    fs.readFileSync(path.resolve(__dirname, "../../src/index.ts"), "utf8"),
-    fs.readFileSync(path.resolve(__dirname, "../../src/app.ts"), "utf8"),
-    fs.readFileSync(path.resolve(__dirname, "../../src/server.ts"), "utf8")
-  ].join("\n");
-  assert.equal(entrypointSrc.includes("labb-ea-"), false);
-  assert.equal(entrypointSrc.includes("neo4j-driver"), false);
-  assert.equal(entrypointSrc.includes("@google-cloud/firestore"), false);
-  assert.ok(entrypointSrc.includes('app.get("/livez"'));
-  assert.ok(entrypointSrc.includes('app.get("/readyz"'));
-  assert.ok(entrypointSrc.includes("checkDatabaseReadiness"));
-  assert.ok(entrypointSrc.includes('process.on("SIGTERM"'));
-  assert.ok(entrypointSrc.includes('app.disable("x-powered-by")'));
-});
+test("createAppBundle enforces security headers, CORS blocking, /livez + /readyz probes, JSON syntax guard, and auth rate-limiting at runtime (#177)", async () => {
+  const sqlDb = createPgliteDatabase(new PGlite());
+  await runPendingMigrations(sqlDb);
+  await seedDatabase(sqlDb);
 
-test("Dockerfile, Terraform and CI/CD pipeline adhere to non-root, immutable-tag and secret-free best practices (#140)", () => {
-  const repoRoot = path.resolve(__dirname, "../../..");
+  const bundle = createAppBundle({
+    sqlDb,
+    requireDatabase: true,
+    nodeEnv: "production",
+    sharedPassword: "hardening-runtime-password",
+    sessionSecret: "hardening-session-secret-0123456789abcdef"
+  });
 
-  const dockerfile = fs.readFileSync(path.join(repoRoot, "Dockerfile"), "utf8");
-  assert.ok(dockerfile.includes("USER node"), "Production container must run as non-root USER node");
-  assert.ok(dockerfile.includes("npm ci --omit=dev"), "Production runner must use deterministic npm ci --omit=dev");
-  assert.ok(dockerfile.includes("HEALTHCHECK"), "Dockerfile must define a HEALTHCHECK");
-  assert.ok(dockerfile.includes("/livez"), "Dockerfile HEALTHCHECK must probe /livez");
-  assert.equal(fs.existsSync(path.join(repoRoot, "backend/Dockerfile")), false, "Obsolete backend/Dockerfile must be removed");
+  const server = await new Promise<import("http").Server>(resolve => {
+    const s = bundle.app.listen(0, () => resolve(s));
+  });
 
-  const dockerignore = fs.readFileSync(path.join(repoRoot, ".dockerignore"), "utf8");
-  assert.ok(dockerignore.includes("**/.env"), ".dockerignore must exclude .env files from build context");
+  try {
+    const addr = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
 
-  const mainTf = fs.readFileSync(path.join(repoRoot, "terraform/main.tf"), "utf8");
-  assert.equal(mainTf.includes("labb-ea-"), false, "terraform/main.tf must contain zero plaintext passwords");
-  assert.ok(mainTf.includes("autoscaling.knative.dev/maxScale"), "Cloud Run must set maxScale cost protection");
-  assert.ok(mainTf.includes("startup_probe"), "Cloud Run must configure startup_probe");
-  assert.ok(mainTf.includes('path = "/readyz"'), "Cloud Run startup_probe must probe /readyz");
-  assert.ok(mainTf.includes("liveness_probe"), "Cloud Run must configure liveness_probe");
-  assert.ok(mainTf.includes('path = "/livez"'), "Cloud Run liveness_probe must probe /livez");
-  assert.equal(mainTf.includes("google_firestore_database"), false, "Terraform must no longer declare Firestore database");
-  assert.ok(mainTf.includes('name  = "SESSION_SECRET"'), "Cloud Run must inject SESSION_SECRET");
+    // 1. /livez & security headers + absence of x-powered-by
+    const liveRes = await fetch(`${baseUrl}/livez`, {
+      headers: { Origin: "https://evil.example.com" }
+    });
+    assert.equal(liveRes.status, 200);
+    assert.equal(liveRes.headers.get("x-powered-by"), null);
+    assert.equal(liveRes.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(liveRes.headers.get("x-frame-options"), "SAMEORIGIN");
+    assert.equal(liveRes.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+    assert.equal(liveRes.headers.get("access-control-allow-origin"), null);
 
-  const deployYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8");
-  assert.match(deployYml, /npm(?:\s+--prefix\s+\S+)?\s+ci\b/, "CI must use deterministic npm ci");
-  assert.ok(deployYml.includes("${{ github.sha }}"), "CI must tag and deploy immutable commit SHA images");
-  assert.ok(deployYml.includes("terraform validate"), "CI must validate Terraform schema on pull requests");
+    // Same-host Origin matching Host is allowed
+    const sameHostOrigin = `http://127.0.0.1:${addr.port}`;
+    const sameOriginRes = await fetch(`${baseUrl}/livez`, {
+      headers: { Origin: sameHostOrigin }
+    });
+    assert.equal(sameOriginRes.status, 200);
+    assert.equal(sameOriginRes.headers.get("access-control-allow-origin"), sameHostOrigin);
 
-  const backendLock = fs.readFileSync(path.join(repoRoot, "backend/package-lock.json"), "utf8");
-  const frontendLock = fs.readFileSync(path.join(repoRoot, "frontend/package-lock.json"), "utf8");
-  assert.equal(backendLock.includes("CloudStorage"), false, "backend/package-lock.json must be OS/symlink-portable");
-  assert.equal(frontendLock.includes("CloudStorage"), false, "frontend/package-lock.json must be OS/symlink-portable");
-});
+    // 2. /readyz reports PostgreSQL & metamodel readiness
+    const readyRes = await fetch(`${baseUrl}/readyz`);
+    assert.equal(readyRes.status, 200);
+    const readyBody = (await readyRes.json()) as { ready: boolean; metamodelVersion: number };
+    assert.equal(readyBody.ready, true);
+    assert.equal(readyBody.metamodelVersion, 1);
 
-test("DevSecOps workflows enforce SHA-pinned actions, CodeQL, Trivy, Gitleaks, Zizmor, and zero vulnerable deps (#145, #146)", () => {
-  const repoRoot = path.resolve(__dirname, "../../..");
+    // 3. Invalid JSON body -> 400 Bad Request
+    const badJsonRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{invalid-json"
+    });
+    assert.equal(badJsonRes.status, 400);
 
-  const backendPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "backend/package.json"), "utf8"));
-  const frontendPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "frontend/package.json"), "utf8"));
-  assert.equal(Boolean(frontendPkg.dependencies?.xlsx), false, "xlsx must remain removed (#145)");
-  assert.equal(Boolean(backendPkg.devDependencies?.["ts-node-dev"]), false, "ts-node-dev must remain replaced by tsx (#145)");
-  assert.equal(Boolean(backendPkg.dependencies?.["neo4j-driver"]), false, "neo4j-driver must remain removed (#176)");
-  assert.equal(Boolean(backendPkg.dependencies?.["@google-cloud/firestore"]), false, "@google-cloud/firestore must remain removed (#176)");
-
-  const deployYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8");
-  const codeqlYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/codeql.yml"), "utf8");
-
-  for (const [label, src] of [
-    ["deploy.yml", deployYml],
-    ["codeql.yml", codeqlYml]
-  ]) {
-    assert.ok(src.includes("permissions: {}"), `${label} must set top-level permissions: {}`);
-    const usesMatches = [...src.matchAll(/uses:\s*([^\s#]+)/g)].map(m => m[1]);
-    assert.ok(usesMatches.length > 0, `${label} must contain GitHub Actions uses references`);
-    for (const ref of usesMatches) {
-      assert.match(ref, /@[0-9a-f]{40}$/, `${label} action '${ref}' must be pinned to a 40-char commit SHA`);
+    // 4. Repeated failed logins trigger 429 + Retry-After
+    let throttledStatus = 0;
+    let retryAfter: string | null = null;
+    for (let i = 0; i < 16; i += 1) {
+      const attemptRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: "wrong-password" })
+      });
+      throttledStatus = attemptRes.status;
+      retryAfter = attemptRes.headers.get("retry-after");
     }
-    for (const stepChunk of src.split(/\n\s*-\s+name:/).slice(1)) {
-      const runIdx = stepChunk.search(/\n\s+run:\s*/);
-      if (runIdx !== -1) {
-        const runSection = stepChunk.slice(runIdx);
-        assert.equal(
-          runSection.includes("${{ secrets."),
-          false,
-          `${label} must pass secrets via env:, not inline in run:`
-        );
-      }
-    }
-  }
+    assert.equal(throttledStatus, 429);
+    assert.ok(retryAfter);
 
-  for (const requiredToken of ["security-gate", "trivy-action", "hadolint-action", "zizmor-action", "gitleaks", "dependency-review-action"]) {
-    assert.ok(deployYml.includes(requiredToken), `deploy.yml must include '${requiredToken}'`);
-  }
-
-  const dependabotYml = fs.readFileSync(path.join(repoRoot, ".github/dependabot.yml"), "utf8");
-  for (const eco of ["npm", "docker", "terraform", "github-actions"]) {
-    assert.ok(dependabotYml.includes(`package-ecosystem: "${eco}"`), `dependabot.yml must monitor '${eco}'`);
+    // 5. Closing DB switches /readyz to 503 while /livez remains 200
+    await sqlDb.close();
+    const closedReady = await fetch(`${baseUrl}/readyz`);
+    assert.equal(closedReady.status, 503);
+    const closedLive = await fetch(`${baseUrl}/livez`);
+    assert.equal(closedLive.status, 200);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });

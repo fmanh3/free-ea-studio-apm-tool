@@ -1,11 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import fs from "fs/promises";
-import { existsSync } from "fs";
-import path from "path";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
 import { PGlite } from "@electric-sql/pglite";
+import { createAppBundle } from "../app";
 import { createPgliteDatabase, createRepositories, runPendingMigrations, seedDatabase } from "../db";
 import { startServer } from "../server";
 import {
@@ -22,31 +20,90 @@ async function createSeededTestDb() {
 }
 
 describe("Epic 4 Del 1 (#174): Stateless Services, Session Revocation & ACID Transactions", () => {
-  it("contains zero statePersistence imports and zero module-global mutable stores/caches/hooks across backend/src/services/*.ts", async () => {
-    const servicesDir = path.resolve(__dirname, "../../src/services");
-    const files = (await fs.readdir(servicesDir)).filter(f => f.endsWith(".ts"));
+  it("isolates two concurrent createAppBundle instances backed by separate PostgreSQL databases with zero shared in-memory state (#174, #177)", async () => {
+    const dbA = await createSeededTestDb();
+    const dbB = await createSeededTestDb();
+    const bundleA = createAppBundle({
+      sqlDb: dbA,
+      requireDatabase: true,
+      sharedPassword: "iso-password-a",
+      sessionSecret: "iso-secret-a-0123456789abcdef0123456789"
+    });
+    const bundleB = createAppBundle({
+      sqlDb: dbB,
+      requireDatabase: true,
+      sharedPassword: "iso-password-b",
+      sessionSecret: "iso-secret-b-0123456789abcdef0123456789"
+    });
 
-    assert.equal(existsSync(path.join(servicesDir, "statePersistence.ts")), false);
-    assert.equal(existsSync(path.join(servicesDir, "neo4jEdgeMapper.ts")), false);
-    assert.equal(existsSync(path.resolve(__dirname, "../../src/deploy_to_prod.ts")), false);
+    const serverA = await new Promise<import("http").Server>(resolve => {
+      const s = bundleA.app.listen(0, () => resolve(s));
+    });
+    const serverB = await new Promise<import("http").Server>(resolve => {
+      const s = bundleB.app.listen(0, () => resolve(s));
+    });
 
-    assert.ok(files.length >= 10, "Expected refactored service modules in backend/src/services");
+    try {
+      const urlA = `http://127.0.0.1:${(serverA.address() as AddressInfo).port}`;
+      const urlB = `http://127.0.0.1:${(serverB.address() as AddressInfo).port}`;
 
-    const forbiddenStorePattern =
-      /^(export\s+)?(let|const)\s+[A-Za-z0-9_]*(Store|Map|Cache|Hook|Db|Sessions|Counter)\b|^(export\s+)?let\s+/m;
+      const loginA = await fetch(`${urlA}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: "iso-password-a" })
+      });
+      const tokenA = ((await loginA.json()) as { token: string }).token;
 
-    for (const file of files) {
-      const src = await fs.readFile(path.join(servicesDir, file), "utf8");
-      assert.equal(
-        src.includes("statePersistence"),
-        false,
-        `${file} must not import statePersistence`
-      );
-      assert.equal(
-        forbiddenStorePattern.test(src),
-        false,
-        `${file} must not declare module-level mutable stores, caches, hooks, or let variables`
-      );
+      const loginB = await fetch(`${urlB}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: "iso-password-b" })
+      });
+      const tokenB = ((await loginB.json()) as { token: string }).token;
+
+      // Mutate Server A across graph, proposals, initiatives and boards
+      await fetch(`${urlA}/api/graph/nodes`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "app-only-a", type: "Applikation", name: "Instance A App", description: "Isolated" })
+      });
+      await fetch(`${urlA}/api/proposals`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ objectId: "app-0", fieldName: "description", proposedValue: "Only in A" })
+      });
+      await fetch(`${urlA}/api/initiatives`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "init-only-a", name: "Initiative Only A" })
+      });
+      await fetch(`${urlA}/api/boards`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokenA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "board-only-a", name: "Board Only A", pages: [] })
+      });
+
+      const [nodesBRes, propsBRes, initsBRes, boardsBRes] = await Promise.all([
+        fetch(`${urlB}/api/graph/nodes`, { headers: { Authorization: `Bearer ${tokenB}` } }),
+        fetch(`${urlB}/api/proposals`, { headers: { Authorization: `Bearer ${tokenB}` } }),
+        fetch(`${urlB}/api/initiatives`, { headers: { Authorization: `Bearer ${tokenB}` } }),
+        fetch(`${urlB}/api/boards`, { headers: { Authorization: `Bearer ${tokenB}` } })
+      ]);
+
+      const nodesB = (await nodesBRes.json()) as Array<{ id: string }>;
+      const propsB = (await propsBRes.json()) as Array<{ proposedValue?: string }>;
+      const initsB = (await initsBRes.json()) as Array<{ id: string }>;
+      const boardsB = (await boardsBRes.json()) as Array<{ id: string }>;
+
+      assert.equal(nodesB.some(n => n.id === "app-only-a"), false);
+      assert.equal(propsB.some(p => p.proposedValue === "Only in A"), false);
+      assert.equal(initsB.some(i => i.id === "init-only-a"), false);
+      assert.equal(boardsB.some(b => b.id === "board-only-a"), false);
+    } finally {
+      await new Promise<void>(resolve => serverA.close(() => resolve()));
+      await new Promise<void>(resolve => serverB.close(() => resolve()));
+      await bundleA.closeResources();
+      await bundleB.closeResources();
     }
   });
 
