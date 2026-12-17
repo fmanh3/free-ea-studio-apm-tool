@@ -177,17 +177,9 @@ export function createSignedSessionToken(
 
 export function verifySignedSessionToken(
   token: string | undefined | null,
-  secret: string,
-  activeSessions?: ReadonlyMap<string, UserSession>
+  secret: string
 ): UserSession | null {
   if (!token || typeof token !== "string") return null;
-
-  const cached = activeSessions?.get(token);
-  if (cached) {
-    if (!cached.exp || cached.exp > Date.now()) {
-      return cached;
-    }
-  }
 
   const parts = token.split(".");
   if (parts.length !== 2) return null;

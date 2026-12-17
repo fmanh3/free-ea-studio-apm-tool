@@ -1,13 +1,14 @@
 import crypto from "crypto";
 import { EANode } from "../types/coreTypes";
+import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
+import { createTransformationRepo } from "../db/repos/transformationRepo";
 import { deriveSaasIam001EvidenceForObject } from "./entraIngestEngine";
-import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
+import { createDefaultInitiatives, InitiativeRecord } from "./initiativesEngine";
 import {
   assertOptionScoringAllowed,
+  createDefaultProcurements,
   evaluateProcurementConflictGuard,
-  getRawProcurements,
-  ProcurementRecord,
-  registerSonderingAssessmentHook
+  ProcurementRecord
 } from "./procurementEngine";
 
 export type AssessmentValue = "Uppfyllt" | "Delvis" | "Ej uppfyllt" | "Okänt" | "Ej bedömt";
@@ -85,7 +86,7 @@ export function symbolForValue(v: AssessmentValue): string {
 // - CloudPay internal option (predominantly Egen evidence -> triggers Evidensasymmetri S11!)
 // - Stripe SaaS candidate (conflicting evidence ⚠ on GDPR-001 + ❔ Okänt on SEC-001)
 // - MuleSoft & Salesforce candidates
-let assessmentsStore: StoredCellAssessment[] = [
+const DEFAULT_ASSESSMENTS: readonly StoredCellAssessment[] = [
   // Mainframe (Reference Baseline)
   {
     id: "ass-mf-2",
@@ -357,14 +358,21 @@ let assessmentsStore: StoredCellAssessment[] = [
   }
 ];
 
-function findProcurementAndDecision(decisionOrProcId: string, explicitProcurementId?: string): {
+export function createDefaultAssessments(): StoredCellAssessment[] {
+  return structuredClone(DEFAULT_ASSESSMENTS) as StoredCellAssessment[];
+}
+
+export function findProcurementAndDecision(
+  decisionOrProcId: string,
+  explicitProcurementId?: string,
+  procurements: readonly ProcurementRecord[] = createDefaultProcurements()
+): {
   proc: ProcurementRecord;
   decision: ProcurementRecord["valDecision"];
 } {
-  const all = getRawProcurements();
-  let proc = explicitProcurementId ? all.find(p => p.id === explicitProcurementId) : undefined;
+  let proc = explicitProcurementId ? procurements.find(p => p.id === explicitProcurementId) : undefined;
   if (!proc) {
-    proc = all.find(
+    proc = procurements.find(
       p =>
         p.id === decisionOrProcId ||
         p.valDecision.id === decisionOrProcId ||
@@ -378,10 +386,15 @@ function findProcurementAndDecision(decisionOrProcId: string, explicitProcuremen
   return { proc, decision };
 }
 
-function ensureEntraSaasIamEvidence(proc: ProcurementRecord, nodes: EANode[]) {
-  if (nodes.length === 0) return;
+function buildAssessmentsWithEntraIamEvidence(
+  proc: ProcurementRecord,
+  nodes: EANode[],
+  assessments: readonly StoredCellAssessment[]
+): StoredCellAssessment[] {
+  const working = assessments.map(a => structuredClone(a));
+  if (nodes.length === 0) return working;
   const iamReq = proc.requirements.find(r => r.key === "SAAS-IAM-001" || r.key === "IAM-001");
-  if (!iamReq) return;
+  if (!iamReq) return working;
 
   const nodeMap = new Map(nodes.map(n => [n.id, n]));
   for (const opt of proc.valDecision.options) {
@@ -389,12 +402,12 @@ function ensureEntraSaasIamEvidence(proc: ProcurementRecord, nodes: EANode[]) {
     const targetNode = nodeMap.get(opt.targetObjectId);
     if (!targetNode || (targetNode.type !== "Applikation" && targetNode.type !== "Service")) continue;
 
-    const existing = assessmentsStore.find(
+    const existing = working.find(
       a => a.procurementId === proc.id && a.optionId === opt.id && a.requirementId === iamReq.id
     );
     if (!existing) {
       const derived = deriveSaasIam001EvidenceForObject(targetNode);
-      assessmentsStore.push({
+      working.push({
         id: `ass-entra-${opt.id}-${iamReq.id}`,
         procurementId: proc.id,
         decisionId: proc.valDecision.id,
@@ -422,25 +435,62 @@ function ensureEntraSaasIamEvidence(proc: ProcurementRecord, nodes: EANode[]) {
       });
     }
   }
+  return working;
 }
 
-export function setDecisionReferenceOption(decisionOrProcId: string, optionId: string) {
-  const { decision } = findProcurementAndDecision(decisionOrProcId);
+export function applyDecisionReferenceOption(
+  proc: ProcurementRecord,
+  decisionOrProcId: string,
+  optionId: string
+): { procurement: ProcurementRecord; decision: ProcurementRecord["valDecision"] } {
+  const nextProc = structuredClone(proc);
+  const decision =
+    nextProc.goNoGoDecision.id === decisionOrProcId ? nextProc.goNoGoDecision : nextProc.valDecision;
   for (const opt of decision.options) {
     opt.isReference = opt.id === optionId;
   }
-  return decision;
+  return { procurement: nextProc, decision };
+}
+
+export async function setDecisionReferenceOptionInDb(
+  sqlDb: SqlDatabase,
+  decisionOrProcId: string,
+  optionId: string
+): Promise<ProcurementRecord["valDecision"]> {
+  return sqlDb.withTransaction(async tx => {
+    const repo = createTransformationRepo(bindTransactionAsDatabase(tx, sqlDb.dialect));
+    const entries = await repo.listProcurements();
+    const targetEntry = entries.find(
+      e =>
+        e.record.id === decisionOrProcId ||
+        e.record.valDecision.id === decisionOrProcId ||
+        e.record.goNoGoDecision.id === decisionOrProcId
+    );
+    if (!targetEntry) {
+      throw new Error(`Beslut eller upphandling '${decisionOrProcId}' hittades inte.`);
+    }
+    const { procurement, decision } = applyDecisionReferenceOption(
+      targetEntry.record,
+      decisionOrProcId,
+      optionId
+    );
+    await repo.upsertProcurement(procurement, { expectedRevision: targetEntry.revision });
+    return decision;
+  });
 }
 
 export function buildDecisionComparisonMatrix(
   decisionOrProcId: string,
   nodes: EANode[] = [],
-  explicitProcurementId?: string
+  explicitProcurementId?: string,
+  procurements: readonly ProcurementRecord[] = createDefaultProcurements(),
+  assessments: readonly StoredCellAssessment[] = DEFAULT_ASSESSMENTS,
+  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives()
 ) {
-  const { proc, decision } = findProcurementAndDecision(decisionOrProcId, explicitProcurementId);
-  ensureEntraSaasIamEvidence(proc, nodes);
+  const { proc, decision } = findProcurementAndDecision(decisionOrProcId, explicitProcurementId, procurements);
+  const effectiveAssessments = buildAssessmentsWithEntraIamEvidence(proc, nodes, assessments);
 
-  const guard = evaluateProcurementConflictGuard(proc);
+  const guard = evaluateProcurementConflictGuard(proc, initiatives);
 
   // Place Reference option first (#114, P11)
   const orderedOptions = [...decision.options].sort((a, b) => {
@@ -450,7 +500,7 @@ export function buildDecisionComparisonMatrix(
   const refOpt = orderedOptions.find(o => o.isReference);
 
   const getCellRecord = (optionId: string, reqId: string) =>
-    assessmentsStore.find(
+    effectiveAssessments.find(
       a => a.procurementId === proc.id && a.optionId === optionId && a.requirementId === reqId
     );
 
@@ -748,7 +798,7 @@ export function buildDecisionComparisonMatrix(
   };
 }
 
-export function submitDecisionAssessments(input: {
+export interface SubmitDecisionAssessmentsInput {
   decisionOrProcId: string;
   procurementId?: string;
   optionId: string;
@@ -800,10 +850,33 @@ export function submitDecisionAssessments(input: {
       sourceClass?: EvidenceSourceClass;
     }>;
   }>;
-}) {
-  const { proc, decision } = findProcurementAndDecision(input.decisionOrProcId, input.procurementId);
+}
+
+export function applyDecisionAssessmentsSubmission(
+  proc: ProcurementRecord,
+  decision: ProcurementRecord["valDecision"],
+  existingAssessments: readonly StoredCellAssessment[],
+  input: SubmitDecisionAssessmentsInput,
+  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives()
+): {
+  upserted: StoredCellAssessment[];
+  deletedIds: string[];
+  summary: {
+    dryRun: boolean;
+    savedCount: number;
+    removedCount: number;
+    newEvidenceCount: number;
+    confirmedCount: number;
+    retainedConfirmedKeys: string[];
+    sparade: number;
+    borttagna: number;
+    nyaBelagg: number;
+    bekraftade: number;
+    behollnaBekraftade: string[];
+  };
+} {
   // Enforce P23 Self-Assessment Guard (throws statusCode = 409 if blocked!)
-  assertOptionScoringAllowed(proc.id, input.optionId);
+  assertOptionScoringAllowed(proc, input.optionId, initiatives);
 
   const dryRun = Boolean(input.dryRun);
   const actor = input.actor || "Granskare";
@@ -814,6 +887,8 @@ export function submitDecisionAssessments(input: {
   let nyaBelagg = 0;
   let bekraftade = 0;
   const behollnaBekraftade: string[] = [];
+  const upserted: StoredCellAssessment[] = [];
+  const deletedIds: string[] = [];
 
   for (const r of input.rows) {
     const req = r.requirementId
@@ -821,10 +896,9 @@ export function submitDecisionAssessments(input: {
       : proc.requirements.find(x => x.key === r.key || x.title === r.key);
     if (!req) continue;
 
-    const existingIdx = assessmentsStore.findIndex(
+    const existing = existingAssessments.find(
       a => a.procurementId === proc.id && a.optionId === input.optionId && a.requirementId === req.id
     );
-    const existing = existingIdx >= 0 ? assessmentsStore[existingIdx] : undefined;
 
     const effectiveVarde = r.varde ?? r.value;
     const effectiveMotivering = r.motivering ?? r.rationale;
@@ -833,8 +907,8 @@ export function submitDecisionAssessments(input: {
     const rawEvidence = r.belagg ?? r.evidence ?? [];
 
     if (effectiveVarde === "Ej bedömt") {
-      if (existingIdx >= 0 && !dryRun) {
-        assessmentsStore.splice(existingIdx, 1);
+      if (existing && !dryRun) {
+        deletedIds.push(existing.id);
       }
       borttagna++;
       continue;
@@ -858,8 +932,11 @@ export function submitDecisionAssessments(input: {
     if (existing?.lage === "Bekräftat" && !effectiveBekrafta) {
       behollnaBekraftade.push(req.key || req.title);
       if (!dryRun && incomingEvidence.length > 0) {
-        existing.belagg.push(...incomingEvidence);
-        existing.nyaBelaggEfterBekraftelse += incomingEvidence.length;
+        upserted.push({
+          ...structuredClone(existing),
+          belagg: [...existing.belagg, ...incomingEvidence],
+          nyaBelaggEfterBekraftelse: existing.nyaBelaggEfterBekraftelse + incomingEvidence.length
+        });
       }
       continue;
     }
@@ -887,64 +964,67 @@ export function submitDecisionAssessments(input: {
     };
 
     if (!dryRun) {
-      if (existingIdx >= 0) assessmentsStore[existingIdx] = nextRecord;
-      else assessmentsStore.push(nextRecord);
+      upserted.push(nextRecord);
     }
     sparade++;
   }
 
-  if (!dryRun && (sparade > 0 || borttagna > 0)) {
-    void persistDomainSlice("assessments", assessmentsStore);
-  }
-
   return {
-    dryRun,
-    savedCount: sparade,
-    removedCount: borttagna,
-    newEvidenceCount: nyaBelagg,
-    confirmedCount: bekraftade,
-    retainedConfirmedKeys: behollnaBekraftade,
-    sparade,
-    borttagna,
-    nyaBelagg,
-    bekraftade,
-    behollnaBekraftade
+    upserted,
+    deletedIds,
+    summary: {
+      dryRun,
+      savedCount: sparade,
+      removedCount: borttagna,
+      newEvidenceCount: nyaBelagg,
+      confirmedCount: bekraftade,
+      retainedConfirmedKeys: behollnaBekraftade,
+      sparade,
+      borttagna,
+      nyaBelagg,
+      bekraftade,
+      behollnaBekraftade
+    }
   };
 }
 
-// Wire Sondering proposal hook from Etapp 3 (#112/#113)
-registerSonderingAssessmentHook((procurementId, _decisionId, optionId, assessments) => {
-  try {
-    submitDecisionAssessments({
-      decisionOrProcId: procurementId,
-      procurementId,
-      optionId,
-      actor: "Marknadssonderingsagent",
-      dryRun: false,
-      rows: assessments.map(a => ({
-        key: a.reqKey,
-        value: a.value ?? a.varde,
-        confirm: false,
-        evidence: [
-          {
-            value: a.value ?? a.varde ?? "Okänt",
-            source: a.source ?? a.kalla ?? "Marknadssondering",
-            quote: a.quote ?? a.citat,
-            url: a.url,
-            confidence: a.confidence ?? a.konfidens ?? "Medel",
-            origin: "Sondering",
-            sourceClass: a.sourceClass ?? a.kallklass ?? "Leverantörens"
-          }
-        ]
-      }))
-    });
-  } catch {
-    // Ignorera om kravnyckel ej matchar
-  }
-});
+export async function submitDecisionAssessmentsInDb(
+  sqlDb: SqlDatabase,
+  input: SubmitDecisionAssessmentsInput
+) {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const repo = createTransformationRepo(txDb);
+    const procurements = (await repo.listProcurements()).map(p => p.record);
+    const initiatives = (await repo.listInitiatives()).map(i => i.record);
+    const { proc, decision } = findProcurementAndDecision(
+      input.decisionOrProcId,
+      input.procurementId,
+      procurements
+    );
+    const existingEntries = await repo.listAssessmentsForProcurement(proc.id);
+    const revisionMap = new Map(existingEntries.map(e => [e.record.id, e.revision]));
 
-registerDomainSliceHydrator("assessments", payload => {
-  if (Array.isArray(payload)) {
-    assessmentsStore = payload as StoredCellAssessment[];
-  }
-});
+    const result = applyDecisionAssessmentsSubmission(
+      proc,
+      decision,
+      existingEntries.map(e => e.record),
+      input,
+      initiatives.length > 0 ? initiatives : undefined
+    );
+
+    if (!input.dryRun) {
+      for (const delId of result.deletedIds) {
+        await txDb.query("DELETE FROM assessments WHERE id = $1", [delId]);
+      }
+      for (const rec of result.upserted) {
+        const expectedRevision = revisionMap.get(rec.id);
+        await repo.upsertAssessment(
+          rec,
+          expectedRevision !== undefined ? { expectedRevision } : undefined
+        );
+      }
+    }
+    return result.summary;
+  });
+}

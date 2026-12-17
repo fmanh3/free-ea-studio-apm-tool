@@ -1,8 +1,8 @@
 import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
 import { calculatePolymorphicSeams, SEAM_BUDGET_S_MAX } from "./seamsEngine";
-import { evaluateAllAppsLifecycle } from "./lifecycleEngine";
+import { evaluateAllAppsLifecycle, ComponentVersionRecord, AppComponentVersionBinding } from "./lifecycleEngine";
 import { computeNodeQualitySeal } from "./sealEngine";
-import { listInitiatives } from "./initiativesEngine";
+import { listInitiatives, InitiativeRecord } from "./initiativesEngine";
 
 export interface ResponsibilityTriangle {
   areaArchitectId?: string;
@@ -153,7 +153,13 @@ function deriveHighWaterClassification(objectId: string, nodeMap: Map<string, EA
 export function buildProductDomainPortfolio(
   nodes: EANode[],
   edges: EAEdge[],
-  options?: { domainId?: string; includeDescendants?: boolean }
+  options?: {
+    domainId?: string;
+    includeDescendants?: boolean;
+    initiatives?: readonly InitiativeRecord[];
+    versions?: readonly ComponentVersionRecord[];
+    bindings?: readonly AppComponentVersionBinding[];
+  }
 ) {
   const nodeMap = new Map(nodes.map(n => [n.id, n]));
   const domains = nodes.filter(n => n.type === "Produktomrade");
@@ -170,7 +176,7 @@ export function buildProductDomainPortfolio(
   }
 
   // Map replacement initiatives per object (A8-06)
-  const initiatives = listInitiatives();
+  const initiatives = listInitiatives(undefined, options?.initiatives);
   const replacementByObj = new Map<string, DomainObjectItem["replacementInitiative"]>();
   for (const init of initiatives) {
     for (const imp of init.impacts || []) {
@@ -260,7 +266,9 @@ export function buildProductDomainPortfolio(
   }
 
   // Compute deviations per domain (A8-07)
-  const lifecycleByApp = new Map(evaluateAllAppsLifecycle(nodes, edges).map(ev => [ev.appId, ev]));
+  const lifecycleByApp = new Map(
+    evaluateAllAppsLifecycle(nodes, edges, new Date(), options?.versions, options?.bindings).map(ev => [ev.appId, ev])
+  );
   const seams = calculatePolymorphicSeams(nodes, edges);
   const deviations: DomainDeviationItem[] = [];
 

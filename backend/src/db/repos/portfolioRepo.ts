@@ -2,6 +2,34 @@ import type { AppComponentVersionBinding, ComponentVersionRecord } from "../../s
 import type { HorizonSignalCategory, HorizonSeverity, RawEcosystemSignal } from "../../services/horizonEngine";
 import { type SqlDatabase, type SqlExecutor, parseJsonColumn, toIsoTimestamp } from "../database";
 
+export interface PortfolioObsolescenceRecord {
+  id: string;
+  name: string;
+  category?: string;
+  version?: string;
+  eolDate?: string;
+  status?: string;
+  affectedSystems?: Array<{ id: string; name: string }>;
+  suggestedUpgrade?: string;
+  [key: string]: unknown;
+}
+
+export interface PortfolioReplacementCandidateRecord {
+  id: string;
+  targetId?: string;
+  name: string;
+  domain?: string;
+  currentCost?: number;
+  techDebtYears?: number;
+  criticality?: string;
+  replacementSystemId?: string;
+  replacementSystemName?: string;
+  targetCost?: number;
+  status?: string;
+  rationale?: string;
+  [key: string]: unknown;
+}
+
 export interface ReplacementRecord extends AppComponentVersionBinding {
   replacementTargetId?: string;
   updatedAt: string;
@@ -327,6 +355,79 @@ export function createPortfolioRepo(db: SqlDatabase) {
     async deleteHorizonSignal(id: string): Promise<boolean> {
       const result = await db.query("DELETE FROM horizon_signals WHERE id = $1", [id]);
       return (result.rowCount ?? 0) > 0;
+    },
+
+    async listObsolescenceRecords(): Promise<PortfolioObsolescenceRecord[]> {
+      const result = await db.query<{ payload: unknown }>(
+        "SELECT payload FROM portfolio_obsolescence ORDER BY id ASC"
+      );
+      return result.rows.map((row) =>
+        parseJsonColumn<PortfolioObsolescenceRecord>(row.payload, {} as PortfolioObsolescenceRecord)
+      );
+    },
+
+    async upsertObsolescenceRecord(
+      item: PortfolioObsolescenceRecord
+    ): Promise<PortfolioObsolescenceRecord> {
+      const result = await db.query<{ payload: unknown }>(
+        `INSERT INTO portfolio_obsolescence (id, name, category, version, eol_date, status, payload, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           category = EXCLUDED.category,
+           version = EXCLUDED.version,
+           eol_date = EXCLUDED.eol_date,
+           status = EXCLUDED.status,
+           payload = EXCLUDED.payload,
+           updated_at = NOW()
+         RETURNING payload`,
+        [
+          item.id,
+          item.name,
+          item.category ?? "Komponent",
+          item.version ?? "",
+          item.eolDate ?? null,
+          item.status ?? "EOL_APPROACHING",
+          JSON.stringify(item)
+        ]
+      );
+      return parseJsonColumn<PortfolioObsolescenceRecord>(result.rows[0].payload, item);
+    },
+
+    async listReplacementCandidates(): Promise<PortfolioReplacementCandidateRecord[]> {
+      const result = await db.query<{ payload: unknown }>(
+        "SELECT payload FROM portfolio_replacement_candidates ORDER BY id ASC"
+      );
+      return result.rows.map((row) =>
+        parseJsonColumn<PortfolioReplacementCandidateRecord>(
+          row.payload,
+          {} as PortfolioReplacementCandidateRecord
+        )
+      );
+    },
+
+    async upsertReplacementCandidate(
+      item: PortfolioReplacementCandidateRecord
+    ): Promise<PortfolioReplacementCandidateRecord> {
+      const result = await db.query<{ payload: unknown }>(
+        `INSERT INTO portfolio_replacement_candidates (id, target_id, name, status, payload, updated_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           target_id = EXCLUDED.target_id,
+           name = EXCLUDED.name,
+           status = EXCLUDED.status,
+           payload = EXCLUDED.payload,
+           updated_at = NOW()
+         RETURNING payload`,
+        [
+          item.id,
+          item.targetId ?? item.id,
+          item.name,
+          item.status ?? "Analyseras",
+          JSON.stringify(item)
+        ]
+      );
+      return parseJsonColumn<PortfolioReplacementCandidateRecord>(result.rows[0].payload, item);
     }
   };
 }

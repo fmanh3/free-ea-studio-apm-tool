@@ -1,5 +1,6 @@
 import { EANode, GraphStoreAdapter } from "../types/coreTypes";
-import { submitStructuralProposalsBatch } from "./proposalsEngine";
+import { SqlDatabase } from "../db/database";
+import { buildStructuralProposalsBatch, submitStructuralProposalsBatchInDb } from "./proposalsEngine";
 
 export type SsoStatusKind = "VerifiedEntraSso" | "RegisteredNoSso" | "Unlinked";
 
@@ -269,7 +270,7 @@ export function buildEntraSsoOverview(nodes: EANode[], refDate: Date = new Date(
 export async function ingestEntraApplications(
   store: GraphStoreAdapter,
   entries: EntraAppDumpEntry[],
-  options?: { dryRun?: boolean; agentSource?: string }
+  options?: { dryRun?: boolean; agentSource?: string; sqlDb?: SqlDatabase }
 ) {
   const dryRun = options?.dryRun !== false;
   const agentSource = options?.agentSource || "Entra ID Ingest Agent";
@@ -288,7 +289,7 @@ export async function ingestEntraApplications(
   }
 
   const matched: EntraIngestMatchRecord[] = [];
-  const unmatchedProposalItems: Parameters<typeof submitStructuralProposalsBatch>[0]["items"] = [];
+  const unmatchedProposalItems: Parameters<typeof buildStructuralProposalsBatch>[0]["items"] = [];
 
   for (const raw of entries) {
     const appId = normalizeUuid(raw.appId);
@@ -427,14 +428,18 @@ export async function ingestEntraApplications(
     }
   }
 
+  const batchInput = {
+    batchTitle: `Entra ID-ingest (${new Date().toISOString().slice(0, 10)})`,
+    agentSource,
+    dryRun,
+    items: unmatchedProposalItems
+  };
+
   const proposalBatchResult =
     unmatchedProposalItems.length > 0
-      ? submitStructuralProposalsBatch({
-          batchTitle: `Entra ID-ingest (${new Date().toISOString().slice(0, 10)})`,
-          agentSource,
-          dryRun,
-          items: unmatchedProposalItems
-        })
+      ? options?.sqlDb
+        ? await submitStructuralProposalsBatchInDb(options.sqlDb, batchInput)
+        : buildStructuralProposalsBatch(batchInput)
       : {
           dryRun,
           batchId: null,

@@ -1,6 +1,10 @@
 import { EANode, EAEdge, resolveEdgeContract } from "../types/coreTypes";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
-import { evaluateAllAppsLifecycle } from "./lifecycleEngine";
+import {
+  AppComponentVersionBinding,
+  ComponentVersionRecord,
+  evaluateAllAppsLifecycle
+} from "./lifecycleEngine";
 
 export type MatrixPresetId =
   | "app_x_capability"
@@ -53,6 +57,8 @@ export interface MatrixQueryOptions {
   transpose?: boolean;
   gapsFirst?: boolean;
   domainId?: string;
+  versions?: readonly ComponentVersionRecord[];
+  bindings?: readonly AppComponentVersionBinding[];
 }
 
 export function buildCrossMatrix(
@@ -193,7 +199,13 @@ export function buildCrossMatrix(
       }
     }
   } else if (preset === "app_x_component") {
-    const lifecycleEvals = evaluateAllAppsLifecycle(nodes, edges);
+    const lifecycleEvals = evaluateAllAppsLifecycle(
+      nodes,
+      edges,
+      new Date(),
+      options.versions,
+      options.bindings
+    );
     for (const ev of lifecycleEvals) {
       for (const det of ev.details) {
         const tone =

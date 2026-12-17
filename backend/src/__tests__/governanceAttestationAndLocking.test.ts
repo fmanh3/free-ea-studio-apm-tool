@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
+import { PGlite } from "@electric-sql/pglite";
 import { createApp } from "../app";
+import { createPgliteDatabase, createRepositories, runPendingMigrations, seedDatabase } from "../db";
 import {
   authorizeHumanGovernanceDecision,
   createSignedSessionToken,
@@ -9,44 +11,16 @@ import {
   verifySignedSessionToken
 } from "../services/securityEngine";
 import {
-  decideStructuralBatch,
-  decideStructuralProposal,
-  submitStructuralProposalsBatch
+  decideStructuralBatchTransactional,
+  decideStructuralProposalTransactional,
+  submitStructuralProposalsBatchInDb
 } from "../services/proposalsEngine";
-import type { EAEdge, EANode, GraphStoreAdapter } from "../types/coreTypes";
 
-function createInMemoryGraphStore(): { store: GraphStoreAdapter; edges: EAEdge[] } {
-  const nodes: EANode[] = [
-    { id: "app-0", type: "Applikation", name: "App 0", description: "Seed" },
-    { id: "app-1", type: "Applikation", name: "App 1", description: "Seed" }
-  ];
-  const edges: EAEdge[] = [];
-  const store: GraphStoreAdapter = {
-    async getGraph() {
-      return { nodes, edges };
-    },
-    async upsertNode(n) {
-      const idx = nodes.findIndex(x => x.id === n.id);
-      if (idx !== -1) nodes[idx] = n;
-      else nodes.push(n);
-      return n;
-    },
-    async deleteNode(id) {
-      const idx = nodes.findIndex(x => x.id === id);
-      if (idx !== -1) nodes.splice(idx, 1);
-    },
-    async upsertEdge(e) {
-      const idx = edges.findIndex(x => x.id === e.id);
-      if (idx !== -1) edges[idx] = e;
-      else edges.push(e);
-      return e;
-    },
-    async deleteEdge(id) {
-      const idx = edges.findIndex(x => x.id === id);
-      if (idx !== -1) edges.splice(idx, 1);
-    }
-  };
-  return { store, edges };
+async function createSeededTestDb() {
+  const sqlDb = createPgliteDatabase(new PGlite());
+  await runPendingMigrations(sqlDb);
+  await seedDatabase(sqlDb);
+  return sqlDb;
 }
 
 describe("Governance Attestation, 403 Guards & Optimistic Locking (#169)", () => {
@@ -142,72 +116,85 @@ describe("Governance Attestation, 403 Guards & Optimistic Locking (#169)", () =>
   });
 
   it("enforces optimistic locking (409 Conflict) on single and batch structural proposal decisions", async () => {
-    const { store, edges } = createInMemoryGraphStore();
+    const sqlDb = await createSeededTestDb();
+    try {
+      const repos = createRepositories(sqlDb);
 
-    const batch1 = submitStructuralProposalsBatch({
-      batchTitle: "Locking test single",
-      dryRun: false,
-      forceOverrideIgnoreList: true,
-      items: [
-        {
-          proposalKind: "NyRelation",
-          rationale: "Verifiera optimistisk låsning",
-          edgePayload: { id: "edge-lock-single", sourceId: "app-0", targetId: "app-1", type: "INTEGRATES" }
-        }
-      ]
-    });
-    const singleId = batch1.proposals[0].id;
+      const batch1 = await submitStructuralProposalsBatchInDb(sqlDb, {
+        batchTitle: "Locking test single",
+        dryRun: false,
+        forceOverrideIgnoreList: true,
+        items: [
+          {
+            proposalKind: "NyRelation",
+            rationale: "Verifiera optimistisk låsning",
+            edgePayload: { id: "edge-lock-single", sourceId: "app-0", targetId: "app-1", type: "INTEGRATES" }
+          }
+        ]
+      });
+      const singleId = batch1.proposals[0].id;
 
-    const first = await decideStructuralProposal(
-      singleId,
-      "accepted",
-      "Alex Exempel",
-      "Godkänd i test",
-      store,
-      undefined,
-      "alex.ciso@example.org"
-    );
-    assert.equal(first.status, "accepted");
-    assert.equal(first.reviewedBy, "Alex Exempel");
-    assert.equal(first.reviewedByEmail, "alex.ciso@example.org");
-    assert.equal(edges.some(e => e.id === "edge-lock-single"), true);
+      const first = await decideStructuralProposalTransactional(sqlDb, {
+        proposalId: singleId,
+        decision: "accepted",
+        reviewerName: "Alex Exempel",
+        reviewerEmail: "alex.ciso@example.org",
+        comment: "Godkänd i test"
+      });
+      assert.equal(first.status, "accepted");
+      assert.equal(first.reviewedBy, "Alex Exempel");
+      assert.equal(first.reviewedByEmail, "alex.ciso@example.org");
+      const graphEdges = await repos.graph.listEdges();
+      assert.equal(graphEdges.some(e => e.edge.id === "edge-lock-single"), true);
 
-    await assert.rejects(
-      () => decideStructuralProposal(singleId, "rejected", "Annan Granskare", undefined, store),
-      (err: unknown) => (err as { statusCode?: number }).statusCode === 409
-    );
+      await assert.rejects(
+        () =>
+          decideStructuralProposalTransactional(sqlDb, {
+            proposalId: singleId,
+            decision: "rejected",
+            reviewerName: "Annan Granskare"
+          }),
+        (err: unknown) => (err as { statusCode?: number }).statusCode === 409
+      );
 
-    const batch2 = submitStructuralProposalsBatch({
-      batchTitle: "Locking test batch",
-      dryRun: false,
-      forceOverrideIgnoreList: true,
-      items: [
-        {
-          proposalKind: "NyRelation",
-          rationale: "Verifiera batch-låsning",
-          edgePayload: { id: "edge-lock-batch", sourceId: "app-1", targetId: "app-0", type: "INTEGRATES" }
-        }
-      ]
-    });
-    const decidedBatch = await decideStructuralBatch(
-      batch2.batchId,
-      "accepted",
-      "Kim Exempel",
-      "Batch godkänd",
-      store,
-      undefined,
-      "kim.architect@example.org"
-    );
-    assert.equal(decidedBatch.length, 1);
-    assert.equal(decidedBatch[0].reviewedByEmail, "kim.architect@example.org");
+      const batch2 = await submitStructuralProposalsBatchInDb(sqlDb, {
+        batchTitle: "Locking test batch",
+        dryRun: false,
+        forceOverrideIgnoreList: true,
+        items: [
+          {
+            proposalKind: "NyRelation",
+            rationale: "Verifiera batch-låsning",
+            edgePayload: { id: "edge-lock-batch", sourceId: "app-1", targetId: "app-0", type: "INTEGRATES" }
+          }
+        ]
+      });
+      const decidedBatch = await decideStructuralBatchTransactional(sqlDb, {
+        batchId: batch2.batchId,
+        decision: "accepted",
+        reviewerName: "Kim Exempel",
+        reviewerEmail: "kim.architect@example.org",
+        comment: "Batch godkänd"
+      });
+      assert.equal(decidedBatch.length, 1);
+      assert.equal(decidedBatch[0].reviewedByEmail, "kim.architect@example.org");
 
-    await assert.rejects(
-      () => decideStructuralBatch(batch2.batchId, "accepted", "Kim Exempel", undefined, store),
-      (err: unknown) => (err as { statusCode?: number }).statusCode === 409
-    );
+      await assert.rejects(
+        () =>
+          decideStructuralBatchTransactional(sqlDb, {
+            batchId: batch2.batchId,
+            decision: "accepted",
+            reviewerName: "Kim Exempel"
+          }),
+        (err: unknown) => (err as { statusCode?: number }).statusCode === 409
+      );
+    } finally {
+      await sqlDb.close();
+    }
   });
 
   it("serves real HTTP requests via createApp() enforcing 401, 403, 200 session attestation and 409 locking (#170)", async () => {
+    const sqlDb = await createSeededTestDb();
     const secret = "test-secret-0123456789abcdef0123456789";
     const mcpKey = "mcp-machine-key-123";
     const app = createApp({
@@ -215,7 +202,9 @@ describe("Governance Attestation, 403 Guards & Optimistic Locking (#169)", () =>
       sessionSecret: secret,
       sharedPassword: "demo-shared-password",
       mcpApiKey: mcpKey,
-      serveStatic: false
+      serveStatic: false,
+      sqlDb,
+      requireDatabase: true
     });
 
     const server = await new Promise<import("node:http").Server>(resolve => {
@@ -287,10 +276,13 @@ describe("Governance Attestation, 403 Guards & Optimistic Locking (#169)", () =>
       });
       assert.equal(demoStructDecide.status, 403);
 
-      // 5. Verified OIDC session attests identity (ignores spoofed reviewerName) and enforces 409 on repeat
-      const oidcToken = createSignedSessionToken(
-        { name: "Alex Exempel", email: "alex.ciso@example.org", authMethod: "oidc" },
-        secret
+      // 5. Verified OIDC session stored in user_sessions attests identity (ignores spoofed reviewerName) and enforces 409 on repeat
+      const oidcUser = { name: "Alex Exempel", email: "alex.ciso@example.org", authMethod: "oidc" as const };
+      const oidcToken = createSignedSessionToken(oidcUser, secret);
+      await createRepositories(sqlDb).session.createSession(
+        oidcToken,
+        oidcUser,
+        new Date(Date.now() + 3600_000).toISOString()
       );
 
       const fieldDecideOk = await fetch(`${baseUrl}/api/proposals/prop-1/decide`, {
@@ -364,6 +356,7 @@ describe("Governance Attestation, 403 Guards & Optimistic Locking (#169)", () =>
       assert.equal(initRes.status, 200);
     } finally {
       await new Promise<void>((resolve, reject) => server.close(err => (err ? reject(err) : resolve())));
+      await sqlDb.close();
     }
   });
 });

@@ -240,6 +240,7 @@ jobs:
           TF_VAR_image_tag: ${{ github.sha }}
           TF_VAR_app_shared_password: ${{ secrets.APP_SHARED_PASSWORD }}
           TF_VAR_session_secret: ${{ secrets.SESSION_SECRET }}
+          TF_VAR_database_url: ${{ secrets.DATABASE_URL }}
           GOOGLE_CLIENT_ID_SECRET: ${{ secrets.GOOGLE_CLIENT_ID }}
           ALLOWED_DOMAINS_SECRET: ${{ secrets.ALLOWED_DOMAINS }}
         run: |

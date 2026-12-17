@@ -1,7 +1,15 @@
+import dotenv from "dotenv";
 import readline from "readline";
+import { createPgDatabase } from "../db/database";
 import { handleMcpJsonRpc } from "./mcpServer";
 
-// In-memory workspace for stdio execution
+dotenv.config();
+
+const sqlDb = process.env.DATABASE_URL
+  ? createPgDatabase({ connectionString: process.env.DATABASE_URL })
+  : undefined;
+
+// Fallback in-memory board only when running stdio standalone without DATABASE_URL
 const boardsDb = [
   {
     id: "board-1",
@@ -32,7 +40,7 @@ rl.on("line", async (line) => {
 
   try {
     const json = JSON.parse(trimmed);
-    const response = await handleMcpJsonRpc(json, { boardsDb });
+    const response = await handleMcpJsonRpc(json, { sqlDb, boardsDb });
     process.stdout.write(JSON.stringify(response) + "\n");
   } catch (err: any) {
     const errorResponse = {

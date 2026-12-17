@@ -1,11 +1,14 @@
 import crypto from "crypto";
-import { EANode, GraphStoreAdapter } from "../types/coreTypes";
+import { EANode } from "../types/coreTypes";
+import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
+import { createGovernanceRepo } from "../db/repos/governanceRepo";
+import { createGraphRepo } from "../db/repos/graphRepo";
+import { createPortfolioRepo, StoredHorizonSignalRecord } from "../db/repos/portfolioRepo";
+import { createTransformationRepo } from "../db/repos/transformationRepo";
 import { syncEndOfLifeProducts, buildLifecycleHorizonReport } from "./lifecycleEngine";
-import { flagNodeStewardshipReview } from "./sealEngine";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
-import { submitStructuralProposalsBatch } from "./proposalsEngine";
-import { findOtherInitiativesTouchingObject, listInitiatives } from "./initiativesEngine";
-import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
+import { findOtherInitiativesTouchingObject } from "./initiativesEngine";
+import { submitStructuralProposalsBatchInDb } from "./proposalsEngine";
 
 export type HorizonSignalCategory =
   | "M&A / Förvärv"
@@ -114,57 +117,37 @@ const BASELINE_ECOSYSTEM_FEED: RawEcosystemSignal[] = [
   }
 ];
 
-const customSignalsStore: RawEcosystemSignal[] = [];
-const alertsStateStore = new Map<
-  string,
-  { status: "open" | "acknowledged"; acknowledgedBy?: string; acknowledgedAt?: string; acknowledgedNote?: string }
->();
-let lastScanReportCache: {
-  scannedAt: string;
-  eolSyncedCount: number;
-  alerts: HorizonAlertRecord[];
-} | null = null;
+export function createDefaultHorizonSignals(): Array<RawEcosystemSignal & { id: string }> {
+  return BASELINE_ECOSYSTEM_FEED.map((sig, idx) => ({
+    ...sig,
+    id: sig.id || `sig-baseline-${idx + 1}`,
+    targetKeywords: [...sig.targetKeywords]
+  }));
+}
 
-export function ingestCustomHorizonSignal(signal: RawEcosystemSignal): RawEcosystemSignal {
-  const created: RawEcosystemSignal = {
+export async function ingestCustomHorizonSignalInDb(
+  sqlDb: SqlDatabase,
+  signal: RawEcosystemSignal
+): Promise<StoredHorizonSignalRecord> {
+  const portfolioRepo = createPortfolioRepo(sqlDb);
+  return portfolioRepo.upsertHorizonSignal({
     ...signal,
     id: signal.id || `sig-custom-${crypto.randomUUID().split("-")[0]}`,
     publishedAt: signal.publishedAt || new Date().toISOString().slice(0, 10)
-  };
-  customSignalsStore.unshift(created);
-  void persistDomainSlice("horizon", {
-    customSignals: customSignalsStore,
-    acks: Array.from(alertsStateStore.entries())
   });
-  return created;
 }
 
-export function acknowledgeHorizonAlert(
+export async function acknowledgeHorizonAlertInDb(
+  sqlDb: SqlDatabase,
   alertId: string,
   reviewerName: string,
   note?: string
-): HorizonAlertRecord | null {
-  alertsStateStore.set(alertId, {
-    status: "acknowledged",
-    acknowledgedBy: reviewerName,
-    acknowledgedAt: new Date().toISOString(),
-    acknowledgedNote: note
-  });
-  void persistDomainSlice("horizon", {
-    customSignals: customSignalsStore,
-    acks: Array.from(alertsStateStore.entries())
-  });
-  if (lastScanReportCache) {
-    const found = lastScanReportCache.alerts.find(a => a.id === alertId);
-    if (found) {
-      found.status = "acknowledged";
-      found.acknowledgedBy = reviewerName;
-      found.acknowledgedAt = new Date().toISOString();
-      found.acknowledgedNote = note;
-      return found;
-    }
-  }
-  return null;
+): Promise<StoredHorizonSignalRecord | null> {
+  const portfolioRepo = createPortfolioRepo(sqlDb);
+  const sigId = alertId.startsWith("alert-") ? alertId.slice("alert-".length) : alertId;
+  const direct = await portfolioRepo.acknowledgeHorizonSignal(sigId, reviewerName, note);
+  if (direct) return direct;
+  return portfolioRepo.acknowledgeHorizonSignal(alertId, reviewerName, note);
 }
 
 function severityRank(sev: HorizonSeverity): number {
@@ -175,8 +158,8 @@ function severityRank(sev: HorizonSeverity): number {
  * Correlates ecosystem horizon feeds + endoflife.date advisories against Leverantör, Produkt, Komponent & Applikation,
  * calculates capability SEK/h blast radius, breaks Quality Seals on Critical/High hits, and queues review proposals!
  */
-export async function runEcosystemHorizonScan(
-  graphAdapter: GraphStoreAdapter,
+export async function runEcosystemHorizonScanInDb(
+  sqlDb: SqlDatabase,
   options?: {
     categories?: HorizonSignalCategory[];
     minSeverity?: HorizonSeverity;
@@ -192,20 +175,46 @@ export async function runEcosystemHorizonScan(
   queuedProposalsTotal: number;
   alerts: HorizonAlertRecord[];
 }> {
+  const portfolioRepo = createPortfolioRepo(sqlDb);
   if (Array.isArray(options?.customSignals)) {
-    for (const cs of options!.customSignals!) {
-      ingestCustomHorizonSignal(cs);
+    for (const cs of options.customSignals) {
+      await ingestCustomHorizonSignalInDb(sqlDb, cs);
     }
   }
 
-  const { nodes, edges } = await graphAdapter.getGraph();
-  const eolSync = await syncEndOfLifeProducts(nodes);
-  const lifecycle = buildLifecycleHorizonReport(nodes, edges);
+  const graphRepo = createGraphRepo(sqlDb);
+  const transRepo = createTransformationRepo(sqlDb);
+
+  const { nodes, edges } = await graphRepo.getGraph();
+  const existingVersions = await portfolioRepo.listComponentVersions();
+  const existingBindings = await portfolioRepo.listReplacements();
+
+  const eolSync = await syncEndOfLifeProducts(nodes, undefined, existingVersions);
+  if (eolSync.updatedCount > 0) {
+    for (const v of eolSync.versions) {
+      await portfolioRepo.upsertComponentVersion(v);
+    }
+  }
+
+  const lifecycle = buildLifecycleHorizonReport(
+    nodes,
+    edges,
+    new Date(),
+    eolSync.versions,
+    existingBindings
+  );
   const capCoverage = computeCapabilityCoverage(nodes, edges);
   const capCoverageMap = new Map(capCoverage.map(c => [c.capabilityId, c]));
 
+  const storedSignals = await portfolioRepo.listHorizonSignals();
+  const storedById = new Map(storedSignals.map(s => [s.id, s]));
+  const combinedSignals: Array<StoredHorizonSignalRecord | (RawEcosystemSignal & { id: string })> = [
+    ...storedSignals,
+    ...createDefaultHorizonSignals().filter(b => !storedById.has(b.id))
+  ];
+
   const minRank = options?.minSeverity ? severityRank(options.minSeverity) : 1;
-  const allSignals = [...customSignalsStore, ...BASELINE_ECOSYSTEM_FEED].filter(sig => {
+  const allSignals = combinedSignals.filter(sig => {
     if (severityRank(sig.severity) < minRank) return false;
     if (options?.categories && options.categories.length > 0 && !options.categories.includes(sig.category)) {
       return false;
@@ -213,12 +222,12 @@ export async function runEcosystemHorizonScan(
     return true;
   });
 
+  const initiatives = (await transRepo.listInitiatives()).map(i => i.record);
+  const defaultInit = initiatives[0];
   const nodeById = new Map(nodes.map(n => [n.id, n]));
   const alerts: HorizonAlertRecord[] = [];
   let brokenSealsTotal = 0;
   let queuedProposalsTotal = 0;
-
-  const defaultInit = listInitiatives()[0];
 
   for (const sig of allSignals) {
     const kwLower = (sig.targetKeywords || []).map(k => k.trim().toLowerCase()).filter(Boolean);
@@ -227,7 +236,7 @@ export async function runEcosystemHorizonScan(
     // 1. Match Leverantor, Produkt, Komponent, or Applikation in graph
     const matchedNodes = nodes.filter(n => {
       if (!["Leverantor", "Produkt", "Komponent", "Applikation"].includes(n.type)) return false;
-      const hay = `${n.name || ""} ${n.description || ""} ${(n as any).eolProductSlug || ""}`.toLowerCase();
+      const hay = `${n.name || ""} ${n.description || ""} ${(n as { eolProductSlug?: string }).eolProductSlug || ""}`.toLowerCase();
       return kwLower.some(kw => hay.includes(kw));
     });
 
@@ -293,25 +302,37 @@ export async function runEcosystemHorizonScan(
     let queuedProposals = 0;
 
     // 4. Governance side-effects: break Quality Seal on Critical/High & queue review proposals (respecting ignore-list!)
-    const shouldApply = options?.applyGovernanceEffects !== false && (sig.severity === "Critical" || sig.severity === "High");
+    const shouldApply =
+      options?.applyGovernanceEffects !== false && (sig.severity === "Critical" || sig.severity === "High");
     if (shouldApply) {
-      for (const target of matchedNodes.slice(0, 3)) {
-        if (!target.needsReview) {
-          await flagNodeStewardshipReview(
-            graphAdapter,
-            target.id,
-            `Omvärldsbevakning [${sig.category}]: ${sig.title}`,
-            "AI-Horizon Scanner"
-          );
-          brokenSeals++;
+      await sqlDb.withTransaction(async tx => {
+        const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+        const txGraph = createGraphRepo(txDb);
+        const txGov = createGovernanceRepo(txDb);
+        const reason = `Omvärldsbevakning [${sig.category}]: ${sig.title}`;
+        const nowIso = new Date().toISOString();
+
+        for (const target of matchedNodes.slice(0, 3)) {
+          if (!target.needsReview) {
+            await txGraph.upsertNode({
+              ...target,
+              needsReview: true,
+              needsReviewReason: reason,
+              flaggedBy: "AI-Horizon Scanner",
+              flaggedAt: nowIso
+            });
+            await txGov.breakQualitySeal(target.id, "AI-Horizon Scanner", reason);
+            brokenSeals++;
+          }
         }
-      }
+      });
 
       if (defaultInit && affectedApps.length > 0) {
-        const batchRes = submitStructuralProposalsBatch({
+        const batchRes = await submitStructuralProposalsBatchInDb(sqlDb, {
           batchTitle: `Horizon Alert: ${sig.title.slice(0, 56)}`,
           agentSource: "AI-Horizon Scanner (#70)",
-          alsoAffectedLookup: findOtherInitiativesTouchingObject,
+          alsoAffectedLookup: (objectId, excludeInitiativeId) =>
+            findOtherInitiativesTouchingObject(objectId, excludeInitiativeId, initiatives),
           items: affectedApps.slice(0, 3).map(app => ({
             proposalKind: "Paverkan" as const,
             confidence: sig.severity === "Critical" ? 94 : 86,
@@ -334,12 +355,13 @@ export async function runEcosystemHorizonScan(
     brokenSealsTotal += brokenSeals;
     queuedProposalsTotal += queuedProposals;
 
-    const alertId = `alert-${sig.id || crypto.createHash("md5").update(sig.title).digest("hex").slice(0, 8)}`;
-    const ack = alertsStateStore.get(alertId);
+    const signalId = sig.id || crypto.createHash("sha256").update(sig.title).digest("hex").slice(0, 12);
+    const alertId = `alert-${signalId}`;
+    const storedMeta = storedById.get(signalId);
 
     alerts.push({
       id: alertId,
-      signalId: sig.id || alertId,
+      signalId,
       title: sig.title,
       category: sig.category,
       severity: sig.severity,
@@ -358,10 +380,10 @@ export async function runEcosystemHorizonScan(
       totalDowntimeExposureSekPerHour: totalExposure,
       brokenSealsCount: brokenSeals,
       queuedProposalsCount: queuedProposals,
-      status: ack?.status || "open",
-      acknowledgedBy: ack?.acknowledgedBy,
-      acknowledgedAt: ack?.acknowledgedAt,
-      acknowledgedNote: ack?.acknowledgedNote
+      status: storedMeta?.alertStatus || "open",
+      acknowledgedBy: storedMeta?.acknowledgedBy,
+      acknowledgedAt: storedMeta?.acknowledgedAt,
+      acknowledgedNote: storedMeta?.acknowledgedNote
     });
   }
 
@@ -371,15 +393,8 @@ export async function runEcosystemHorizonScan(
       b.totalDowntimeExposureSekPerHour - a.totalDowntimeExposureSekPerHour
   );
 
-  const scannedAt = new Date().toISOString();
-  lastScanReportCache = {
-    scannedAt,
-    eolSyncedCount: eolSync.updatedCount,
-    alerts
-  };
-
   return {
-    scannedAt,
+    scannedAt: new Date().toISOString(),
     eolSyncedCount: eolSync.updatedCount,
     totalSignalsEvaluated: allSignals.length,
     matchedAlertsCount: alerts.length,
@@ -389,35 +404,6 @@ export async function runEcosystemHorizonScan(
   };
 }
 
-export async function getHorizonAlertsSnapshot(graphAdapter: GraphStoreAdapter) {
-  if (!lastScanReportCache) {
-    return runEcosystemHorizonScan(graphAdapter, { applyGovernanceEffects: false });
-  }
-  return {
-    scannedAt: lastScanReportCache.scannedAt,
-    eolSyncedCount: lastScanReportCache.eolSyncedCount,
-    totalSignalsEvaluated: BASELINE_ECOSYSTEM_FEED.length + customSignalsStore.length,
-    matchedAlertsCount: lastScanReportCache.alerts.length,
-    brokenSealsTotal: 0,
-    queuedProposalsTotal: 0,
-    alerts: lastScanReportCache.alerts
-  };
+export async function getHorizonAlertsSnapshotInDb(sqlDb: SqlDatabase) {
+  return runEcosystemHorizonScanInDb(sqlDb, { applyGovernanceEffects: false });
 }
-
-registerDomainSliceHydrator("horizon", payload => {
-  if (payload && typeof payload === "object") {
-    const rec = payload as {
-      customSignals?: RawEcosystemSignal[];
-      acks?: Array<[string, { status: "open" | "acknowledged"; acknowledgedBy?: string; acknowledgedAt?: string; acknowledgedNote?: string }]>;
-    };
-    if (Array.isArray(rec.customSignals)) {
-      customSignalsStore.splice(0, customSignalsStore.length, ...rec.customSignals);
-    }
-    if (Array.isArray(rec.acks)) {
-      alertsStateStore.clear();
-      for (const [k, v] of rec.acks) {
-        alertsStateStore.set(k, v);
-      }
-    }
-  }
-});

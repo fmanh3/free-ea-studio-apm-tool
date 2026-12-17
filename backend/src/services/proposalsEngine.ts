@@ -1,6 +1,21 @@
 import crypto from "crypto";
-import { EANode, EAEdge, GraphStoreAdapter, resolveVendorDomain } from "../types/coreTypes";
-import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
+import { EANode, EAEdge, resolveVendorDomain } from "../types/coreTypes";
+import {
+  HttpDomainError,
+  SqlDatabase,
+  bindTransactionAsDatabase
+} from "../db/database";
+import { createGovernanceRepo } from "../db/repos/governanceRepo";
+import { createGraphRepo } from "../db/repos/graphRepo";
+import { createTransformationRepo } from "../db/repos/transformationRepo";
+import { applyInitiativeImpactToRecord, findOtherInitiativesTouchingObject } from "./initiativesEngine";
+import {
+  applyUpsertProcurementRequirement,
+  buildP24ReviewProposalForImpactRow,
+  normalizeVendorDomain
+} from "./procurementEngine";
+import { applyDecisionAssessmentsSubmission } from "./assessmentEngine";
+import { isSafeUpdatableNodeField } from "./securityEngine";
 
 export interface FieldProposalRecord {
   id: string;
@@ -190,7 +205,7 @@ export interface StructuralProposalRecord {
   };
 }
 
-let structuralProposalsStore: StructuralProposalRecord[] = [
+const BASELINE_STRUCTURAL_PROPOSALS: readonly StructuralProposalRecord[] = [
   {
     id: "sprop-seed-1",
     batchId: "batch-seed-netpol",
@@ -236,52 +251,11 @@ let structuralProposalsStore: StructuralProposalRecord[] = [
   }
 ];
 
-const rejectedDedupKeys = new Map<string, { rejectedAt: string; rejectedBy: string; reason?: string }>();
-
-// Optional domain hooks registered by procurement/assessment engines to apply accepted proposals without circular imports
-let domainProposalHook:
-  | ((proposal: StructuralProposalRecord, store: GraphStoreAdapter) => Promise<void> | void)
-  | undefined;
-
-export function registerDomainProposalApplyHook(
-  hook: (proposal: StructuralProposalRecord, store: GraphStoreAdapter) => Promise<void> | void
-) {
-  domainProposalHook = hook;
+export function createDefaultStructuralProposals(): StructuralProposalRecord[] {
+  return structuredClone(BASELINE_STRUCTURAL_PROPOSALS) as StructuralProposalRecord[];
 }
 
-export function listStructuralProposals(statusFilter?: string, batchFilter?: string): {
-  proposals: StructuralProposalRecord[];
-  ignoredKeys: Array<{ dedupKey: string; rejectedAt: string; rejectedBy: string; reason?: string }>;
-} {
-  let list = [...structuralProposalsStore];
-  if (statusFilter && statusFilter !== "ALL") {
-    list = list.filter(p => p.status === statusFilter);
-  }
-  if (batchFilter) {
-    list = list.filter(p => p.batchId === batchFilter);
-  }
-  return {
-    proposals: list,
-    ignoredKeys: Array.from(rejectedDedupKeys.entries()).map(([dedupKey, meta]) => ({ dedupKey, ...meta }))
-  };
-}
-
-export function isProposalKeyIgnored(dedupKey: string): boolean {
-  return rejectedDedupKeys.has(dedupKey);
-}
-
-export function clearIgnoredProposalKey(dedupKey: string): boolean {
-  const deleted = rejectedDedupKeys.delete(dedupKey);
-  if (deleted) {
-    void persistDomainSlice("proposals", {
-      proposals: structuralProposalsStore,
-      rejectedKeys: Array.from(rejectedDedupKeys.entries())
-    });
-  }
-  return deleted;
-}
-
-export function submitStructuralProposalsBatch(input: {
+export type SubmitStructuralBatchInput = {
   batchId?: string;
   batchTitle?: string;
   agentSource?: string;
@@ -305,7 +279,19 @@ export function submitStructuralProposalsBatch(input: {
     objectId: string,
     excludeInitiativeId: string
   ) => Array<{ initiativeId: string; initiativeName: string; changeType: string }>;
-}) {
+};
+
+export interface IgnoredKeyMeta {
+  rejectedAt?: string;
+  rejectedBy?: string;
+  reason?: string;
+}
+
+export function buildStructuralProposalsBatch(
+  input: SubmitStructuralBatchInput,
+  existingProposals: readonly StructuralProposalRecord[] = [],
+  ignoredDedupKeys: ReadonlyMap<string, IgnoredKeyMeta> = new Map()
+) {
   const batchId = input.batchId || `batch-${crypto.randomUUID().split("-")[0]}`;
   const batchTitle = input.batchTitle || `Agentförslag (${new Date().toISOString().slice(0, 10)})`;
   const agentSource = input.agentSource || "MCP Strukturagent";
@@ -358,16 +344,18 @@ export function submitStructuralProposalsBatch(input: {
       dedupKey = `Sondering:${sp.procurementId}:${sp.domain.toLowerCase().trim()}:${sp.optionName.toLowerCase().trim()}`;
     }
 
-    if (!input.forceOverrideIgnoreList && rejectedDedupKeys.has(dedupKey)) {
-      const meta = rejectedDedupKeys.get(dedupKey)!;
+    if (!input.forceOverrideIgnoreList && ignoredDedupKeys.has(dedupKey)) {
+      const meta = ignoredDedupKeys.get(dedupKey)!;
       skippedIgnored.push({
         dedupKey,
-        reason: `Tidigare avslagen av ${meta.rejectedBy} (${meta.reason || "Ignoreringslista"})`
+        reason: `Tidigare avslagen av ${meta.rejectedBy || "granskare"} (${meta.reason || "Ignoreringslista"})`
       });
       continue;
     }
 
-    const existingPending = structuralProposalsStore.find(p => p.dedupKey === dedupKey && p.status === "pending");
+    const existingPending =
+      existingProposals.some(p => p.dedupKey === dedupKey && p.status === "pending") ||
+      created.some(p => p.dedupKey === dedupKey);
     if (existingPending) {
       skippedDuplicatePending.push(dedupKey);
       continue;
@@ -397,14 +385,6 @@ export function submitStructuralProposalsBatch(input: {
     created.push(rec);
   }
 
-  if (!input.dryRun && created.length > 0) {
-    structuralProposalsStore = [...created, ...structuralProposalsStore];
-    void persistDomainSlice("proposals", {
-      proposals: structuralProposalsStore,
-      rejectedKeys: Array.from(rejectedDedupKeys.entries())
-    });
-  }
-
   return {
     dryRun: Boolean(input.dryRun),
     batchId,
@@ -417,121 +397,522 @@ export function submitStructuralProposalsBatch(input: {
   };
 }
 
-export async function decideStructuralProposal(
-  proposalId: string,
-  decision: "accepted" | "rejected",
-  reviewerName: string,
-  comment: string | undefined,
-  store: GraphStoreAdapter,
-  applyImpactCallback?: (impact: NonNullable<StructuralProposalRecord["impactPayload"]>) => void,
-  reviewerEmail?: string
-): Promise<StructuralProposalRecord> {
-  const idx = structuralProposalsStore.findIndex(p => p.id === proposalId);
-  if (idx === -1) {
-    const err = new Error(`Strukturförslag '${proposalId}' hittades inte.`) as Error & { statusCode?: number };
-    err.statusCode = 404;
-    throw err;
-  }
+export async function submitStructuralProposalsBatchInDb(
+  sqlDb: SqlDatabase,
+  input: SubmitStructuralBatchInput
+) {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const govRepo = createGovernanceRepo(txDb);
+    const transRepo = createTransformationRepo(txDb);
 
-  const current = structuralProposalsStore[idx];
-  if (current.status !== "pending") {
-    const err = new Error(
-      `Strukturförslag '${proposalId}' har redan status '${current.status}' och kan inte beslutas på nytt.`
-    ) as Error & { statusCode?: number };
-    err.statusCode = 409;
-    throw err;
-  }
+    const ignoredRows = await txDb.query<{
+      dedup_key: string;
+      ignored_by: string | null;
+      reason: string | null;
+      created_at: unknown;
+    }>("SELECT dedup_key, ignored_by, reason, created_at FROM ignored_dedup_keys");
 
-  const updated: StructuralProposalRecord = {
-    ...current,
-    status: decision,
-    reviewedBy: reviewerName,
-    ...(reviewerEmail ? { reviewedByEmail: reviewerEmail } : {}),
-    reviewedAt: new Date().toISOString(),
-    reviewComment: comment
-  };
-
-  if (decision === "rejected") {
-    rejectedDedupKeys.set(current.dedupKey, {
-      rejectedAt: updated.reviewedAt!,
-      rejectedBy: updated.reviewedBy!,
-      reason: comment || "Avslaget vid arkitekturgranskning"
-    });
-  } else if (decision === "accepted") {
-    if (current.proposalKind === "NyRelation" && current.edgePayload) {
-      await store.upsertEdge(current.edgePayload);
-    } else if (current.proposalKind === "TaBortRelation" && current.targetEdgeId) {
-      await store.deleteEdge(current.targetEdgeId);
-    } else if (current.proposalKind === "NyttObjekt" && current.nodePayload) {
-      await store.upsertNode(current.nodePayload);
-    } else if (current.proposalKind === "Paverkan" && current.impactPayload && applyImpactCallback) {
-      applyImpactCallback(current.impactPayload);
-    } else if (domainProposalHook) {
-      await domainProposalHook(current, store);
+    const ignoredMap = new Map<string, IgnoredKeyMeta>();
+    for (const row of ignoredRows.rows) {
+      ignoredMap.set(row.dedup_key, {
+        rejectedBy: row.ignored_by ?? undefined,
+        reason: row.reason ?? undefined
+      });
     }
-  }
 
-  structuralProposalsStore[idx] = updated;
-  void persistDomainSlice("proposals", {
-    proposals: structuralProposalsStore,
-    rejectedKeys: Array.from(rejectedDedupKeys.entries())
+    const pendingEntries = await govRepo.listProposals({ category: "structural", status: "pending" });
+    const existingPending = pendingEntries
+      .filter((e): e is Extract<typeof e, { category: "structural" }> => e.category === "structural")
+      .map(e => e.record);
+
+    let effectiveInput = input;
+    if (!input.alsoAffectedLookup && input.items.some(i => i.proposalKind === "Paverkan" && i.impactPayload)) {
+      const initiatives = (await transRepo.listInitiatives()).map(i => i.record);
+      effectiveInput = {
+        ...input,
+        alsoAffectedLookup: (objectId: string, excludeInitId: string) =>
+          findOtherInitiativesTouchingObject(objectId, excludeInitId, initiatives)
+      };
+    }
+
+    const batch = buildStructuralProposalsBatch(effectiveInput, existingPending, ignoredMap);
+    if (!input.dryRun && batch.proposals.length > 0) {
+      for (const prop of batch.proposals) {
+        await govRepo.upsertStructuralProposal(prop);
+      }
+    }
+    return batch;
   });
-  return updated;
 }
 
-export async function decideStructuralBatch(
-  batchId: string,
-  decision: "accepted" | "rejected",
-  reviewerName: string,
-  comment: string | undefined,
-  store: GraphStoreAdapter,
-  applyImpactCallback?: (impact: NonNullable<StructuralProposalRecord["impactPayload"]>) => void,
-  reviewerEmail?: string
-): Promise<StructuralProposalRecord[]> {
-  const allInBatch = structuralProposalsStore.filter(p => p.batchId === batchId);
-  if (allInBatch.length === 0) {
-    const err = new Error(`Förslagsomgång '${batchId}' hittades inte.`) as Error & { statusCode?: number };
-    err.statusCode = 404;
-    throw err;
+export function applyAcceptedFieldProposalToNode(
+  node: EANode,
+  proposal: FieldProposalRecord,
+  reviewedBy: string,
+  confirmedAt: string = new Date().toISOString()
+): EANode {
+  if (!isSafeUpdatableNodeField(proposal.field)) {
+    throw new HttpDomainError(400, `Fältet '${proposal.field}' får inte uppdateras dynamiskt.`);
   }
-  const pendingInBatch = allInBatch.filter(p => p.status === "pending");
-  if (pendingInBatch.length === 0) {
-    const err = new Error(
-      `Alla förslag i omgång '${batchId}' är redan beslutade och kan inte beslutas på nytt.`
-    ) as Error & { statusCode?: number };
-    err.statusCode = 409;
-    throw err;
+  let nextVal: unknown = proposal.proposedValue;
+  if (proposal.field === "tempo" || proposal.field === "annualTcoSek") {
+    const num = Number(proposal.proposedValue);
+    if (!Number.isNaN(num)) nextVal = num;
+  } else if (proposal.field === "gdpr") {
+    nextVal = proposal.proposedValue === "true";
   }
-  const results: StructuralProposalRecord[] = [];
-  for (const p of pendingInBatch) {
-    const res = await decideStructuralProposal(
-      p.id,
-      decision,
-      reviewerName,
-      comment,
-      store,
-      applyImpactCallback,
-      reviewerEmail
-    );
-    results.push(res);
-  }
-  return results;
+  return {
+    ...node,
+    [proposal.field]: nextVal,
+    confirmedBy: reviewedBy,
+    confirmedAt,
+    needsReview: false,
+    needsReviewReason: undefined
+  };
 }
 
-registerDomainSliceHydrator("proposals", payload => {
-  if (payload && typeof payload === "object") {
-    const rec = payload as {
-      proposals?: StructuralProposalRecord[];
-      rejectedKeys?: Array<[string, { rejectedAt: string; rejectedBy: string; reason?: string }]>;
-    };
-    if (Array.isArray(rec.proposals)) {
-      structuralProposalsStore = rec.proposals;
+export async function decideFieldProposalTransactional(
+  sqlDb: SqlDatabase,
+  params: {
+    proposalId: string;
+    decision: "accepted" | "rejected";
+    reviewerName: string;
+    reviewerEmail?: string;
+    authMethod?: string;
+    comment?: string;
+    expectedRevision?: number;
+    beforeCommitHook?: () => Promise<void> | void;
+  }
+): Promise<FieldProposalRecord> {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const govRepo = createGovernanceRepo(txDb);
+    const graphRepo = createGraphRepo(txDb);
+
+    const stored = await govRepo.getProposalById(params.proposalId);
+    if (!stored || stored.category !== "field") {
+      throw new HttpDomainError(404, "Förslag hittades inte.");
     }
-    if (Array.isArray(rec.rejectedKeys)) {
-      rejectedDedupKeys.clear();
-      for (const [k, v] of rec.rejectedKeys) {
-        rejectedDedupKeys.set(k, v);
+    if (stored.record.status !== "pending") {
+      throw new HttpDomainError(
+        409,
+        `Förslag '${params.proposalId}' har redan status '${stored.record.status}' och kan inte beslutas på nytt.`
+      );
+    }
+
+    const decided = await govRepo.decideProposal({
+      id: params.proposalId,
+      decision: params.decision,
+      reviewedBy: params.reviewerName,
+      reviewedByEmail: params.reviewerEmail,
+      comment: params.comment,
+      expectedRevision: params.expectedRevision ?? stored.revision
+    });
+    if (!decided || decided.category !== "field") {
+      throw new HttpDomainError(404, "Förslag hittades inte.");
+    }
+
+    if (params.decision === "accepted") {
+      const targetNode = await graphRepo.getNodeById(stored.record.targetId);
+      if (targetNode) {
+        const confirmedAt = decided.record.reviewedAt || new Date().toISOString();
+        const patchedNode = applyAcceptedFieldProposalToNode(
+          targetNode.node,
+          stored.record,
+          params.reviewerName,
+          confirmedAt
+        );
+        await graphRepo.upsertNode(patchedNode);
+        await govRepo.upsertQualitySeal({
+          nodeId: patchedNode.id,
+          status: "Bekräftad",
+          confirmedBy: params.reviewerName,
+          confirmedByEmail: params.reviewerEmail,
+          confirmedAt,
+          needsReview: false
+        });
+      }
+    }
+
+    await govRepo.appendAuditEvent({
+      id: `audit-${crypto.randomUUID()}`,
+      eventType: `field_proposal.${params.decision}`,
+      entityType: "proposal",
+      entityId: params.proposalId,
+      actorName: params.reviewerName,
+      actorEmail: params.reviewerEmail,
+      authMethod: params.authMethod,
+      source: "GovernanceQueue",
+      payload: {
+        targetId: stored.record.targetId,
+        field: stored.record.field,
+        proposedValue: stored.record.proposedValue,
+        comment: params.comment
+      }
+    });
+
+    if (params.beforeCommitHook) {
+      await params.beforeCommitHook();
+    }
+
+    return decided.record;
+  });
+}
+
+async function applyStructuralDecisionWithinTx(
+  txDb: SqlDatabase,
+  stored: Extract<Awaited<ReturnType<ReturnType<typeof createGovernanceRepo>["getProposalById"]>>, { category: "structural" }>,
+  params: {
+    decision: "accepted" | "rejected";
+    reviewerName: string;
+    reviewerEmail?: string;
+    authMethod?: string;
+    comment?: string;
+    expectedRevision?: number;
+  }
+): Promise<StructuralProposalRecord> {
+  const govRepo = createGovernanceRepo(txDb);
+  const graphRepo = createGraphRepo(txDb);
+  const transRepo = createTransformationRepo(txDb);
+
+  const current = stored.record;
+  const decided = await govRepo.decideProposal({
+    id: current.id,
+    decision: params.decision,
+    reviewedBy: params.reviewerName,
+    reviewedByEmail: params.reviewerEmail,
+    comment: params.comment,
+    expectedRevision: params.expectedRevision ?? stored.revision
+  });
+  if (!decided || decided.category !== "structural") {
+    throw new HttpDomainError(404, `Strukturförslag '${current.id}' hittades inte.`);
+  }
+
+  if (params.decision === "rejected") {
+    await govRepo.ignoreDedupKey(
+      current.dedupKey,
+      params.reviewerName,
+      params.comment || "Avslaget vid arkitekturgranskning"
+    );
+  } else {
+    if (current.proposalKind === "NyRelation" && current.edgePayload) {
+      await graphRepo.upsertEdge(current.edgePayload);
+    } else if (current.proposalKind === "TaBortRelation" && current.targetEdgeId) {
+      await graphRepo.deleteEdge(current.targetEdgeId);
+    } else if (current.proposalKind === "NyttObjekt" && current.nodePayload) {
+      await graphRepo.upsertNode(current.nodePayload);
+    } else if (current.proposalKind === "Paverkan" && current.impactPayload) {
+      const imp = current.impactPayload;
+      const initEntry = await transRepo.getInitiativeById(imp.initiativeId);
+      if (!initEntry) {
+        throw new HttpDomainError(404, `Initiativ '${imp.initiativeId}' hittades inte.`);
+      }
+      const { updatedInitiative, row } = applyInitiativeImpactToRecord(initEntry.record, {
+        objectId: imp.objectId,
+        objectName: imp.objectName,
+        objectType: imp.objectType,
+        changeType: imp.changeType,
+        changeCategories: imp.changeCategories
+      });
+      await transRepo.upsertInitiative(updatedInitiative, { expectedRevision: initEntry.revision });
+
+      // Queue P24 review proposal automatically if role changed
+      const allProcs = await transRepo.listProcurements();
+      const targetProc = allProcs.find(p => p.record.initiativeId === imp.initiativeId)?.record;
+      const p24Item = buildP24ReviewProposalForImpactRow(imp.initiativeId, row, targetProc);
+      if (p24Item) {
+        const batch = buildStructuralProposalsBatch(
+          {
+            batchTitle: `P24 Automatisk prövning vid rollbyte (${row.objectName})`,
+            agentSource: "P24 Rollbytesvakt",
+            dryRun: false,
+            items: [p24Item]
+          },
+          [],
+          new Map()
+        );
+        for (const p of batch.proposals) {
+          await govRepo.upsertStructuralProposal(p);
+        }
+      }
+    } else if (current.proposalKind === "Krav" && current.requirementPayload) {
+      const rp = current.requirementPayload;
+      const allProcs = await transRepo.listProcurements();
+      const procEntry = rp.procurementId
+        ? allProcs.find(p => p.record.id === rp.procurementId)
+        : allProcs.find(p => p.record.initiativeId === rp.initiativeId);
+      if (procEntry) {
+        const { procurement } = applyUpsertProcurementRequirement(procEntry.record, {
+          source: rp.reqKey ? "Bibliotek" : "Manuell",
+          key: rp.reqKey,
+          title: rp.title,
+          sheet: rp.sheet,
+          area: rp.area,
+          requirementText: rp.requirementText,
+          typ: rp.typ,
+          typMotivering: rp.typMotivering || "Godkänt ur granskningskön",
+          isDriver: rp.isDriver,
+          acceptanceCriterion: rp.acceptanceCriterion
+        });
+        await transRepo.upsertProcurement(procurement, { expectedRevision: procEntry.revision });
+      }
+    } else if (current.proposalKind === "Provning" && current.reviewPayload) {
+      const rv = current.reviewPayload;
+      const allProcs = await transRepo.listProcurements();
+      const procEntry = rv.procurementId
+        ? allProcs.find(p => p.record.id === rv.procurementId)
+        : allProcs.find(p => p.record.initiativeId === rv.initiativeId);
+      if (procEntry && !procEntry.record.reviewedObjects.some(o => o.objectId === rv.objectId)) {
+        const updatedProc = structuredClone(procEntry.record);
+        updatedProc.reviewedObjects.push({
+          objectId: rv.objectId,
+          objectName: rv.objectName,
+          objectType: rv.objectType,
+          triggerReason: rv.triggerReason,
+          addedAt: new Date().toISOString()
+        });
+        if (!updatedProc.valDecision.options.some(o => o.targetObjectId === rv.objectId)) {
+          updatedProc.valDecision.options.push({
+            id: `opt-rev-${rv.objectId}`,
+            name: `Befintligt objekt: ${rv.objectName}`,
+            deliveryForm: "Egen drift",
+            targetObjectId: rv.objectId
+          });
+        }
+        await transRepo.upsertProcurement(updatedProc, { expectedRevision: procEntry.revision });
+      }
+    } else if (current.proposalKind === "Kandidat" && current.candidatePayload) {
+      const cp = current.candidatePayload;
+      if (cp.vendorNode) await graphRepo.upsertNode(cp.vendorNode);
+      if (cp.productNode) {
+        await graphRepo.upsertNode(cp.productNode);
+        if (cp.vendorNode) {
+          await graphRepo.upsertEdge({
+            id: `edge-${cp.productNode.id}-sup-${cp.vendorNode.id}`,
+            sourceId: cp.productNode.id,
+            targetId: cp.vendorNode.id,
+            type: "SUPPLIED_BY"
+          });
+        }
+      }
+      if (cp.procurementId) {
+        const procEntry = await transRepo.getProcurementById(cp.procurementId);
+        if (procEntry) {
+          const updatedProc = structuredClone(procEntry.record);
+          updatedProc.valDecision.options.push({
+            id: `opt-cand-${crypto.randomUUID().split("-")[0]}`,
+            name: cp.optionName || cp.productNode?.name || cp.vendorNode?.name || "Ny kandidat",
+            deliveryForm: "SaaS",
+            targetObjectId: cp.productNode?.id || cp.vendorNode?.id,
+            vendorId: cp.vendorNode?.id
+          });
+          await transRepo.upsertProcurement(updatedProc, { expectedRevision: procEntry.revision });
+        }
+      }
+    } else if (current.proposalKind === "Sondering" && current.sonderingPayload) {
+      const sp = current.sonderingPayload;
+      const cleanDom = normalizeVendorDomain(sp.domain);
+      const { nodes } = await graphRepo.getGraph();
+      let vendor = nodes.find(
+        n => n.type === "Leverantor" && normalizeVendorDomain(resolveVendorDomain(n) || "") === cleanDom
+      );
+      if (!vendor) {
+        vendor = {
+          id: `vendor-sond-${cleanDom.replace(/[^a-z0-9]/g, "").slice(0, 10)}`,
+          type: "Leverantor",
+          name: sp.vendorName,
+          legalName: sp.legalName || sp.vendorName,
+          vendorDomain: cleanDom,
+          parentVendorId: sp.parentVendorId,
+          infraOwnerId: sp.infraOwnerId,
+          isCandidate: true,
+          organisationType: "Leverantor",
+          description: `Sonderad kandidatleverantör (${cleanDom}) [Kandidat].`
+        };
+        await graphRepo.upsertNode(vendor);
+      }
+      const prodId = `prod-sond-${cleanDom.replace(/[^a-z0-9]/g, "").slice(0, 10)}`;
+      await graphRepo.upsertNode({
+        id: prodId,
+        type: "Produkt",
+        name: sp.optionName,
+        vendorId: vendor.id,
+        isCandidate: true,
+        productCategory: "SaaS_Application",
+        description: `Sonderad marknadskandidat (${cleanDom}) [Kandidat].`
+      });
+
+      const procEntry = await transRepo.getProcurementById(sp.procurementId);
+      if (procEntry) {
+        const updatedProc = structuredClone(procEntry.record);
+        const optId = `opt-sond-${crypto.randomUUID().split("-")[0]}`;
+        updatedProc.valDecision.options.push({
+          id: optId,
+          name: sp.optionName,
+          deliveryForm: "SaaS",
+          targetObjectId: prodId,
+          vendorId: vendor.id
+        });
+        await transRepo.upsertProcurement(updatedProc, { expectedRevision: procEntry.revision });
+
+        await transRepo.recordMarketSounding({
+          id: `sond-${crypto.randomUUID().split("-")[0]}`,
+          procurementId: updatedProc.id,
+          decisionId: updatedProc.valDecision.id,
+          optionName: sp.optionName,
+          vendorName: sp.vendorName,
+          vendorDomain: cleanDom,
+          status: "accepted",
+          payload: sp as unknown as Record<string, unknown>
+        });
+
+        const existingAssessments = await transRepo.listAssessmentsForProcurement(updatedProc.id);
+        const initiatives = (await transRepo.listInitiatives()).map(i => i.record);
+        const assessmentResult = applyDecisionAssessmentsSubmission(
+          updatedProc,
+          updatedProc.valDecision,
+          existingAssessments.map(a => a.record),
+          {
+            decisionOrProcId: updatedProc.id,
+            procurementId: updatedProc.id,
+            optionId: optId,
+            actor: "Marknadssonderingsagent",
+            dryRun: false,
+            rows: sp.assessments.map(a => ({
+              key: a.reqKey,
+              value: a.value ?? a.varde,
+              confirm: false,
+              evidence: [
+                {
+                  value: a.value ?? a.varde ?? "Okänt",
+                  source: a.source ?? a.kalla ?? "Marknadssondering",
+                  quote: a.quote ?? a.citat,
+                  url: a.url,
+                  confidence: a.confidence ?? a.konfidens ?? "Medel",
+                  origin: "Sondering",
+                  sourceClass: a.sourceClass ?? a.kallklass ?? "Leverantörens"
+                }
+              ]
+            }))
+          },
+          initiatives
+        );
+        const revMap = new Map(existingAssessments.map(a => [a.record.id, a.revision]));
+        for (const rec of assessmentResult.upserted) {
+          await transRepo.upsertAssessment(
+            rec,
+            revMap.has(rec.id) ? { expectedRevision: revMap.get(rec.id) } : undefined
+          );
+        }
       }
     }
   }
-});
+
+  await govRepo.appendAuditEvent({
+    id: `audit-${crypto.randomUUID()}`,
+    eventType: `structural_proposal.${params.decision}`,
+    entityType: "proposal",
+    entityId: current.id,
+    actorName: params.reviewerName,
+    actorEmail: params.reviewerEmail,
+    authMethod: params.authMethod,
+    source: "GovernanceQueue",
+    payload: {
+      proposalKind: current.proposalKind,
+      dedupKey: current.dedupKey,
+      batchId: current.batchId,
+      comment: params.comment
+    }
+  });
+
+  return decided.record;
+}
+
+export async function decideStructuralProposalTransactional(
+  sqlDb: SqlDatabase,
+  params: {
+    proposalId: string;
+    decision: "accepted" | "rejected";
+    reviewerName: string;
+    reviewerEmail?: string;
+    authMethod?: string;
+    comment?: string;
+    expectedRevision?: number;
+    beforeCommitHook?: () => Promise<void> | void;
+  }
+): Promise<StructuralProposalRecord> {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const govRepo = createGovernanceRepo(txDb);
+
+    const stored = await govRepo.getProposalById(params.proposalId);
+    if (!stored || stored.category !== "structural") {
+      throw new HttpDomainError(404, `Strukturförslag '${params.proposalId}' hittades inte.`);
+    }
+    if (stored.record.status !== "pending") {
+      throw new HttpDomainError(
+        409,
+        `Strukturförslag '${params.proposalId}' har redan status '${stored.record.status}' och kan inte beslutas på nytt.`
+      );
+    }
+
+    const result = await applyStructuralDecisionWithinTx(txDb, stored, params);
+    if (params.beforeCommitHook) {
+      await params.beforeCommitHook();
+    }
+    return result;
+  });
+}
+
+export async function decideStructuralBatchTransactional(
+  sqlDb: SqlDatabase,
+  params: {
+    batchId: string;
+    decision: "accepted" | "rejected";
+    reviewerName: string;
+    reviewerEmail?: string;
+    authMethod?: string;
+    comment?: string;
+    beforeCommitHook?: () => Promise<void> | void;
+  }
+): Promise<StructuralProposalRecord[]> {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const govRepo = createGovernanceRepo(txDb);
+
+    const allStructural = await govRepo.listProposals({ category: "structural" });
+    const allInBatch = allStructural.filter(
+      (p): p is Extract<typeof p, { category: "structural" }> =>
+        p.category === "structural" && p.record.batchId === params.batchId
+    );
+    if (allInBatch.length === 0) {
+      throw new HttpDomainError(404, `Förslagsomgång '${params.batchId}' hittades inte.`);
+    }
+    const pendingInBatch = allInBatch.filter(p => p.record.status === "pending");
+    if (pendingInBatch.length === 0) {
+      throw new HttpDomainError(
+        409,
+        `Alla förslag i omgång '${params.batchId}' är redan beslutade och kan inte beslutas på nytt.`
+      );
+    }
+
+    const results: StructuralProposalRecord[] = [];
+    for (const entry of pendingInBatch) {
+      const decided = await applyStructuralDecisionWithinTx(txDb, entry, {
+        decision: params.decision,
+        reviewerName: params.reviewerName,
+        reviewerEmail: params.reviewerEmail,
+        authMethod: params.authMethod,
+        comment: params.comment,
+        expectedRevision: entry.revision
+      });
+      results.push(decided);
+    }
+
+    if (params.beforeCommitHook) {
+      await params.beforeCommitHook();
+    }
+    return results;
+  });
+}

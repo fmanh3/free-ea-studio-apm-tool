@@ -211,6 +211,15 @@ export default function App() {
   }, []);
 
   const handleLogout = useCallback(() => {
+    const currentToken = localStorage.getItem("labb_token");
+    if (currentToken) {
+      void fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${currentToken}` }
+      }).catch((err) => {
+        console.warn("Logout session revocation failed:", err);
+      });
+    }
     localStorage.removeItem("labb_token");
     localStorage.removeItem("labb_user");
     setToken(null);

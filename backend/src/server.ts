@@ -4,6 +4,7 @@ import { WebSocketServer } from "ws";
 import { createAppBundle } from "./app";
 import { createPgDatabase, type SqlDatabase } from "./db/database";
 import { runPendingMigrations } from "./db/migrator";
+import { seedDatabase } from "./db/seed";
 
 const { setupWSConnection, docs: yjsDocs } = require("y-websocket/bin/utils");
 
@@ -49,6 +50,7 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
   if (sqlDb && opts.runMigrations !== false) {
     try {
       await runPendingMigrations(sqlDb, { migrationsDir: opts.migrationsDir });
+      await seedDatabase(sqlDb);
     } catch (err) {
       if (ownsSqlDb) {
         await sqlDb.close();
@@ -85,28 +87,34 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
   });
 
   server.on("upgrade", (request, socket, head) => {
-    const url = new URL(request.url || "", `http://${request.headers.host || "localhost"}`);
-    const pathname = url.pathname;
+    void (async () => {
+      const url = new URL(request.url || "", `http://${request.headers.host || "localhost"}`);
+      const pathname = url.pathname;
 
-    if (pathname.startsWith("/ws/")) {
-      const authHeader = request.headers.authorization;
-      const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-      const queryToken = url.searchParams.get("token") || "";
-      const session = bundle.verifySessionToken(queryToken || bearerToken);
-
-      if (!session) {
-        console.warn("[WS AUTH FAIL] Rejected unauthenticated WebSocket upgrade.");
-        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      if (pathname.startsWith("/ws/")) {
+        const authHeader = request.headers.authorization;
+        const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+        const queryToken = url.searchParams.get("token") || "";
+        try {
+          const session = await bundle.verifySessionToken(queryToken || bearerToken);
+          if (!session) {
+            console.warn("[WS AUTH FAIL] Rejected unauthenticated or revoked WebSocket upgrade.");
+            socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+            socket.destroy();
+            return;
+          }
+          wss.handleUpgrade(request, socket, head, (ws) => {
+            wss.emit("connection", ws, request);
+          });
+        } catch (err: any) {
+          const statusLine = err?.statusCode === 503 ? "HTTP/1.1 503 Service Unavailable" : "HTTP/1.1 500 Internal Server Error";
+          socket.write(`${statusLine}\r\n\r\n`);
+          socket.destroy();
+        }
+      } else {
         socket.destroy();
-        return;
       }
-
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit("connection", ws, request);
-      });
-    } else {
-      socket.destroy();
-    }
+    })();
   });
 
   let isShuttingDown = false;

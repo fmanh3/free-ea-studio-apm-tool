@@ -1,5 +1,8 @@
 export {
+  DatabaseUnavailableError,
+  HttpDomainError,
   OptimisticLockConflictError,
+  bindTransactionAsDatabase,
   createPgDatabase,
   createPgliteDatabase,
   parseJsonColumn,
@@ -36,7 +39,9 @@ export {
 
 export {
   createPortfolioRepo,
+  type PortfolioObsolescenceRecord,
   type PortfolioRepo,
+  type PortfolioReplacementCandidateRecord,
   type ReplacementRecord,
   type StoredHorizonSignalRecord
 } from "./repos/portfolioRepo";
@@ -89,5 +94,12 @@ export function createRepositories(db: SqlDatabase) {
     session: createSessionRepo(db)
   };
 }
+
+export {
+  seedDatabase,
+  createDefaultScenarios,
+  createDefaultObsolescenceRecords,
+  createDefaultReplacementCandidates
+} from "./seed";
 
 export type DbRepositories = ReturnType<typeof createRepositories>;

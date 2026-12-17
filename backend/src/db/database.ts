@@ -20,6 +20,51 @@ export interface SqlDatabase extends SqlExecutor {
 }
 
 /**
+ * Thrown when an expected HTTP domain precondition fails (e.g. 400, 404, 409).
+ */
+export class HttpDomainError extends Error {
+  readonly statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.name = "HttpDomainError";
+    this.statusCode = statusCode;
+  }
+}
+
+/**
+ * Thrown when PostgreSQL is closed, unreachable, or fails an infrastructure operation (ADR 0004 -> 503).
+ */
+export class DatabaseUnavailableError extends Error {
+  readonly statusCode = 503 as const;
+
+  constructor(message = "PostgreSQL är inte tillgänglig.", cause?: unknown) {
+    super(message, cause !== undefined ? { cause } : undefined);
+    this.name = "DatabaseUnavailableError";
+  }
+}
+
+function rethrowMappedDatabaseError(err: unknown): never {
+  if (
+    err instanceof OptimisticLockConflictError ||
+    err instanceof HttpDomainError ||
+    err instanceof DatabaseUnavailableError ||
+    (err && typeof err === "object" && "statusCode" in err && typeof (err as { statusCode?: unknown }).statusCode === "number")
+  ) {
+    throw err;
+  }
+  const pgCode =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code?: unknown }).code ?? "")
+      : "";
+  if (pgCode.startsWith("22") || pgCode.startsWith("23") || pgCode === "P0001") {
+    throw err;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  throw new DatabaseUnavailableError(`Databasfel (PostgreSQL ej tillgänglig): ${msg}`, err);
+}
+
+/**
  * Thrown when an optimistic locking revision check fails during write.
  */
 export class OptimisticLockConflictError extends Error {
@@ -109,7 +154,7 @@ function buildPgPoolConfig(options: CreatePgDatabaseOptions | string): PoolConfi
     connectionString: opts.connectionString,
     max: opts.max ?? 10,
     idleTimeoutMillis: opts.idleTimeoutMillis ?? 30_000,
-    connectionTimeoutMillis: opts.connectionTimeoutMillis ?? 5_000
+    connectionTimeoutMillis: opts.connectionTimeoutMillis ?? 15_000
   };
   if (opts.ssl !== undefined) {
     config.ssl = opts.ssl;
@@ -130,42 +175,81 @@ export function createPgDatabase(options: CreatePgDatabaseOptions | string): Sql
   const pool = new Pool(buildPgPoolConfig(options));
   let isClosed = false;
 
+  const assertOpen = () => {
+    if (isClosed) {
+      throw new DatabaseUnavailableError("Databasanslutningen är stängd.");
+    }
+  };
+
   return {
     dialect: "pg",
     async query<R extends Record<string, unknown> = Record<string, unknown>>(
       text: string,
       params?: readonly unknown[]
     ): Promise<SqlQueryResult<R>> {
-      const result = await pool.query<R>(text, params ? [...params] : undefined);
-      return {
-        rows: result.rows,
-        rowCount: result.rowCount
-      };
+      assertOpen();
+      try {
+        const result = await pool.query<R>(text, params ? [...params] : undefined);
+        return {
+          rows: result.rows,
+          rowCount: result.rowCount
+        };
+      } catch (err) {
+        return rethrowMappedDatabaseError(err);
+      }
     },
     async exec(sql: string): Promise<void> {
-      await pool.query(sql);
+      assertOpen();
+      try {
+        await pool.query(sql);
+      } catch (err) {
+        return rethrowMappedDatabaseError(err);
+      }
     },
     async withTransaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
-      const client = await pool.connect();
+      assertOpen();
+      let client;
+      try {
+        client = await pool.connect();
+      } catch (err) {
+        return rethrowMappedDatabaseError(err);
+      }
       const txExecutor: SqlExecutor = {
         async query<R extends Record<string, unknown> = Record<string, unknown>>(
           text: string,
           params?: readonly unknown[]
         ): Promise<SqlQueryResult<R>> {
-          const result = await client.query<R>(text, params ? [...params] : undefined);
-          return {
-            rows: result.rows,
-            rowCount: result.rowCount
-          };
+          try {
+            const result = await client.query<R>(text, params ? [...params] : undefined);
+            return {
+              rows: result.rows,
+              rowCount: result.rowCount
+            };
+          } catch (err) {
+            return rethrowMappedDatabaseError(err);
+          }
         },
         async exec(sql: string): Promise<void> {
-          await client.query(sql);
+          try {
+            await client.query(sql);
+          } catch (err) {
+            return rethrowMappedDatabaseError(err);
+          }
         }
       };
 
+      let callbackError: unknown = null;
+      let threwInCallback = false;
       try {
         await client.query("BEGIN");
-        const value = await fn(txExecutor);
+        let value!: T;
+        try {
+          value = await fn(txExecutor);
+        } catch (cbErr) {
+          threwInCallback = true;
+          callbackError = cbErr;
+          throw cbErr;
+        }
         await client.query("COMMIT");
         return value;
       } catch (err) {
@@ -174,7 +258,10 @@ export function createPgDatabase(options: CreatePgDatabaseOptions | string): Sql
         } catch (rollbackErr) {
           console.warn("[DB TRANSACTION] Rollback failed after error:", rollbackErr);
         }
-        throw err;
+        if (threwInCallback) {
+          throw callbackError;
+        }
+        return rethrowMappedDatabaseError(err);
       } finally {
         client.release();
       }
@@ -193,45 +280,107 @@ export function createPgDatabase(options: CreatePgDatabaseOptions | string): Sql
 export function createPgliteDatabase(instance: PGliteLike): SqlDatabase {
   let isClosed = false;
 
+  const assertOpen = () => {
+    if (isClosed) {
+      throw new DatabaseUnavailableError("Databasanslutningen är stängd.");
+    }
+  };
+
   return {
     dialect: "pglite",
     async query<R extends Record<string, unknown> = Record<string, unknown>>(
       text: string,
       params?: readonly unknown[]
     ): Promise<SqlQueryResult<R>> {
-      const result = await instance.query<R>(text, params ? [...params] : undefined);
-      return {
-        rows: result.rows,
-        rowCount: result.affectedRows ?? result.rows.length
-      };
+      assertOpen();
+      try {
+        const result = await instance.query<R>(text, params ? [...params] : undefined);
+        return {
+          rows: result.rows,
+          rowCount: result.affectedRows ?? result.rows.length
+        };
+      } catch (err) {
+        return rethrowMappedDatabaseError(err);
+      }
     },
     async exec(sql: string): Promise<void> {
-      await instance.exec(sql);
+      assertOpen();
+      try {
+        await instance.exec(sql);
+      } catch (err) {
+        return rethrowMappedDatabaseError(err);
+      }
     },
     async withTransaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
-      return instance.transaction(async (tx) => {
-        const txExecutor: SqlExecutor = {
-          async query<R extends Record<string, unknown> = Record<string, unknown>>(
-            text: string,
-            params?: readonly unknown[]
-          ): Promise<SqlQueryResult<R>> {
-            const result = await tx.query<R>(text, params ? [...params] : undefined);
-            return {
-              rows: result.rows,
-              rowCount: result.affectedRows ?? result.rows.length
-            };
-          },
-          async exec(sql: string): Promise<void> {
-            await tx.exec(sql);
+      assertOpen();
+      let callbackError: unknown = null;
+      let threwInCallback = false;
+      try {
+        return await instance.transaction(async (tx) => {
+          const txExecutor: SqlExecutor = {
+            async query<R extends Record<string, unknown> = Record<string, unknown>>(
+              text: string,
+              params?: readonly unknown[]
+            ): Promise<SqlQueryResult<R>> {
+              try {
+                const result = await tx.query<R>(text, params ? [...params] : undefined);
+                return {
+                  rows: result.rows,
+                  rowCount: result.affectedRows ?? result.rows.length
+                };
+              } catch (err) {
+                return rethrowMappedDatabaseError(err);
+              }
+            },
+            async exec(sql: string): Promise<void> {
+              try {
+                await tx.exec(sql);
+              } catch (err) {
+                return rethrowMappedDatabaseError(err);
+              }
+            }
+          };
+          try {
+            return await fn(txExecutor);
+          } catch (cbErr) {
+            threwInCallback = true;
+            callbackError = cbErr;
+            throw cbErr;
           }
-        };
-        return fn(txExecutor);
-      });
+        });
+      } catch (err) {
+        if (threwInCallback) {
+          throw callbackError;
+        }
+        return rethrowMappedDatabaseError(err);
+      }
     },
     async close(): Promise<void> {
       if (isClosed) return;
       isClosed = true;
       await instance.close();
+    }
+  };
+}
+
+/**
+ * Exposes an active transaction executor as a SqlDatabase so multi-repository operations
+ * share the enclosing BEGIN ... COMMIT scope without opening nested transactions.
+ */
+export function bindTransactionAsDatabase(
+  tx: SqlExecutor,
+  dialect: SqlDatabase["dialect"]
+): SqlDatabase {
+  return {
+    dialect,
+    query: <R extends Record<string, unknown> = Record<string, unknown>>(
+      text: string,
+      params?: readonly unknown[]
+    ) => tx.query<R>(text, params),
+    exec: (sql: string) => tx.exec(sql),
+    withTransaction: <T>(fn: (innerTx: SqlExecutor) => Promise<T>) => fn(tx),
+    close: async () => {
+      // No-op: lifecycle managed by the outer pool/database instance.
     }
   };
 }

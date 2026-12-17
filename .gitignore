@@ -47,3 +47,4 @@ screenshot_*.png
 
 # Local inspiration reference folder (kept locally only, never in remote repo)
 inspiration/
+.neon
