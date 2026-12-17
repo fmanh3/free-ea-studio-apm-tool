@@ -33,7 +33,8 @@ import { createGraphRouter } from "./routes/graphRoutes";
 import { createWorkspaceRouter } from "./routes/workspaceRoutes";
 import { createStewardshipAndLifecycleRouter } from "./routes/stewardshipAndLifecycleRoutes";
 import { createGovernanceRouter } from "./routes/governanceRoutes";
-import { createTransformationRouter } from "./routes/transformationRoutes";
+import { createInitiativesAndRequirementsRouter } from "./routes/initiativesAndRequirementsRoutes";
+import { createProcurementRouter } from "./routes/procurementRoutes";
 import { createDomainIngestAndQualityRouter } from "./routes/domainIngestAndQualityRoutes";
 import type { CanvasEdgeRecord, CanvasNodeRecord, DomainRouteContext } from "./routes/routeContext";
 
@@ -291,7 +292,8 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
   app.use(createWorkspaceRouter(domainRouteCtx));
   app.use(createStewardshipAndLifecycleRouter(domainRouteCtx));
   app.use(createGovernanceRouter(domainRouteCtx));
-  app.use(createTransformationRouter(domainRouteCtx));
+  app.use(createInitiativesAndRequirementsRouter(domainRouteCtx));
+  app.use(createProcurementRouter(domainRouteCtx));
   app.use(createDomainIngestAndQualityRouter(domainRouteCtx));
 
   const serveStatic = options.serveStatic ?? (nodeEnv === "production");
