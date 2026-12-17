@@ -1,0 +1,579 @@
+import type { Dispatch, SetStateAction } from "react";
+import { objectTypes, paletteGroups } from "./architectureModel";
+import {
+  DownloadCloud,
+  PanelLeftOpen,
+  PanelRightOpen,
+  Plus,
+  Save,
+  Sparkles,
+  StencilIcon,
+  UploadCloud
+} from "./eaStudioIconsAndStencils";
+import type { ArchitectureState, ReviewStatus, ToolbarTab, ViewPage } from "./eaStudioTypes";
+import { LENS_OPTIONS, type LensId } from "./lensTypes";
+
+export interface EaStudioRibbonAndTabsProps {
+  isLeftSidebarOpen: boolean;
+  toggleLeftSidebar: () => void;
+  isInspectorOpen: boolean;
+  toggleInspector: () => void;
+  selectedNodeId: string | null;
+  selectedEdgeId: string | null;
+  pages: ViewPage[];
+  activePageId: string;
+  activeBoardName: string;
+  nodesCount: number;
+  editingPageId: string | null;
+  setEditingPageId: Dispatch<SetStateAction<string | null>>;
+  editingPageName: string;
+  setEditingPageName: Dispatch<SetStateAction<string>>;
+  handleSwitchPage: (targetPageId: string) => void;
+  handleStartRenamePage: (pageId: string, currentName: string, e: React.MouseEvent) => void;
+  handleSavePageName: (pageId: string) => void;
+  handleDeletePage: (pageId: string, e: React.MouseEvent) => void;
+  handleAddPage: () => void;
+  handleCreateNextStatePage: () => Promise<void>;
+  handleUpdatePageArchitectureState: (pageId: string, architectureState: ArchitectureState) => void;
+  handleUpdatePageReviewStatus: (pageId: string, reviewStatus: ReviewStatus) => void;
+  toolbarTab: ToolbarTab;
+  setToolbarTab: Dispatch<SetStateAction<ToolbarTab>>;
+  showPalette: boolean;
+  setShowPalette: Dispatch<SetStateAction<boolean>>;
+  activePaletteGroup: string;
+  setActivePaletteGroup: Dispatch<SetStateAction<string>>;
+  handleQuickSpawnNode: (type: string, label: string, colorText: string) => void;
+  handleSaveBoard: () => Promise<void>;
+  handleExportSvg: () => void;
+  handleAutoLayout: (direction?: "TB" | "LR") => void;
+  handleRunOrthogonalAutoRoute: () => void;
+  handlePrepareBatchPublish: () => void;
+  handleDeleteActiveBoard: () => Promise<void>;
+  setShowMatrixModal: Dispatch<SetStateAction<boolean>>;
+  setShowCompareModal: Dispatch<SetStateAction<boolean>>;
+  setShowPageCompareModal: Dispatch<SetStateAction<boolean>>;
+  setShowProposeImpactsModal: Dispatch<SetStateAction<boolean>>;
+  activeLensId: LensId;
+  handleSelectLens: (lensId: LensId, paramId?: string, optId?: string) => Promise<void>;
+  setWorkspaceModalTab: Dispatch<SetStateAction<"catalog" | "versions" | null>>;
+  showShortcuts: boolean;
+  setShowShortcuts: Dispatch<SetStateAction<boolean>>;
+  setShowGuideModal: Dispatch<SetStateAction<boolean>>;
+}
+
+export function EaStudioRibbonAndTabs({
+  isLeftSidebarOpen,
+  toggleLeftSidebar,
+  isInspectorOpen,
+  toggleInspector,
+  selectedNodeId,
+  selectedEdgeId,
+  pages,
+  activePageId,
+  activeBoardName,
+  nodesCount,
+  editingPageId,
+  setEditingPageId,
+  editingPageName,
+  setEditingPageName,
+  handleSwitchPage,
+  handleStartRenamePage,
+  handleSavePageName,
+  handleDeletePage,
+  handleAddPage,
+  handleCreateNextStatePage,
+  handleUpdatePageArchitectureState,
+  handleUpdatePageReviewStatus,
+  toolbarTab,
+  setToolbarTab,
+  showPalette,
+  setShowPalette,
+  activePaletteGroup,
+  setActivePaletteGroup,
+  handleQuickSpawnNode,
+  handleSaveBoard,
+  handleExportSvg,
+  handleAutoLayout,
+  handleRunOrthogonalAutoRoute,
+  handlePrepareBatchPublish,
+  handleDeleteActiveBoard,
+  setShowMatrixModal,
+  setShowCompareModal,
+  setShowPageCompareModal,
+  setShowProposeImpactsModal,
+  activeLensId,
+  handleSelectLens,
+  setWorkspaceModalTab,
+  showShortcuts,
+  setShowShortcuts,
+  setShowGuideModal
+}: EaStudioRibbonAndTabsProps) {
+  return (
+    <>
+      {/* ==================== 1. DOCUMENT TABS (Vyer / Canvas Pages) ==================== */}
+      <div className="bg-slate-900/90 border-b border-slate-800 px-4 py-1.5 flex items-center justify-between z-10 select-none gap-2">
+        {/* Left: Page Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto overflow-y-hidden min-w-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {!isLeftSidebarOpen && (
+            <button
+              onClick={toggleLeftSidebar}
+              title="Visa katalogpanel (Kortkommando: B)"
+              className="bg-slate-950 hover:bg-slate-800 text-purple-400 hover:text-purple-300 border border-slate-800 hover:border-purple-500/50 px-2.5 py-1 rounded-lg transition-all font-bold text-xs flex items-center gap-1.5 mr-1 shrink-0 shadow-sm"
+            >
+              <PanelLeftOpen />
+              <span className="text-[10px] uppercase tracking-wider font-extrabold hidden md:inline">Katalog</span>
+              <kbd className="text-[9px] px-1 bg-slate-900 border border-slate-800 rounded text-slate-500 font-mono">B</kbd>
+            </button>
+          )}
+
+          {pages.map(page => (
+            <div
+              key={page.id}
+              onClick={() => handleSwitchPage(page.id)}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border font-bold text-xs cursor-pointer transition-all shrink-0 ${
+                activePageId === page.id
+                  ? "bg-purple-950/40 border-purple-500 text-purple-200 shadow"
+                  : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+              }`}
+            >
+              {/* Architecture State Badge (Issue #18) */}
+              <span className={`px-1.5 py-0.2 rounded text-[7px] font-mono font-extrabold uppercase tracking-wider border ${
+                page.architectureState === "current" ? "bg-sky-950 text-sky-400 border-sky-700/60" :
+                page.architectureState === "transition" ? "bg-amber-950 text-amber-400 border-amber-700/60" :
+                "bg-emerald-950 text-emerald-400 border-emerald-700/60"
+              }`}>
+                {page.architectureState === "current" ? "Nuläge" : page.architectureState === "transition" ? "Omställning" : "Målbild"}
+              </span>
+
+              {page.reviewStatus === "reviewed" && (
+                <span className="text-[9px] text-purple-400" title="Granskad / Fastställd vy (Låst)">🔒</span>
+              )}
+
+              {editingPageId === page.id ? (
+                <input
+                  type="text"
+                  autoFocus
+                  value={editingPageName}
+                  onChange={e => setEditingPageName(e.target.value)}
+                  onBlur={() => handleSavePageName(page.id)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") handleSavePageName(page.id);
+                    if (e.key === "Escape") setEditingPageId(null);
+                  }}
+                  onClick={e => e.stopPropagation()}
+                  className="bg-slate-900 text-white outline-none border border-purple-500 px-1 py-0.5 rounded text-xs w-32 font-bold"
+                />
+              ) : (
+                <span
+                  onDoubleClick={(e) => handleStartRenamePage(page.id, page.name, e)}
+                  title="Dubbelklicka för att byta namn"
+                >
+                  {page.name}
+                </span>
+              )}
+
+              {/* Delete cross */}
+              <button
+                onClick={(e) => handleDeletePage(page.id, e)}
+                className="text-slate-500 hover:text-rose-400 text-[10px] ml-1 p-0.5 rounded hover:bg-slate-800"
+                title="Ta bort denna vy"
+              >
+                &times;
+              </button>
+            </div>
+          ))}
+
+          {/* New page button */}
+          <button
+            onClick={handleAddPage}
+            className="bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 px-2 py-1.5 rounded-lg transition-colors font-bold text-xs flex items-center justify-center gap-1 shrink-0"
+            title="Skapa ny tom vy"
+          >
+            <Plus /> Ny vy
+          </button>
+
+          <button
+            onClick={handleCreateNextStatePage}
+            className="bg-slate-950 hover:bg-purple-950/60 text-purple-300 hover:text-white border border-purple-500/30 px-2.5 py-1.5 rounded-lg transition-colors font-bold text-[11px] flex items-center justify-center gap-1 shrink-0"
+            title="Klona aktiv flik till nästa arkitekturläge (Nuläge → Omställning → Målbild) med bibehållna APM-IDn"
+          >
+            ⏭️ Skapa nästa läge
+          </button>
+        </div>
+
+        {/* Right: Board Status & Title */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg p-0.5 select-none">
+            <select
+              value={pages.find(p => p.id === activePageId)?.architectureState || "target"}
+              onChange={e => handleUpdatePageArchitectureState(activePageId, e.target.value as ArchitectureState)}
+              className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 px-1.5 rounded hover:bg-slate-800"
+              title="Arkitekturstatus: Nuläge, Omställning eller Målbild"
+            >
+              <option value="target">🎯 Målbild</option>
+              <option value="transition">🔄 Omställning</option>
+              <option value="current">📍 Nuläge</option>
+            </select>
+
+            <span className="text-slate-700">|</span>
+
+            <select
+              value={pages.find(p => p.id === activePageId)?.reviewStatus || "draft"}
+              onChange={e => handleUpdatePageReviewStatus(activePageId, e.target.value as ReviewStatus)}
+              className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 px-1.5 rounded hover:bg-slate-800"
+              title="Granskningsstatus: Utkast, Granskning eller Fastställd"
+            >
+              <option value="draft">✏️ Utkast</option>
+              <option value="review">👀 Under granskning</option>
+              <option value="reviewed">🔒 Fastställd (Låst)</option>
+            </select>
+          </div>
+
+          <span className="text-[10px] font-extrabold font-mono text-purple-400 bg-purple-950/20 px-2 py-1 rounded-lg border border-purple-500/25 select-text truncate max-w-[240px]">
+            {activeBoardName}
+          </span>
+        </div>
+      </div>
+
+      {/* ==================== 2. RIBBON TOOLBAR TABS (Word-stil) ==================== */}
+      <div className="bg-slate-950/90 border-b border-slate-800/80 px-4 py-1.5 flex items-center justify-between z-10 select-none gap-3">
+        <div className="flex items-center gap-3">
+          {/* Word-style Category Tabs */}
+          <div className="flex items-center gap-1 border-r border-slate-800 pr-3">
+            <button
+              onClick={() => setToolbarTab("start")}
+              className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                toolbarTab === "start"
+                  ? "bg-purple-600 text-white shadow-xs"
+                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+              }`}
+            >
+              Start & Åtgärder
+            </button>
+            <button
+              onClick={() => setToolbarTab("analysis")}
+              className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                toolbarTab === "analysis"
+                  ? "bg-purple-600 text-white shadow-xs"
+                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+              }`}
+            >
+              Analys & Matriser
+            </button>
+            <button
+              onClick={() => setToolbarTab("view")}
+              className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                toolbarTab === "view"
+                  ? "bg-purple-600 text-white shadow-xs"
+                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
+              }`}
+            >
+              Vy & Hjälp
+            </button>
+          </div>
+
+          {/* TAB CONTENT: START */}
+          {toolbarTab === "start" && (
+            <div className="flex items-center gap-2 animate-in fade-in duration-150">
+              <button
+                onClick={() => setShowPalette(prev => !prev)}
+                className={`font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border shadow-xs ${
+                  showPalette
+                    ? "bg-purple-950 border-purple-400 text-purple-200 ring-2 ring-purple-500/30"
+                    : "bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700"
+                }`}
+                title="Öppna/stäng TOGAF-verktygslådan för noder (Kortkommando: P)"
+              >
+                🎨 Palett <kbd className="text-[8px] px-1 bg-slate-950 border border-slate-700 rounded text-slate-400 font-mono">P</kbd>
+              </button>
+
+              <button
+                onClick={handleSaveBoard}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                title="Spara board till PostgreSQL"
+              >
+                <Save /> Spara tavla
+              </button>
+
+              <button
+                onClick={handleExportSvg}
+                className="bg-sky-600 hover:bg-sky-500 text-white font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                title="Exportera aktiv flik som vektoriserad SVG-grafik"
+              >
+                <DownloadCloud /> SVG
+              </button>
+
+              <button
+                onClick={() => handleAutoLayout("TB")}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                title="Organisera canvas-noder automatiskt med korsningsfri hierarkisk layout (Dagre)"
+              >
+                <Sparkles /> Auto-Layout
+              </button>
+
+              <button
+                onClick={handleRunOrthogonalAutoRoute}
+                className="bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/40 font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                title="Kör A* ortogonal auto-router, portseparering och kollisionsfri etikettplacering utan att flytta noder"
+              >
+                🔀 Auto-routa (A*)
+              </button>
+
+              <button
+                onClick={handlePrepareBatchPublish}
+                className="bg-purple-700 hover:bg-purple-600 text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+                title="Verifiera och publicera skissade noder till officiella APM-registret"
+              >
+                <UploadCloud /> Publicera till APM
+              </button>
+
+              <button
+                onClick={handleDeleteActiveBoard}
+                className="bg-rose-950/80 hover:bg-rose-900 border border-rose-500/30 text-rose-300 font-bold px-2 py-1 rounded-lg text-[10px] transition-colors"
+                title="Radera board permanent"
+              >
+                Radera
+              </button>
+            </div>
+          )}
+
+          {/* TAB CONTENT: ANALYS & MATRISER */}
+          {toolbarTab === "analysis" && (
+            <div className="flex items-center gap-2 animate-in fade-in duration-150">
+              <button
+                onClick={() => setShowMatrixModal(true)}
+                className="bg-slate-900 hover:bg-slate-800 text-purple-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+                title="Öppna Spårbarhets- och CRUD-matris"
+              >
+                📊 Spårbarhetsmatris
+              </button>
+
+              <button
+                onClick={() => setShowCompareModal(true)}
+                className="bg-slate-900 hover:bg-slate-800 text-purple-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+                title="Jämför flik med APM Sanningsregister"
+              >
+                ⚖️ Jämför mot APM
+              </button>
+
+              <button
+                onClick={() => setShowPageCompareModal(true)}
+                className="bg-slate-900 hover:bg-slate-800 text-sky-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-sky-500/30 shadow-xs"
+                title="Jämför 2–10 flikar sida vid sida (Nuläge / Omställning / Målbild)"
+              >
+                📑 Jämför flikar
+              </button>
+
+              <button
+                onClick={() => setShowProposeImpactsModal(true)}
+                className="bg-slate-900 hover:bg-slate-800 text-emerald-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-emerald-500/30 shadow-xs"
+                title="Skicka markerad förändringsstatus & Ersätts av-relationer som påverkansförslag till ett Initiativ i APM Lens"
+              >
+                📤 Föreslå påverkan
+              </button>
+
+              <div className="flex items-center gap-1.5 bg-slate-900 border border-purple-500/40 rounded-lg px-2 py-0.5 select-none">
+                <span className="text-[9px] font-bold text-purple-300">Lins:</span>
+                <select
+                  value={activeLensId}
+                  onChange={e => handleSelectLens(e.target.value as LensId)}
+                  className="bg-transparent text-[10px] font-bold text-slate-200 outline-none cursor-pointer py-0.5 rounded"
+                  title="Aktivera datadriven lins med interaktiv teckenförklaring"
+                >
+                  {LENS_OPTIONS.map(opt => (
+                    <option key={opt.id} value={opt.id} className="bg-slate-900 text-white">
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* TAB CONTENT: VY & HJÄLP */}
+          {toolbarTab === "view" && (
+            <div className="flex items-center gap-2 animate-in fade-in duration-150">
+              <button
+                onClick={() => setWorkspaceModalTab("catalog")}
+                className="bg-slate-900 hover:bg-slate-800 text-purple-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-purple-500/30"
+                title="Öppna arbetsyteövergripande modellkatalog över alla rittavlor"
+              >
+                🗂️ Modellkatalog
+              </button>
+
+              <button
+                onClick={() => setWorkspaceModalTab("versions")}
+                className="bg-slate-900 hover:bg-slate-800 text-sky-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-sky-500/30"
+                title="Visa versionshistorik, spara ögonblicksbild och jämför diff för aktiv flik"
+              >
+                🕒 Versioner & Diff
+              </button>
+              <button
+                onClick={() => setShowShortcuts(prev => !prev)}
+                className={`font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border shadow-xs ${
+                  showShortcuts
+                    ? "bg-amber-950 border-amber-400 text-amber-200"
+                    : "bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700"
+                }`}
+                title="Visa/dölj interaktiva genvägar"
+              >
+                💡 Interaktiva Tips
+              </button>
+
+              <button
+                onClick={() => setShowGuideModal(true)}
+                className="bg-slate-900 hover:bg-slate-800 text-slate-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-slate-700/50"
+                title="Visa Användarguide & Struktur"
+              >
+                ❓ Användarguide
+              </button>
+
+              <div className="text-[10px] text-slate-500 font-mono tracking-wider px-2 border-l border-slate-800">
+                {pages.length} vyer • {nodesCount} noder
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Inspector Toggle (Always Accessible) */}
+        <div className="flex items-center gap-2">
+          {!isInspectorOpen && (
+            <button
+              onClick={toggleInspector}
+              title="Visa inspektör (Kortkommando: I)"
+              className={`bg-slate-900 hover:bg-slate-800 text-purple-400 hover:text-purple-300 border px-2.5 py-1 rounded-lg transition-all font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-sm ${
+                selectedNodeId || selectedEdgeId
+                  ? "border-purple-500 ring-2 ring-purple-500/30"
+                  : "border-slate-800 hover:border-purple-500/50"
+              }`}
+            >
+              <PanelRightOpen />
+              <span className="text-[10px] uppercase tracking-wider font-extrabold hidden md:inline">Inspektör</span>
+              {(selectedNodeId || selectedEdgeId) && (
+                <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
+              )}
+              <kbd className="text-[9px] px-1 bg-slate-950 border border-slate-800 rounded text-slate-500 font-mono">I</kbd>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ==================== ARCHIMATE STENCIL TOOLBOX (Collapsible - Toggle with 'P' or Toolbar) ==================== */}
+      {showPalette && (
+        <div className="absolute top-4 left-4 z-30 bg-slate-900/95 border border-slate-700 rounded-2xl p-3 shadow-2xl backdrop-blur flex flex-col gap-2.5 w-80">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2 select-none">
+            <div className="flex items-center gap-2">
+              <span className="text-sm">🎨</span>
+              <div>
+                <div className="text-xs font-black text-white tracking-wider uppercase">TOGAF Stencilpalett</div>
+                <div className="text-[8px] text-slate-400 font-medium">Klicka för att placera på canvasen</div>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowPalette(false)}
+              className="text-slate-400 hover:text-white text-xs font-bold w-6 h-6 flex items-center justify-center rounded-lg hover:bg-slate-800 transition-colors"
+              title="Stäng palett (Kortkommando: P)"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 border-b border-slate-800 pb-2 select-none overflow-x-auto">
+            {paletteGroups.map(grp => (
+              <button
+                key={grp.id}
+                onClick={() => setActivePaletteGroup(grp.id)}
+                className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border shrink-0 ${
+                  activePaletteGroup === grp.id
+                    ? "bg-slate-800 text-white shadow-sm ring-1 ring-white/20"
+                    : "bg-slate-950/60 text-slate-400 border-slate-800/80 hover:text-slate-200"
+                }`}
+                style={{
+                  borderLeftColor: grp.color,
+                  borderLeftWidth: "3px"
+                }}
+                title={grp.label}
+              >
+                {grp.badge}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 max-h-[360px] overflow-y-auto pr-1">
+            {objectTypes.filter(o => o.group === activePaletteGroup).map(obj => (
+              <button
+                key={obj.kind}
+                onClick={() => handleQuickSpawnNode(obj.kind, `Ny ${obj.label}`, obj.label.toLowerCase())}
+                className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:bg-slate-800/90 hover:border-slate-600 transition-all text-left group"
+                title={`${obj.label}: ${obj.hint}`}
+              >
+                <span
+                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border shadow-xs transition-transform group-hover:scale-105"
+                  style={{ backgroundColor: `${obj.color}25`, borderColor: `${obj.color}80` }}
+                >
+                  <StencilIcon icon={obj.icon} kind={obj.kind} color={obj.color} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-bold text-slate-200 truncate group-hover:text-white">{obj.label}</div>
+                  <div className="text-[7.5px] text-slate-400 truncate">{obj.hint}</div>
+                </div>
+              </button>
+            ))}
+            {activePaletteGroup === "workshop" && (
+              <>
+                <button
+                  onClick={() => handleQuickSpawnNode("stickyNode", "Skriv anteckning...", "skiss")}
+                  className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:bg-slate-800/90 hover:border-slate-600 transition-all text-left group"
+                  title="Skapa Sticky Note / Post-it lapp"
+                >
+                  <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border bg-amber-100 border-amber-300 text-amber-800 text-xs font-black shadow-xs">
+                    📝
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-bold text-slate-200 truncate">Post-it</div>
+                    <div className="text-[7.5px] text-slate-400 truncate">Workshop-anteckning</div>
+                  </div>
+                </button>
+                <button
+                  onClick={() => handleQuickSpawnNode("groupNode", "Ny Grupp", "grupp")}
+                  className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:bg-slate-800/90 hover:border-slate-600 transition-all text-left group"
+                  title="Skapa Group Element"
+                >
+                  <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border border-dashed border-slate-500 bg-slate-800 text-slate-300 text-xs font-black shadow-xs">
+                    ▢
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-bold text-slate-200 truncate">Grupp</div>
+                    <div className="text-[7.5px] text-slate-400 truncate">Visuell container</div>
+                  </div>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== INTERAKTIVA GENVÄGAR (Collapsible Popover) ==================== */}
+      {showShortcuts && (
+        <div className="absolute bottom-6 left-4 z-30 bg-slate-900/95 border border-slate-700 backdrop-blur p-3.5 rounded-2xl shadow-2xl text-[10px] text-slate-300 space-y-1.5 select-none w-80 border-l-4 border-l-purple-500 animate-in fade-in slide-in-from-bottom-2">
+          <div className="flex items-center justify-between pb-1 border-b border-slate-800">
+            <span className="font-extrabold text-white flex items-center gap-1.5">
+              <span>💡</span>
+              <span>Interaktiva Genvägar</span>
+            </span>
+            <button
+              onClick={() => setShowShortcuts(false)}
+              className="text-slate-400 hover:text-white text-xs px-1 rounded hover:bg-slate-800 transition-colors"
+            >
+              ✕
+            </button>
+          </div>
+          <div>• <strong className="text-purple-300">Skriv på noden:</strong> Klicka direkt i textfältet för att namnge.</div>
+          <div>• <strong className="text-amber-300">Dubbelklicka flik:</strong> Byt namn på flikarna längst upp.</div>
+          <div>• <strong className="text-emerald-300">Dra pilar:</strong> Dra mellan anslutningspunkter för att skapa relationer.</div>
+          <div>• <strong className="text-sky-300">Kortkommandon:</strong> <kbd className="px-1 bg-slate-800 rounded font-mono text-[9px] text-purple-300 border border-slate-700">P</kbd> för Palett, <kbd className="px-1 bg-slate-800 rounded font-mono text-[9px] text-purple-300 border border-slate-700">I</kbd> för Inspektör, <kbd className="px-1 bg-slate-800 rounded font-mono text-[9px] text-purple-300 border border-slate-700">B</kbd> för Sidomeny.</div>
+        </div>
+      )}
+    </>
+  );
+}

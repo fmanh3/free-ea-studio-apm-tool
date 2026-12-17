@@ -1,0 +1,100 @@
+import { RelationshipEdge } from "../RelationshipEdge";
+import {
+  ApmRefNode,
+  AppNode,
+  AppServiceNode,
+  ComponentNode,
+  DataStoreNode,
+  GroupNode,
+  InfoNode,
+  StickyNode,
+  SwimlaneNode,
+  TechNode,
+  TechServiceNode
+} from "./AppTechAndMiscNodes";
+import {
+  ActionNode,
+  ActorNode,
+  BusinessObjectNode,
+  CapabilityNode,
+  DecisionNode,
+  DriverNode,
+  EventNode,
+  GoalNode,
+  InterfaceNode,
+  OutcomeNode,
+  ProcessNode,
+  ResourceNode,
+  RoleNode,
+  ServiceNode,
+  StakeholderNode,
+  ValueNode,
+  ValueStageNode,
+  ValueStreamNode
+} from "./StrategyAndBusinessNodes";
+
+export const NODE_TYPES = {
+  // Canonical ArchiMate kinds
+  stakeholder: StakeholderNode,
+  goal: GoalNode,
+  outcome: OutcomeNode,
+  value: ValueNode,
+  valueStream: ValueStreamNode,
+  valueStage: ValueStageNode,
+  capability: CapabilityNode,
+  resource: ResourceNode,
+  actor: ActorNode,
+  team: ActorNode,
+  person: RoleNode,
+  vendor: ActorNode,
+  role: RoleNode,
+  process: ProcessNode,
+  event: EventNode,
+  decision: DecisionNode,
+  businessService: ServiceNode,
+  information: InfoNode,
+  application: AppNode,
+  integration: InterfaceNode,
+  applicationService: AppServiceNode,
+  component: ComponentNode,
+  swimlane: SwimlaneNode,
+
+  // Legacy mappings for backwards compatibility
+  processNode: ProcessNode,
+  actorNode: ActorNode,
+  roleNode: RoleNode,
+  serviceNode: ServiceNode,
+  interfaceNode: InterfaceNode,
+  eventNode: EventNode,
+  decisionNode: DecisionNode,
+  appNode: AppNode,
+  appServiceNode: AppServiceNode,
+  componentNode: ComponentNode,
+  infoNode: InfoNode,
+  techNode: TechNode,
+  techServiceNode: TechServiceNode,
+  apmRefNode: ApmRefNode,
+  capabilityNode: CapabilityNode,
+  resourceNode: ResourceNode,
+  actionNode: ActionNode,
+  valueStreamNode: ValueStreamNode,
+  valueStageNode: ValueStageNode,
+  driverNode: DriverNode,
+  goalNode: GoalNode,
+  outcomeNode: OutcomeNode,
+  valueNode: ValueNode,
+  stakeholderNode: StakeholderNode,
+  businessObjectNode: BusinessObjectNode,
+  dataStoreNode: DataStoreNode,
+  stickyNode: StickyNode,
+  groupNode: GroupNode,
+  swimlaneNode: SwimlaneNode,
+  // Canonical ArchiMate aliases from architecture.json (Issue #46)
+  system: TechNode,
+  technology: TechNode
+};
+
+export const EDGE_TYPES = {
+  relationship: RelationshipEdge,
+  default: RelationshipEdge
+};

@@ -11,6 +11,7 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const SCRIPT_PATH = path.join(REPO_ROOT, "scripts", "check-any-ratchet.cjs");
 const CONFIG_PATH = path.join(REPO_ROOT, "any-baseline.json");
+const SIZE_SCRIPT_PATH = path.join(REPO_ROOT, "scripts", "check-component-size.cjs");
 
 async function runRatchet(rootDir: string, configPath: string): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
@@ -62,6 +63,32 @@ describe("Explicit 'any' Ratchet Gate (#213)", () => {
       const res = await runRatchet(tmpRoot, tmpConfig);
       assert.notEqual(res.code, 0, "Ratchet must fail when AnyKeyword count exceeds configured limit");
       assert.ok(res.stderr.includes("[ANY RATCHET VIOLATION]"), `Expected violation in stderr:\n${res.stderr}`);
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces frontend .tsx component max-lines gate (#212)", async () => {
+    const { stdout: okOut } = await execFileAsync(process.execPath, [SIZE_SCRIPT_PATH, "--root", REPO_ROOT]);
+    assert.ok(okOut.includes("Component size check passed:"), `Unexpected output: ${okOut}`);
+
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-size-gate-"));
+    try {
+      await fs.mkdir(path.join(tmpRoot, "frontend", "src"), { recursive: true });
+      await fs.writeFile(
+        path.join(tmpRoot, "frontend", "src", "Oversized.tsx"),
+        Array.from({ length: 820 }, (_, i) => `// line ${i + 1}`).join("\n"),
+        "utf8"
+      );
+      let failed = false;
+      try {
+        await execFileAsync(process.execPath, [SIZE_SCRIPT_PATH, "--root", tmpRoot, "--max-lines", "800"]);
+      } catch (err: unknown) {
+        failed = true;
+        const stderr = (err as { stderr?: string }).stderr ?? "";
+        assert.ok(stderr.includes("[COMPONENT SIZE VIOLATION]"), `Expected violation message in:\n${stderr}`);
+      }
+      assert.equal(failed, true, "Oversized .tsx component must fail component size gate");
     } finally {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     }
