@@ -104,7 +104,7 @@ export function generateSvg(
     const geom = routed.get(e.id);
     if (!geom) return;
 
-    const kind = e.data?.relationType || (e as any).kind || "association";
+    const kind = e.data?.relationType || (e as Edge & { kind?: string }).kind || "association";
     const isCritical = kind === "dependsOn";
     const isDataFlow = kind === "dataFlow";
     const isReplaces = kind === "replaces";
@@ -199,7 +199,7 @@ function drawNode(n: Node, lensStyle?: NodeLensStyle): string {
   const y = n.position.y;
   const w = n.width || (n.style?.width as number) || defaultWidth;
   const h = n.height || (n.style?.height as number) || defaultHeight;
-  const lbl = escapeXml(n.data?.label || (n as any).name || "");
+  const lbl = escapeXml(n.data?.label || (n as Node & { name?: string }).name || "");
   const desc = escapeXml(n.data?.description || "");
   const tint = n.data?.tint;
   const overlay = n.data?.activeOverlay;

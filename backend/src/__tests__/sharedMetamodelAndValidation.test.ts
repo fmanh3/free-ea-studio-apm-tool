@@ -5,8 +5,14 @@ import {
   CANONICAL_EDGE_TYPES,
   EA_OBJECT_TYPES,
   METAMODEL_VERSION,
+  isAssessmentValueDto,
+  isEvidenceSourceClassDto,
   validateEAEdgePayload,
   validateEANodePayload,
+  validateFieldLeverageEntryDto,
+  validateLeverageRecommendationDto,
+  validateQuestionSummaryDto,
+  validateVendorConcentrationWarningDto,
   type EAEdge,
   type EANode
 } from "../../../shared";
@@ -132,5 +138,91 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
     assert.equal(spawnedSvc?.type, "appServiceNode");
     assert.equal(result.spawnedEdges.length, 2);
     assert.equal(result.spawnedEdges.every(e => e.data?.relationType === "realizes"), true);
+  });
+
+  it("validates shared DTO contracts and rejects malformed DTO payloads (#217)", () => {
+    assert.equal(isAssessmentValueDto("Uppfyllt"), true);
+    assert.equal(isAssessmentValueDto("Ogiltig"), false);
+    assert.equal(isEvidenceSourceClassDto("Oberoende"), true);
+    assert.equal(isEvidenceSourceClassDto("Rykte"), false);
+
+    assert.equal(
+      validateQuestionSummaryDto({
+        id: "A1-01",
+        themeId: "A1",
+        themeName: "Portfölj",
+        text: "Vilka applikationer har TIME-beslut?",
+        personas: ["EA"],
+        personaNames: ["Enterprise Architect"],
+        status: "Besvaras",
+        targetTab: "catalog",
+        subTab: null,
+        description: "Visar TIME-beslut",
+        note: null,
+        coveragePct: 100,
+        dependency: { objectType: "Applikation", fieldName: "action" },
+        apiEndpoint: "/api/graph/nodes"
+      }).valid,
+      true
+    );
+    assert.equal(
+      validateQuestionSummaryDto({ id: "A1-01", status: "Annat" }).valid,
+      false
+    );
+
+    assert.equal(
+      validateLeverageRecommendationDto({
+        rank: 1,
+        objectType: "Applikation",
+        fieldName: "action",
+        label: "TIME-beslut",
+        coveragePct: 25,
+        objectsNeededFor50Pct: 2,
+        blockedOrPartialQuestionsCount: 3,
+        dependentQuestionIds: ["A1-01"],
+        dependentQuestionTexts: ["Fråga 1"],
+        missingObjectIds: ["app-1"],
+        missingObjectNames: ["App 1"]
+      }).valid,
+      true
+    );
+
+    assert.equal(
+      validateFieldLeverageEntryDto({
+        objectType: "Applikation",
+        fieldName: "action",
+        label: "TIME",
+        isMust: true,
+        totalEligible: 4,
+        filledValid: 1,
+        missingCount: 3,
+        placeholderCount: 0,
+        coveragePct: 25,
+        objectsNeededFor50Pct: 1,
+        category: "Kontraktsbrott",
+        missingObjectIds: ["app-2"],
+        missingObjectNames: ["App 2"],
+        totalDependentQuestionsCount: 1,
+        unlockedQuestionsCount: 1,
+        unlockedQuestions: [{ id: "A1-01", text: "Fråga 1", status: "Delvis" }]
+      }).valid,
+      true
+    );
+
+    assert.equal(
+      validateVendorConcentrationWarningDto({
+        kind: "Koncerngemenskap",
+        sharedEntityId: "ven-1",
+        sharedEntityName: "Nordic Cloud Group",
+        affectedOptionIds: ["opt-1", "opt-2"],
+        affectedOptionNames: ["Alt A", "Alt B"],
+        warningText: "Delad koncerntillhörighet"
+      }).valid,
+      true
+    );
+    assert.equal(
+      validateVendorConcentrationWarningDto({ kind: "Okänd", sharedEntityId: "" }).valid,
+      false
+    );
   });
 });

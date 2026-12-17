@@ -43,7 +43,7 @@ export function DataClassificationView({
 }: {
   nodes?: GraphNodeRef[];
   edges?: GraphEdgeRef[];
-  onUpdateNode?: (node: any) => void;
+  onUpdateNode?: (node: GraphNodeRef) => void;
 }) {
   const [selectedDomain, setSelectedDomain] = useState<string>("ALL");
 

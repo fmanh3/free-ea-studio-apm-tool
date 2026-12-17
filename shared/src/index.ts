@@ -48,10 +48,17 @@ export type {
 } from "./metamodel";
 
 export {
+  isAssessmentValueDto,
   isCanonicalEdgeType,
   isEAObjectType,
+  isEvidenceSourceClassDto,
+  isQuestionStatusDto,
   validateEAEdgePayload,
-  validateEANodePayload
+  validateEANodePayload,
+  validateFieldLeverageEntryDto,
+  validateLeverageRecommendationDto,
+  validateQuestionSummaryDto,
+  validateVendorConcentrationWarningDto
 } from "./validation";
 
 export type { ValidationResult } from "./validation";
@@ -59,6 +66,7 @@ export type { ValidationResult } from "./validation";
 export type {
   AssessmentValueDto,
   EvidenceSourceClassDto,
+  FieldLeverageEntryDto,
   LeverageRecommendationDto,
   QuestionStatusDto,
   QuestionSummaryDto,

@@ -88,8 +88,11 @@ export function RelationshipEdge({
   // Accurate screen to canvas flow coordinates taking sidebar, navbar, pan and zoom into account
   const screenToFlow = useCallback(
     (clientX: number, clientY: number): Point => {
-      if (typeof (reactFlow as any).screenToFlowPosition === "function") {
-        return (reactFlow as any).screenToFlowPosition({ x: clientX, y: clientY });
+      const rfWithScreen = reactFlow as typeof reactFlow & {
+        screenToFlowPosition?: (pos: { x: number; y: number }) => Point;
+      };
+      if (typeof rfWithScreen.screenToFlowPosition === "function") {
+        return rfWithScreen.screenToFlowPosition({ x: clientX, y: clientY });
       }
       const domNode = document.querySelector(".react-flow");
       const rect = domNode?.getBoundingClientRect() || { left: 0, top: 0 };

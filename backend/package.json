@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc -b && npm run copy-migrations",
     "lint:agents": "node ../scripts/check-agent-instructions.cjs",
+    "lint:any": "node ../scripts/check-any-ratchet.cjs",
     "lint:boundaries": "node ../scripts/check-module-boundaries.cjs",
     "copy-migrations": "node -e \"const fs=require('fs'),path=require('path');const src='src/db/migrations',dst='dist/db/migrations';fs.mkdirSync(dst,{recursive:true});for(const f of fs.readdirSync(src)){if(f.endsWith('.sql'))fs.copyFileSync(path.join(src,f),path.join(dst,f));}\"",
     "test": "npm run build && node --test dist/__tests__/*.test.js",
