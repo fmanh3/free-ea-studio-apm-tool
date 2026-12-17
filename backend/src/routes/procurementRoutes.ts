@@ -1,0 +1,270 @@
+import { Router } from "express";
+import {
+  buildDecisionComparisonMatrix,
+  setDecisionReferenceOptionInDb,
+  submitDecisionAssessmentsInDb
+} from "../services/assessmentEngine";
+import {
+  getProcurementDetail,
+  listProcurements,
+  proposeMarketCandidateInDb,
+  proposeProcurementReviewsForRoleChangesInDb,
+  proposeRequirementsWithChecksInDb,
+  recordProcurementGateDecisionInDb,
+  resolveProcurementVersionChoiceInDb,
+  transitionKravurvalStateInDb,
+  upsertProcurementInDb,
+  upsertProcurementRequirementInDb
+} from "../services/procurementEngine";
+import { createApiRateLimiter } from "../services/securityEngine";
+import { generateProcurementRfiXlsx } from "../services/xlsxExporter";
+import { type DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
+
+/**
+ * Modul 4B: Upphandlingar, kravurval, kandidatsondering, evidensbedömning & RFI-export (Zon 4).
+ */
+export function createProcurementRouter(ctx: DomainRouteContext): Router {
+  const router = Router();
+  router.use(createApiRateLimiter());
+
+  router.get("/api/procurements", async (req, res) => {
+    try {
+      const repos = ctx.getRepos();
+      const [{ nodes }, procs, inits, versions] = await Promise.all([
+        ctx.getActiveGraphData(),
+        repos.transformation.listProcurements(),
+        repos.transformation.listInitiatives(),
+        repos.transformation.listRequirementLibraryVersions()
+      ]);
+      const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
+      res.json({
+        procurements: listProcurements(
+          initiativeId,
+          nodes,
+          procs.map(p => p.record),
+          inits.map(i => i.record),
+          versions.length > 0 ? versions : undefined
+        )
+      });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/procurements", async (req, res) => {
+    try {
+      const { id, initiativeId, title, type, description, actor } = req.body || {};
+      if (!initiativeId || !title) {
+        return res.status(400).json({ error: "initiativeId och title krävs." });
+      }
+      res.json(await upsertProcurementInDb(ctx.requireDb(), { id, initiativeId, title, type, description, actor }));
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/procurements/:id", async (req, res) => {
+    try {
+      const repos = ctx.getRepos();
+      const [{ nodes }, procEntry, inits, versions] = await Promise.all([
+        ctx.getActiveGraphData(),
+        repos.transformation.getProcurementById(req.params.id),
+        repos.transformation.listInitiatives(),
+        repos.transformation.listRequirementLibraryVersions()
+      ]);
+      if (!procEntry) throw new Error(`Upphandling '${req.params.id}' hittades inte.`);
+      res.json(
+        getProcurementDetail(
+          req.params.id,
+          nodes,
+          [procEntry.record],
+          inits.map(i => i.record),
+          versions.length > 0 ? versions : undefined
+        )
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err, 404)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/procurements/:id/requirements", async (req, res) => {
+    try {
+      res.json(await upsertProcurementRequirementInDb(ctx.requireDb(), req.params.id, req.body || {}));
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/procurements/:id/state", async (req, res) => {
+    try {
+      const { action, actorPersonId = "person-0", actorName = "Alex Exempel", comment } = req.body || {};
+      res.json(
+        await transitionKravurvalStateInDb(ctx.requireDb(), req.params.id, action, actorPersonId, actorName, comment)
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/procurements/:id/version-choice", async (req, res) => {
+    try {
+      const { choice, rationale, actor = "Arkitekt" } = req.body || {};
+      res.json(await resolveProcurementVersionChoiceInDb(ctx.requireDb(), req.params.id, choice, rationale, actor));
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/procurements/:id/gates/:gateKind/decide", async (req, res) => {
+    try {
+      const gateKind = req.params.gateKind === "GoNoGo" ? "GoNoGo" : "Val";
+      const { selectedOptionId, actor = "Beslutsfattare" } = req.body || {};
+      res.json(
+        await recordProcurementGateDecisionInDb(ctx.requireDb(), req.params.id, gateKind, selectedOptionId, actor)
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/initiatives/:id/requirements/proposals", async (req, res) => {
+    try {
+      res.json(
+        await proposeRequirementsWithChecksInDb(ctx.requireDb(), {
+          initiativeId: req.params.id,
+          procurementId: req.body?.procurementId,
+          dryRun: req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true,
+          agentSource: req.body?.agentSource,
+          items: Array.isArray(req.body?.items) ? req.body.items : []
+        })
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/initiatives/:id/review-proposals", async (req, res) => {
+    try {
+      res.json(
+        await proposeProcurementReviewsForRoleChangesInDb(ctx.requireDb(), req.params.id, {
+          procurementId: req.body?.procurementId,
+          dryRun: req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true
+        })
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/procurements/:id/candidate-proposals", async (req, res) => {
+    try {
+      res.json(
+        await proposeMarketCandidateInDb(ctx.requireDb(), {
+          ...req.body,
+          procurementId: req.params.id,
+          dryRun: req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true
+        })
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/decisions/:id/assessments", async (req, res) => {
+    try {
+      const repos = ctx.getRepos();
+      const [{ nodes }, procs, inits] = await Promise.all([
+        ctx.getActiveGraphData(),
+        repos.transformation.listProcurements(),
+        repos.transformation.listInitiatives()
+      ]);
+      const procurementId = typeof req.query.procurementId === "string" ? req.query.procurementId : undefined;
+      const procList = procs.map(p => p.record);
+      const targetProc = procurementId
+        ? procList.find(p => p.id === procurementId)
+        : procList.find(
+            p =>
+              p.id === req.params.id ||
+              p.valDecision.id === req.params.id ||
+              p.goNoGoDecision.id === req.params.id
+          );
+      if (!targetProc) {
+        throw new Error(`Beslut eller upphandling '${req.params.id}' hittades inte.`);
+      }
+      const assessments = await repos.transformation.listAssessmentsForProcurement(targetProc.id);
+      res.json(
+        buildDecisionComparisonMatrix(
+          req.params.id,
+          nodes,
+          procurementId,
+          procList,
+          assessments.map(a => a.record),
+          inits.map(i => i.record)
+        )
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err, 404)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/decisions/:id/assessments", async (req, res) => {
+    try {
+      const { optionId, rows = [], actor, dryRun, procurementId } = req.body || {};
+      if (!optionId) {
+        return res.status(400).json({ error: "optionId krävs för kravbedömning." });
+      }
+      res.json(
+        await submitDecisionAssessmentsInDb(ctx.requireDb(), {
+          decisionOrProcId: req.params.id,
+          procurementId,
+          optionId,
+          actor,
+          dryRun: Boolean(dryRun),
+          rows
+        })
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/decisions/:id/reference-option", async (req, res) => {
+    try {
+      const { optionId } = req.body || {};
+      if (!optionId) return res.status(400).json({ error: "optionId krävs." });
+      res.json(await setDecisionReferenceOptionInDb(ctx.requireDb(), req.params.id, optionId));
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/procurements/:id/requirements-matrix.xlsx", async (req, res) => {
+    try {
+      const repos = ctx.getRepos();
+      const [procEntry, inits, versions] = await Promise.all([
+        repos.transformation.getProcurementById(req.params.id),
+        repos.transformation.listInitiatives(),
+        repos.transformation.listRequirementLibraryVersions()
+      ]);
+      if (!procEntry) {
+        throw new Error(`Upphandling '${req.params.id}' hittades inte.`);
+      }
+      const { fileName, buffer } = generateProcurementRfiXlsx(
+        req.params.id,
+        [procEntry.record],
+        inits.map(i => i.record),
+        versions.length > 0 ? versions : undefined
+      );
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
+      res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+      res.send(buffer);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err, 404)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  return router;
+}

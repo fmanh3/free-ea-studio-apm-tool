@@ -28,15 +28,17 @@ flowchart TD
     RWork["routes/workspaceRoutes.ts (Modul 5 & 6: EA Studio & MCP)"]
     R1["routes/stewardshipAndLifecycleRoutes.ts (Modul 2 & 3)"]
     R2["routes/governanceRoutes.ts (Modul 3: Granskningskö)"]
-    R3["routes/transformationRoutes.ts (Modul 4: Zon 4)"]
+    R3["routes/initiativesAndRequirementsRoutes.ts (Modul 4A: Initiativ & Krav)"]
+    R3B["routes/procurementRoutes.ts (Modul 4B: Upphandling & Evidens)"]
     R4["routes/domainIngestAndQualityRoutes.ts (Modul 1–3: Domän & Kvalitet)"]
-    Mcp["mcp/mcpServer.ts + mcp/toolDefinitions.ts (52 tools)"]
+    Mcp["mcp/mcpServer.ts + mcp/handlers/* (52 tools)"]
     App --> RAuth
     App --> RGraph
     App --> RWork
     App --> R1
     App --> R2
     App --> R3
+    App --> R3B
     App --> R4
     RWork --> Mcp
   end
