@@ -126,12 +126,15 @@ describe("Frontend Structural, Metamodel & React 19 Best-Practice Checks", () =>
       return out;
     };
 
-    const emptyCatchPattern = /catch\s*(\([^)]*\))?\s*\{\s*(\/\/[^\n]*\s*)*\}/g;
+    const catchBlockRegex = /\bcatch(?:\s*\([^)]*\))?\s*\{([^}]*)\}/g;
     for (const file of collectSourceFiles(srcDir)) {
       const content = fs.readFileSync(file, "utf8");
+      const emptyMatches = [...content.matchAll(catchBlockRegex)].filter(
+        m => m[1].replace(/\/\/[^\n]*/g, "").trim().length === 0
+      );
       assert.equal(
-        emptyCatchPattern.test(content),
-        false,
+        emptyMatches.length,
+        0,
         `Empty or comment-only catch block found in ${path.relative(frontendRoot, file)}`
       );
     }

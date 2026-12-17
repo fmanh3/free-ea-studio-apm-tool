@@ -27,13 +27,15 @@ describe("Epic 4 Del 2 (#175): No Empty Catch Blocks, Explicit 503 Fail-Closed &
     const repoRoot = path.resolve(__dirname, "../../..");
     const backendFiles = await collectTsFiles(path.join(repoRoot, "backend/src"));
     const frontendFiles = await collectTsFiles(path.join(repoRoot, "frontend/src"));
-    const emptyCatchRegex = /catch\s*(\([^)]*\))?\s*\{\s*(\/\/[^\n]*\s*)*\}/g;
+    const catchBlockRegex = /\bcatch(?:\s*\([^)]*\))?\s*\{([^}]*)\}/g;
 
     for (const filePath of [...backendFiles, ...frontendFiles]) {
       const content = await fs.readFile(filePath, "utf8");
-      const matches = content.match(emptyCatchRegex) ?? [];
+      const emptyMatches = [...content.matchAll(catchBlockRegex)].filter(
+        m => m[1].replace(/\/\/[^\n]*/g, "").trim().length === 0
+      );
       assert.equal(
-        matches.length,
+        emptyMatches.length,
         0,
         `Forbidden empty or comment-only catch block found in ${path.relative(repoRoot, filePath)}`
       );

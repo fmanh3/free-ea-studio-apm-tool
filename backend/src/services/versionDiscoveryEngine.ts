@@ -231,7 +231,8 @@ export function parseManifestArtifacts(
         }
       } catch (parseErr) {
         if (parseErr instanceof SyntaxError) {
-          console.warn(`[versionDiscovery] Skipping malformed JSON in ${art.fileName}: ${parseErr.message}`);
+          const safeFileName = String(art.fileName || "unknown").replace(/[\r\n]/g, " ");
+          console.warn("[versionDiscovery] Skipping malformed JSON artifact:", safeFileName);
         } else {
           throw parseErr;
         }
