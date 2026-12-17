@@ -1,4 +1,27 @@
+# Kodägarskap per domänmodul (#214)
+# Minst två ägare per modul krävs när fler parter släpps in.
+# Ersättarmall (lägg till @<ersattare> efter @fmanh3 så snart kontot har skrivrätt i repot):
+# /backend/src/db/       @fmanh3 @<ersattare-db>
+# /backend/src/services/ @fmanh3 @<ersattare-services>
+
+# Övergripande fallback & plattformsfiler
 * @fmanh3
-/docs/adr/ @fmanh3
 /.github/ @fmanh3
 /terraform/ @fmanh3
+/scripts/ @fmanh3
+/docs/adr/ @fmanh3
+
+# Delad metamodell & kontrakt (kräver risk:high-granskning)
+/shared/ @fmanh3
+
+# Backend per domänmodul (7 moduler + adaptrar)
+/backend/src/types/ @fmanh3
+/backend/src/db/ @fmanh3
+/backend/src/services/ @fmanh3
+/backend/src/routes/ @fmanh3
+/backend/src/mcp/ @fmanh3
+/backend/src/adapters/ @fmanh3
+
+# Frontend per applikationsdel
+/frontend/src/ea-studio/ @fmanh3
+/frontend/src/apm-lens/ @fmanh3

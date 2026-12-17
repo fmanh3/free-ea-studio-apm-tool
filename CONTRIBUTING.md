@@ -2,9 +2,10 @@
 
 Tack för att du vill bidra!
 
-## Licens och bidragsvillkor (`Apache-2.0`)
-Detta projekt är licensierat under **Apache License 2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE)).
-I enlighet med **Apache-2.0 §5 (*Submission of Contributions*)** innebär varje Pull Request eller annat kod-/dokumentationsbidrag som du medvetet skickar in till detta arkiv att bidraget licensieras till projektet och dess användare under villkoren i Apache License 2.0, utan behov av ett separat bidragsavtal (CLA).
+## Licens, DCO och bidragsvillkor (`Apache-2.0`)
+Detta projekt är licensierat under **Apache License 2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE)). Redan distribuerade versioner före licensbytet 2026-12-16 fortsätter att gälla under `GPL-3.0` för den som innehar dessa kopior ([ADR 0013](docs/adr/0013-licens-apache-2-0.md)).
+
+I enlighet med **Apache-2.0 §5 (*Submission of Contributions*)** och **Developer Certificate of Origin (DCO 1.1)** intygar varje bidragsgivare sin rätt att skicka in koden genom att signera commits (`git commit -s`) eller ange `Signed-off-by: Ditt Namn <din@epost.se>` i PR-beskrivningen. CI blockerar PR:er som saknar giltig `Signed-off-by`-signatur.
 
 ## Kom igång med utvecklarmiljön
 
@@ -44,7 +45,9 @@ gh auth refresh -h github.com -s project
 
 * **Etiketter och flöde:** Issues ordnas under `epic` och prioriteras med `prio:0` (blockerar nu), `prio:1` (innan fler parter släpps in) och `prio:2` (förbättring).
 * **`ready`-grind:** En människa sätter etiketten **`ready`** när issue-beskrivning, berörda moduler och ADR-påverkan är godkända. **Agenter får enbart påbörja issues som bär etiketten `ready`**, och markerar då ärendet med `in progress` / Project `#1 → In progress` tills motsvarande PR är mergad (`Done`).
+* **Test först i två commits (`enhancement`):** PR:er med etiketten `enhancement` verifieras i CI (`scripts/check-test-first-commits.cjs`) för att säkerställa att minst två commits finns och att den första committen enbart innehåller tester som är röda mot `main` innan implementationen läggs i efterföljande commit(s).
 * **Sökvägsbaserad PR-riskklassning:** Workflowet `.github/workflows/pr-risk-classification.yml` sätter automatiskt `risk:high` om PR:en berör `shared/`, `backend/src/db/migrations/`, `backend/src/routes/authRoutes.ts`, `backend/src/adapters/`, `.github/` eller `terraform/` (annars `risk:low`). `risk:high` kräver mänsklig granskning och kan bara höjas, aldrig sänkas av en agent.
+* **`CODEOWNERS` per modul:** [.github/CODEOWNERS](.github/CODEOWNERS) är uppdelad per domänmodul med `@fmanh3` och innehåller en ersättarmall (`@fmanh3 @<ersattare>`) som aktiveras så snart ytterligare granskare får skrivrätt i repot.
 
 ### Hantering av Dependabot och beroendeuppgraderingar
 - `.github/dependabot.yml` grupperar `minor`- och `patch`-uppdateringar per ekosystem (`npm` `/backend`, `npm` `/frontend`, `docker`, `terraform`, `github-actions`) med 7 dagars `cooldown`. Repo-/modulägare granskar och mergar gröna `minor-and-patch`-grupper veckovis.
