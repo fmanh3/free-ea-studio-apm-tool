@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "http";
 import type WebSocket from "ws";
 import * as Y from "yjs";
-import type { CanvasEdgeRecord, CanvasNodeRecord } from "../routes/routeContext";
+import type { CanvasEdgeRecord, CanvasNodeRecord } from "../types/coreTypes";
 
 interface EncoderLike {
   readonly __encoderBrand?: never;

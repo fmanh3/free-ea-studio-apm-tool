@@ -60,6 +60,9 @@ jobs:
       - name: Backend Static Code Quality Gate (oxlint)
         run: ./frontend/node_modules/.bin/oxlint -D no-empty --deny-warnings ./backend/src ./backend/scripts
 
+      - name: Architecture Module Boundary Gate (#209)
+        run: node ./scripts/check-module-boundaries.cjs
+
       - name: Verify Explicit Database Seed CLI (db:seed)
         env:
           DATABASE_URL: postgres://apm:apm@localhost:5432/free_apm_test

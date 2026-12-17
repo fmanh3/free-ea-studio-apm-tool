@@ -21,6 +21,7 @@
 ```bash
 npm --prefix backend run build
 ../frontend/node_modules/.bin/oxlint -D no-empty --deny-warnings ./backend/src ./backend/scripts
+npm --prefix backend run lint:boundaries
 npm --prefix backend test
 npm --prefix backend run db:seed
 ```

@@ -53,6 +53,7 @@ Domänmotorerna under `backend/src/services/` ska vara rena, tillståndslösa fu
 ## 3. Verifieringskommandon före PR
 
 ```bash
+npm --prefix backend run lint:boundaries
 npm --prefix backend test
 npm --prefix frontend test
 terraform -chdir=terraform fmt -check
