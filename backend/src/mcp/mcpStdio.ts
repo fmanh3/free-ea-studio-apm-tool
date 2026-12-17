@@ -4,7 +4,7 @@ import { createPgDatabase } from "../db/database";
 import type { WorkspaceBoardInput } from "../services/eaWorkspaceEngine";
 import { handleMcpJsonRpc } from "./mcpServer";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const sqlDb = process.env.DATABASE_URL
   ? createPgDatabase({ connectionString: process.env.DATABASE_URL })

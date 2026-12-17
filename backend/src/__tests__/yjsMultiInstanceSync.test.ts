@@ -4,6 +4,7 @@ import type { AddressInfo } from "net";
 import { PGlite } from "@electric-sql/pglite";
 import WebSocket from "ws";
 import * as Y from "yjs";
+import { WebsocketProvider } from "y-websocket";
 import { startServer } from "../server";
 import { createRepositories, seedDatabase } from "../db";
 import { createPgliteDatabase, type SqlDatabase } from "../db/database";
@@ -343,6 +344,98 @@ describe("Epic 5 (#180): Multi-Instance Yjs Room Sync via PostgreSQL LISTEN/NOTI
       await new Promise(resolve => setTimeout(resolve, 180));
       await serverA.shutdown("TEST");
       await serverB.shutdown("TEST");
+    }
+  });
+
+  it("synchronizes CRDT docs and awareness state using y-websocket v3 WebsocketProvider (#227)", async () => {
+    process.env.APP_SHARED_PASSWORD = "yjs-v3-provider-test-password-2026";
+    process.env.SESSION_SECRET = "yjs-v3-provider-test-secret-0123456789abcdef";
+
+    const realSqlDb = createPgliteDatabase(new PGlite());
+    await runPendingMigrations(realSqlDb);
+    await seedDatabase(realSqlDb);
+    const sharedHub = createInProcessNotifyHub();
+
+    const serverA = await startServer({
+      port: 0,
+      sqlDb: realSqlDb,
+      requireDatabase: true,
+      runMigrations: false,
+      notifyTransport: sharedHub.createPeerTransport()
+    });
+    const serverB = await startServer({
+      port: 0,
+      sqlDb: realSqlDb,
+      requireDatabase: true,
+      runMigrations: false,
+      notifyTransport: sharedHub.createPeerTransport()
+    });
+
+    const portA = (serverA.server.address() as AddressInfo).port;
+    const portB = (serverB.server.address() as AddressInfo).port;
+
+    let providerA: WebsocketProvider | null = null;
+    let providerB: WebsocketProvider | null = null;
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+
+    try {
+      const loginRes = await fetch(`http://127.0.0.1:${portA}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: "yjs-v3-provider-test-password-2026" })
+      });
+      assert.equal(loginRes.status, 200);
+      const { token } = (await loginRes.json()) as { token: string };
+
+      const roomKey = `yjs-v3-room-${Date.now()}`;
+      providerA = new WebsocketProvider(
+        `ws://127.0.0.1:${portA}/ws`,
+        roomKey,
+        docA,
+        {
+          params: { token },
+          disableBc: true,
+          WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket
+        }
+      );
+      await waitForCondition(() => providerA?.synced === true, "y-websocket v3 providerA synkad med server A");
+      providerA.awareness.setLocalStateField("user", { name: "Arkitekt Alpha" });
+
+      providerB = new WebsocketProvider(
+        `ws://127.0.0.1:${portB}/ws`,
+        roomKey,
+        docB,
+        {
+          params: { token },
+          disableBc: true,
+          WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket
+        }
+      );
+      await waitForCondition(() => providerB?.synced === true, "y-websocket v3 providerB synkad med server B");
+
+      docA.getMap("nodes").set("v3-n1", { id: "v3-n1", label: "Synced via y-websocket v3" });
+      await waitForCondition(
+        () => (docB.getMap("nodes").get("v3-n1") as { label?: string } | undefined)?.label === "Synced via y-websocket v3",
+        "y-websocket v3 CRDT-uppdatering når providerB"
+      );
+
+      // Verify MESSAGE_QUERY_AWARENESS response on providerA's room
+      await waitForCondition(() => {
+        const names = Array.from(providerA!.awareness.getStates().values()).map(
+          st => (st as { user?: { name?: string } }).user?.name
+        );
+        return names.includes("Arkitekt Alpha");
+      }, "y-websocket v3 lokal awareness registrerad");
+    } finally {
+      providerA?.destroy();
+      providerB?.destroy();
+      docA.destroy();
+      docB.destroy();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      await serverA.shutdown("TEST");
+      await serverB.shutdown("TEST");
+      await realSqlDb.close();
     }
   });
 });

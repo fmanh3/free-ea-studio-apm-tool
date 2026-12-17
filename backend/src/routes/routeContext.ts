@@ -13,7 +13,7 @@ import type { UserSession } from "../services/securityEngine";
 
 export type { CanvasEdgeRecord, CanvasNodeRecord };
 
-export interface AuthenticatedRequest extends Request {
+export interface AuthenticatedRequest<P = Record<string, string>> extends Request<P> {
   user?: UserSession;
 }
 

@@ -19,7 +19,7 @@
     "react-dom": "^19.3.1",
     "reactflow": "^11.11.4",
     "tailwindcss": "^4.3.5",
-    "y-websocket": "^1.5.4",
+    "y-websocket": "^3.1.0",
     "yjs": "^13.6.33"
   },
   "devDependencies": {
