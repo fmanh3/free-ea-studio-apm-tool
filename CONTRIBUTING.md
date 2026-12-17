@@ -44,6 +44,11 @@ gh auth refresh -h github.com -s project
 
 * **Etiketter och flöde:** Issues ordnas under `epic` och prioriteras med `prio:0` (blockerar nu), `prio:1` (innan fler parter släpps in) och `prio:2` (förbättring).
 * **`ready`-grind:** En människa sätter etiketten **`ready`** när issue-beskrivning, berörda moduler och ADR-påverkan är godkända. **Agenter får enbart påbörja issues som bär etiketten `ready`**, och markerar då ärendet med `in progress` / Project `#1 → In progress` tills motsvarande PR är mergad (`Done`).
+* **Sökvägsbaserad PR-riskklassning:** Workflowet `.github/workflows/pr-risk-classification.yml` sätter automatiskt `risk:high` om PR:en berör `shared/`, `backend/src/db/migrations/`, `backend/src/routes/authRoutes.ts`, `backend/src/adapters/`, `.github/` eller `terraform/` (annars `risk:low`). `risk:high` kräver mänsklig granskning och kan bara höjas, aldrig sänkas av en agent.
+
+### Hantering av Dependabot och beroendeuppgraderingar
+- `.github/dependabot.yml` grupperar `minor`- och `patch`-uppdateringar per ekosystem (`npm` `/backend`, `npm` `/frontend`, `docker`, `terraform`, `github-actions`) med 7 dagars `cooldown`. Repo-/modulägare granskar och mergar gröna `minor-and-patch`-grupper veckovis.
+- **`major`-uppdateringar mergas aldrig direkt ur Dependabot:** varje brytande major-uppgradering (t.ex. Express 5, TypeScript 7, y-websocket 3 eller plattformsbyte från Node 20 LTS) ska hanteras via ett eget `prio:2`-issue med konsekvensanalys (och ADR vid plattforms-/protokollskifte).
 
 * **Personliga agentregler:** Regler som bara rör din egen arbetsstation (t.ex. OneDrive-synkade kataloger eller platta branchnamn utan `/`) läggs i dina globala instruktionsfiler (`~/.claude/CLAUDE.md`, `~/.gemini/AGENTS.md`) — inte i repots delade `AGENTS.md`.
 

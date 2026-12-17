@@ -55,14 +55,14 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
     id: "fp-1",
     decision: "accepted",
     reviewedBy: "Arkitekt",
-    reviewedByEmail: "arkitekt@forefront.se",
+    reviewedByEmail: "arkitekt@example.org",
     comment: "Ser bra ut",
     expectedRevision: 1
   });
   assert.ok(decidedProposal);
   assert.equal(decidedProposal.revision, 2);
   assert.equal(decidedProposal.record.status, "accepted");
-  assert.equal(decidedProposal.record.reviewedByEmail, "arkitekt@forefront.se");
+  assert.equal(decidedProposal.record.reviewedByEmail, "arkitekt@example.org");
 
   await repos.governance.ignoreDedupKey("edge::a->b", "Arkitekt", "Intentional duplication");
   assert.equal(await repos.governance.isDedupKeyIgnored("edge::a->b"), true);
@@ -77,7 +77,7 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
     entityType: "proposal",
     entityId: "fp-1",
     actorName: "Arkitekt",
-    actorEmail: "arkitekt@forefront.se",
+    actorEmail: "arkitekt@example.org",
     authMethod: "oidc",
     source: "UI",
     payload: { decision: "accepted" }
@@ -106,7 +106,7 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
     nodeId: "app-seal-test",
     status: "Bekräftad",
     confirmedBy: "Arkitekt",
-    confirmedByEmail: "arkitekt@forefront.se",
+    confirmedByEmail: "arkitekt@example.org",
     confirmedAt: "2026-12-12T12:00:00.000Z",
     needsReview: false
   });
@@ -326,7 +326,7 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
     rawToken,
     {
       name: "Anna Arkitekt",
-      email: "anna@forefront.se",
+      email: "anna@example.org",
       authMethod: "oidc",
       picture: "https://example.invalid/avatar.png"
     },
@@ -335,7 +335,7 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
 
   const verified = await repos.session.verifyActiveSession(rawToken);
   assert.ok(verified);
-  assert.equal(verified.email, "anna@forefront.se");
+  assert.equal(verified.email, "anna@example.org");
   assert.equal(verified.authMethod, "oidc");
 
   // Expired check
@@ -351,10 +351,10 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
   // Email-wide revocation
   await repos.session.createSession(
     "token-2",
-    { name: "Anna Arkitekt", email: "anna@forefront.se", authMethod: "dev_password" },
+    { name: "Anna Arkitekt", email: "anna@example.org", authMethod: "dev_password" },
     future
   );
-  assert.equal(await repos.session.revokeSessionsForEmail("anna@forefront.se"), 1);
+  assert.equal(await repos.session.revokeSessionsForEmail("anna@example.org"), 1);
   assert.equal(await repos.session.verifyActiveSession("token-2"), null);
 }
 

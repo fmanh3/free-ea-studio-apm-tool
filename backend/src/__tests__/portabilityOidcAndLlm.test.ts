@@ -132,7 +132,7 @@ describe("Epic 5 (#179): Portable OIDC JWKS Verification & LlmProvider Adapter (
       nodeEnv: "test",
       sessionSecret: "0123456789abcdef0123456789abcdef",
       sharedPassword: null,
-      allowedDomains: ["forefront.se", "example.org"],
+      allowedDomains: ["example.org"],
       oidcIssuer: idpBaseUrl,
       oidcAudience: "ea-studio-client-1",
       llmProviderMode: "disabled",
@@ -158,7 +158,7 @@ describe("Epic 5 (#179): Portable OIDC JWKS Verification & LlmProvider Adapter (
         iss: idpBaseUrl,
         aud: "ea-studio-client-1",
         sub: "user-123",
-        email: "arkitekt@forefront.se",
+        email: "arkitekt@example.org",
         email_verified: true,
         name: "Test Arkitekt",
         exp: nowSec + 300,
@@ -176,7 +176,7 @@ describe("Epic 5 (#179): Portable OIDC JWKS Verification & LlmProvider Adapter (
       const okBody = (await okRes.json()) as { success: boolean; token: string; user: { authMethod: string; email: string } };
       assert.equal(okBody.success, true);
       assert.equal(okBody.user.authMethod, "oidc");
-      assert.equal(okBody.user.email, "arkitekt@forefront.se");
+      assert.equal(okBody.user.email, "arkitekt@example.org");
       assert.equal(jwksFetchCount, 1);
 
       const graphRes = await fetch(`${appBaseUrl}/api/capabilities/coverage`, {
@@ -186,7 +186,7 @@ describe("Epic 5 (#179): Portable OIDC JWKS Verification & LlmProvider Adapter (
 
       // 3. Reject tampered payload
       const parts = validRsaToken.split(".");
-      const tamperedPayload = Buffer.from(JSON.stringify({ ...baseClaims, email: "admin@forefront.se" }), "utf8").toString("base64url");
+      const tamperedPayload = Buffer.from(JSON.stringify({ ...baseClaims, email: "admin@example.org" }), "utf8").toString("base64url");
       const tamperedRes = await fetch(`${appBaseUrl}/api/auth/oidc`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -249,7 +249,7 @@ describe("Epic 5 (#179): Portable OIDC JWKS Verification & LlmProvider Adapter (
       });
       const initialFetchCount = jwksFetchCount;
       const firstClaims = await rotationVerifier.verifyIdToken(validRsaToken);
-      assert.equal(firstClaims.email, "arkitekt@forefront.se");
+      assert.equal(firstClaims.email, "arkitekt@example.org");
       assert.equal(jwksFetchCount, initialFetchCount + 1);
 
       includeRotatedEcKey = true;
