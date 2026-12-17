@@ -1,21 +1,25 @@
 import crypto from "crypto";
-import { EANode, GraphStoreAdapter, resolveVendorDomain } from "../types/coreTypes";
-import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
+import { EANode } from "../types/coreTypes";
+import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
+import { createGraphRepo } from "../db/repos/graphRepo";
+import { createTransformationRepo } from "../db/repos/transformationRepo";
 import {
-  getInitiativeById,
-  registerInitiativeImpactHook,
-  InitiativeImpactRow
+  createDefaultInitiatives,
+  InitiativeImpactRow,
+  InitiativeRecord
 } from "./initiativesEngine";
 import {
   compareRequirementVersions,
+  CustomRequirementRecord,
   DeliveryForm,
   getRequirementsForVersion,
-  listRequirementLibraryVersions
+  listRequirementLibraryVersions,
+  RequirementLibraryVersion
 } from "./requirementsEngine";
 import {
-  registerDomainProposalApplyHook,
+  buildStructuralProposalsBatch,
   StructuralProposalRecord,
-  submitStructuralProposalsBatch
+  submitStructuralProposalsBatchInDb
 } from "./proposalsEngine";
 
 export type KravurvalState = "Utkast" | "Fryst" | "Granskat";
@@ -125,28 +129,7 @@ export interface ConflictGuardStatus {
   warnings: string[];
 }
 
-// Callback hook so Etapp 4's assessmentEngine can ingest sondering assessments seamlessly
-let sonderingAssessmentHook:
-  | ((
-      procurementId: string,
-      decisionId: string,
-      optionId: string,
-      assessments: NonNullable<StructuralProposalRecord["sonderingPayload"]>["assessments"]
-    ) => void)
-  | undefined;
-
-export function registerSonderingAssessmentHook(
-  hook: (
-    procurementId: string,
-    decisionId: string,
-    optionId: string,
-    assessments: NonNullable<StructuralProposalRecord["sonderingPayload"]>["assessments"]
-  ) => void
-) {
-  sonderingAssessmentHook = hook;
-}
-
-let procurementsStore: ProcurementRecord[] = [
+const DEFAULT_PROCUREMENTS: readonly ProcurementRecord[] = [
   {
     id: "proc-billing-1",
     initiativeId: "init-slag-1",
@@ -324,6 +307,10 @@ let procurementsStore: ProcurementRecord[] = [
   }
 ];
 
+export function createDefaultProcurements(): ProcurementRecord[] {
+  return structuredClone(DEFAULT_PROCUREMENTS) as ProcurementRecord[];
+}
+
 function normalizeTextKey(s: string): string {
   return String(s || "")
     .toLowerCase()
@@ -424,16 +411,16 @@ export function evaluateVendorConcentrationWarnings(
   return warnings;
 }
 
-export function evaluateProcurementConflictGuard(proc: ProcurementRecord): ConflictGuardStatus {
-  let conflictedActors: string[] = [];
-  try {
-    const init = getInitiativeById(proc.initiativeId);
-    conflictedActors = (init.roles || [])
-      .filter(r => r.conflictDeclared)
-      .map(r => `${r.personName} (${r.role})`);
-  } catch {
-    conflictedActors = [];
-  }
+export function evaluateProcurementConflictGuard(
+  proc: ProcurementRecord,
+  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives()
+): ConflictGuardStatus {
+  const init = initiatives.find(i => i.id === proc.initiativeId);
+  const conflictedActors = init
+    ? (init.roles || [])
+        .filter(r => r.conflictDeclared)
+        .map(r => `${r.personName} (${r.role})`)
+    : [];
 
   const hasConflictedOption = proc.valDecision.options.some(o => o.conflictAffected);
   const conflictDeclared = conflictedActors.length > 0 || hasConflictedOption;
@@ -456,15 +443,18 @@ export function evaluateProcurementConflictGuard(proc: ProcurementRecord): Confl
   };
 }
 
-export function computeProcurementVersionNotice(proc: ProcurementRecord) {
-  const libMeta = listRequirementLibraryVersions();
+export function computeProcurementVersionNotice(
+  proc: ProcurementRecord,
+  versions?: readonly RequirementLibraryVersion[]
+) {
+  const libMeta = listRequirementLibraryVersions(versions);
   const latestVer = libMeta.versions.reduce((max, v) => Math.max(max, v.versionNumber), 1);
   if (proc.libraryVersionNumber >= latestVer) return null;
 
-  const diff = compareRequirementVersions(proc.libraryVersionNumber, latestVer);
+  const diff = compareRequirementVersions(proc.libraryVersionNumber, latestVer, versions);
   const selectedKeys = new Set(proc.requirements.map(r => r.key).filter(Boolean));
-  const changedInSelection = diff.modified.filter((m: any) => selectedKeys.has(m.id)).length;
-  const removedInSelection = diff.removed.filter((r: any) => selectedKeys.has(r.id)).length;
+  const changedInSelection = diff.modified.filter((m: { id: string }) => selectedKeys.has(m.id)).length;
+  const removedInSelection = diff.removed.filter((r: { id: string }) => selectedKeys.has(r.id)).length;
   const addedInCatalog = diff.added.length;
 
   const stayed = proc.stayedAtVersionBefore === latestVer;
@@ -483,18 +473,16 @@ export function computeProcurementVersionNotice(proc: ProcurementRecord) {
   };
 }
 
-export function getRawProcurements(): ProcurementRecord[] {
-  return procurementsStore;
-}
-
-export function getRawProcurementById(id: string): ProcurementRecord | undefined {
-  return procurementsStore.find(p => p.id === id);
-}
-
-export function listProcurements(initiativeId?: string, nodes: EANode[] = []) {
+export function listProcurements(
+  initiativeId?: string,
+  nodes: EANode[] = [],
+  procurements: readonly ProcurementRecord[] = DEFAULT_PROCUREMENTS,
+  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives(),
+  versions?: readonly RequirementLibraryVersion[]
+) {
   const list = initiativeId
-    ? procurementsStore.filter(p => p.initiativeId === initiativeId)
-    : procurementsStore;
+    ? procurements.filter(p => p.initiativeId === initiativeId)
+    : procurements;
 
   return list.map(p => ({
     id: p.id,
@@ -511,25 +499,25 @@ export function listProcurements(initiativeId?: string, nodes: EANode[] = []) {
     goNoGoStatus: p.goNoGoDecision.status,
     valStatus: p.valDecision.status,
     valDecisionId: p.valDecision.id,
-    conflictGuard: evaluateProcurementConflictGuard(p),
-    versionNotice: computeProcurementVersionNotice(p),
+    conflictGuard: evaluateProcurementConflictGuard(p, initiatives),
+    versionNotice: computeProcurementVersionNotice(p, versions),
     concentrationWarnings: nodes.length > 0 ? evaluateVendorConcentrationWarnings(p.valDecision.options, nodes) : []
   }));
 }
 
-export function getProcurementDetail(id: string, nodes: EANode[] = []) {
-  const proc = procurementsStore.find(p => p.id === id);
+export function getProcurementDetail(
+  id: string,
+  nodes: EANode[] = [],
+  procurements: readonly ProcurementRecord[] = DEFAULT_PROCUREMENTS,
+  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives(),
+  versions?: readonly RequirementLibraryVersion[]
+) {
+  const proc = procurements.find(p => p.id === id);
   if (!proc) throw new Error(`Upphandling '${id}' hittades inte.`);
 
-  let initiativeName = proc.initiativeId;
-  let availableImpacts: any[] = [];
-  try {
-    const init = getInitiativeById(proc.initiativeId);
-    initiativeName = init.name;
-    availableImpacts = init.impacts;
-  } catch {
-    availableImpacts = [];
-  }
+  const init = initiatives.find(i => i.id === proc.initiativeId);
+  const initiativeName = init ? init.name : proc.initiativeId;
+  const availableImpacts = init ? init.impacts : [];
 
   const perSheet = (["1 Baskrav", "2 Funktionella krav", "3 Leverans- & SaaS-krav"] as ProcurementSheetName[]).map(
     sheet => {
@@ -562,36 +550,39 @@ export function getProcurementDetail(id: string, nodes: EANode[] = []) {
     initiativeName,
     availableImpacts,
     perSheet,
-    versionNotice: computeProcurementVersionNotice(proc),
-    conflictGuard: evaluateProcurementConflictGuard(proc),
+    versionNotice: computeProcurementVersionNotice(proc, versions),
+    conflictGuard: evaluateProcurementConflictGuard(proc, initiatives),
     concentrationWarnings: evaluateVendorConcentrationWarnings(proc.valDecision.options, nodes)
   };
 }
 
-export function createOrUpdateProcurement(input: {
-  id?: string;
-  initiativeId: string;
-  title: string;
-  type?: ProcurementRecord["type"];
-  description?: string;
-  actor?: string;
-}): ProcurementRecord {
-  if (input.id) {
-    const existing = procurementsStore.find(p => p.id === input.id);
-    if (existing) {
-      existing.title = input.title || existing.title;
-      existing.type = input.type || existing.type;
-      existing.description = input.description ?? existing.description;
-      return existing;
-    }
+export function createOrUpdateProcurement(
+  input: {
+    id?: string;
+    initiativeId: string;
+    title: string;
+    type?: ProcurementRecord["type"];
+    description?: string;
+    actor?: string;
+  },
+  existingProc?: ProcurementRecord,
+  versions?: readonly RequirementLibraryVersion[]
+): ProcurementRecord {
+  if (existingProc) {
+    return {
+      ...structuredClone(existingProc),
+      title: input.title || existingProc.title,
+      type: input.type || existingProc.type,
+      description: input.description ?? existingProc.description
+    };
   }
 
-  const libMeta = listRequirementLibraryVersions();
+  const libMeta = listRequirementLibraryVersions(versions);
   const latestVer = libMeta.versions.reduce((max, v) => Math.max(max, v.versionNumber), 1);
   const actor = input.actor || "Arkitekt";
   const now = new Date().toISOString();
 
-  const created: ProcurementRecord = {
+  return {
     id: `proc-${crypto.randomUUID().split("-")[0]}`,
     initiativeId: input.initiativeId,
     title: input.title,
@@ -624,39 +615,58 @@ export function createOrUpdateProcurement(input: {
     },
     events: [{ timestamp: now, event: "Upphandling skapad", actor, source: "API/UI" }]
   };
-  procurementsStore.push(created);
-  void persistDomainSlice("procurements", procurementsStore);
-  return created;
 }
 
-export function upsertProcurementRequirement(
-  procurementId: string,
+export async function upsertProcurementInDb(
+  sqlDb: SqlDatabase,
   input: {
     id?: string;
-    source?: "Bibliotek" | "Härledd" | "Manuell";
-    key?: string;
+    initiativeId: string;
     title: string;
-    sheet?: ProcurementSheetName;
-    area?: string;
-    requirementText: string;
-    catalogType?: "Skall" | "Bör";
-    catalogTyp?: "Skall" | "Bör";
-    requirementType?: ProcurementReqType;
-    typ?: ProcurementReqType;
-    typeOverrideRationale?: string;
-    typMotivering?: string;
-    isDriver?: boolean;
-    acceptanceCriterion?: string;
+    type?: ProcurementRecord["type"];
+    description?: string;
     actor?: string;
   }
-): ProcurementRequirementItem {
-  const proc = procurementsStore.find(p => p.id === procurementId);
-  if (!proc) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
+): Promise<ProcurementRecord> {
+  const repo = createTransformationRepo(sqlDb);
+  const existing = input.id ? await repo.getProcurementById(input.id) : null;
+  const versions = await repo.listRequirementLibraryVersions();
+  const next = createOrUpdateProcurement(input, existing?.record, versions.length > 0 ? versions : undefined);
+  const saved = await repo.upsertProcurement(
+    next,
+    existing ? { expectedRevision: existing.revision } : undefined
+  );
+  return saved.record;
+}
 
+export interface UpsertProcurementRequirementInput {
+  id?: string;
+  source?: "Bibliotek" | "Härledd" | "Manuell";
+  key?: string;
+  title: string;
+  sheet?: ProcurementSheetName;
+  area?: string;
+  requirementText: string;
+  catalogType?: "Skall" | "Bör";
+  catalogTyp?: "Skall" | "Bör";
+  requirementType?: ProcurementReqType;
+  typ?: ProcurementReqType;
+  typeOverrideRationale?: string;
+  typMotivering?: string;
+  isDriver?: boolean;
+  acceptanceCriterion?: string;
+  actor?: string;
+}
+
+export function applyUpsertProcurementRequirement(
+  proc: ProcurementRecord,
+  input: UpsertProcurementRequirementInput
+): { procurement: ProcurementRecord; item: ProcurementRequirementItem } {
+  const nextProc = structuredClone(proc);
   const existing = input.id
-    ? proc.requirements.find(r => r.id === input.id)
+    ? nextProc.requirements.find(r => r.id === input.id)
     : input.key
-    ? proc.requirements.find(r => r.key === input.key)
+    ? nextProc.requirements.find(r => r.key === input.key)
     : undefined;
 
   const resolvedTyp = input.requirementType ?? input.typ ?? existing?.typ ?? "Skall";
@@ -666,16 +676,18 @@ export function upsertProcurementRequirement(
 
   // Regel A14: Överstyrning av katalogtyp kräver obligatorisk typeOverrideRationale / typMotivering
   if (typChanged && (!resolvedRationale || !resolvedRationale.trim())) {
-    const err: any = new Error(
+    const err = new Error(
       `Motivering krävs (A14) när kravtypen ändras från katalogens '${effectiveCatalogTyp}' till '${resolvedTyp}'.`
-    );
+    ) as Error & { statusCode?: number };
     err.statusCode = 400;
     throw err;
   }
 
   // Regel P11: Drivkraft kräver acceptanskriterium
   if (input.isDriver && (!input.acceptanceCriterion || !input.acceptanceCriterion.trim())) {
-    const err: any = new Error("Acceptanskriterium krävs när ett krav markeras som Drivkraft (🎯).");
+    const err = new Error(
+      "Acceptanskriterium krävs när ett krav markeras som Drivkraft (🎯)."
+    ) as Error & { statusCode?: number };
     err.statusCode = 400;
     throw err;
   }
@@ -704,104 +716,154 @@ export function upsertProcurementRequirement(
   if (existing) {
     Object.assign(existing, item);
   } else {
-    proc.requirements.push(item);
+    nextProc.requirements.push(item);
   }
-  void persistDomainSlice("procurements", procurementsStore);
-  return item;
+  return { procurement: nextProc, item };
 }
 
-export function transitionKravurvalState(
+export async function upsertProcurementRequirementInDb(
+  sqlDb: SqlDatabase,
   procurementId: string,
+  input: UpsertProcurementRequirementInput
+): Promise<ProcurementRequirementItem> {
+  return sqlDb.withTransaction(async tx => {
+    const repo = createTransformationRepo(bindTransactionAsDatabase(tx, sqlDb.dialect));
+    const existing = await repo.getProcurementById(procurementId);
+    if (!existing) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
+    const { procurement, item } = applyUpsertProcurementRequirement(existing.record, input);
+    await repo.upsertProcurement(procurement, { expectedRevision: existing.revision });
+    return item;
+  });
+}
+
+export function applyKravurvalTransition(
+  proc: ProcurementRecord,
   action: "freeze" | "review_approve" | "reopen",
   actorPersonId: string,
   actorName: string,
-  comment?: string
+  comment?: string,
+  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives()
 ): ProcurementRecord {
-  const proc = procurementsStore.find(p => p.id === procurementId);
-  if (!proc) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
+  const nextProc = structuredClone(proc);
   const now = new Date().toISOString();
 
   if (action === "freeze") {
-    proc.kravurvalState = "Fryst";
-    proc.frozenAt = now;
-    proc.frozenBy = actorName;
-    proc.events.push({ timestamp: now, event: "Kravurval fryst", actor: actorName, source: "UI/API", comment });
-    void persistDomainSlice("procurements", procurementsStore);
-    return proc;
+    nextProc.kravurvalState = "Fryst";
+    nextProc.frozenAt = now;
+    nextProc.frozenBy = actorName;
+    nextProc.events.push({ timestamp: now, event: "Kravurval fryst", actor: actorName, source: "UI/API", comment });
+    return nextProc;
   }
 
   if (action === "reopen") {
-    proc.kravurvalState = "Utkast";
-    proc.reviewedAt = undefined;
-    proc.reviewedBy = undefined;
-    proc.events.push({ timestamp: now, event: "Kravurval återöppnat till Utkast", actor: actorName, source: "UI/API", comment });
-    void persistDomainSlice("procurements", procurementsStore);
-    return proc;
+    nextProc.kravurvalState = "Utkast";
+    nextProc.reviewedAt = undefined;
+    nextProc.reviewedBy = undefined;
+    nextProc.events.push({
+      timestamp: now,
+      event: "Kravurval återöppnat till Utkast",
+      actor: actorName,
+      source: "UI/API",
+      comment
+    });
+    return nextProc;
   }
 
   // review_approve -> Oberoende granskning (P23: kontrollera att granskaren inte själv deklarerat jäv!)
-  try {
-    const init = getInitiativeById(proc.initiativeId);
+  const init = initiatives.find(i => i.id === nextProc.initiativeId);
+  if (init) {
     const reviewerConflict = (init.roles || []).find(
-      r => r.conflictDeclared && (r.personId === actorPersonId || r.personName.toLowerCase() === actorName.toLowerCase())
+      r =>
+        r.conflictDeclared &&
+        (r.personId === actorPersonId || r.personName.toLowerCase() === actorName.toLowerCase())
     );
     if (reviewerConflict) {
-      const err: any = new Error(
+      const err = new Error(
         `Jävsspärr (P23): ${actorName} har deklarerat jäv i initiativet och kan inte godkänna kravurvalet som oberoende granskare.`
-      );
+      ) as Error & { statusCode?: number };
       err.statusCode = 409;
       throw err;
     }
-  } catch (e: any) {
-    if (e?.statusCode === 409) throw e;
   }
 
-  proc.kravurvalState = "Granskat";
-  proc.reviewedAt = now;
-  proc.reviewedBy = actorName;
-  proc.events.push({
+  nextProc.kravurvalState = "Granskat";
+  nextProc.reviewedAt = now;
+  nextProc.reviewedBy = actorName;
+  nextProc.events.push({
     timestamp: now,
     event: "Kravurval granskat och godkänt av oberoende part (P23 hävd)",
     actor: actorName,
     source: "UI/API",
     comment
   });
-  void persistDomainSlice("procurements", procurementsStore);
-  return proc;
+  return nextProc;
 }
 
-export function resolveProcurementVersionChoice(
+export async function transitionKravurvalStateInDb(
+  sqlDb: SqlDatabase,
   procurementId: string,
+  action: "freeze" | "review_approve" | "reopen",
+  actorPersonId: string,
+  actorName: string,
+  comment?: string
+): Promise<ProcurementRecord> {
+  return sqlDb.withTransaction(async tx => {
+    const repo = createTransformationRepo(bindTransactionAsDatabase(tx, sqlDb.dialect));
+    const existing = await repo.getProcurementById(procurementId);
+    if (!existing) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
+    const initiatives = (await repo.listInitiatives()).map(i => i.record);
+    const updated = applyKravurvalTransition(
+      existing.record,
+      action,
+      actorPersonId,
+      actorName,
+      comment,
+      initiatives
+    );
+    const saved = await repo.upsertProcurement(updated, { expectedRevision: existing.revision });
+    return saved.record;
+  });
+}
+
+export function applyProcurementVersionChoice(
+  proc: ProcurementRecord,
   choice: "follow" | "stay",
   rationale: string,
-  actor: string
+  actor: string,
+  versions?: readonly RequirementLibraryVersion[],
+  customRequirements?: readonly CustomRequirementRecord[]
 ): ProcurementRecord {
-  const proc = procurementsStore.find(p => p.id === procurementId);
-  if (!proc) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
   if (!rationale || !rationale.trim()) {
-    const err: any = new Error("Motivering krävs vid val mellan 'Följ med' och 'Stanna kvar'.");
+    const err = new Error("Motivering krävs vid val mellan 'Följ med' och 'Stanna kvar'.") as Error & {
+      statusCode?: number;
+    };
     err.statusCode = 400;
     throw err;
   }
 
-  const libMeta = listRequirementLibraryVersions();
+  const nextProc = structuredClone(proc);
+  const libMeta = listRequirementLibraryVersions(versions);
   const latestVer = libMeta.versions.reduce((max, v) => Math.max(max, v.versionNumber), 1);
   const now = new Date().toISOString();
 
   if (choice === "stay") {
-    proc.stayedAtVersionBefore = latestVer;
-    proc.versionDecisionRationale = rationale.trim();
-    proc.events.push({
+    nextProc.stayedAtVersionBefore = latestVer;
+    nextProc.versionDecisionRationale = rationale.trim();
+    nextProc.events.push({
       timestamp: now,
-      event: `Valde att stanna kvar på kravbibliotek v${proc.libraryVersionNumber}`,
+      event: `Valde att stanna kvar på kravbibliotek v${nextProc.libraryVersionNumber}`,
       actor,
       source: "Versionsval",
       comment: rationale.trim()
     });
   } else {
-    const latestReqs = getRequirementsForVersion({ versionNumber: latestVer }).requirements;
+    const latestReqs = getRequirementsForVersion(
+      { versionNumber: latestVer },
+      versions,
+      customRequirements
+    ).requirements;
     const latestByKey = new Map(latestReqs.map(r => [r.id, r]));
-    for (const req of proc.requirements) {
+    for (const req of nextProc.requirements) {
       if (req.key && latestByKey.has(req.key)) {
         const libR = latestByKey.get(req.key)!;
         req.title = libR.title;
@@ -809,10 +871,10 @@ export function resolveProcurementVersionChoice(
         req.catalogTyp = libR.mustOrShould;
       }
     }
-    proc.libraryVersionNumber = latestVer;
-    proc.stayedAtVersionBefore = undefined;
-    proc.versionDecisionRationale = rationale.trim();
-    proc.events.push({
+    nextProc.libraryVersionNumber = latestVer;
+    nextProc.stayedAtVersionBefore = undefined;
+    nextProc.versionDecisionRationale = rationale.trim();
+    nextProc.events.push({
       timestamp: now,
       event: `Uppgraderade kravurval till kravbibliotek v${latestVer} (Följ med)`,
       actor,
@@ -820,20 +882,48 @@ export function resolveProcurementVersionChoice(
       comment: rationale.trim()
     });
   }
-  void persistDomainSlice("procurements", procurementsStore);
-  return proc;
+  return nextProc;
 }
 
-export async function recordProcurementGateDecision(
-  store: GraphStoreAdapter,
+export async function resolveProcurementVersionChoiceInDb(
+  sqlDb: SqlDatabase,
   procurementId: string,
+  choice: "follow" | "stay",
+  rationale: string,
+  actor: string
+): Promise<ProcurementRecord> {
+  return sqlDb.withTransaction(async tx => {
+    const repo = createTransformationRepo(bindTransactionAsDatabase(tx, sqlDb.dialect));
+    const existing = await repo.getProcurementById(procurementId);
+    if (!existing) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
+    const versions = await repo.listRequirementLibraryVersions();
+    const customReqs = await repo.listCustomRequirements();
+    const updated = applyProcurementVersionChoice(
+      existing.record,
+      choice,
+      rationale,
+      actor,
+      versions.length > 0 ? versions : undefined,
+      customReqs.length > 0 ? customReqs : undefined
+    );
+    const saved = await repo.upsertProcurement(updated, { expectedRevision: existing.revision });
+    return saved.record;
+  });
+}
+
+export function applyProcurementGateDecision(
+  proc: ProcurementRecord,
+  nodes: readonly EANode[],
   gateKind: "GoNoGo" | "Val",
   selectedOptionId: string,
   actor: string
-) {
-  const proc = procurementsStore.find(p => p.id === procurementId);
-  if (!proc) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
-  const gate = gateKind === "GoNoGo" ? proc.goNoGoDecision : proc.valDecision;
+): {
+  procurement: ProcurementRecord;
+  gate: ProcurementRecord["goNoGoDecision"];
+  promotedNodes: EANode[];
+} {
+  const nextProc = structuredClone(proc);
+  const gate = gateKind === "GoNoGo" ? nextProc.goNoGoDecision : nextProc.valDecision;
   const opt = gate.options.find(o => o.id === selectedOptionId);
   if (!opt) throw new Error(`Alternativ '${selectedOptionId}' finns inte i beslutet.`);
 
@@ -844,15 +934,15 @@ export async function recordProcurementGateDecision(
   gate.decidedAt = now;
 
   // Envägsbefordran (#112): Om ett kandidatobjekt vinner i Beslut 2 (Val) befordras Produkt + Leverantör ur isCandidate!
+  const promotedNodes: EANode[] = [];
   const promotedSet = new Set<string>();
   if (gateKind === "Val" && gate.status === "Beslutat") {
-    const { nodes } = await store.getGraph();
     const nodeMap = new Map(nodes.map(n => [n.id, n]));
     const promoteIds = Array.from(new Set([opt.targetObjectId, opt.vendorId].filter(Boolean) as string[]));
     for (const id of promoteIds) {
       const n = nodeMap.get(id);
       if (n?.isCandidate && !promotedSet.has(n.id)) {
-        await store.upsertNode({
+        promotedNodes.push({
           ...n,
           isCandidate: false,
           description: n.description.replace(/\s*\[Kandidat[^\]]*\]/gi, "").trim()
@@ -862,7 +952,7 @@ export async function recordProcurementGateDecision(
       if (n?.type === "Produkt" && n.vendorId) {
         const v = nodeMap.get(n.vendorId);
         if (v?.isCandidate && !promotedSet.has(v.id)) {
-          await store.upsertNode({
+          promotedNodes.push({
             ...v,
             isCandidate: false,
             description: v.description.replace(/\s*\[Kandidat[^\]]*\]/gi, "").trim()
@@ -874,7 +964,7 @@ export async function recordProcurementGateDecision(
   }
   const promotedIds = Array.from(promotedSet);
 
-  proc.events.push({
+  nextProc.events.push({
     timestamp: now,
     event: `${gateKind === "GoNoGo" ? "Beslut 1 (Go/No-Go)" : "Beslut 2 (Val)"} fattat: ${opt.name}${
       promotedIds.length > 0 ? ` (Befordrade kandidater: ${promotedIds.join(", ")})` : ""
@@ -883,59 +973,95 @@ export async function recordProcurementGateDecision(
     source: "Beslutsgrind"
   });
 
-  void persistDomainSlice("procurements", procurementsStore);
-  return { gate, promotedCandidateIds: promotedIds };
+  return { procurement: nextProc, gate, promotedNodes };
 }
 
-export function assertOptionScoringAllowed(procurementId: string, optionId: string) {
-  const proc = procurementsStore.find(p => p.id === procurementId);
-  if (!proc) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
-  const guard = evaluateProcurementConflictGuard(proc);
+export async function recordProcurementGateDecisionInDb(
+  sqlDb: SqlDatabase,
+  procurementId: string,
+  gateKind: "GoNoGo" | "Val",
+  selectedOptionId: string,
+  actor: string
+) {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const transRepo = createTransformationRepo(txDb);
+    const graphRepo = createGraphRepo(txDb);
+
+    const existing = await transRepo.getProcurementById(procurementId);
+    if (!existing) throw new Error(`Upphandling '${procurementId}' hittades inte.`);
+
+    const graph = await graphRepo.getGraph();
+    const { procurement, gate, promotedNodes } = applyProcurementGateDecision(
+      existing.record,
+      graph.nodes,
+      gateKind,
+      selectedOptionId,
+      actor
+    );
+
+    for (const promoted of promotedNodes) {
+      await graphRepo.upsertNode(promoted);
+    }
+    await transRepo.upsertProcurement(procurement, { expectedRevision: existing.revision });
+    return {
+      gate,
+      promotedCandidateIds: promotedNodes.map(n => n.id)
+    };
+  });
+}
+
+export function assertOptionScoringAllowed(
+  proc: ProcurementRecord,
+  optionId: string,
+  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives()
+) {
+  const guard = evaluateProcurementConflictGuard(proc, initiatives);
   const opt = proc.valDecision.options.find(o => o.id === optionId);
   if (guard.selfAssessmentBlocked && opt?.conflictAffected) {
-    const err: any = new Error(
+    const err = new Error(
       `Självbedömningsspärr (P23): Alternativet '${opt.name}' är jävsberört och kravurvalet är ännu inte Granskat av oberoende part.`
-    );
+    ) as Error & { statusCode?: number };
     err.statusCode = 409;
     throw err;
   }
 }
 
-export function proposeRequirementsWithChecks(input: {
-  initiativeId: string;
-  procurementId?: string;
-  dryRun?: boolean;
-  agentSource?: string;
-  items: Array<{
-    reqKey?: string;
-    title: string;
-    area?: string;
-    sheet?: ProcurementSheetName;
-    requirementText: string;
-    requirementType?: ProcurementReqType;
-    typ?: ProcurementReqType;
-    typeOverrideRationale?: string;
-    typMotivering?: string;
-    isDriver?: boolean;
-    acceptanceCriterion?: string;
-    conflictImpactNote?: string;
-    rationale?: string;
-  }>;
-}) {
-  const dryRun = input.dryRun !== false;
-  const proc = input.procurementId
-    ? procurementsStore.find(p => p.id === input.procurementId)
-    : procurementsStore.find(p => p.initiativeId === input.initiativeId);
-
+export function prepareRequirementProposalInput(
+  input: {
+    initiativeId: string;
+    procurementId?: string;
+    dryRun?: boolean;
+    agentSource?: string;
+    items: Array<{
+      reqKey?: string;
+      title: string;
+      area?: string;
+      sheet?: ProcurementSheetName;
+      requirementText: string;
+      requirementType?: ProcurementReqType;
+      typ?: ProcurementReqType;
+      typeOverrideRationale?: string;
+      typMotivering?: string;
+      isDriver?: boolean;
+      acceptanceCriterion?: string;
+      conflictImpactNote?: string;
+      rationale?: string;
+    }>;
+  },
+  proc?: ProcurementRecord,
+  initiatives?: readonly InitiativeRecord[],
+  versions?: readonly RequirementLibraryVersion[]
+) {
   const existingKeys = new Set((proc?.requirements || []).map(r => (r.key || "").toLowerCase()).filter(Boolean));
   const existingTitles = new Set((proc?.requirements || []).map(r => normalizeTextKey(r.title)));
 
   const seenInBatch = new Set<string>();
   const duplicateWarnings: Array<{ title: string; reason: string }> = [];
-  const versionNotice = proc ? computeProcurementVersionNotice(proc) : null;
-  const guard = proc ? evaluateProcurementConflictGuard(proc) : null;
+  const versionNotice = proc ? computeProcurementVersionNotice(proc, versions) : null;
+  const guard = proc ? evaluateProcurementConflictGuard(proc, initiatives) : null;
 
-  const proposalItems: Parameters<typeof submitStructuralProposalsBatch>[0]["items"] = [];
+  const proposalItems: Parameters<typeof buildStructuralProposalsBatch>[0]["items"] = [];
 
   for (const raw of input.items) {
     const normTitle = normalizeTextKey(raw.title);
@@ -985,35 +1111,92 @@ export function proposeRequirementsWithChecks(input: {
     });
   }
 
-  const batchResult = submitStructuralProposalsBatch({
+  return { duplicateWarnings, versionNotice, guard, proposalItems };
+}
+
+export async function proposeRequirementsWithChecksInDb(
+  sqlDb: SqlDatabase,
+  input: Parameters<typeof prepareRequirementProposalInput>[0]
+) {
+  const dryRun = input.dryRun !== false;
+  const repo = createTransformationRepo(sqlDb);
+  const procs = (await repo.listProcurements()).map(p => p.record);
+  const proc = input.procurementId
+    ? procs.find(p => p.id === input.procurementId)
+    : procs.find(p => p.initiativeId === input.initiativeId);
+  const initiatives = (await repo.listInitiatives()).map(i => i.record);
+  const versions = await repo.listRequirementLibraryVersions();
+
+  const prepared = prepareRequirementProposalInput(
+    input,
+    proc,
+    initiatives.length > 0 ? initiatives : undefined,
+    versions.length > 0 ? versions : undefined
+  );
+
+  const batchResult = await submitStructuralProposalsBatchInDb(sqlDb, {
     batchTitle: `Kravförslag: ${proc?.title || input.initiativeId}`,
     agentSource: input.agentSource || "Kravurval Agent",
     dryRun,
-    items: proposalItems
+    items: prepared.proposalItems
   });
 
   return {
     dryRun,
     procurementId: proc?.id,
-    duplicateWarnings,
-    versionAdvice: versionNotice?.summaryText || "Upphandlingen använder senaste kravbiblioteksversion.",
-    conflictGuardActive: Boolean(guard?.conflictDeclared),
+    duplicateWarnings: prepared.duplicateWarnings,
+    versionAdvice: prepared.versionNotice?.summaryText || "Upphandlingen använder senaste kravbiblioteksversion.",
+    conflictGuardActive: Boolean(prepared.guard?.conflictDeclared),
     batch: batchResult
   };
 }
 
-export function proposeProcurementReviewsForRoleChanges(
+export function buildP24ReviewProposalForImpactRow(
+  initiativeId: string,
+  row: InitiativeImpactRow,
+  proc?: ProcurementRecord
+): Parameters<typeof buildStructuralProposalsBatch>[0]["items"][number] | null {
+  if (!["Applikation", "Service", "Komponent"].includes(row.objectType)) return null;
+  const isRoleChange =
+    row.changeType === "Införs" ||
+    row.changeType === "Tar över" ||
+    (row.changeType === "Förändras" && (row.changeCategories || []).includes("Masterskap"));
+  if (!isRoleChange) return null;
+  if (proc && proc.reviewedObjects.some(r => r.objectId === row.objectId)) return null;
+
+  return {
+    proposalKind: "Provning",
+    confidence: 95,
+    rationale: `Automatiskt köad prövning (P24): '${row.objectName}' fick påverkan '${row.changeType}' och behöver prövas mot kravurvalet.`,
+    sourceRef: `p24://${initiativeId}/${row.objectId}`,
+    reviewPayload: {
+      initiativeId,
+      procurementId: proc?.id,
+      objectId: row.objectId,
+      objectName: row.objectName,
+      objectType: row.objectType,
+      triggerReason: `P24 Rollbyte (${row.changeType})`
+    }
+  };
+}
+
+export async function proposeProcurementReviewsForRoleChangesInDb(
+  sqlDb: SqlDatabase,
   initiativeId: string,
   options?: { procurementId?: string; dryRun?: boolean }
 ) {
   const dryRun = options?.dryRun !== false;
-  const init = getInitiativeById(initiativeId);
+  const repo = createTransformationRepo(sqlDb);
+  const initEntry = await repo.getInitiativeById(initiativeId);
+  if (!initEntry) throw new Error(`Initiativ '${initiativeId}' hittades inte.`);
+  const init = initEntry.record;
+  const procs = (await repo.listProcurements()).map(p => p.record);
   const proc = options?.procurementId
-    ? procurementsStore.find(p => p.id === options.procurementId)
-    : procurementsStore.find(p => p.initiativeId === initiativeId);
+    ? procs.find(p => p.id === options.procurementId)
+    : procs.find(p => p.initiativeId === initiativeId);
 
   const alreadyReviewed = new Set((proc?.reviewedObjects || []).map(r => r.objectId));
-  const items: Parameters<typeof submitStructuralProposalsBatch>[0]["items"] = [];
+  const items: Parameters<typeof buildStructuralProposalsBatch>[0]["items"] = [];
 
   for (const imp of init.impacts) {
     if (!["Applikation", "Service", "Komponent"].includes(imp.objectType)) continue;
@@ -1045,7 +1228,7 @@ export function proposeProcurementReviewsForRoleChanges(
     }
   }
 
-  return submitStructuralProposalsBatch({
+  return submitStructuralProposalsBatchInDb(sqlDb, {
     batchTitle: `P24 Prövningsförslag vid rollbyte (${init.name})`,
     agentSource: "P24 Rollbytesvakt",
     dryRun,
@@ -1053,7 +1236,7 @@ export function proposeProcurementReviewsForRoleChanges(
   });
 }
 
-export function proposeMarketCandidate(input: {
+export function buildMarketCandidateProposalInput(input: {
   procurementId: string;
   optionName: string;
   vendorName: string;
@@ -1066,7 +1249,7 @@ export function proposeMarketCandidate(input: {
   deliveryForm?: DeliveryForm;
   dryRun?: boolean;
   assessments?: NonNullable<StructuralProposalRecord["sonderingPayload"]>["assessments"];
-}) {
+}): Parameters<typeof buildStructuralProposalsBatch>[0] {
   const dryRun = input.dryRun !== false;
   const cleanDomain = normalizeVendorDomain(input.vendorDomain ?? input.domain ?? "");
   if (!cleanDomain) {
@@ -1074,7 +1257,7 @@ export function proposeMarketCandidate(input: {
   }
 
   if (input.assessments && input.assessments.length > 0) {
-    return submitStructuralProposalsBatch({
+    return {
       batchTitle: `Marknadssondering: ${input.optionName} (${cleanDomain})`,
       agentSource: "Marknadssonderingsagent",
       dryRun,
@@ -1097,13 +1280,13 @@ export function proposeMarketCandidate(input: {
           }
         }
       ]
-    });
+    };
   }
 
   const vendorId = `vendor-cand-${cleanDomain.replace(/[^a-z0-9]/g, "").slice(0, 10)}`;
   const productId = `prod-cand-${cleanDomain.replace(/[^a-z0-9]/g, "").slice(0, 10)}`;
 
-  return submitStructuralProposalsBatch({
+  return {
     batchTitle: `Kandidatförslag: ${input.optionName} (${cleanDomain})`,
     agentSource: "Upphandlingsagent",
     dryRun,
@@ -1140,164 +1323,13 @@ export function proposeMarketCandidate(input: {
         }
       }
     ]
-  });
+  };
 }
 
-// Register automatic P24 trigger when an impact row changes role on an initiative!
-registerInitiativeImpactHook((initiativeId: string, row: InitiativeImpactRow) => {
-  if (!["Applikation", "Service", "Komponent"].includes(row.objectType)) return;
-  const isRoleChange =
-    row.changeType === "Införs" ||
-    row.changeType === "Tar över" ||
-    (row.changeType === "Förändras" && (row.changeCategories || []).includes("Masterskap"));
-  if (!isRoleChange) return;
-
-  const proc = procurementsStore.find(p => p.initiativeId === initiativeId);
-  if (proc && proc.reviewedObjects.some(r => r.objectId === row.objectId)) return;
-
-  submitStructuralProposalsBatch({
-    batchTitle: `P24 Automatisk prövning vid rollbyte (${row.objectName})`,
-    agentSource: "P24 Rollbytesvakt",
-    dryRun: false,
-    items: [
-      {
-        proposalKind: "Provning",
-        confidence: 95,
-        rationale: `Automatiskt köad prövning (P24): '${row.objectName}' fick påverkan '${row.changeType}' och behöver prövas mot kravurvalet.`,
-        sourceRef: `p24://${initiativeId}/${row.objectId}`,
-        reviewPayload: {
-          initiativeId,
-          procurementId: proc?.id,
-          objectId: row.objectId,
-          objectName: row.objectName,
-          objectType: row.objectType,
-          triggerReason: `P24 Rollbyte (${row.changeType})`
-        }
-      }
-    ]
-  });
-});
-
-// Register hook to apply accepted Krav / Provning / Kandidat / Sondering proposals
-registerDomainProposalApplyHook(async (proposal: StructuralProposalRecord, store: GraphStoreAdapter) => {
-  if (proposal.proposalKind === "Krav" && proposal.requirementPayload) {
-    const rp = proposal.requirementPayload;
-    const proc = rp.procurementId
-      ? procurementsStore.find(p => p.id === rp.procurementId)
-      : procurementsStore.find(p => p.initiativeId === rp.initiativeId);
-    if (proc) {
-      upsertProcurementRequirement(proc.id, {
-        source: rp.reqKey ? "Bibliotek" : "Manuell",
-        key: rp.reqKey,
-        title: rp.title,
-        sheet: rp.sheet,
-        area: rp.area,
-        requirementText: rp.requirementText,
-        typ: rp.typ,
-        typMotivering: rp.typMotivering || "Godkänt ur granskningskön",
-        isDriver: rp.isDriver,
-        acceptanceCriterion: rp.acceptanceCriterion
-      });
-    }
-  } else if (proposal.proposalKind === "Provning" && proposal.reviewPayload) {
-    const rv = proposal.reviewPayload;
-    const proc = rv.procurementId
-      ? procurementsStore.find(p => p.id === rv.procurementId)
-      : procurementsStore.find(p => p.initiativeId === rv.initiativeId);
-    if (proc && !proc.reviewedObjects.some(o => o.objectId === rv.objectId)) {
-      proc.reviewedObjects.push({
-        objectId: rv.objectId,
-        objectName: rv.objectName,
-        objectType: rv.objectType,
-        triggerReason: rv.triggerReason,
-        addedAt: new Date().toISOString()
-      });
-      if (!proc.valDecision.options.some(o => o.targetObjectId === rv.objectId)) {
-        proc.valDecision.options.push({
-          id: `opt-rev-${rv.objectId}`,
-          name: `Befintligt objekt: ${rv.objectName}`,
-          deliveryForm: "Egen drift",
-          targetObjectId: rv.objectId
-        });
-      }
-    }
-  } else if (proposal.proposalKind === "Kandidat" && proposal.candidatePayload) {
-    const cp = proposal.candidatePayload;
-    if (cp.vendorNode) await store.upsertNode(cp.vendorNode);
-    if (cp.productNode) {
-      await store.upsertNode(cp.productNode);
-      if (cp.vendorNode) {
-        await store.upsertEdge({
-          id: `edge-${cp.productNode.id}-sup-${cp.vendorNode.id}`,
-          sourceId: cp.productNode.id,
-          targetId: cp.vendorNode.id,
-          type: "SUPPLIED_BY"
-        });
-      }
-    }
-    const proc = cp.procurementId ? procurementsStore.find(p => p.id === cp.procurementId) : undefined;
-    if (proc) {
-      proc.valDecision.options.push({
-        id: `opt-cand-${crypto.randomUUID().split("-")[0]}`,
-        name: cp.optionName || cp.productNode?.name || cp.vendorNode?.name || "Ny kandidat",
-        deliveryForm: "SaaS",
-        targetObjectId: cp.productNode?.id || cp.vendorNode?.id,
-        vendorId: cp.vendorNode?.id
-      });
-    }
-  } else if (proposal.proposalKind === "Sondering" && proposal.sonderingPayload) {
-    const sp = proposal.sonderingPayload;
-    const cleanDom = normalizeVendorDomain(sp.domain);
-    const { nodes } = await store.getGraph();
-    let vendor = nodes.find(
-      n => n.type === "Leverantor" && normalizeVendorDomain(resolveVendorDomain(n) || "") === cleanDom
-    );
-    if (!vendor) {
-      vendor = {
-        id: `vendor-sond-${cleanDom.replace(/[^a-z0-9]/g, "").slice(0, 10)}`,
-        type: "Leverantor",
-        name: sp.vendorName,
-        legalName: sp.legalName || sp.vendorName,
-        vendorDomain: cleanDom,
-        parentVendorId: sp.parentVendorId,
-        infraOwnerId: sp.infraOwnerId,
-        isCandidate: true,
-        organisationType: "Leverantor",
-        description: `Sonderad kandidatleverantör (${cleanDom}) [Kandidat].`
-      };
-      await store.upsertNode(vendor);
-    }
-    const prodId = `prod-sond-${cleanDom.replace(/[^a-z0-9]/g, "").slice(0, 10)}`;
-    await store.upsertNode({
-      id: prodId,
-      type: "Produkt",
-      name: sp.optionName,
-      vendorId: vendor.id,
-      isCandidate: true,
-      productCategory: "SaaS_Application",
-      description: `Sonderad marknadskandidat (${cleanDom}) [Kandidat].`
-    });
-
-    const proc = procurementsStore.find(p => p.id === sp.procurementId);
-    if (proc) {
-      const optId = `opt-sond-${crypto.randomUUID().split("-")[0]}`;
-      proc.valDecision.options.push({
-        id: optId,
-        name: sp.optionName,
-        deliveryForm: "SaaS",
-        targetObjectId: prodId,
-        vendorId: vendor.id
-      });
-      if (sonderingAssessmentHook) {
-        sonderingAssessmentHook(proc.id, proc.valDecision.id, optId, sp.assessments);
-      }
-    }
-  }
-  void persistDomainSlice("procurements", procurementsStore);
-});
-
-registerDomainSliceHydrator("procurements", payload => {
-  if (Array.isArray(payload)) {
-    procurementsStore = payload as ProcurementRecord[];
-  }
-});
+export async function proposeMarketCandidateInDb(
+  sqlDb: SqlDatabase,
+  input: Parameters<typeof buildMarketCandidateProposalInput>[0]
+) {
+  const batchInput = buildMarketCandidateProposalInput(input);
+  return submitStructuralProposalsBatchInDb(sqlDb, batchInput);
+}

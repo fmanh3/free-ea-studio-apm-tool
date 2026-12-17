@@ -9,6 +9,7 @@ dist
 **/.env
 **/.env.*
 !**/.env.example
+.neon
 docker-compose.yml
 terraform
 output

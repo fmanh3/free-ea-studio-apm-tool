@@ -62,7 +62,14 @@ variable "app_shared_password" {
 
 variable "session_secret" {
   type        = string
-  description = "HMAC-SHA256 signing secret for stateless Cloud Run session tokens"
+  description = "HMAC-SHA256 signing secret for Cloud Run session tokens"
+  sensitive   = true
+  default     = ""
+}
+
+variable "database_url" {
+  type        = string
+  description = "PostgreSQL connection string (Neon Lakebase Postgres)"
   sensitive   = true
   default     = ""
 }
@@ -177,6 +184,10 @@ resource "google_cloud_run_service" "free_apm_app" {
         env {
           name  = "SESSION_SECRET"
           value = var.session_secret
+        }
+        env {
+          name  = "DATABASE_URL"
+          value = var.database_url
         }
         env {
           name  = "GOOGLE_CLIENT_ID"

@@ -124,7 +124,7 @@ const V2_REQUIREMENTS: LibraryRequirement[] = [
   }
 ];
 
-let libraryVersionsStore: RequirementLibraryVersion[] = [
+const DEFAULT_LIBRARY_VERSIONS: RequirementLibraryVersion[] = [
   {
     versionNumber: 1,
     versionLabel: "v1.0 (2025 Baslinje)",
@@ -145,7 +145,7 @@ let libraryVersionsStore: RequirementLibraryVersion[] = [
   }
 ];
 
-let customRequirementsStore: CustomRequirementRecord[] = [
+const DEFAULT_CUSTOM_REQUIREMENTS: CustomRequirementRecord[] = [
   {
     id: "EGEN-001",
     initiativeId: "init-slag-1",
@@ -158,6 +158,14 @@ let customRequirementsStore: CustomRequirementRecord[] = [
     createdAt: "2026-03-05T14:00:00.000Z"
   }
 ];
+
+export function createDefaultRequirementLibraryVersions(): RequirementLibraryVersion[] {
+  return JSON.parse(JSON.stringify(DEFAULT_LIBRARY_VERSIONS)) as RequirementLibraryVersion[];
+}
+
+export function createDefaultCustomRequirements(): CustomRequirementRecord[] {
+  return JSON.parse(JSON.stringify(DEFAULT_CUSTOM_REQUIREMENTS)) as CustomRequirementRecord[];
+}
 
 function tokenizeForSimilarity(text: string): Set<string> {
   return new Set(
@@ -194,10 +202,13 @@ function enforceBidirectionalCounterparts(reqs: LibraryRequirement[]): LibraryRe
   return Array.from(byId.values());
 }
 
-export function listRequirementLibraryVersions() {
+export function listRequirementLibraryVersions(
+  versions: readonly RequirementLibraryVersion[] = DEFAULT_LIBRARY_VERSIONS,
+  customReqs: readonly CustomRequirementRecord[] = DEFAULT_CUSTOM_REQUIREMENTS
+) {
   return {
-    latestVersionNumber: libraryVersionsStore[libraryVersionsStore.length - 1]?.versionNumber || 1,
-    versions: libraryVersionsStore.map(v => ({
+    latestVersionNumber: versions[versions.length - 1]?.versionNumber || 1,
+    versions: versions.map(v => ({
       versionNumber: v.versionNumber,
       versionLabel: v.versionLabel,
       publishedAt: v.publishedAt,
@@ -205,21 +216,25 @@ export function listRequirementLibraryVersions() {
       changeSummary: v.changeSummary,
       requirementsCount: v.requirements.length
     })),
-    customRequirementsCount: customRequirementsStore.length
+    customRequirementsCount: customReqs.length
   };
 }
 
-export function getRequirementsForVersion(options: {
-  versionNumber?: number;
-  area?: string;
-  deliveryForm?: DeliveryForm;
-  leveransform?: DeliveryForm;
-  includeCustom?: boolean;
-  initiativeId?: string;
-} = {}) {
+export function getRequirementsForVersion(
+  options: {
+    versionNumber?: number;
+    area?: string;
+    deliveryForm?: DeliveryForm;
+    leveransform?: DeliveryForm;
+    includeCustom?: boolean;
+    initiativeId?: string;
+  } = {},
+  versions: readonly RequirementLibraryVersion[] = DEFAULT_LIBRARY_VERSIONS,
+  customReqs: readonly CustomRequirementRecord[] = DEFAULT_CUSTOM_REQUIREMENTS
+) {
   const ver = options.versionNumber
-    ? libraryVersionsStore.find(v => v.versionNumber === options.versionNumber)
-    : libraryVersionsStore[libraryVersionsStore.length - 1];
+    ? versions.find(v => v.versionNumber === options.versionNumber)
+    : versions[versions.length - 1];
 
   if (!ver) throw new Error(`Kravbiblioteksversion '${options.versionNumber}' hittades inte.`);
 
@@ -237,7 +252,7 @@ export function getRequirementsForVersion(options: {
   }
 
   const custom = options.includeCustom !== false
-    ? customRequirementsStore
+    ? customReqs
         .filter(c => !options.initiativeId || !c.initiativeId || c.initiativeId === options.initiativeId)
         .map(c => ({ ...c, deliveryForms: c.deliveryForms ?? c.leveransformer }))
     : [];
@@ -251,9 +266,13 @@ export function getRequirementsForVersion(options: {
   };
 }
 
-export function compareRequirementVersions(vFrom: number, vTo: number) {
-  const fromVer = libraryVersionsStore.find(v => v.versionNumber === vFrom);
-  const toVer = libraryVersionsStore.find(v => v.versionNumber === vTo);
+export function compareRequirementVersions(
+  vFrom: number,
+  vTo: number,
+  versions: readonly RequirementLibraryVersion[] = DEFAULT_LIBRARY_VERSIONS
+) {
+  const fromVer = versions.find(v => v.versionNumber === vFrom);
+  const toVer = versions.find(v => v.versionNumber === vTo);
   if (!fromVer || !toVer) throw new Error("En eller båda kravversionerna hittades inte.");
 
   const fromMap = new Map(fromVer.requirements.map(r => [r.id, r]));
@@ -283,15 +302,18 @@ export function compareRequirementVersions(vFrom: number, vTo: number) {
   };
 }
 
-export function importNewRequirementLibraryVersion(input: {
-  versionLabel?: string;
-  publishedBy?: string;
-  changeSummary?: string;
-  dryRun?: boolean;
-  idRemap?: Record<string, string>;
-  requirements: LibraryRequirement[];
-}) {
-  const latest = libraryVersionsStore[libraryVersionsStore.length - 1];
+export function prepareImportedRequirementLibraryVersion(
+  input: {
+    versionLabel?: string;
+    publishedBy?: string;
+    changeSummary?: string;
+    dryRun?: boolean;
+    idRemap?: Record<string, string>;
+    requirements: LibraryRequirement[];
+  },
+  existingVersions: readonly RequirementLibraryVersion[] = DEFAULT_LIBRARY_VERSIONS
+) {
+  const latest = existingVersions[existingVersions.length - 1] ?? DEFAULT_LIBRARY_VERSIONS[DEFAULT_LIBRARY_VERSIONS.length - 1];
   const remap = input.idRemap || {};
 
   const normalizedIncoming = enforceBidirectionalCounterparts(
@@ -331,12 +353,9 @@ export function importNewRequirementLibraryVersion(input: {
     requirements: normalizedIncoming
   };
 
-  if (!input.dryRun) {
-    libraryVersionsStore.push(nextVer);
-  }
-
   return {
     dryRun: Boolean(input.dryRun),
+    version: nextVer,
     versionNumber: nextNum,
     versionLabel: nextVer.versionLabel,
     requirementsCount: normalizedIncoming.length,
@@ -344,17 +363,18 @@ export function importNewRequirementLibraryVersion(input: {
   };
 }
 
-export function createCustomRequirement(input: Omit<CustomRequirementRecord, "id" | "createdAt">): CustomRequirementRecord {
-  const nextIdx = customRequirementsStore.length + 1;
+export function buildCustomRequirementRecord(
+  input: Omit<CustomRequirementRecord, "id" | "createdAt">,
+  existingCustom: readonly CustomRequirementRecord[] = DEFAULT_CUSTOM_REQUIREMENTS
+): CustomRequirementRecord {
+  const nextIdx = existingCustom.length + 1;
   const id = `EGEN-${String(nextIdx).padStart(3, "0")}`;
   const forms = input.deliveryForms ?? input.leveransformer;
-  const rec: CustomRequirementRecord = {
+  return {
     ...input,
     deliveryForms: forms,
     leveransformer: forms,
     id,
     createdAt: new Date().toISOString()
   };
-  customRequirementsStore.push(rec);
-  return rec;
 }

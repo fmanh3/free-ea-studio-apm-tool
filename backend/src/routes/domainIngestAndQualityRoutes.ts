@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { DomainRouteContext } from "./routeContext";
+import { DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
 import { createApiRateLimiter } from "../services/securityEngine";
 import {
   buildEntraSsoOverview,
@@ -34,21 +34,23 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
       const { nodes } = await ctx.getActiveGraphData();
       res.json(buildEntraSsoOverview(nodes));
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
   router.post("/api/ingest/entra-apps", async (req, res) => {
     try {
+      const db = ctx.requireDb();
       const entries = Array.isArray(req.body?.entries) ? req.body.entries : SAMPLE_ENTRA_APP_DUMP;
       const dryRun = req.body?.dryRun !== undefined ? Boolean(req.body.dryRun) : true;
       const result = await ingestEntraApplications(ctx.graphStoreAdapter, entries, {
         dryRun,
-        agentSource: req.body?.agentSource || "Entra ID Ingest API"
+        agentSource: req.body?.agentSource || "Entra ID Ingest API",
+        sqlDb: db
       });
       res.json(result);
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -58,6 +60,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
 
   router.post("/api/ingest/version-scan", async (req, res) => {
     try {
+      const db = ctx.requireDb();
       const { targetObjectId, artifacts, cloudRuntime } = req.body || {};
       if (!targetObjectId) {
         return res.status(400).json({ error: "targetObjectId krävs för versionsskanning." });
@@ -67,22 +70,37 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
         targetObjectId,
         artifacts,
         cloudRuntime,
-        dryRun
+        dryRun,
+        sqlDb: db
       });
       res.json(report);
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
   router.get("/api/product-domains", async (req, res) => {
     try {
-      const { nodes, edges } = await ctx.getActiveGraphData();
+      const repos = ctx.getRepos();
+      const [{ nodes, edges }, initEntries, versions, bindings] = await Promise.all([
+        ctx.getActiveGraphData(),
+        repos.transformation.listInitiatives(),
+        repos.portfolio.listComponentVersions(),
+        repos.portfolio.listReplacements()
+      ]);
       const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
       const includeDescendants = req.query.includeDescendants !== "false";
-      res.json(buildProductDomainPortfolio(nodes, edges, { domainId, includeDescendants }));
+      res.json(
+        buildProductDomainPortfolio(nodes, edges, {
+          domainId,
+          includeDescendants,
+          initiatives: initEntries.map(i => i.record),
+          versions,
+          bindings
+        })
+      );
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -92,17 +110,18 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
       const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
       res.json(buildCrossDomainSeamsAndOverlap(nodes, edges, domainId));
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
   router.post("/api/product-domains/assign", async (req, res) => {
     try {
+      ctx.requireDb();
       const assignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
       const result = await assignProductDomainBulk(ctx.graphStoreAdapter, assignments);
       res.json({ success: true, ...result });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -116,7 +135,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
       const themeId = typeof req.query.themeId === "string" ? req.query.themeId : undefined;
       res.json(buildQuestionRegistryReport(nodes, edges, { personas, themeId }));
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -129,7 +148,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
       }
       res.json(detail);
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -138,7 +157,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
       const { nodes, edges } = await ctx.getActiveGraphData();
       res.json(buildDataQualityAndLeverageReport(nodes, edges));
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 

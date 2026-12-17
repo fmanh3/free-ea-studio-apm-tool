@@ -1,5 +1,7 @@
 import zlib from "zlib";
-import { getProcurementDetail } from "./procurementEngine";
+import { getProcurementDetail, ProcurementRecord } from "./procurementEngine";
+import type { InitiativeRecord } from "./initiativesEngine";
+import type { RequirementLibraryVersion } from "./requirementsEngine";
 
 function escapeXml(raw: string): string {
   return String(raw ?? "")
@@ -126,11 +128,19 @@ function createZipBuffer(files: Array<{ name: string; content: string }>): Buffe
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
-export function generateProcurementRfiXlsx(procurementId: string): {
+export function generateProcurementRfiXlsx(
+  procurementOrId: string | ReturnType<typeof getProcurementDetail>,
+  procurements?: readonly ProcurementRecord[],
+  initiatives?: readonly InitiativeRecord[],
+  versions?: readonly RequirementLibraryVersion[]
+): {
   fileName: string;
   buffer: Buffer;
 } {
-  const proc = getProcurementDetail(procurementId);
+  const proc =
+    typeof procurementOrId === "string"
+      ? getProcurementDetail(procurementOrId, [], procurements, initiatives, versions)
+      : procurementOrId;
   const isDraft = proc.kravurvalState === "Utkast";
 
   // Flik 0: Instruktion

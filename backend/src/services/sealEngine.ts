@@ -1,5 +1,10 @@
 import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
-import { evaluateAllAppsLifecycle, TechnicalLifecycleRiskLevel } from "./lifecycleEngine";
+import {
+  AppComponentVersionBinding,
+  ComponentVersionRecord,
+  evaluateAllAppsLifecycle,
+  TechnicalLifecycleRiskLevel
+} from "./lifecycleEngine";
 
 export type QualitySealStatus = "Bekräftad" | "Behöver kontroll" | "Ej bekräftad";
 
@@ -183,10 +188,26 @@ export async function flagNodeStewardshipReview(
   return store.upsertNode(updated);
 }
 
-export function buildStewardshipAndQualitySummary(nodes: EANode[], edges: EAEdge[], filterTeamId?: string) {
+export function buildStewardshipAndQualitySummary(
+  nodes: EANode[],
+  edges: EAEdge[],
+  filterTeamId?: string,
+  lifecycleState?: {
+    versions?: readonly ComponentVersionRecord[];
+    bindings?: readonly AppComponentVersionBinding[];
+  }
+) {
   const STEWARDSHIP_TYPES = new Set(["Applikation", "Service", "Komponent", "Integration", "Information", "Formaga", "Produktomrade"]);
   const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t]));
-  const appLifecycles = new Map(evaluateAllAppsLifecycle(nodes, edges).map(ev => [ev.appId, ev.riskLevel]));
+  const appLifecycles = new Map(
+    evaluateAllAppsLifecycle(
+      nodes,
+      edges,
+      new Date(),
+      lifecycleState?.versions,
+      lifecycleState?.bindings
+    ).map(ev => [ev.appId, ev.riskLevel])
+  );
 
   const relevantNodes = nodes.filter(n => STEWARDSHIP_TYPES.has(n.type));
   const seals = relevantNodes.map(n => computeNodeQualitySeal(n, teamMap, appLifecycles.get(n.id)));

@@ -1,5 +1,4 @@
 import { EANode, EAEdge } from "../types/coreTypes";
-import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 
 export type TechnicalLifecycleRiskLevel =
   | "Utgången (EOL)"
@@ -139,7 +138,7 @@ export function lookupOfflineEolCycle(slug: string, versionCycle: string): {
   };
 }
 
-let componentVersionsStore: ComponentVersionRecord[] = [
+const DEFAULT_COMPONENT_VERSIONS: ComponentVersionRecord[] = [
   {
     id: "cver-pg-16",
     componentId: "comp-0",
@@ -220,7 +219,7 @@ let componentVersionsStore: ComponentVersionRecord[] = [
   }
 ];
 
-let appVersionBindingsStore: AppComponentVersionBinding[] = [
+const DEFAULT_APP_VERSION_BINDINGS: AppComponentVersionBinding[] = [
   { id: "bind-app0-pg", appId: "app-0", componentId: "comp-0", versionId: "cver-pg-16" },
   { id: "bind-app0-sdk", appId: "app-0", componentId: "comp-2", versionId: "cver-node-18", notes: "Äldre SDK-gren i webbportalen (EOL passerad -> TIME att se över!)" },
   { id: "bind-app1-pg", appId: "app-1", componentId: "comp-0", versionId: undefined, notes: "Databasversion ej verifierad i CMDB (Okänd version-lucka)" },
@@ -232,18 +231,19 @@ let appVersionBindingsStore: AppComponentVersionBinding[] = [
   { id: "bind-app7-pg", appId: "app-7", componentId: "comp-0", versionId: "cver-pg-16" }
 ];
 
-export function getComponentVersions(): ComponentVersionRecord[] {
-  return componentVersionsStore;
+export function createDefaultComponentVersions(): ComponentVersionRecord[] {
+  return JSON.parse(JSON.stringify(DEFAULT_COMPONENT_VERSIONS)) as ComponentVersionRecord[];
 }
 
-export function getAppVersionBindings(): AppComponentVersionBinding[] {
-  return appVersionBindingsStore;
+export function createDefaultAppVersionBindings(): AppComponentVersionBinding[] {
+  return JSON.parse(JSON.stringify(DEFAULT_APP_VERSION_BINDINGS)) as AppComponentVersionBinding[];
 }
 
-export function upsertComponentVersion(input: Partial<ComponentVersionRecord> & { componentId: string; versionCycle: string }): ComponentVersionRecord {
+export function buildComponentVersionRecord(
+  input: Partial<ComponentVersionRecord> & { componentId: string; versionCycle: string }
+): ComponentVersionRecord {
   const id = input.id || `cver-${input.componentId}-${input.versionCycle.replace(/[^a-zA-Z0-9]/g, "")}`;
-  const existingIdx = componentVersionsStore.findIndex(v => v.id === id);
-  const record: ComponentVersionRecord = {
+  return {
     id,
     componentId: input.componentId,
     componentName: input.componentName || input.componentId,
@@ -257,31 +257,22 @@ export function upsertComponentVersion(input: Partial<ComponentVersionRecord> & 
     source: input.source || "manual",
     lastSyncedAt: new Date().toISOString()
   };
-  if (existingIdx !== -1) componentVersionsStore[existingIdx] = record;
-  else componentVersionsStore.push(record);
-  void persistDomainSlice("lifecycle", {
-    versions: componentVersionsStore,
-    bindings: appVersionBindingsStore
-  });
-  return record;
 }
 
-export function bindAppToComponentVersion(appId: string, componentId: string, versionId?: string, notes?: string): AppComponentVersionBinding {
-  const existingIdx = appVersionBindingsStore.findIndex(b => b.appId === appId && b.componentId === componentId);
-  const record: AppComponentVersionBinding = {
-    id: existingIdx !== -1 ? appVersionBindingsStore[existingIdx].id : `bind-${appId}-${componentId}`,
+export function buildAppVersionBindingRecord(
+  appId: string,
+  componentId: string,
+  versionId?: string,
+  notes?: string,
+  existingId?: string
+): AppComponentVersionBinding {
+  return {
+    id: existingId || `bind-${appId}-${componentId}`,
     appId,
     componentId,
     versionId: versionId || undefined,
     notes
   };
-  if (existingIdx !== -1) appVersionBindingsStore[existingIdx] = record;
-  else appVersionBindingsStore.push(record);
-  void persistDomainSlice("lifecycle", {
-    versions: componentVersionsStore,
-    bindings: appVersionBindingsStore
-  });
-  return record;
 }
 
 export function classifyEolDateRisk(eolDate?: string, refDate: Date = new Date()): { riskLevel: TechnicalLifecycleRiskLevel; daysToEol?: number } {
@@ -296,10 +287,16 @@ export function classifyEolDateRisk(eolDate?: string, refDate: Date = new Date()
   return { riskLevel: "Aktivt stöd", daysToEol: diffDays };
 }
 
-export function evaluateAllAppsLifecycle(nodes: EANode[], edges: EAEdge[], refDate: Date = new Date()): AppLifecycleEvaluation[] {
+export function evaluateAllAppsLifecycle(
+  nodes: EANode[],
+  edges: EAEdge[],
+  refDate: Date = new Date(),
+  versions: readonly ComponentVersionRecord[] = DEFAULT_COMPONENT_VERSIONS,
+  bindings: readonly AppComponentVersionBinding[] = DEFAULT_APP_VERSION_BINDINGS
+): AppLifecycleEvaluation[] {
   const apps = nodes.filter(n => n.type === "Applikation");
   const compMap = new Map(nodes.filter(n => n.type === "Komponent").map(c => [c.id, c]));
-  const verMap = new Map(componentVersionsStore.map(v => [v.id, v]));
+  const verMap = new Map(versions.map(v => [v.id, v]));
 
   return apps.map(app => {
     // Collect all component dependencies for this app (both DEPENDS_ON edges and explicit bindings)
@@ -309,7 +306,7 @@ export function evaluateAllAppsLifecycle(nodes: EANode[], edges: EAEdge[], refDa
         depCompIds.add(e.targetId);
       }
     }
-    for (const b of appVersionBindingsStore) {
+    for (const b of bindings) {
       if (b.appId === app.id && compMap.has(b.componentId)) {
         depCompIds.add(b.componentId);
       }
@@ -328,7 +325,7 @@ export function evaluateAllAppsLifecycle(nodes: EANode[], edges: EAEdge[], refDa
         continue;
       }
 
-      const binding = appVersionBindingsStore.find(b => b.appId === app.id && b.componentId === compId);
+      const binding = bindings.find(b => b.appId === app.id && b.componentId === compId);
       const ver = binding?.versionId ? verMap.get(binding.versionId) : undefined;
 
       if (!ver) {
@@ -376,17 +373,24 @@ export function evaluateAllAppsLifecycle(nodes: EANode[], edges: EAEdge[], refDa
   });
 }
 
-export async function syncEndOfLifeProducts(nodes: EANode[], targetSlug?: string): Promise<{
+export async function syncEndOfLifeProducts(
+  nodes: EANode[],
+  targetSlug?: string,
+  existingVersions: readonly ComponentVersionRecord[] = DEFAULT_COMPONENT_VERSIONS
+): Promise<{
   syncedSlugs: string[];
   updatedCount: number;
   mode: "live_api" | "offline_catalog";
   versions: ComponentVersionRecord[];
+  upsertedRecords: ComponentVersionRecord[];
 }> {
   const components = nodes.filter(n => n.type === "Komponent" && n.eolProductSlug);
   const slugs = targetSlug
     ? [targetSlug]
     : Array.from(new Set(components.map(c => c.eolProductSlug!).filter(Boolean)));
 
+  const versionsMap = new Map(existingVersions.map(v => [v.id, v]));
+  const upsertedRecords: ComponentVersionRecord[] = [];
   let updatedCount = 0;
   let usedLiveApi = false;
 
@@ -421,7 +425,7 @@ export async function syncEndOfLifeProducts(nodes: EANode[], targetSlug?: string
     for (const comp of matchingComps.length > 0 ? matchingComps : [{ id: `comp-${slug}`, name: slug } as EANode]) {
       for (const c of cycles) {
         const eolStr = typeof c.eol === "string" ? c.eol : undefined;
-        upsertComponentVersion({
+        const rec = buildComponentVersionRecord({
           componentId: comp.id,
           componentName: comp.name,
           eolProductSlug: slug,
@@ -432,6 +436,8 @@ export async function syncEndOfLifeProducts(nodes: EANode[], targetSlug?: string
           lts: Boolean(c.lts),
           source: "endoflife.date"
         });
+        versionsMap.set(rec.id, rec);
+        upsertedRecords.push(rec);
         updatedCount++;
       }
     }
@@ -441,12 +447,19 @@ export async function syncEndOfLifeProducts(nodes: EANode[], targetSlug?: string
     syncedSlugs: slugs,
     updatedCount,
     mode: usedLiveApi ? "live_api" : "offline_catalog",
-    versions: componentVersionsStore
+    versions: Array.from(versionsMap.values()),
+    upsertedRecords
   };
 }
 
-export function buildLifecycleHorizonReport(nodes: EANode[], edges: EAEdge[], refDate: Date = new Date()) {
-  const appEvaluations = evaluateAllAppsLifecycle(nodes, edges, refDate);
+export function buildLifecycleHorizonReport(
+  nodes: EANode[],
+  edges: EAEdge[],
+  refDate: Date = new Date(),
+  versions: readonly ComponentVersionRecord[] = DEFAULT_COMPONENT_VERSIONS,
+  bindings: readonly AppComponentVersionBinding[] = DEFAULT_APP_VERSION_BINDINGS
+) {
+  const appEvaluations = evaluateAllAppsLifecycle(nodes, edges, refDate, versions, bindings);
   const startYear = refDate.getFullYear();
   const startQuarter = Math.floor(refDate.getMonth() / 3) + 1;
 
@@ -488,9 +501,9 @@ export function buildLifecycleHorizonReport(nodes: EANode[], edges: EAEdge[], re
 
   const appMap = new Map(nodes.filter(n => n.type === "Applikation").map(a => [a.id, a]));
 
-  for (const ver of componentVersionsStore) {
+  for (const ver of versions) {
     if (!ver.eolDate) continue;
-    const affectedApps = appVersionBindingsStore
+    const affectedApps = bindings
       .filter(b => b.versionId === ver.id)
       .map(b => appMap.get(b.appId))
       .filter((a): a is EANode => Boolean(a))
@@ -539,18 +552,7 @@ export function buildLifecycleHorizonReport(nodes: EANode[], edges: EAEdge[], re
     quarters,
     unknownVersionGaps,
     timeToReview,
-    versions: componentVersionsStore,
-    bindings: appVersionBindingsStore
+    versions: [...versions],
+    bindings: [...bindings]
   };
 }
-
-registerDomainSliceHydrator("lifecycle", payload => {
-  if (payload && typeof payload === "object") {
-    const rec = payload as {
-      versions?: ComponentVersionRecord[];
-      bindings?: AppComponentVersionBinding[];
-    };
-    if (Array.isArray(rec.versions)) componentVersionsStore = rec.versions;
-    if (Array.isArray(rec.bindings)) appVersionBindingsStore = rec.bindings;
-  }
-});

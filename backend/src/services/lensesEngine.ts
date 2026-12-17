@@ -1,7 +1,7 @@
 import { EANode, EAEdge } from "../types/coreTypes";
-import { buildLifecycleHorizonReport, AppLifecycleEvaluation } from "./lifecycleEngine";
+import { buildLifecycleHorizonReport, AppLifecycleEvaluation, ComponentVersionRecord, AppComponentVersionBinding } from "./lifecycleEngine";
 import { computeNodeQualitySeal } from "./sealEngine";
-import { getInitiativeById, listInitiatives } from "./initiativesEngine";
+import { getInitiativeById, listInitiatives, InitiativeRecord } from "./initiativesEngine";
 import { resolveEffectiveDomainId } from "./productDomainEngine";
 
 export type LensId =
@@ -93,9 +93,13 @@ export function evaluatePageLens(
     lensId: LensId;
     parameterId?: string;
     optionId?: string;
+    initiatives?: readonly InitiativeRecord[];
+    versions?: readonly ComponentVersionRecord[];
+    bindings?: readonly AppComponentVersionBinding[];
   }
 ): LensEvaluationResult {
-  const initiativesSummary = listInitiatives().map(i => ({
+  const initiativesList = listInitiatives(undefined, options.initiatives);
+  const initiativesSummary = initiativesList.map(i => ({
     id: i.id,
     name: i.name,
     options: (i.options || []).map(o => ({ id: o.id, name: o.name }))
@@ -193,7 +197,7 @@ export function evaluatePageLens(
     registerBucket("healthy", "Aktivt stöd (> 18 mån)", PALETTE.emerald);
     registerBucket("not_applicable", "Ej teknikberoende", PALETTE.neutral);
 
-    const horizon = buildLifecycleHorizonReport(graphNodes, graphEdges);
+    const horizon = buildLifecycleHorizonReport(graphNodes, graphEdges, new Date(), options.versions, options.bindings);
     const appRiskMap = new Map<string, AppLifecycleEvaluation>(
       horizon.appEvaluations.map(r => [r.appId, r])
     );
@@ -289,7 +293,7 @@ export function evaluatePageLens(
     registerBucket("Ej bekräftad", "Ej bekräftad / Lokal skiss", PALETTE.crimson);
 
     const teamMap = new Map(graphNodes.filter(g => g.type === "Team").map(t => [t.id, t]));
-    const horizon = buildLifecycleHorizonReport(graphNodes, graphEdges);
+    const horizon = buildLifecycleHorizonReport(graphNodes, graphEdges, new Date(), options.versions, options.bindings);
     const appRiskMap = new Map(horizon.appEvaluations.map(r => [r.appId, r.riskLevel]));
 
     for (const n of archNodes) {
@@ -500,12 +504,8 @@ export function evaluatePageLens(
 
   const chosenInitId = options.parameterId || initiativesSummary[0]?.id;
   let initDetail: ReturnType<typeof getInitiativeById> | null = null;
-  if (chosenInitId) {
-    try {
-      initDetail = getInitiativeById(chosenInitId, options.optionId);
-    } catch {
-      initDetail = null;
-    }
+  if (chosenInitId && initiativesList.some(i => i.id === chosenInitId)) {
+    initDetail = getInitiativeById(chosenInitId, options.optionId, initiativesList);
   }
 
   const impactByObjectId = new Map<string, { changeType: string; lage: string; categories: string[] }>();

@@ -1,32 +1,20 @@
 import { Router, Request } from "express";
-import { DomainRouteContext } from "./routeContext";
-import { upsertInitiativeImpact, findOtherInitiativesTouchingObject } from "../services/initiativesEngine";
+import { DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
+import { toIsoTimestamp } from "../db/database";
 import {
-  clearIgnoredProposalKey,
-  decideStructuralBatch,
-  decideStructuralProposal,
-  FieldProposalRecord,
-  listStructuralProposals,
-  submitStructuralProposalsBatch
+  decideFieldProposalTransactional,
+  decideStructuralBatchTransactional,
+  decideStructuralProposalTransactional,
+  submitStructuralProposalsBatchInDb
 } from "../services/proposalsEngine";
 import {
   authorizeHumanGovernanceDecision,
   createApiRateLimiter,
-  isSafeUpdatableNodeField,
   UserSession
 } from "../services/securityEngine";
 
 interface AuthenticatedRequest extends Request {
   user?: UserSession;
-}
-
-function resolveHttpStatus(err: unknown, fallback = 500): number {
-  if (err && typeof err === "object" && "statusCode" in err && typeof (err as { statusCode?: unknown }).statusCode === "number") {
-    return (err as { statusCode: number }).statusCode;
-  }
-  const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes("hittades inte")) return 404;
-  return fallback;
 }
 
 /**
@@ -38,24 +26,11 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/proposals", async (_req, res) => {
     try {
-      if (ctx.firestoreDb) {
-        try {
-          let snapshot = await ctx.firestoreDb.collection("proposals").get();
-          if (snapshot.empty) {
-            for (const p of ctx.fieldProposalsStore) {
-              await ctx.firestoreDb.collection("proposals").doc(p.id).set(p);
-            }
-            snapshot = await ctx.firestoreDb.collection("proposals").get();
-          }
-          const list = snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
-          return res.json(list);
-        } catch (fsErr) {
-          console.warn("[GET /api/proposals] Firestore failover to fieldProposalsStore:", fsErr);
-        }
-      }
-      res.json(ctx.fieldProposalsStore);
+      const repos = ctx.getRepos();
+      const entries = await repos.governance.listProposals({ category: "field" });
+      res.json(entries.map(e => e.record));
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -77,7 +52,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
       });
       res.json(created);
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -90,95 +65,73 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
       return res.status(auth.statusCode).json({ error: auth.error });
     }
 
-    const { id } = req.params;
-    const { decision, comment } = req.body || {};
+    const { decision, comment, expectedRevision } = req.body || {};
     if (decision !== "accepted" && decision !== "rejected") {
       return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
     }
 
     try {
-      let proposal: FieldProposalRecord | undefined = ctx.fieldProposalsStore.find(p => p.id === id);
-      if (ctx.firestoreDb) {
-        try {
-          const doc = await ctx.firestoreDb.collection("proposals").doc(id).get();
-          if (doc.exists) proposal = { id: doc.id, ...doc.data() } as FieldProposalRecord;
-        } catch (fsErr) {
-          console.warn("[POST /api/proposals/:id/decide] Firestore read failover:", fsErr);
-        }
-      }
-
-      if (!proposal) {
-        return res.status(404).json({ error: "Förslag hittades inte." });
-      }
-      if (proposal.status !== "pending") {
-        return res.status(409).json({
-          error: `Förslag '${id}' har redan status '${proposal.status}' och kan inte beslutas på nytt.`
-        });
-      }
-
-      const updated: FieldProposalRecord = {
-        ...proposal,
-        status: decision,
-        reviewedBy: auth.reviewerName,
-        reviewedByEmail: auth.reviewerEmail,
-        reviewedAt: new Date().toISOString(),
-        reviewComment: comment
-      };
-
-      if (decision === "accepted") {
-        if (!isSafeUpdatableNodeField(proposal.field)) {
-          return res.status(400).json({ error: `Fältet '${proposal.field}' får inte uppdateras dynamiskt.` });
-        }
-        const { nodes } = await ctx.getActiveGraphData();
-        const targetNode = nodes.find(n => n.id === proposal!.targetId);
-        if (targetNode) {
-          let nextVal: unknown = proposal.proposedValue;
-          if (proposal.field === "tempo") {
-            const num = Number(proposal.proposedValue);
-            if (!Number.isNaN(num)) nextVal = num;
-          } else if (proposal.field === "gdpr") {
-            nextVal = proposal.proposedValue === "true";
-          }
-          await ctx.graphStoreAdapter.upsertNode({ ...targetNode, [proposal.field]: nextVal });
-        }
-      }
-
-      if (ctx.firestoreDb) {
-        try {
-          await ctx.firestoreDb.collection("proposals").doc(id).set(updated, { merge: true });
-        } catch (fsErr) {
-          console.warn("[POST /api/proposals/:id/decide] Firestore write failover:", fsErr);
-        }
-      }
-      const idx = ctx.fieldProposalsStore.findIndex(p => p.id === id);
-      if (idx !== -1) ctx.fieldProposalsStore[idx] = updated;
-      else ctx.fieldProposalsStore.unshift(updated);
-
+      const updated = await decideFieldProposalTransactional(ctx.requireDb(), {
+        proposalId: req.params.id,
+        decision,
+        reviewerName: auth.reviewerName,
+        reviewerEmail: auth.reviewerEmail,
+        authMethod: req.user?.authMethod,
+        comment,
+        expectedRevision: typeof expectedRevision === "number" ? expectedRevision : undefined
+      });
       res.json({ success: true, proposal: updated });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.get("/api/structural-proposals", (req, res) => {
-    const status = typeof req.query.status === "string" ? req.query.status : undefined;
-    const batchId = typeof req.query.batchId === "string" ? req.query.batchId : undefined;
-    res.json(listStructuralProposals(status, batchId));
+  router.get("/api/structural-proposals", async (req, res) => {
+    try {
+      const db = ctx.requireDb();
+      const repos = ctx.getRepos();
+      const status = typeof req.query.status === "string" && req.query.status !== "ALL" ? req.query.status : undefined;
+      const batchId = typeof req.query.batchId === "string" ? req.query.batchId : undefined;
+      const validStatus =
+        status === "pending" || status === "accepted" || status === "rejected" ? status : undefined;
+
+      const allEntries = await repos.governance.listProposals({
+        category: "structural",
+        status: validStatus
+      });
+      const entries = batchId
+        ? allEntries.filter(e => e.category === "structural" && e.record.batchId === batchId)
+        : allEntries;
+      const ignoredRes = await db.query<{
+        dedup_key: string;
+        ignored_by: string | null;
+        reason: string | null;
+        created_at: unknown;
+      }>("SELECT dedup_key, ignored_by, reason, created_at FROM ignored_dedup_keys ORDER BY dedup_key ASC");
+
+      res.json({
+        proposals: entries.map(e => e.record),
+        ignoredKeys: ignoredRes.rows.map(r => ({
+          dedupKey: r.dedup_key,
+          rejectedBy: r.ignored_by || "Arkitekt",
+          rejectedAt: toIsoTimestamp(r.created_at),
+          reason: r.reason ?? undefined
+        }))
+      });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
-  router.post("/api/structural-proposals", (req, res) => {
+  router.post("/api/structural-proposals", async (req, res) => {
     try {
       if (!Array.isArray(req.body?.items)) {
         return res.status(400).json({ error: "items[] krävs." });
       }
-      res.json(
-        submitStructuralProposalsBatch({
-          ...req.body,
-          alsoAffectedLookup: findOtherInitiativesTouchingObject
-        })
-      );
+      const batch = await submitStructuralProposalsBatchInDb(ctx.requireDb(), req.body);
+      res.json(batch);
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -191,22 +144,22 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
       if (!auth.allowed) {
         return res.status(auth.statusCode).json({ error: auth.error });
       }
-      const { decision, comment } = req.body || {};
+      const { decision, comment, expectedRevision } = req.body || {};
       if (decision !== "accepted" && decision !== "rejected") {
         return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
       }
-      const updated = await decideStructuralProposal(
-        req.params.id,
+      const updated = await decideStructuralProposalTransactional(ctx.requireDb(), {
+        proposalId: req.params.id,
         decision,
-        auth.reviewerName,
+        reviewerName: auth.reviewerName,
+        reviewerEmail: auth.reviewerEmail,
+        authMethod: req.user?.authMethod,
         comment,
-        ctx.graphStoreAdapter,
-        impact => upsertInitiativeImpact(impact),
-        auth.reviewerEmail
-      );
+        expectedRevision: typeof expectedRevision === "number" ? expectedRevision : undefined
+      });
       res.json({ success: true, proposal: updated });
     } catch (err: unknown) {
-      res.status(resolveHttpStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
@@ -223,24 +176,28 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
       if (decision !== "accepted" && decision !== "rejected") {
         return res.status(400).json({ error: "decision måste vara 'accepted' eller 'rejected'." });
       }
-      const updated = await decideStructuralBatch(
-        req.params.batchId,
+      const updated = await decideStructuralBatchTransactional(ctx.requireDb(), {
+        batchId: req.params.batchId,
         decision,
-        auth.reviewerName,
-        comment,
-        ctx.graphStoreAdapter,
-        impact => upsertInitiativeImpact(impact),
-        auth.reviewerEmail
-      );
+        reviewerName: auth.reviewerName,
+        reviewerEmail: auth.reviewerEmail,
+        authMethod: req.user?.authMethod,
+        comment
+      });
       res.json({ success: true, count: updated.length, proposals: updated });
     } catch (err: unknown) {
-      res.status(resolveHttpStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.delete("/api/structural-proposals/ignored/:dedupKey", (req, res) => {
-    const removed = clearIgnoredProposalKey(decodeURIComponent(req.params.dedupKey));
-    res.json({ success: true, removed });
+  router.delete("/api/structural-proposals/ignored/:dedupKey", async (req, res) => {
+    try {
+      const repos = ctx.getRepos();
+      const removed = await repos.governance.unignoreDedupKey(decodeURIComponent(req.params.dedupKey));
+      res.json({ success: true, removed });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   return router;

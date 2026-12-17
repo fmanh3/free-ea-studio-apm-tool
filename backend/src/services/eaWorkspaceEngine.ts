@@ -106,8 +106,6 @@ export interface PageDiffResult {
   removedEdges: Array<{ key: string; summary: string }>;
 }
 
-const pageVersionsStore = new Map<string, PageVersionSnapshot[]>();
-
 function isContainer(type?: string): boolean {
   return (
     type === "swimlaneNode" ||
@@ -667,28 +665,19 @@ export function expandNodeFromApmGraph(
   };
 }
 
-// ==================== PAGE VERSION SNAPSHOTS & DIFF (#82) ====================
+// ==================== PURE WORKSPACE COMPARISON & VERSION SNAPSHOTS (#82) ====================
 
-function versionKey(boardId: string, pageId: string): string {
-  return `${boardId}::${pageId}`;
-}
-
-export function listPageVersions(boardId: string, pageId: string): PageVersionSnapshot[] {
-  const list = pageVersionsStore.get(versionKey(boardId, pageId)) || [];
-  return [...list].sort((a, b) => b.versionNumber - a.versionNumber);
-}
-
-export function savePageVersion(
+export function buildPageVersionSnapshot(
   board: any,
   page: any,
+  existingVersions: readonly PageVersionSnapshot[] = [],
   options?: { label?: string; savedBy?: string }
 ): PageVersionSnapshot {
-  const key = versionKey(board.id, page.id);
-  const existing = pageVersionsStore.get(key) || [];
-  const nextVer = existing.length > 0 ? Math.max(...existing.map(v => v.versionNumber)) + 1 : 1;
+  const nextVer =
+    existingVersions.length > 0 ? Math.max(...existingVersions.map(v => v.versionNumber)) + 1 : 1;
   const rev = typeof page.revision === "number" ? page.revision : nextVer;
 
-  const snap: PageVersionSnapshot = {
+  return {
     versionNumber: nextVer,
     id: `ver-${board.id}-${page.id}-v${nextVer}`,
     boardId: board.id,
@@ -703,24 +692,12 @@ export function savePageVersion(
     nodes: JSON.parse(JSON.stringify(page.nodes || [])),
     edges: JSON.parse(JSON.stringify(page.edges || []))
   };
-
-  existing.push(snap);
-  pageVersionsStore.set(key, existing);
-  return snap;
 }
 
-export function restorePageVersion(
-  board: any,
+export function applyPageVersionSnapshotToPage(
   page: any,
-  versionNumber: number
+  target: PageVersionSnapshot
 ): PageVersionSnapshot {
-  const key = versionKey(board.id, page.id);
-  const existing = pageVersionsStore.get(key) || [];
-  const target = existing.find(v => v.versionNumber === versionNumber);
-  if (!target) {
-    throw new Error(`Version v${versionNumber} hittades inte för fliken '${page.name}'.`);
-  }
-
   page.nodes = JSON.parse(JSON.stringify(target.nodes));
   page.edges = JSON.parse(JSON.stringify(target.edges));
   page.revision = (typeof page.revision === "number" ? page.revision : 1) + 1;

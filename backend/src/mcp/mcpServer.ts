@@ -3,6 +3,7 @@ import { MCP_TOOLS } from "./toolDefinitions";
 import { SpecBuilder, type CanvasSpec } from "./specBuilder";
 import { LayoutValidator } from "./layoutValidator";
 import { generateCanvasSvg } from "../canvasRenderer";
+import { createRepositories, createSqlGraphStoreAdapter, type SqlDatabase } from "../db";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
 import { buildCrossMatrix, MatrixPresetId } from "../services/matrixEngine";
 import { buildStewardshipAndQualitySummary } from "../services/sealEngine";
@@ -13,6 +14,7 @@ import {
   detectPortfolioIntersections,
   getInitiativeCapabilityOverlap,
   getDerivedImpactBfs,
+  createDefaultInitiatives,
   findOtherInitiativesTouchingObject
 } from "../services/initiativesEngine";
 import {
@@ -22,19 +24,19 @@ import {
   DeliveryForm
 } from "../services/requirementsEngine";
 import {
-  listStructuralProposals,
-  submitStructuralProposalsBatch
+  buildStructuralProposalsBatch,
+  createDefaultStructuralProposals,
+  submitStructuralProposalsBatchInDb
 } from "../services/proposalsEngine";
 import { evaluatePageLens, LensId } from "../services/lensesEngine";
 import {
   compareBoardPages,
-  listPageVersions,
-  savePageVersion,
-  restorePageVersion,
+  buildPageVersionSnapshot,
+  applyPageVersionSnapshotToPage,
   diffTwoNodeEdgeSets,
   deletePageItems
 } from "../services/eaWorkspaceEngine";
-import { runEcosystemHorizonScan } from "../services/horizonEngine";
+import { runEcosystemHorizonScanInDb } from "../services/horizonEngine";
 import {
   buildEntraSsoOverview,
   ingestEntraApplications,
@@ -48,13 +50,18 @@ import {
 import {
   listProcurements,
   getProcurementDetail,
-  proposeRequirementsWithChecks,
-  proposeProcurementReviewsForRoleChanges,
-  proposeMarketCandidate
+  prepareRequirementProposalInput,
+  proposeRequirementsWithChecksInDb,
+  proposeProcurementReviewsForRoleChangesInDb,
+  buildMarketCandidateProposalInput,
+  proposeMarketCandidateInDb
 } from "../services/procurementEngine";
 import {
   buildDecisionComparisonMatrix,
-  submitDecisionAssessments
+  createDefaultAssessments,
+  applyDecisionAssessmentsSubmission,
+  findProcurementAndDecision,
+  submitDecisionAssessmentsInDb
 } from "../services/assessmentEngine";
 import {
   listObjectContractTemplates,
@@ -68,7 +75,8 @@ import {
 import { resolveEdgeContract, type EAEdge, type EANode, type GraphStoreAdapter } from "../types/coreTypes";
 
 export interface McpContext {
-  boardsDb: any[];
+  sqlDb?: SqlDatabase;
+  boardsDb?: any[];
   db?: any;
   getGraph?: () => Promise<{ nodes: any[]; edges: any[] }>;
   graphStoreAdapter?: GraphStoreAdapter;
@@ -87,6 +95,9 @@ export interface McpContext {
 export { MCP_TOOLS };
 
 async function resolveMcpGraph(context: McpContext): Promise<{ nodes: EANode[]; edges: EAEdge[] }> {
+  if (context.sqlDb) {
+    return createRepositories(context.sqlDb).graph.getGraph();
+  }
   if (context.getGraph) {
     return await context.getGraph();
   }
@@ -94,21 +105,23 @@ async function resolveMcpGraph(context: McpContext): Promise<{ nodes: EANode[]; 
 }
 
 async function getActiveBoards(context: McpContext): Promise<any[]> {
-  if (context.db) {
-    try {
-      const snapshot = await context.db.collection("boards").get();
-      if (!snapshot.empty) {
-        const firestoreBoards = snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
-        // Keep context.boardsDb synchronized with Firestore
-        context.boardsDb.length = 0;
-        context.boardsDb.push(...firestoreBoards);
-        return context.boardsDb;
-      }
-    } catch (err) {
-      console.warn("[MCP] Firestore board read failed, falling back to in-memory boardsDb:", err);
-    }
+  if (context.sqlDb) {
+    return createRepositories(context.sqlDb).workspace.listBoards();
   }
-  return context.boardsDb;
+  return context.boardsDb || [];
+}
+
+async function persistBoardRecord(context: McpContext, board: any): Promise<void> {
+  if (context.sqlDb) {
+    const saved = await createRepositories(context.sqlDb).workspace.upsertBoard({
+      id: board.id,
+      folderId: board.folderId ?? undefined,
+      name: board.name,
+      description: board.description ?? "",
+      pages: Array.isArray(board.pages) ? board.pages : []
+    });
+    board.revision = saved.revision;
+  }
 }
 
 export async function handleMcpJsonRpc(
@@ -303,12 +316,13 @@ export async function handleMcpJsonRpc(
         }
 
         case "apply_spec": {
-          await getActiveBoards(context);
+          const activeBoards = await getActiveBoards(context);
           const graphData = await resolveMcpGraph(context);
           const spec: CanvasSpec = args.spec || args;
-          const specResult = await SpecBuilder.applySpec(spec, context.boardsDb, context.db, {
+          const specResult = await SpecBuilder.applySpec(spec, activeBoards, undefined, {
             apmNodes: graphData.nodes,
-            onPageUpdated: context.onPageUpdated
+            onPageUpdated: context.onPageUpdated,
+            persistBoard: board => persistBoardRecord(context, board)
           });
           resultText = JSON.stringify(specResult, null, 2);
           break;
@@ -398,9 +412,10 @@ export async function handleMcpJsonRpc(
         }
 
         case "undo": {
-          await getActiveBoards(context);
-          const undoResult = await SpecBuilder.undo(args.changeId, context.boardsDb, context.db, {
-            onPageUpdated: context.onPageUpdated
+          const activeBoards = await getActiveBoards(context);
+          const undoResult = await SpecBuilder.undo(args.changeId, activeBoards, undefined, {
+            onPageUpdated: context.onPageUpdated,
+            persistBoard: board => persistBoardRecord(context, board)
           });
           resultText = JSON.stringify(undoResult, null, 2);
           break;
@@ -518,9 +533,11 @@ export async function handleMcpJsonRpc(
           };
 
           const graphData = await resolveMcpGraph(context);
-          const specResult = await SpecBuilder.applySpec(specToLayout, context.boardsDb, context.db, {
+          const activeBoardsList = await getActiveBoards(context);
+          const specResult = await SpecBuilder.applySpec(specToLayout, activeBoardsList, undefined, {
             apmNodes: graphData.nodes,
-            onPageUpdated: context.onPageUpdated
+            onPageUpdated: context.onPageUpdated,
+            persistBoard: board => persistBoardRecord(context, board)
           });
           resultText = JSON.stringify(specResult, null, 2);
           break;
@@ -541,10 +558,21 @@ export async function handleMcpJsonRpc(
           let lensEvaluation = undefined;
           if (activeLensId && activeLensId !== "standard") {
             const graph = await resolveMcpGraph(context);
+            const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+            const [inits, versions, bindings] = repos
+              ? await Promise.all([
+                  repos.transformation.listInitiatives().then(list => list.map(i => i.record)),
+                  repos.portfolio.listComponentVersions(),
+                  repos.portfolio.listReplacements()
+                ])
+              : [undefined, undefined, undefined];
             lensEvaluation = evaluatePageLens(page.nodes || [], page.edges || [], graph.nodes, graph.edges, {
               lensId: activeLensId,
               parameterId: args.parameterId || page.defaultLensParameterId,
-              optionId: page.defaultLensOptionId
+              optionId: page.defaultLensOptionId,
+              initiatives: inits,
+              versions,
+              bindings
             });
           }
 
@@ -567,13 +595,19 @@ export async function handleMcpJsonRpc(
 
         case "get_matrix": {
           const graph = await resolveMcpGraph(context);
+          const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+          const [versions, bindings] = repos
+            ? await Promise.all([repos.portfolio.listComponentVersions(), repos.portfolio.listReplacements()])
+            : [undefined, undefined];
           const matrix = buildCrossMatrix(graph.nodes, graph.edges, {
             preset: (args.preset || "app_x_capability") as MatrixPresetId,
             rowType: args.rowType,
             colType: args.colType,
             transpose: Boolean(args.transpose),
             gapsFirst: args.gapsFirst !== false,
-            domainId: args.domainId
+            domainId: args.domainId,
+            versions,
+            bindings
           });
           resultText = JSON.stringify(matrix, null, 2);
           break;
@@ -581,9 +615,20 @@ export async function handleMcpJsonRpc(
 
         case "get_data_quality": {
           const graph = await resolveMcpGraph(context);
-          const stewardship = buildStewardshipAndQualitySummary(graph.nodes, graph.edges, args.teamId);
-          const lifecycle = buildLifecycleHorizonReport(graph.nodes, graph.edges);
-          const infoMatrix = buildCrossMatrix(graph.nodes, graph.edges, { preset: "app_x_information" });
+          const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+          const [versions, bindings] = repos
+            ? await Promise.all([repos.portfolio.listComponentVersions(), repos.portfolio.listReplacements()])
+            : [undefined, undefined];
+          const stewardship = buildStewardshipAndQualitySummary(graph.nodes, graph.edges, args.teamId, {
+            versions,
+            bindings
+          });
+          const lifecycle = buildLifecycleHorizonReport(graph.nodes, graph.edges, new Date(), versions, bindings);
+          const infoMatrix = buildCrossMatrix(graph.nodes, graph.edges, {
+            preset: "app_x_information",
+            versions,
+            bindings
+          });
           const integrations = analyzeIntegrationsAndExternalFlows(graph.nodes, graph.edges);
 
           resultText = JSON.stringify({
@@ -619,51 +664,97 @@ export async function handleMcpJsonRpc(
 
         case "sync_component_eol": {
           const graph = await resolveMcpGraph(context);
-          const synced = await syncEndOfLifeProducts(graph.nodes, args.slug);
+          const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+          const existingVersions = repos ? await repos.portfolio.listComponentVersions() : undefined;
+          const synced = await syncEndOfLifeProducts(graph.nodes, args.slug, existingVersions);
+          if (repos && synced.updatedCount > 0) {
+            await repos.portfolio.upsertComponentVersionsBatch(synced.versions);
+          }
           resultText = JSON.stringify(synced, null, 2);
           break;
         }
 
         case "list_initiatives": {
-          resultText = JSON.stringify(listInitiatives(), null, 2);
+          const inits = context.sqlDb
+            ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
+            : undefined;
+          resultText = JSON.stringify(listInitiatives(undefined, inits), null, 2);
           break;
         }
 
         case "list_intersections": {
           const graph = await resolveMcpGraph(context);
-          resultText = JSON.stringify({ intersections: detectPortfolioIntersections(graph.nodes, graph.edges) }, null, 2);
+          const inits = context.sqlDb
+            ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
+            : undefined;
+          resultText = JSON.stringify(
+            { intersections: detectPortfolioIntersections(graph.nodes, graph.edges, inits) },
+            null,
+            2
+          );
           break;
         }
 
         case "get_initiative_overlap": {
           const graph = await resolveMcpGraph(context);
-          resultText = JSON.stringify({ overlap: getInitiativeCapabilityOverlap(graph.nodes, graph.edges) }, null, 2);
+          const inits = context.sqlDb
+            ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
+            : undefined;
+          resultText = JSON.stringify(
+            { overlap: getInitiativeCapabilityOverlap(graph.nodes, graph.edges, inits) },
+            null,
+            2
+          );
           break;
         }
 
         case "get_derived_impact": {
           const graph = await resolveMcpGraph(context);
-          const derived = getDerivedImpactBfs(args.initiativeId, graph.nodes, graph.edges, {
-            maxHops: args.maxHops,
-            optionId: args.optionId
-          });
+          const inits = context.sqlDb
+            ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
+            : undefined;
+          const derived = getDerivedImpactBfs(
+            args.initiativeId,
+            graph.nodes,
+            graph.edges,
+            { maxHops: args.maxHops, optionId: args.optionId },
+            inits
+          );
           resultText = JSON.stringify(derived, null, 2);
           break;
         }
 
         case "list_requirement_libraries": {
-          resultText = JSON.stringify(listRequirementLibraryVersions(), null, 2);
+          const versions = context.sqlDb
+            ? await createRepositories(context.sqlDb).transformation.listRequirementLibraryVersions()
+            : undefined;
+          resultText = JSON.stringify(
+            listRequirementLibraryVersions(versions && versions.length > 0 ? versions : undefined),
+            null,
+            2
+          );
           break;
         }
 
         case "get_requirements": {
+          const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+          const [versions, custom] = repos
+            ? await Promise.all([
+                repos.transformation.listRequirementLibraryVersions(),
+                repos.transformation.listCustomRequirements()
+              ])
+            : [undefined, undefined];
           resultText = JSON.stringify(
-            getRequirementsForVersion({
-              versionNumber: args.versionNumber,
-              area: args.area,
-              deliveryForm: (args.deliveryForm ?? args.leveransform) as DeliveryForm | undefined,
-              initiativeId: args.initiativeId
-            }),
+            getRequirementsForVersion(
+              {
+                versionNumber: args.versionNumber,
+                area: args.area,
+                deliveryForm: (args.deliveryForm ?? args.leveransform) as DeliveryForm | undefined,
+                initiativeId: args.initiativeId
+              },
+              versions && versions.length > 0 ? versions : undefined,
+              custom
+            ),
             null,
             2
           );
@@ -671,55 +762,94 @@ export async function handleMcpJsonRpc(
         }
 
         case "compare_requirement_versions": {
-          resultText = JSON.stringify(compareRequirementVersions(Number(args.fromVersion), Number(args.toVersion)), null, 2);
+          const versions = context.sqlDb
+            ? await createRepositories(context.sqlDb).transformation.listRequirementLibraryVersions()
+            : undefined;
+          resultText = JSON.stringify(
+            compareRequirementVersions(
+              Number(args.fromVersion),
+              Number(args.toVersion),
+              versions && versions.length > 0 ? versions : undefined
+            ),
+            null,
+            2
+          );
           break;
         }
 
         case "list_proposals": {
-          resultText = JSON.stringify(listStructuralProposals(args.status, args.batchId), null, 2);
+          if (context.sqlDb) {
+            const repos = createRepositories(context.sqlDb);
+            const allEntries = await repos.governance.listProposals({
+              category: "structural",
+              status: args.status === "ALL" ? undefined : args.status
+            });
+            const entries = args.batchId
+              ? allEntries.filter(e => e.category === "structural" && e.record.batchId === args.batchId)
+              : allEntries;
+            const ignored = await repos.governance.listIgnoredDedupKeys();
+            resultText = JSON.stringify(
+              {
+                proposals: entries.map(e => e.record),
+                ignoredKeys: ignored.map(dedupKey => ({ dedupKey }))
+              },
+              null,
+              2
+            );
+          } else {
+            resultText = JSON.stringify(
+              { proposals: createDefaultStructuralProposals(), ignoredKeys: [] },
+              null,
+              2
+            );
+          }
           break;
         }
 
         case "propose_relation": {
           const kind = args.action === "TaBortRelation" ? "TaBortRelation" : "NyRelation";
-          const res = submitStructuralProposalsBatch({
+          const batchInput = {
             batchId: args.batchId,
             batchTitle: args.batchTitle || "MCP Relationsförslag",
             agentSource: "MCP Agent",
             dryRun: Boolean(args.dryRun),
             items: [
               {
-                proposalKind: kind,
+                proposalKind: kind as "NyRelation" | "TaBortRelation",
                 confidence: args.confidence ?? 85,
                 rationale: args.rationale,
                 targetEdgeId: args.targetEdgeId,
-                edgePayload: kind === "NyRelation"
-                  ? {
-                      id: `edge-mcp-${Date.now()}`,
-                      sourceId: args.sourceId,
-                      targetId: args.targetId,
-                      type: args.edgeType || "INTEGRATES",
-                      coupling: args.coupling,
-                      contract: args.contract ?? args.kontrakt,
-                      kontrakt: args.contract ?? args.kontrakt
-                    }
-                  : undefined
+                edgePayload:
+                  kind === "NyRelation"
+                    ? {
+                        id: `edge-mcp-${Date.now()}`,
+                        sourceId: args.sourceId,
+                        targetId: args.targetId,
+                        type: args.edgeType || "INTEGRATES",
+                        coupling: args.coupling,
+                        contract: args.contract ?? args.kontrakt,
+                        kontrakt: args.contract ?? args.kontrakt
+                      }
+                    : undefined
               }
             ]
-          });
+          };
+          const res = context.sqlDb
+            ? await submitStructuralProposalsBatchInDb(context.sqlDb, batchInput)
+            : buildStructuralProposalsBatch(batchInput);
           resultText = JSON.stringify(res, null, 2);
           break;
         }
 
         case "propose_object": {
-          const res = submitStructuralProposalsBatch({
+          const batchInput = {
             batchId: args.batchId,
             batchTitle: args.batchTitle || "MCP Objektförslag",
             agentSource: "MCP Agent",
             dryRun: Boolean(args.dryRun),
             items: [
               {
-                proposalKind: "NyttObjekt",
+                proposalKind: "NyttObjekt" as const,
                 confidence: args.confidence ?? 85,
                 rationale: args.rationale,
                 nodePayload: {
@@ -730,18 +860,25 @@ export async function handleMcpJsonRpc(
                 }
               }
             ]
-          });
+          };
+          const res = context.sqlDb
+            ? await submitStructuralProposalsBatchInDb(context.sqlDb, batchInput)
+            : buildStructuralProposalsBatch(batchInput);
           resultText = JSON.stringify(res, null, 2);
           break;
         }
 
         case "propose_impacts": {
-          const res = submitStructuralProposalsBatch({
+          const inits = context.sqlDb
+            ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
+            : createDefaultInitiatives();
+          const batchInput = {
             batchId: args.batchId,
             batchTitle: args.batchTitle || `Påverkansförslag för ${args.initiativeId}`,
             agentSource: "MCP Impact Agent",
             dryRun: Boolean(args.dryRun),
-            alsoAffectedLookup: findOtherInitiativesTouchingObject,
+            alsoAffectedLookup: (objId: string, excludeId: string) =>
+              findOtherInitiativesTouchingObject(objId, excludeId, inits),
             items: (args.impacts || []).map((imp: any) => ({
               proposalKind: "Paverkan" as const,
               confidence: 88,
@@ -757,7 +894,10 @@ export async function handleMcpJsonRpc(
                 replacesObjectId: imp.replacesObjectId
               }
             }))
-          });
+          };
+          const res = context.sqlDb
+            ? await submitStructuralProposalsBatchInDb(context.sqlDb, batchInput)
+            : buildStructuralProposalsBatch(batchInput);
           resultText = JSON.stringify(res, null, 2);
           break;
         }
@@ -777,19 +917,24 @@ export async function handleMcpJsonRpc(
           page.defaultLensParameterId = args.parameterId || undefined;
           page.defaultLensOptionId = args.optionId || undefined;
 
-          if (context.db) {
-            try {
-              await context.db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
-            } catch (e) {
-              console.warn("[MCP set_lens] Firestore sync warning:", e);
-            }
-          }
+          await persistBoardRecord(context, board);
 
           const graph = await resolveMcpGraph(context);
+          const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+          const [inits, versions, bindings] = repos
+            ? await Promise.all([
+                repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
+                repos.portfolio.listComponentVersions(),
+                repos.portfolio.listReplacements()
+              ])
+            : [undefined, undefined, undefined];
           const evalRes = evaluatePageLens(page.nodes || [], page.edges || [], graph.nodes, graph.edges, {
             lensId: args.lensId as LensId,
             parameterId: args.parameterId,
-            optionId: args.optionId
+            optionId: args.optionId,
+            initiatives: inits,
+            versions,
+            bindings
           });
           resultText = JSON.stringify(evalRes, null, 2);
           break;
@@ -816,7 +961,10 @@ export async function handleMcpJsonRpc(
             ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
             : board.pages[0];
           if (!page) throw new Error("Flik hittades inte.");
-          resultText = JSON.stringify({ versions: listPageVersions(board.id, page.id) }, null, 2);
+          const versions = context.sqlDb
+            ? await createRepositories(context.sqlDb).workspace.listPageVersions(board.id, page.id)
+            : [];
+          resultText = JSON.stringify({ versions }, null, 2);
           break;
         }
 
@@ -830,7 +978,18 @@ export async function handleMcpJsonRpc(
             ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
             : board.pages[0];
           if (!page) throw new Error("Flik hittades inte.");
-          const snap = savePageVersion(board, page, { label: args.label, savedBy: args.savedBy || "MCP Agent" });
+          const existingVersions = context.sqlDb
+            ? await createRepositories(context.sqlDb).workspace.listPageVersions(board.id, page.id)
+            : [];
+          const snap = buildPageVersionSnapshot(
+            board,
+            page,
+            existingVersions,
+            { label: args.label, savedBy: args.savedBy || "MCP Agent" }
+          );
+          if (context.sqlDb) {
+            await createRepositories(context.sqlDb).workspace.savePageVersionSnapshot(snap);
+          }
           resultText = JSON.stringify(snap, null, 2);
           break;
         }
@@ -845,12 +1004,18 @@ export async function handleMcpJsonRpc(
             ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
             : board.pages[0];
           if (!page) throw new Error("Flik hittades inte.");
-          const snap = restorePageVersion(board, page, Number(args.versionNumber));
-          if (context.db) {
-            try {
-              await context.db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
-            } catch {}
+          const snap = context.sqlDb
+            ? await createRepositories(context.sqlDb).workspace.getPageVersion(
+                board.id,
+                page.id,
+                Number(args.versionNumber)
+              )
+            : null;
+          if (!snap) {
+            throw new Error(`Version v${args.versionNumber} hittades inte för fliken '${page.name}'.`);
           }
+          applyPageVersionSnapshotToPage(page, snap);
+          await persistBoardRecord(context, board);
           if (context.onPageUpdated) {
             context.onPageUpdated(board.id, page.id, page.nodes, page.edges);
           }
@@ -873,8 +1038,11 @@ export async function handleMcpJsonRpc(
           let baseEdges: any[] = [];
           let baseLabel = "Tom baslinje";
 
+          const vers = context.sqlDb
+            ? await createRepositories(context.sqlDb).workspace.listPageVersions(board.id, page.id)
+            : [];
+
           if (args.againstVersion !== undefined) {
-            const vers = listPageVersions(board.id, page.id);
             const v = vers.find(x => x.versionNumber === Number(args.againstVersion));
             if (!v) throw new Error(`Version v${args.againstVersion} hittades inte.`);
             baseNodes = v.nodes;
@@ -888,13 +1056,10 @@ export async function handleMcpJsonRpc(
             baseNodes = other.nodes || [];
             baseEdges = other.edges || [];
             baseLabel = other.name;
-          } else {
-            const vers = listPageVersions(board.id, page.id);
-            if (vers.length > 0) {
-              baseNodes = vers[0].nodes;
-              baseEdges = vers[0].edges;
-              baseLabel = vers[0].label;
-            }
+          } else if (vers.length > 0) {
+            baseNodes = vers[0].nodes;
+            baseEdges = vers[0].edges;
+            baseLabel = vers[0].label;
           }
 
           const diff = diffTwoNodeEdgeSets(
@@ -928,11 +1093,7 @@ export async function handleMcpJsonRpc(
             throw new Error(`Revisionskonflikt: förväntade ${args.baseRevision}, men flikens revision är ${page.revision}.`);
           }
           const delRes = deletePageItems(page, { nodeIds: args.nodeIds, edgeIds: args.edgeIds });
-          if (context.db) {
-            try {
-              await context.db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
-            } catch {}
-          }
+          await persistBoardRecord(context, board);
           if (context.onPageUpdated) {
             context.onPageUpdated(board.id, page.id, page.nodes, page.edges);
           }
@@ -941,15 +1102,10 @@ export async function handleMcpJsonRpc(
         }
 
         case "scan_ecosystem_horizon_changes": {
-          const fallbackGraph = await resolveMcpGraph(context);
-          const adapter: GraphStoreAdapter = context.graphStoreAdapter || {
-            getGraph: async () => fallbackGraph,
-            upsertNode: async n => n,
-            deleteNode: async () => {},
-            upsertEdge: async e => e,
-            deleteEdge: async () => {}
-          };
-          const scanReport = await runEcosystemHorizonScan(adapter, {
+          if (!context.sqlDb) {
+            throw new Error("PostgreSQL-databas krävs för scan_ecosystem_horizon_changes.");
+          }
+          const scanReport = await runEcosystemHorizonScanInDb(context.sqlDb, {
             minSeverity: args.minSeverity,
             applyGovernanceEffects: args.applyGovernanceEffects !== false,
             customSignals: args.customSignals
@@ -966,18 +1122,23 @@ export async function handleMcpJsonRpc(
 
         case "ingest_entra_applications": {
           const fallbackGraph = await resolveMcpGraph(context);
-          const adapter: GraphStoreAdapter = context.graphStoreAdapter || {
-            getGraph: async () => fallbackGraph,
-            upsertNode: async n => n,
-            deleteNode: async () => {},
-            upsertEdge: async e => e,
-            deleteEdge: async () => {}
-          };
+          const adapter: GraphStoreAdapter =
+            context.graphStoreAdapter ||
+            (context.sqlDb
+              ? createSqlGraphStoreAdapter(context.sqlDb)
+              : {
+                  getGraph: async () => fallbackGraph,
+                  upsertNode: async n => n,
+                  deleteNode: async () => {},
+                  upsertEdge: async e => e,
+                  deleteEdge: async () => {}
+                });
           const entries = Array.isArray(args.entries) && args.entries.length > 0 ? args.entries : SAMPLE_ENTRA_APP_DUMP;
           const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : true;
           const res = await ingestEntraApplications(adapter, entries, {
             dryRun,
-            agentSource: args.agentSource || "MCP Entra Ingest"
+            agentSource: args.agentSource || "MCP Entra Ingest",
+            sqlDb: context.sqlDb
           });
           resultText = JSON.stringify(res, null, 2);
           break;
@@ -985,19 +1146,24 @@ export async function handleMcpJsonRpc(
 
         case "scan_repo_versions": {
           const fallbackGraph = await resolveMcpGraph(context);
-          const adapter: GraphStoreAdapter = context.graphStoreAdapter || {
-            getGraph: async () => fallbackGraph,
-            upsertNode: async n => n,
-            deleteNode: async () => {},
-            upsertEdge: async e => e,
-            deleteEdge: async () => {}
-          };
+          const adapter: GraphStoreAdapter =
+            context.graphStoreAdapter ||
+            (context.sqlDb
+              ? createSqlGraphStoreAdapter(context.sqlDb)
+              : {
+                  getGraph: async () => fallbackGraph,
+                  upsertNode: async n => n,
+                  deleteNode: async () => {},
+                  upsertEdge: async e => e,
+                  deleteEdge: async () => {}
+                });
           const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : true;
           const res = await scanAndIngestVersions(adapter, {
             targetObjectId: String(args.targetObjectId),
             artifacts: args.artifacts,
             cloudRuntime: args.cloudRuntime,
-            dryRun
+            dryRun,
+            sqlDb: context.sqlDb
           });
           resultText = JSON.stringify(res, null, 2);
           break;
@@ -1005,9 +1171,20 @@ export async function handleMcpJsonRpc(
 
         case "get_product_domain_portfolio": {
           const graph = await resolveMcpGraph(context);
+          const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+          const [inits, versions, bindings] = repos
+            ? await Promise.all([
+                repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
+                repos.portfolio.listComponentVersions(),
+                repos.portfolio.listReplacements()
+              ])
+            : [undefined, undefined, undefined];
           const res = buildProductDomainPortfolio(graph.nodes, graph.edges, {
             domainId: args.domainId ? String(args.domainId) : undefined,
-            includeDescendants: args.includeDescendants !== false
+            includeDescendants: args.includeDescendants !== false,
+            initiatives: inits,
+            versions,
+            bindings
           });
           resultText = JSON.stringify(res, null, 2);
           break;
@@ -1026,11 +1203,37 @@ export async function handleMcpJsonRpc(
 
         case "get_procurement": {
           const graph = await resolveMcpGraph(context);
+          const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+          const [procs, inits, versions] = repos
+            ? await Promise.all([
+                repos.transformation.listProcurements().then(l => l.map(p => p.record)),
+                repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
+                repos.transformation.listRequirementLibraryVersions()
+              ])
+            : [undefined, undefined, undefined];
           if (args.procurementId) {
-            resultText = JSON.stringify(getProcurementDetail(String(args.procurementId), graph.nodes), null, 2);
+            resultText = JSON.stringify(
+              getProcurementDetail(
+                String(args.procurementId),
+                graph.nodes,
+                procs,
+                inits,
+                versions && versions.length > 0 ? versions : undefined
+              ),
+              null,
+              2
+            );
           } else {
             resultText = JSON.stringify(
-              { procurements: listProcurements(args.initiativeId ? String(args.initiativeId) : undefined, graph.nodes) },
+              {
+                procurements: listProcurements(
+                  args.initiativeId ? String(args.initiativeId) : undefined,
+                  graph.nodes,
+                  procs,
+                  inits,
+                  versions && versions.length > 0 ? versions : undefined
+                )
+              },
               null,
               2
             );
@@ -1039,27 +1242,56 @@ export async function handleMcpJsonRpc(
         }
 
         case "propose_requirements": {
-          const res = proposeRequirementsWithChecks({
+          const input = {
             initiativeId: String(args.initiativeId),
             procurementId: args.procurementId ? String(args.procurementId) : undefined,
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
             items: Array.isArray(args.items) ? args.items : []
-          });
-          resultText = JSON.stringify(res, null, 2);
+          };
+          if (context.sqlDb) {
+            const res = await proposeRequirementsWithChecksInDb(context.sqlDb, input);
+            resultText = JSON.stringify(res, null, 2);
+          } else {
+            const prep = prepareRequirementProposalInput(input);
+            const batch = buildStructuralProposalsBatch({
+              batchTitle: `Kravförslag: ${input.procurementId || input.initiativeId}`,
+              agentSource: "Kravurval Agent",
+              dryRun: input.dryRun,
+              items: prep.proposalItems
+            });
+            resultText = JSON.stringify(
+              {
+                dryRun: input.dryRun,
+                procurementId: input.procurementId,
+                duplicateWarnings: prep.duplicateWarnings,
+                versionAdvice: prep.versionNotice?.summaryText || "Upphandlingen använder senaste kravbiblioteksversion.",
+                conflictGuardActive: Boolean(prep.guard?.conflictDeclared),
+                batch
+              },
+              null,
+              2
+            );
+          }
           break;
         }
 
         case "propose_procurement_reviews": {
-          const res = proposeProcurementReviewsForRoleChanges(String(args.initiativeId), {
+          const initiativeId = String(args.initiativeId);
+          const opts = {
             procurementId: args.procurementId ? String(args.procurementId) : undefined,
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
-          });
-          resultText = JSON.stringify(res, null, 2);
+          };
+          if (context.sqlDb) {
+            const res = await proposeProcurementReviewsForRoleChangesInDb(context.sqlDb, initiativeId, opts);
+            resultText = JSON.stringify(res, null, 2);
+          } else {
+            resultText = JSON.stringify({ dryRun: opts.dryRun, createdCount: 0, proposals: [] }, null, 2);
+          }
           break;
         }
 
         case "propose_candidate": {
-          const res = proposeMarketCandidate({
+          const input = {
             procurementId: String(args.procurementId),
             optionName: String(args.optionName),
             vendorName: String(args.vendorName),
@@ -1069,14 +1301,17 @@ export async function handleMcpJsonRpc(
             infraOwnerId: args.infraOwnerId ? String(args.infraOwnerId) : undefined,
             productName: args.productName ? String(args.productName) : undefined,
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
-          });
+          };
+          const res = context.sqlDb
+            ? await proposeMarketCandidateInDb(context.sqlDb, input)
+            : buildStructuralProposalsBatch(buildMarketCandidateProposalInput(input));
           resultText = JSON.stringify(res, null, 2);
           break;
         }
 
         case "propose_market_sounding":
         case "propose_sondering": {
-          const res = proposeMarketCandidate({
+          const input = {
             procurementId: String(args.procurementId),
             optionName: String(args.optionName),
             vendorName: String(args.vendorName),
@@ -1086,31 +1321,69 @@ export async function handleMcpJsonRpc(
             infraOwnerId: args.infraOwnerId ? String(args.infraOwnerId) : undefined,
             assessments: Array.isArray(args.assessments) ? args.assessments : [],
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
-          });
+          };
+          const res = context.sqlDb
+            ? await proposeMarketCandidateInDb(context.sqlDb, input)
+            : buildStructuralProposalsBatch(buildMarketCandidateProposalInput(input));
           resultText = JSON.stringify(res, null, 2);
           break;
         }
 
         case "get_decision_assessment": {
           const graph = await resolveMcpGraph(context);
+          const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+          let procs;
+          let inits;
+          let assessments;
+          if (repos) {
+            const [pList, iList] = await Promise.all([
+              repos.transformation.listProcurements(),
+              repos.transformation.listInitiatives()
+            ]);
+            procs = pList.map(p => p.record);
+            inits = iList.map(i => i.record);
+            const target = findProcurementAndDecision(
+              String(args.decisionOrProcId),
+              args.procurementId ? String(args.procurementId) : undefined,
+              procs
+            );
+            assessments = (await repos.transformation.listAssessmentsForProcurement(target.proc.id)).map(
+              a => a.record
+            );
+          }
           const matrix = buildDecisionComparisonMatrix(
             String(args.decisionOrProcId),
             graph.nodes,
-            args.procurementId ? String(args.procurementId) : undefined
+            args.procurementId ? String(args.procurementId) : undefined,
+            procs,
+            assessments,
+            inits
           );
           resultText = JSON.stringify(matrix, null, 2);
           break;
         }
 
         case "submit_decision_assessment": {
-          const out = submitDecisionAssessments({
+          const input = {
             decisionOrProcId: String(args.decisionOrProcId),
             optionId: String(args.optionId),
             actor: args.actor ? String(args.actor) : "MCP Bedömningsagent",
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
             rows: Array.isArray(args.rows) ? args.rows : []
-          });
-          resultText = JSON.stringify(out, null, 2);
+          };
+          if (context.sqlDb) {
+            const out = await submitDecisionAssessmentsInDb(context.sqlDb, input);
+            resultText = JSON.stringify(out, null, 2);
+          } else {
+            const { proc, decision } = findProcurementAndDecision(input.decisionOrProcId);
+            const out = applyDecisionAssessmentsSubmission(
+              proc,
+              decision,
+              createDefaultAssessments(),
+              input
+            ).summary;
+            resultText = JSON.stringify(out, null, 2);
+          }
           break;
         }
 
@@ -1182,7 +1455,8 @@ export async function handleMcpJsonRpc(
       id,
       error: {
         code: -32000,
-        message: err.message || "Ett internt serverfel inträffade vid MCP-körning."
+        message: err?.message || "Ett internt serverfel inträffade vid MCP-körning.",
+        ...(typeof err?.statusCode === "number" ? { data: { statusCode: err.statusCode } } : {})
       }
     };
   }

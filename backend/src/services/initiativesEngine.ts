@@ -1,9 +1,13 @@
 import crypto from "crypto";
 import { EANode, EAEdge } from "../types/coreTypes";
-import { DeliveryForm, getRequirementsForVersion } from "./requirementsEngine";
+import {
+  CustomRequirementRecord,
+  DeliveryForm,
+  getRequirementsForVersion,
+  RequirementLibraryVersion
+} from "./requirementsEngine";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
 import { buildStewardshipAndQualitySummary } from "./sealEngine";
-import { persistDomainSlice, registerDomainSliceHydrator } from "./statePersistence";
 
 export type InitiativeLevel = "Kampanj" | "Slag";
 export type ImpactChangeType = "Införs" | "Förändras" | "Avvecklas" | "Tar över" | "Ej påverkad";
@@ -97,7 +101,7 @@ export interface InitiativeRecord {
   p25Review: P25ReviewDecision;
 }
 
-let initiativesStore: InitiativeRecord[] = [
+const DEFAULT_INITIATIVES: InitiativeRecord[] = [
   {
     id: "init-kampanj-1",
     name: "Kampanj: Modernisering Betalning & Koncernekonomi 2026–2027",
@@ -306,6 +310,10 @@ let initiativesStore: InitiativeRecord[] = [
   }
 ];
 
+export function createDefaultInitiatives(): InitiativeRecord[] {
+  return JSON.parse(JSON.stringify(DEFAULT_INITIATIVES)) as InitiativeRecord[];
+}
+
 export function deriveImpactLage(impact: InitiativeImpactRow, activeOptionId?: string): DerivedImpactLage {
   if (!impact.optionIds || impact.optionIds.length === 0) {
     return "Gäller";
@@ -316,8 +324,11 @@ export function deriveImpactLage(impact: InitiativeImpactRow, activeOptionId?: s
   return impact.optionIds.includes(activeOptionId) ? "Gäller" : "Bortvald";
 }
 
-export function listInitiatives(activeOptionOverrides?: Record<string, string>) {
-  return initiativesStore.map(init => {
+export function listInitiatives(
+  activeOptionOverrides?: Record<string, string>,
+  initiatives: readonly InitiativeRecord[] = DEFAULT_INITIATIVES
+) {
+  return initiatives.map(init => {
     const effectiveOptionId = activeOptionOverrides?.[init.id] ?? init.selectedOptionId;
     return {
       ...init,
@@ -330,8 +341,12 @@ export function listInitiatives(activeOptionOverrides?: Record<string, string>) 
   });
 }
 
-export function getInitiativeById(id: string, inspectOptionId?: string) {
-  const init = initiativesStore.find(i => i.id === id);
+export function getInitiativeById(
+  id: string,
+  inspectOptionId?: string,
+  initiatives: readonly InitiativeRecord[] = DEFAULT_INITIATIVES
+) {
+  const init = initiatives.find(i => i.id === id);
   if (!init) throw new Error(`Initiativ '${id}' hittades inte.`);
   const effectiveOptionId = inspectOptionId ?? init.selectedOptionId;
 
@@ -367,15 +382,15 @@ export function getInitiativeById(id: string, inspectOptionId?: string) {
   };
 }
 
-export function upsertInitiative(input: Partial<InitiativeRecord> & { name: string }): InitiativeRecord {
-  const id = input.id || `init-${crypto.randomUUID().split("-")[0]}`;
-  const idx = initiativesStore.findIndex(i => i.id === id);
-  if (idx !== -1) {
-    initiativesStore[idx] = { ...initiativesStore[idx], ...input, id };
-    void persistDomainSlice("initiatives", initiativesStore);
-    return initiativesStore[idx];
+export function buildUpsertedInitiativeRecord(
+  input: Partial<InitiativeRecord> & { name: string },
+  existing?: InitiativeRecord
+): InitiativeRecord {
+  if (existing) {
+    return { ...existing, ...input, id: existing.id };
   }
-  const created: InitiativeRecord = {
+  const id = input.id || `init-${crypto.randomUUID().split("-")[0]}`;
+  return {
     id,
     name: input.name,
     level: input.level || "Slag",
@@ -391,37 +406,28 @@ export function upsertInitiative(input: Partial<InitiativeRecord> & { name: stri
     impacts: input.impacts || [],
     roles: input.roles || [],
     selectedLibraryReqIds: input.selectedLibraryReqIds || ["IAM-001", "GDPR-001"],
-    frozenBaselines: [],
-    p25Review: { status: "Ej prövad" }
+    frozenBaselines: input.frozenBaselines || [],
+    p25Review: input.p25Review || { status: "Ej prövad" }
   };
-  initiativesStore.push(created);
-  void persistDomainSlice("initiatives", initiativesStore);
-  return created;
 }
 
-let onImpactMutatedHook: ((initiativeId: string, row: InitiativeImpactRow) => void) | undefined;
-
-export function registerInitiativeImpactHook(hook: (initiativeId: string, row: InitiativeImpactRow) => void) {
-  onImpactMutatedHook = hook;
-}
-
-export function upsertInitiativeImpact(input: {
-  initiativeId: string;
-  objectId: string;
-  objectName: string;
-  objectType: string;
-  changeType: ImpactChangeType;
-  changeCategories?: string[];
-  optionIds?: string[];
-  replacesObjectId?: string;
-  rationale?: string;
-}): InitiativeImpactRow {
-  const init = initiativesStore.find(i => i.id === input.initiativeId);
-  if (!init) throw new Error(`Initiativ '${input.initiativeId}' hittades inte.`);
-
-  const existingIdx = init.impacts.findIndex(imp => imp.objectId === input.objectId);
+export function applyInitiativeImpactToRecord(
+  init: InitiativeRecord,
+  input: {
+    objectId: string;
+    objectName: string;
+    objectType: string;
+    changeType: ImpactChangeType;
+    changeCategories?: string[];
+    optionIds?: string[];
+    replacesObjectId?: string;
+    rationale?: string;
+  }
+): { updatedInitiative: InitiativeRecord; row: InitiativeImpactRow } {
+  const nextImpacts = [...init.impacts];
+  const existingIdx = nextImpacts.findIndex(imp => imp.objectId === input.objectId);
   const row: InitiativeImpactRow = {
-    id: existingIdx !== -1 ? init.impacts[existingIdx].id : `imp-${crypto.randomUUID().split("-")[0]}`,
+    id: existingIdx !== -1 ? nextImpacts[existingIdx].id : `imp-${crypto.randomUUID().split("-")[0]}`,
     objectId: input.objectId,
     objectName: input.objectName,
     objectType: input.objectType,
@@ -431,19 +437,22 @@ export function upsertInitiativeImpact(input: {
     replacesObjectId: input.replacesObjectId,
     rationale: input.rationale
   };
-  if (existingIdx !== -1) init.impacts[existingIdx] = row;
-  else init.impacts.push(row);
-  void persistDomainSlice("initiatives", initiativesStore);
+  if (existingIdx !== -1) nextImpacts[existingIdx] = row;
+  else nextImpacts.push(row);
 
-  if (onImpactMutatedHook) {
-    onImpactMutatedHook(input.initiativeId, row);
-  }
-  return row;
+  return {
+    updatedInitiative: { ...init, impacts: nextImpacts },
+    row
+  };
 }
 
-export function findOtherInitiativesTouchingObject(objectId: string, excludeInitiativeId: string) {
+export function findOtherInitiativesTouchingObject(
+  objectId: string,
+  excludeInitiativeId: string,
+  initiatives: readonly InitiativeRecord[] = DEFAULT_INITIATIVES
+) {
   const hits: Array<{ initiativeId: string; initiativeName: string; changeType: string }> = [];
-  for (const init of initiativesStore) {
+  for (const init of initiatives) {
     if (init.id === excludeInitiativeId) continue;
     for (const imp of init.impacts) {
       const lage = deriveImpactLage(imp, init.selectedOptionId);
@@ -466,7 +475,11 @@ function quartersOverlap(aStart?: string, aEnd?: string, bStart?: string, bEnd?:
 }
 
 // ==================== ISSUE #85: SKÄRNINGSPUNKTER (HOTSPOTS) & ÖVERLAPPSVY ====================
-export function detectPortfolioIntersections(nodes: EANode[], edges: EAEdge[]) {
+export function detectPortfolioIntersections(
+  nodes: EANode[],
+  edges: EAEdge[],
+  initiatives: readonly InitiativeRecord[] = DEFAULT_INITIATIVES
+) {
   const intersections: Array<{
     id: string;
     category: "Konflikt" | "Samordning" | "Gemensamt beroende" | "Synergi" | "Okänd tid";
@@ -479,7 +492,7 @@ export function detectPortfolioIntersections(nodes: EANode[], edges: EAEdge[]) {
     explanation: string;
   }> = [];
 
-  const activeInitiatives = initiativesStore.filter(i => i.status !== "Genomförd");
+  const activeInitiatives = initiatives.filter(i => i.status !== "Genomförd");
 
   for (let i = 0; i < activeInitiatives.length; i++) {
     for (let j = i + 1; j < activeInitiatives.length; j++) {
@@ -586,10 +599,14 @@ export function detectPortfolioIntersections(nodes: EANode[], edges: EAEdge[]) {
   return intersections;
 }
 
-export function getInitiativeCapabilityOverlap(nodes: EANode[], edges: EAEdge[]) {
+export function getInitiativeCapabilityOverlap(
+  nodes: EANode[],
+  edges: EAEdge[],
+  initiatives: readonly InitiativeRecord[] = DEFAULT_INITIATIVES
+) {
   const coverage = computeCapabilityCoverage(nodes, edges);
   return coverage.map(cov => {
-    const touchingInitiatives = initiativesStore
+    const touchingInitiatives = initiatives
       .filter(init =>
         init.scopeAnchorIds.includes(cov.capabilityId) ||
         init.impacts.some(imp => cov.allRealisers.some(r => r.nodeId === imp.objectId))
@@ -646,9 +663,12 @@ export function previewOrFreezeRequirementBaseline(
     deliveryForm?: DeliveryForm;
     freeze?: boolean;
     frozenBy?: string;
-  } = {}
+    versions?: readonly RequirementLibraryVersion[];
+    customRequirements?: readonly CustomRequirementRecord[];
+  } = {},
+  initiatives: readonly InitiativeRecord[] = DEFAULT_INITIATIVES
 ) {
-  const init = initiativesStore.find(i => i.id === initiativeId);
+  const init = initiatives.find(i => i.id === initiativeId);
   if (!init) throw new Error(`Initiativ '${initiativeId}' hittades inte.`);
 
   const chosenOpt = init.options.find(o => o.id === init.selectedOptionId) || init.options[0];
@@ -710,7 +730,11 @@ export function previewOrFreezeRequirementBaseline(
   }
 
   // KÄLLA 2: Versionerat Kravbibliotek (med automatisk leveransforms-motsvarighet)
-  const libData = getRequirementsForVersion({ includeCustom: true, initiativeId: init.id });
+  const libData = getRequirementsForVersion(
+    { includeCustom: true, initiativeId: init.id },
+    options.versions,
+    options.customRequirements
+  );
   const allLibMap = new Map(libData.requirements.map(r => [r.id, r]));
 
   for (const reqId of init.selectedLibraryReqIds) {
@@ -760,13 +784,15 @@ export function previewOrFreezeRequirementBaseline(
       sha256Hash: hash,
       items
     };
-    init.frozenBaselines.push(frozen);
-    void persistDomainSlice("initiatives", initiativesStore);
-    return { frozen: true, baseline: frozen };
+    const updatedInitiative: InitiativeRecord = {
+      ...init,
+      frozenBaselines: [...init.frozenBaselines, frozen]
+    };
+    return { frozen: true as const, baseline: frozen, updatedInitiative };
   }
 
   return {
-    frozen: false,
+    frozen: false as const,
     preview: {
       deliveryForm,
       libraryVersionNumber: libData.versionNumber,
@@ -781,18 +807,23 @@ export function previewOrFreezeRequirementBaseline(
   };
 }
 
-export function submitIndependentP25Review(input: {
-  initiativeId: string;
-  reviewerPersonId: string;
-  reviewerName: string;
-  decision: "Godkänd" | "Återremitterad";
-  comment?: string;
-}): { ok: true; p25Review: P25ReviewDecision } | { ok: false; conflictError: string } {
-  const init = initiativesStore.find(i => i.id === input.initiativeId);
+export function evaluateIndependentP25Review(
+  input: {
+    initiativeId: string;
+    reviewerPersonId: string;
+    reviewerName: string;
+    decision: "Godkänd" | "Återremitterad";
+    comment?: string;
+  },
+  initiatives: readonly InitiativeRecord[] = DEFAULT_INITIATIVES
+):
+  | { ok: true; p25Review: P25ReviewDecision; updatedInitiative: InitiativeRecord }
+  | { ok: false; conflictError: string } {
+  const init = initiatives.find(i => i.id === input.initiativeId);
   if (!init) throw new Error(`Initiativ '${input.initiativeId}' hittades inte.`);
 
   const parentInit = init.parentInitiativeId
-    ? initiativesStore.find(p => p.id === init.parentInitiativeId)
+    ? initiatives.find(p => p.id === init.parentInitiativeId)
     : undefined;
 
   const combinedRoles = [...init.roles, ...(parentInit?.roles || [])];
@@ -810,15 +841,18 @@ export function submitIndependentP25Review(input: {
     };
   }
 
-  init.p25Review = {
+  const p25Review: P25ReviewDecision = {
     status: input.decision,
     reviewerPersonId: input.reviewerPersonId,
     reviewerName: input.reviewerName,
     decidedAt: new Date().toISOString(),
     comment: input.comment || "Oberoende P25-prövning genomförd utan jävsanmärkning."
   };
-  void persistDomainSlice("initiatives", initiativesStore);
-  return { ok: true, p25Review: init.p25Review };
+  return {
+    ok: true,
+    p25Review,
+    updatedInitiative: { ...init, p25Review }
+  };
 }
 
 // ==================== ISSUE #88: HÄRLEDD PÅVERKANSANALYS I 1–3 LED (BFS) ====================
@@ -826,9 +860,10 @@ export function getDerivedImpactBfs(
   initiativeId: string,
   nodes: EANode[],
   edges: EAEdge[],
-  options: { maxHops?: number; optionId?: string } = {}
+  options: { maxHops?: number; optionId?: string } = {},
+  initiatives: readonly InitiativeRecord[] = DEFAULT_INITIATIVES
 ) {
-  const init = initiativesStore.find(i => i.id === initiativeId);
+  const init = initiatives.find(i => i.id === initiativeId);
   if (!init) throw new Error(`Initiativ '${initiativeId}' hittades inte.`);
 
   const maxHops = Math.max(1, Math.min(3, options.maxHops ?? 2));
@@ -941,9 +976,3 @@ export function getDerivedImpactBfs(
     }
   };
 }
-
-registerDomainSliceHydrator("initiatives", payload => {
-  if (Array.isArray(payload)) {
-    initiativesStore = payload as InitiativeRecord[];
-  }
-});

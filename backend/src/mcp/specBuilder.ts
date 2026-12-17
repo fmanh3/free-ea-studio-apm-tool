@@ -150,6 +150,7 @@ const KIND_TO_TYPE: Record<string, string> = {
 export interface ApplySpecOptions {
   apmNodes?: Array<{ id: string; tempo?: number; criticality?: string; description?: string }>;
   onPageUpdated?: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void;
+  persistBoard?: (board: any) => Promise<void>;
 }
 
 export class SpecBuilder {
@@ -459,13 +460,11 @@ export class SpecBuilder {
     page.edges = generatedEdges;
     page.revision = (typeof page.revision === "number" ? page.revision : 0) + 1;
 
-    // Sync to Firestore if in production
-    if (db) {
-      try {
-        await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
-      } catch (err) {
-        console.error("Kunde inte spara board till Firestore i applySpec:", err);
-      }
+    // Persist updated board when a persistence handler is supplied
+    if (options?.persistBoard) {
+      await options.persistBoard(board);
+    } else if (db && typeof db.collection === "function") {
+      await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
     }
 
     // Bridge to live Yjs room if active
@@ -520,12 +519,10 @@ export class SpecBuilder {
     page.edges = entry.previousEdges;
     UNDO_STACK.delete(changeId);
 
-    if (db) {
-      try {
-        await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
-      } catch (err) {
-        console.error("Firestore sync error under undo:", err);
-      }
+    if (options?.persistBoard) {
+      await options.persistBoard(board);
+    } else if (db && typeof db.collection === "function") {
+      await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
     }
 
     const syncHandler = options?.onPageUpdated || SpecBuilder.yjsSyncHandler;

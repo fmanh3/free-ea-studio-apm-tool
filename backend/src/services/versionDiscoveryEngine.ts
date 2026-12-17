@@ -1,12 +1,15 @@
 import { EANode, GraphStoreAdapter } from "../types/coreTypes";
+import { SqlDatabase } from "../db/database";
+import { createGovernanceRepo } from "../db/repos/governanceRepo";
+import { createPortfolioRepo } from "../db/repos/portfolioRepo";
 import {
-  bindAppToComponentVersion,
+  buildAppVersionBindingRecord,
+  buildComponentVersionRecord,
   classifyEolDateRisk,
   lookupOfflineEolCycle,
-  TechnicalLifecycleRiskLevel,
-  upsertComponentVersion
+  TechnicalLifecycleRiskLevel
 } from "./lifecycleEngine";
-import { submitStructuralProposalsBatch } from "./proposalsEngine";
+import { buildStructuralProposalsBatch, submitStructuralProposalsBatchInDb } from "./proposalsEngine";
 
 export interface ManifestArtifactInput {
   fileName: string;
@@ -419,6 +422,7 @@ export async function scanAndIngestVersions(
     artifacts?: ManifestArtifactInput[];
     cloudRuntime?: CloudRuntimeSpecInput;
     dryRun?: boolean;
+    sqlDb?: SqlDatabase;
   },
   refDate: Date = new Date()
 ): Promise<VersionScanReport> {
@@ -433,7 +437,7 @@ export async function scanAndIngestVersions(
   const rawExtracted = parseManifestArtifacts(input.artifacts || [], input.cloudRuntime);
 
   const enriched: ExtractedTechnologyVersion[] = [];
-  const proposalItems: Parameters<typeof submitStructuralProposalsBatch>[0]["items"] = [];
+  const proposalItems: Parameters<typeof buildStructuralProposalsBatch>[0]["items"] = [];
   let boundVersionsCount = 0;
   const expiredHits: string[] = [];
 
@@ -489,23 +493,31 @@ export async function scanAndIngestVersions(
       }
 
       if (!dryRun) {
-        const verRecord = upsertComponentVersion({
-          componentId: matchedComp.id,
-          componentName: matchedComp.name,
-          eolProductSlug: item.productSlug,
-          versionCycle: eolMeta?.cycle || item.versionCycle,
-          fullVersion: item.fullVersion,
-          releaseDate: eolMeta?.releaseDate,
-          eolDate: eolMeta?.eolDate,
-          lts: eolMeta?.lts,
-          source: "endoflife.date"
-        });
-        bindAppToComponentVersion(
-          target.id,
-          matchedComp.id,
-          verRecord.id,
-          `Verifierad via skanner ur ${item.sourceFile} (${item.sourceRef}) @ ${refDate.toISOString().slice(0, 10)}`
-        );
+        if (input.sqlDb) {
+          const portfolioRepo = createPortfolioRepo(input.sqlDb);
+          const verRecord = buildComponentVersionRecord(
+            {
+              componentId: matchedComp.id,
+              componentName: matchedComp.name,
+              eolProductSlug: item.productSlug,
+              versionCycle: eolMeta?.cycle || item.versionCycle,
+              fullVersion: item.fullVersion,
+              releaseDate: eolMeta?.releaseDate,
+              eolDate: eolMeta?.eolDate,
+              lts: eolMeta?.lts,
+              source: "endoflife.date"
+            }
+          );
+          await portfolioRepo.upsertComponentVersion(verRecord);
+          await portfolioRepo.upsertReplacement(
+            buildAppVersionBindingRecord(
+              target.id,
+              matchedComp.id,
+              verRecord.id,
+              `Verifierad via skanner ur ${item.sourceFile} (${item.sourceRef}) @ ${refDate.toISOString().slice(0, 10)}`
+            )
+          );
+        }
         boundVersionsCount++;
       }
     }
@@ -526,17 +538,25 @@ export async function scanAndIngestVersions(
         flaggedAt: refDate.toISOString()
       };
       await store.upsertNode(updatedTarget);
+      if (input.sqlDb) {
+        const govRepo = createGovernanceRepo(input.sqlDb);
+        await govRepo.breakQualitySeal(target.id, "Version Discovery Scanner", sealBreakReason);
+      }
     }
   }
 
+  const batchInput = {
+    batchTitle: `Versionsskanning: ${target.name} (${refDate.toISOString().slice(0, 10)})`,
+    agentSource: "Version Discovery Scanner",
+    dryRun,
+    items: proposalItems
+  };
+
   const batchResult =
     proposalItems.length > 0
-      ? submitStructuralProposalsBatch({
-          batchTitle: `Versionsskanning: ${target.name} (${refDate.toISOString().slice(0, 10)})`,
-          agentSource: "Version Discovery Scanner",
-          dryRun,
-          items: proposalItems
-        })
+      ? input.sqlDb
+        ? await submitStructuralProposalsBatchInDb(input.sqlDb, batchInput)
+        : buildStructuralProposalsBatch(batchInput)
       : { createdCount: 0, batchId: null };
 
   return {
