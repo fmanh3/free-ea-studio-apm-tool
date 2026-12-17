@@ -58,6 +58,8 @@ import {
   timingSafeSecretEquals,
   verifySignedSessionToken
 } from "./services/securityEngine";
+import type { SqlDatabase } from "./db/database";
+import { checkDatabaseReadiness } from "./db/migrator";
 import { DomainRouteContext } from "./routes/routeContext";
 import { createStewardshipAndLifecycleRouter } from "./routes/stewardshipAndLifecycleRoutes";
 import { createGovernanceRouter } from "./routes/governanceRoutes";
@@ -80,6 +82,9 @@ export interface CreateAppOptions {
   seedWorkflows?: boolean;
   serveStatic?: boolean;
   yjsDocsMap?: Map<string, Y.Doc>;
+  sqlDb?: SqlDatabase;
+  migrationsDir?: string;
+  requireDatabase?: boolean;
 }
 
 export interface AppBundle {
@@ -92,6 +97,11 @@ export interface AppBundle {
 
 export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
   const nodeEnv = options.nodeEnv ?? process.env.NODE_ENV;
+  if (options.requireDatabase && !options.sqlDb) {
+    throw new Error(
+      "Databasanslutning (sqlDb / DATABASE_URL) krävs när requireDatabase är aktiverat (ADR 0004)."
+    );
+  }
   const app = express();
 
   app.disable("x-powered-by");
@@ -406,6 +416,8 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
   const authMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (
       req.path === "/healthz" ||
+      req.path === "/livez" ||
+      req.path === "/readyz" ||
       req.path === "/api/auth/login" ||
       req.path === "/api/auth/google" ||
       req.path === "/api/config" ||
@@ -478,20 +490,31 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     }
   }
 
+  app.get("/livez", (_req, res) => {
+    res.status(200).json({ status: "OK", probe: "livez" });
+  });
+
+  app.get("/readyz", async (_req, res) => {
+    const report = await checkDatabaseReadiness(options.sqlDb, {
+      migrationsDir: options.migrationsDir
+    });
+    res.status(report.ready ? 200 : 503).json(report);
+  });
+
   app.get("/healthz", async (_req, res) => {
     if (driver) {
       const session = driver.session();
       try {
         await session.run("RETURN 1");
-        return res.status(200).json({ status: "OK", database: "Connected to Graph DB" });
+        return res.status(200).json({ status: "OK", probe: "livez", database: "Connected to Graph DB" });
       } catch (error: any) {
         console.warn("[/healthz] Neo4j ping failed, reporting degraded bimodal fallback:", error.message);
-        return res.status(200).json({ status: "OK", database: "Mock Fallback (Neo4j unreachable)", degraded: true });
+        return res.status(200).json({ status: "OK", probe: "livez", database: "Mock Fallback (Neo4j unreachable)", degraded: true });
       } finally {
         await session.close();
       }
     }
-    res.status(200).json({ status: "OK", database: "Mock Fallback (Offline)" });
+    res.status(200).json({ status: "OK", probe: "livez", database: options.sqlDb ? "PostgreSQL configured (see /readyz)" : "No SQL DB configured" });
   });
 
   let mockScenarios = [
@@ -2158,6 +2181,14 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
         console.log("[SHUTDOWN] Neo4j driver closed cleanly.");
       } catch (err) {
         console.warn("[SHUTDOWN] Error closing Neo4j driver:", err);
+      }
+    }
+    if (options.sqlDb) {
+      try {
+        await options.sqlDb.close();
+        console.log("[SHUTDOWN] PostgreSQL connection closed cleanly.");
+      } catch (err) {
+        console.warn("[SHUTDOWN] Error closing PostgreSQL connection:", err);
       }
     }
   }

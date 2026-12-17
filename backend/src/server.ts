@@ -2,6 +2,8 @@ import dotenv from "dotenv";
 import { Server } from "http";
 import { WebSocketServer } from "ws";
 import { createAppBundle } from "./app";
+import { createPgDatabase, type SqlDatabase } from "./db/database";
+import { runPendingMigrations } from "./db/migrator";
 
 const { setupWSConnection, docs: yjsDocs } = require("y-websocket/bin/utils");
 
@@ -11,9 +13,49 @@ export interface StartedServer {
   shutdown: (signal: string) => Promise<void>;
 }
 
-export function startServer(portOverride?: number): StartedServer {
+export interface StartServerOptions {
+  port?: number;
+  databaseUrl?: string;
+  requireDatabase?: boolean;
+  sqlDb?: SqlDatabase;
+  migrationsDir?: string;
+  runMigrations?: boolean;
+}
+
+export async function startServer(portOrOptions?: number | StartServerOptions): Promise<StartedServer> {
   dotenv.config();
-  const port = portOverride ?? (process.env.PORT || 8080);
+  const opts: StartServerOptions =
+    typeof portOrOptions === "number" ? { port: portOrOptions } : (portOrOptions ?? {});
+
+  const port = opts.port ?? (process.env.PORT || 8080);
+  const databaseUrl = opts.databaseUrl ?? process.env.DATABASE_URL;
+  const requireDatabase =
+    opts.requireDatabase ?? (process.env.REQUIRE_DATABASE === "true" || Boolean(databaseUrl));
+
+  let sqlDb = opts.sqlDb;
+  let ownsSqlDb = false;
+
+  if (!sqlDb && databaseUrl) {
+    sqlDb = createPgDatabase({ connectionString: databaseUrl });
+    ownsSqlDb = true;
+  }
+
+  if (requireDatabase && !sqlDb) {
+    throw new Error(
+      "Databasanslutning saknas: ange DATABASE_URL eller inaktivera REQUIRE_DATABASE för att starta servern (ADR 0004)."
+    );
+  }
+
+  if (sqlDb && opts.runMigrations !== false) {
+    try {
+      await runPendingMigrations(sqlDb, { migrationsDir: opts.migrationsDir });
+    } catch (err) {
+      if (ownsSqlDb) {
+        await sqlDb.close();
+      }
+      throw err;
+    }
+  }
 
   const bundle = createAppBundle({
     nodeEnv: process.env.NODE_ENV,
@@ -23,11 +65,17 @@ export function startServer(portOverride?: number): StartedServer {
     neo4jUser: process.env.NEO4J_USER,
     neo4jPassword: process.env.NEO4J_PASSWORD,
     seedWorkflows: true,
-    yjsDocsMap: yjsDocs
+    yjsDocsMap: yjsDocs,
+    sqlDb,
+    migrationsDir: opts.migrationsDir,
+    requireDatabase
   });
 
-  const server = bundle.app.listen(port, () => {
-    console.log(`Server listening on port ${port}`);
+  const server = await new Promise<Server>((resolve) => {
+    const httpServer = bundle.app.listen(port, () => {
+      console.log(`Server listening on port ${port}`);
+      resolve(httpServer);
+    });
   });
 
   const wss = new WebSocketServer({ noServer: true });
@@ -86,7 +134,9 @@ export function startServer(portOverride?: number): StartedServer {
     await bundle.closeResources();
 
     console.log("[SHUTDOWN] Clean shutdown complete.");
-    process.exit(0);
+    if (signal === "SIGTERM" || signal === "SIGINT") {
+      process.exit(0);
+    }
   }
 
   process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
