@@ -412,8 +412,11 @@ export async function syncEndOfLifeProducts(
           usedLiveApi = true;
         }
       }
-    } catch {
-      // Fallback to deterministic offline catalog when running inside network-restricted container/sandbox
+    } catch (fetchErr) {
+      const offlineReason = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+      if (offlineReason) {
+        cycles = null;
+      }
     }
 
     if (!cycles && OFFLINE_EOL_CATALOG[slug]) {

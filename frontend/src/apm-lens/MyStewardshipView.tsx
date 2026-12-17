@@ -91,8 +91,8 @@ function getCurrentUserName(fallback: string): string {
       const parsed = JSON.parse(raw);
       if (parsed?.name) return String(parsed.name);
     }
-  } catch {
-    // Ignorera trasig JSON i localStorage
+  } catch (err) {
+    console.warn("[MyStewardshipView] Kunde inte läsa sparad användarprofil från localStorage:", err);
   }
   return fallback;
 }
@@ -294,13 +294,19 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
     try {
       const token = localStorage.getItem("labb_token") || "";
       const reviewerName = getCurrentUserName("Arkitekt");
-      await fetch(getApiUrl(`/api/horizon/alerts/${encodeURIComponent(alertId)}/acknowledge`), {
+      const res = await fetch(getApiUrl(`/api/horizon/alerts/${encodeURIComponent(alertId)}/acknowledge`), {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ reviewerName })
       });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} vid kvittering av omvärldssignal`);
+      }
       await loadHorizonAlerts();
-    } catch {}
+    } catch (err) {
+      console.error("[MyStewardshipView] Kvittering misslyckades:", err);
+      setStewardshipError(err instanceof Error ? err.message : "Kunde inte kvittera omvärldssignalen.");
+    }
   };
 
   useEffect(() => {
@@ -321,8 +327,8 @@ export function MyStewardshipView({ onGraphUpdated }: { onGraphUpdated?: () => v
           const d = await res.json();
           setTopLeverageItems((d.leverageActionList || []).filter((x: any) => x.unlockedQuestionsCount > 0).slice(0, 3));
         }
-      } catch {
-        // Ignorera
+      } catch (err) {
+        console.warn("[MyStewardshipView] Kunde inte hämta hävstångslista för datakvalitet:", err);
       }
     })();
   }, [loadIntegrationAnalysis, loadHorizonAlerts, loadEntraOverview]);

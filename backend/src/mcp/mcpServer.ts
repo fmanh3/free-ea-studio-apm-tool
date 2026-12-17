@@ -3,7 +3,12 @@ import { MCP_TOOLS } from "./toolDefinitions";
 import { SpecBuilder, type CanvasSpec } from "./specBuilder";
 import { LayoutValidator } from "./layoutValidator";
 import { generateCanvasSvg } from "../canvasRenderer";
-import { createRepositories, createSqlGraphStoreAdapter, type SqlDatabase } from "../db";
+import {
+  DatabaseUnavailableError,
+  createRepositories,
+  createSqlGraphStoreAdapter,
+  type SqlDatabase
+} from "../db";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
 import { buildCrossMatrix, MatrixPresetId } from "../services/matrixEngine";
 import { buildStewardshipAndQualitySummary } from "../services/sealEngine";
@@ -76,6 +81,7 @@ import { resolveEdgeContract, type EAEdge, type EANode, type GraphStoreAdapter }
 
 export interface McpContext {
   sqlDb?: SqlDatabase;
+  requireDatabase?: boolean;
   boardsDb?: any[];
   db?: any;
   getGraph?: () => Promise<{ nodes: any[]; edges: any[] }>;
@@ -94,9 +100,16 @@ export interface McpContext {
 
 export { MCP_TOOLS };
 
+function requireMcpSqlDb(context: McpContext): SqlDatabase {
+  if (!context.sqlDb) {
+    throw new DatabaseUnavailableError("PostgreSQL-databas är inte tillgänglig för MCP-verktyg (ADR 0004).");
+  }
+  return context.sqlDb;
+}
+
 async function resolveMcpGraph(context: McpContext): Promise<{ nodes: EANode[]; edges: EAEdge[] }> {
-  if (context.sqlDb) {
-    return createRepositories(context.sqlDb).graph.getGraph();
+  if (context.sqlDb || context.requireDatabase) {
+    return createRepositories(requireMcpSqlDb(context)).graph.getGraph();
   }
   if (context.getGraph) {
     return await context.getGraph();
@@ -105,15 +118,15 @@ async function resolveMcpGraph(context: McpContext): Promise<{ nodes: EANode[]; 
 }
 
 async function getActiveBoards(context: McpContext): Promise<any[]> {
-  if (context.sqlDb) {
-    return createRepositories(context.sqlDb).workspace.listBoards();
+  if (context.sqlDb || context.requireDatabase) {
+    return createRepositories(requireMcpSqlDb(context)).workspace.listBoards();
   }
   return context.boardsDb || [];
 }
 
 async function persistBoardRecord(context: McpContext, board: any): Promise<void> {
-  if (context.sqlDb) {
-    const saved = await createRepositories(context.sqlDb).workspace.upsertBoard({
+  if (context.sqlDb || context.requireDatabase) {
+    const saved = await createRepositories(requireMcpSqlDb(context)).workspace.upsertBoard({
       id: board.id,
       folderId: board.folderId ?? undefined,
       name: board.name,
@@ -778,8 +791,8 @@ export async function handleMcpJsonRpc(
         }
 
         case "list_proposals": {
-          if (context.sqlDb) {
-            const repos = createRepositories(context.sqlDb);
+          if (context.sqlDb || context.requireDatabase) {
+            const repos = createRepositories(requireMcpSqlDb(context));
             const allEntries = await repos.governance.listProposals({
               category: "structural",
               status: args.status === "ALL" ? undefined : args.status
@@ -834,9 +847,10 @@ export async function handleMcpJsonRpc(
               }
             ]
           };
-          const res = context.sqlDb
-            ? await submitStructuralProposalsBatchInDb(context.sqlDb, batchInput)
-            : buildStructuralProposalsBatch(batchInput);
+          const res =
+            context.sqlDb || context.requireDatabase
+              ? await submitStructuralProposalsBatchInDb(requireMcpSqlDb(context), batchInput)
+              : buildStructuralProposalsBatch(batchInput);
           resultText = JSON.stringify(res, null, 2);
           break;
         }
@@ -861,17 +875,21 @@ export async function handleMcpJsonRpc(
               }
             ]
           };
-          const res = context.sqlDb
-            ? await submitStructuralProposalsBatchInDb(context.sqlDb, batchInput)
-            : buildStructuralProposalsBatch(batchInput);
+          const res =
+            context.sqlDb || context.requireDatabase
+              ? await submitStructuralProposalsBatchInDb(requireMcpSqlDb(context), batchInput)
+              : buildStructuralProposalsBatch(batchInput);
           resultText = JSON.stringify(res, null, 2);
           break;
         }
 
         case "propose_impacts": {
-          const inits = context.sqlDb
-            ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
-            : createDefaultInitiatives();
+          const inits =
+            context.sqlDb || context.requireDatabase
+              ? (await createRepositories(requireMcpSqlDb(context)).transformation.listInitiatives()).map(
+                  i => i.record
+                )
+              : createDefaultInitiatives();
           const batchInput = {
             batchId: args.batchId,
             batchTitle: args.batchTitle || `Påverkansförslag för ${args.initiativeId}`,
@@ -987,8 +1005,8 @@ export async function handleMcpJsonRpc(
             existingVersions,
             { label: args.label, savedBy: args.savedBy || "MCP Agent" }
           );
-          if (context.sqlDb) {
-            await createRepositories(context.sqlDb).workspace.savePageVersionSnapshot(snap);
+          if (context.sqlDb || context.requireDatabase) {
+            await createRepositories(requireMcpSqlDb(context)).workspace.savePageVersionSnapshot(snap);
           }
           resultText = JSON.stringify(snap, null, 2);
           break;
@@ -1004,13 +1022,14 @@ export async function handleMcpJsonRpc(
             ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
             : board.pages[0];
           if (!page) throw new Error("Flik hittades inte.");
-          const snap = context.sqlDb
-            ? await createRepositories(context.sqlDb).workspace.getPageVersion(
-                board.id,
-                page.id,
-                Number(args.versionNumber)
-              )
-            : null;
+          const snap =
+            context.sqlDb || context.requireDatabase
+              ? await createRepositories(requireMcpSqlDb(context)).workspace.getPageVersion(
+                  board.id,
+                  page.id,
+                  Number(args.versionNumber)
+                )
+              : null;
           if (!snap) {
             throw new Error(`Version v${args.versionNumber} hittades inte för fliken '${page.name}'.`);
           }
@@ -1102,10 +1121,7 @@ export async function handleMcpJsonRpc(
         }
 
         case "scan_ecosystem_horizon_changes": {
-          if (!context.sqlDb) {
-            throw new Error("PostgreSQL-databas krävs för scan_ecosystem_horizon_changes.");
-          }
-          const scanReport = await runEcosystemHorizonScanInDb(context.sqlDb, {
+          const scanReport = await runEcosystemHorizonScanInDb(requireMcpSqlDb(context), {
             minSeverity: args.minSeverity,
             applyGovernanceEffects: args.applyGovernanceEffects !== false,
             customSignals: args.customSignals
@@ -1248,8 +1264,8 @@ export async function handleMcpJsonRpc(
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
             items: Array.isArray(args.items) ? args.items : []
           };
-          if (context.sqlDb) {
-            const res = await proposeRequirementsWithChecksInDb(context.sqlDb, input);
+          if (context.sqlDb || context.requireDatabase) {
+            const res = await proposeRequirementsWithChecksInDb(requireMcpSqlDb(context), input);
             resultText = JSON.stringify(res, null, 2);
           } else {
             const prep = prepareRequirementProposalInput(input);
@@ -1281,8 +1297,12 @@ export async function handleMcpJsonRpc(
             procurementId: args.procurementId ? String(args.procurementId) : undefined,
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
           };
-          if (context.sqlDb) {
-            const res = await proposeProcurementReviewsForRoleChangesInDb(context.sqlDb, initiativeId, opts);
+          if (context.sqlDb || context.requireDatabase) {
+            const res = await proposeProcurementReviewsForRoleChangesInDb(
+              requireMcpSqlDb(context),
+              initiativeId,
+              opts
+            );
             resultText = JSON.stringify(res, null, 2);
           } else {
             resultText = JSON.stringify({ dryRun: opts.dryRun, createdCount: 0, proposals: [] }, null, 2);
@@ -1302,9 +1322,10 @@ export async function handleMcpJsonRpc(
             productName: args.productName ? String(args.productName) : undefined,
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
           };
-          const res = context.sqlDb
-            ? await proposeMarketCandidateInDb(context.sqlDb, input)
-            : buildStructuralProposalsBatch(buildMarketCandidateProposalInput(input));
+          const res =
+            context.sqlDb || context.requireDatabase
+              ? await proposeMarketCandidateInDb(requireMcpSqlDb(context), input)
+              : buildStructuralProposalsBatch(buildMarketCandidateProposalInput(input));
           resultText = JSON.stringify(res, null, 2);
           break;
         }
@@ -1322,9 +1343,10 @@ export async function handleMcpJsonRpc(
             assessments: Array.isArray(args.assessments) ? args.assessments : [],
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
           };
-          const res = context.sqlDb
-            ? await proposeMarketCandidateInDb(context.sqlDb, input)
-            : buildStructuralProposalsBatch(buildMarketCandidateProposalInput(input));
+          const res =
+            context.sqlDb || context.requireDatabase
+              ? await proposeMarketCandidateInDb(requireMcpSqlDb(context), input)
+              : buildStructuralProposalsBatch(buildMarketCandidateProposalInput(input));
           resultText = JSON.stringify(res, null, 2);
           break;
         }
@@ -1371,8 +1393,8 @@ export async function handleMcpJsonRpc(
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
             rows: Array.isArray(args.rows) ? args.rows : []
           };
-          if (context.sqlDb) {
-            const out = await submitDecisionAssessmentsInDb(context.sqlDb, input);
+          if (context.sqlDb || context.requireDatabase) {
+            const out = await submitDecisionAssessmentsInDb(requireMcpSqlDb(context), input);
             resultText = JSON.stringify(out, null, 2);
           } else {
             const { proc, decision } = findProcurementAndDecision(input.decisionOrProcId);

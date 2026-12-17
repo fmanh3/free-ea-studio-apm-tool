@@ -1364,11 +1364,15 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
     try {
       const response = await handleMcpJsonRpc(req.body, {
         sqlDb,
+        requireDatabase: true,
         getGraph: getActiveGraphData,
         graphStoreAdapter,
         createProposal: createProposalRecord,
         onPageUpdated: pushPageUpdateToYjs
       });
+      if (response?.error?.data?.statusCode === 503) {
+        return res.status(503).json(response);
+      }
       res.json(response);
     } catch (err: any) {
       const status = resolveRouteErrorStatus(err);

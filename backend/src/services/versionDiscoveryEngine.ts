@@ -229,8 +229,13 @@ export function parseManifestArtifacts(
             });
           }
         }
-      } catch {
-        // Ignore malformed package.json
+      } catch (parseErr) {
+        if (parseErr instanceof SyntaxError) {
+          const safeFileName = String(art.fileName || "unknown").replace(/[\r\n]/g, " ");
+          console.warn("[versionDiscovery] Skipping malformed JSON artifact:", safeFileName);
+        } else {
+          throw parseErr;
+        }
       }
     }
 

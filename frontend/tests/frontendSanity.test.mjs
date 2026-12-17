@@ -107,4 +107,36 @@ describe("Frontend Structural, Metamodel & React 19 Best-Practice Checks", () =>
       "Vulnerable xlsx package must remain removed from frontend/package.json (#145)"
     );
   });
+
+  it("surfaces board save failures via role='alert' banner in EaStudioApp and forbids empty catch {} blocks (#175)", () => {
+    const eaStudioSrc = fs.readFileSync(path.join(srcDir, "ea-studio/EaStudioApp.tsx"), "utf8");
+    assert.equal(eaStudioSrc.includes("saveError"), true, "EaStudioApp.tsx must track saveError state");
+    assert.equal(eaStudioSrc.includes('role="alert"'), true, "EaStudioApp.tsx must render role='alert' save-error banner");
+
+    const collectSourceFiles = (dir) => {
+      const out = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          out.push(...collectSourceFiles(full));
+        } else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+
+    const catchBlockRegex = /\bcatch(?:\s*\([^)]*\))?\s*\{([^}]*)\}/g;
+    for (const file of collectSourceFiles(srcDir)) {
+      const content = fs.readFileSync(file, "utf8");
+      const emptyMatches = [...content.matchAll(catchBlockRegex)].filter(
+        m => m[1].replace(/\/\/[^\n]*/g, "").trim().length === 0
+      );
+      assert.equal(
+        emptyMatches.length,
+        0,
+        `Empty or comment-only catch block found in ${path.relative(frontendRoot, file)}`
+      );
+    }
+  });
 });
