@@ -1,8 +1,9 @@
 ## Sammanfattning
 <!-- Beskriv vad denna PR ändrar och varför. Koppla gärna till GitHub Issue: Fixes #... -->
 
-## Berörda arkitekturbeslut (ADR)
-<!-- Lista relevanta ADR-nummer från docs/adr/, t.ex. ADR 0003, ADR 0009, ADR 0017 -->
+## Berörda arkitekturbeslut (ADR) och principer
+<!-- Lista relevanta ADR-nummer från docs/adr/, t.ex. ADR 0003, ADR 0009, ADR 0017, samt avstämning mot docs/PRINCIPLES.md -->
+- Principer: Avstämd mot `docs/PRINCIPLES.md`
 - ADR:
 
 ## Checklista före granskning

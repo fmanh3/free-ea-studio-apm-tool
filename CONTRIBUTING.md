@@ -6,8 +6,49 @@ Tack för att du vill bidra!
 Detta projekt är licensierat under **Apache License 2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE)).
 I enlighet med **Apache-2.0 §5 (*Submission of Contributions*)** innebär varje Pull Request eller annat kod-/dokumentationsbidrag som du medvetet skickar in till detta arkiv att bidraget licensieras till projektet och dess användare under villkoren i Apache License 2.0, utan behov av ett separat bidragsavtal (CLA).
 
+## Kom igång med utvecklarmiljön
+
+### Förutsättningar
+- **Node.js `20.x` LTS** och npm
+- **Docker + Docker Compose** (för lokal `postgres:17-alpine`)
+- **Terraform `>= 1.5`** (valfritt lokalt för `terraform fmt -check` / `validate`)
+- **GitHub CLI (`gh`)** för issues, PR och GitHub Project `#1`
+
+### Steg för steg lokalt
+```bash
+# 1. Installera låsta beroenden per paket
+npm --prefix backend ci
+npm --prefix frontend ci
+
+# 2. Bygg shared/ och backend (shared/ byggs automatiskt via backend-referens, eller kör npm --prefix shared run build)
+npm --prefix backend run build
+
+# 3. Starta lokal PostgreSQL 17 i Docker och konfigurera backend/.env
+docker compose up -d postgres
+cp backend/.env.example backend/.env
+# Anpassa vid behov DATABASE_URL=postgres://apm:apm@localhost:5432/free_apm
+
+# 4. Kör idempotent baslinje-seed och automatiserade tester
+npm --prefix backend run db:seed
+npm --prefix backend test
+npm --prefix frontend test
+```
+*Tips:* `npm --prefix backend test` kör automatiskt mot PGlite lokalt (samt mot riktig PostgreSQL när `DATABASE_URL` är satt). Använd alltid explicit `git add <fil...>` i stället för `git add .` så att lokala exportfiler under `output/` eller `.env*` aldrig följer med i commits.
+
+### GitHub-behörighet (`gh`) & Kanban-tavla (Project `#1`)
+För att uppdatera statuskolumner (`Todo` → `In progress` → `Done`) på **GitHub Project `#1`** måste din `gh`-session ha OAuth-behörigheten **`project`** (detta är namnet på GitHubs scope, inte projektnamnet):
+```bash
+gh auth refresh -h github.com -s project
+```
+> **Obs:** Om miljövariabeln `GH_TOKEN` eller `GITHUB_TOKEN` är satt i ditt skal åsidosätter den nyckelringens `gh`-inloggning.
+
+* **Etiketter och flöde:** Issues ordnas under `epic` och prioriteras med `prio:0` (blockerar nu), `prio:1` (innan fler parter släpps in) och `prio:2` (förbättring).
+* **`ready`-grind:** En människa sätter etiketten **`ready`** när issue-beskrivning, berörda moduler och ADR-påverkan är godkända. **Agenter får enbart påbörja issues som bär etiketten `ready`**, och markerar då ärendet med `in progress` / Project `#1 → In progress` tills motsvarande PR är mergad (`Done`).
+
+* **Personliga agentregler:** Regler som bara rör din egen arbetsstation (t.ex. OneDrive-synkade kataloger eller platta branchnamn utan `/`) läggs i dina globala instruktionsfiler (`~/.claude/CLAUDE.md`, `~/.gemini/AGENTS.md`) — inte i repots delade `AGENTS.md`.
+
 ## Regler vid ändringar
-1. **Läs arkitekturbesluten:** Kontrollera relevanta ADR:er i [docs/adr/README.md](docs/adr/README.md) och agent-/utvecklarreglerna i [AGENTS.md](AGENTS.md).
+1. **Läs principer och arkitekturbeslut:** Kontrollera [docs/PRINCIPLES.md](docs/PRINCIPLES.md), relevanta ADR:er i [docs/adr/README.md](docs/adr/README.md) samt root- och modul-`AGENTS.md` (`AGENTS.md`, `backend/AGENTS.md`, `frontend/AGENTS.md`, `shared/AGENTS.md`).
 2. **Större vägval och metamodelländringar:** Skapa eller uppdatera en ADR (`docs/adr/`) vid ändrad arkitektur. Om metamodellen ändras ska även `METAMODEL_VERSION` räknas upp och en idempotent SQL-migrering läggas till ([ADR 0016](docs/adr/0016-metamodellversionering-och-migreringar.md), [ADR 0017](docs/adr/0017-gemensam-stangd-metamodell.md)).
 3. **Beteendetester:** Nya endpoints, affärsregler och databasfrågor ska täckas av beteendetester ([ADR 0019](docs/adr/0019-beteendetester-och-databastester.md)).
 4. **Beroendelicenser:** Endast beroenden med tillåtande, Apache-2.0-kompatibla licenser enligt tillåtelselistan (`allow-licenses`) i CI får användas ([ADR 0018](docs/adr/0018-beroendelicenser-i-ci.md)).
