@@ -16,6 +16,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: apm
+          POSTGRES_PASSWORD: apm
+          POSTGRES_DB: free_apm_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U apm -d free_apm_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +54,8 @@ jobs:
         run: ./frontend/node_modules/.bin/oxlint --deny-warnings ./backend/src
 
       - name: Backend TypeScript Build, Tests & Coverage Report
+        env:
+          DATABASE_URL: postgres://apm:apm@localhost:5432/free_apm_test
         run: |
           set -euo pipefail
           npm --prefix backend run test:coverage | tee /tmp/backend-coverage.txt
