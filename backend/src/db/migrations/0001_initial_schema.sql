@@ -155,3 +155,244 @@ CREATE TABLE IF NOT EXISTS horizon_signals (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ============================================================================
+-- Modul 3: Förvaltning, förslag, kvalitetssigill & append-only auditlogg
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY,
+  proposal_category TEXT NOT NULL CHECK (proposal_category IN ('field', 'structural')),
+  proposal_kind TEXT,
+  batch_id TEXT,
+  dedup_key TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
+  agent_source TEXT NOT NULL,
+  confidence DOUBLE PRECISION NOT NULL,
+  payload JSONB NOT NULL,
+  reviewed_by TEXT,
+  reviewed_by_email TEXT,
+  reviewed_at TIMESTAMPTZ,
+  review_comment TEXT,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals (status);
+CREATE INDEX IF NOT EXISTS idx_proposals_dedup_key ON proposals (dedup_key);
+
+CREATE TABLE IF NOT EXISTS ignored_dedup_keys (
+  dedup_key TEXT PRIMARY KEY,
+  ignored_by TEXT,
+  reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  id TEXT PRIMARY KEY,
+  event_type TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  actor_name TEXT NOT NULL,
+  actor_email TEXT,
+  auth_method TEXT,
+  source TEXT NOT NULL,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_events_entity
+  ON audit_events (entity_type, entity_id, created_at DESC);
+
+CREATE OR REPLACE FUNCTION prevent_audit_events_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'audit_events is append-only: % is forbidden', TG_OP;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_audit_events_immutable ON audit_events;
+CREATE TRIGGER trg_audit_events_immutable
+  BEFORE UPDATE OR DELETE ON audit_events
+  FOR EACH ROW
+  EXECUTE FUNCTION prevent_audit_events_mutation();
+
+CREATE TABLE IF NOT EXISTS quality_seals (
+  node_id TEXT PRIMARY KEY REFERENCES ea_nodes(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('Bekräftad', 'Behöver kontroll', 'Ej bekräftad')),
+  confirmed_by TEXT,
+  confirmed_by_email TEXT,
+  confirmed_at TIMESTAMPTZ,
+  needs_review BOOLEAN NOT NULL DEFAULT FALSE,
+  needs_review_reason TEXT,
+  flagged_by TEXT,
+  flagged_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================================
+-- Modul 4: Transformation, scenarier, kravbibliotek & Zon 4-upphandling
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS initiatives (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  level TEXT NOT NULL CHECK (level IN ('Kampanj', 'Slag')),
+  parent_initiative_id TEXT,
+  status TEXT NOT NULL,
+  owner_team_id TEXT,
+  payload JSONB NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS initiative_impacts (
+  id TEXT PRIMARY KEY,
+  initiative_id TEXT NOT NULL REFERENCES initiatives(id) ON DELETE CASCADE,
+  object_id TEXT NOT NULL,
+  object_name TEXT NOT NULL,
+  object_type TEXT NOT NULL,
+  change_type TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_initiative_impacts_init ON initiative_impacts (initiative_id);
+CREATE INDEX IF NOT EXISTS idx_initiative_impacts_obj ON initiative_impacts (object_id);
+
+CREATE TABLE IF NOT EXISTS scenarios (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Utkast',
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS requirement_libraries (
+  version_number INTEGER PRIMARY KEY,
+  version_label TEXT NOT NULL,
+  published_at TIMESTAMPTZ NOT NULL,
+  published_by TEXT NOT NULL,
+  change_summary TEXT NOT NULL,
+  requirements JSONB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS custom_requirements (
+  id TEXT PRIMARY KEY,
+  initiative_id TEXT,
+  area TEXT NOT NULL,
+  title TEXT NOT NULL,
+  requirement_text TEXT NOT NULL,
+  must_or_should TEXT NOT NULL CHECK (must_or_should IN ('Skall', 'Bör')),
+  delivery_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS procurements (
+  id TEXT PRIMARY KEY,
+  initiative_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  type TEXT NOT NULL,
+  kravurval_state TEXT NOT NULL CHECK (kravurval_state IN ('Utkast', 'Fryst', 'Granskat')),
+  library_version_number INTEGER NOT NULL,
+  payload JSONB NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_procurements_initiative ON procurements (initiative_id);
+
+CREATE TABLE IF NOT EXISTS assessments (
+  id TEXT PRIMARY KEY,
+  procurement_id TEXT NOT NULL REFERENCES procurements(id) ON DELETE CASCADE,
+  decision_id TEXT NOT NULL,
+  option_id TEXT NOT NULL,
+  requirement_id TEXT NOT NULL,
+  varde TEXT NOT NULL,
+  lage TEXT NOT NULL CHECK (lage IN ('Föreslaget', 'Bekräftat')),
+  payload JSONB NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (procurement_id, decision_id, option_id, requirement_id)
+);
+
+CREATE TABLE IF NOT EXISTS market_soundings (
+  id TEXT PRIMARY KEY,
+  procurement_id TEXT NOT NULL REFERENCES procurements(id) ON DELETE CASCADE,
+  decision_id TEXT,
+  option_name TEXT NOT NULL,
+  vendor_name TEXT NOT NULL,
+  vendor_domain TEXT,
+  status TEXT NOT NULL DEFAULT 'recorded',
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================================
+-- Modul 5: EA Studio Workspace (mappar, tavlor, Yjs-tillstånd & sidversioner)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS folders (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  parent_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  props JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS boards (
+  id TEXT PRIMARY KEY,
+  folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  pages JSONB NOT NULL DEFAULT '[]'::jsonb,
+  props JSONB NOT NULL DEFAULT '{}'::jsonb,
+  yjs_state BYTEA,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS page_versions (
+  id TEXT PRIMARY KEY,
+  board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  page_id TEXT NOT NULL,
+  version_number INTEGER NOT NULL,
+  page_name TEXT NOT NULL,
+  label TEXT NOT NULL,
+  saved_by TEXT NOT NULL,
+  saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  revision INTEGER NOT NULL,
+  nodes JSONB NOT NULL DEFAULT '[]'::jsonb,
+  edges JSONB NOT NULL DEFAULT '[]'::jsonb,
+  UNIQUE (board_id, page_id, version_number)
+);
+
+-- ============================================================================
+-- Modul 7: Säkerhet & autentiserade användarsessioner (sessionRepo)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  token_hash TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  name TEXT NOT NULL,
+  auth_method TEXT NOT NULL CHECK (auth_method IN ('oidc', 'dev_password')),
+  picture TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_email ON user_sessions (email);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions (expires_at);
