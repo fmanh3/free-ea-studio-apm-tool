@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import type { LlmProvider } from "../adapters/llmProvider";
 import type { DbRepositories, SqlDatabase } from "../db";
 import type { EAEdge, EANode, GraphStoreAdapter } from "../types/coreTypes";
 import type { CreateFieldProposalInput, FieldProposalRecord } from "../services/proposalsEngine";
@@ -63,6 +64,7 @@ export interface DomainRouteContext {
   nodeEnv?: string;
   createProposalRecord: (input: CreateFieldProposalInput) => Promise<FieldProposalRecord>;
   pushPageUpdateToYjs?: PushPageUpdateToYjs;
+  llmProvider: LlmProvider;
 }
 
 export function resolveRouteErrorStatus(err: unknown, fallback = 500): number {

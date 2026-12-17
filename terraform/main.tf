@@ -80,6 +80,42 @@ variable "vertex_ai_model" {
   default     = "gemini-2.5-flash"
 }
 
+variable "oidc_issuer" {
+  type        = string
+  description = "Standardized OIDC issuer URL (ADR 0012)"
+  default     = "https://accounts.google.com"
+}
+
+variable "oidc_audience" {
+  type        = string
+  description = "OIDC audience / client ID (defaults to google_client_id when empty)"
+  default     = ""
+}
+
+variable "oidc_jwks_uri" {
+  type        = string
+  description = "Optional explicit JWKS URI for OIDC verification"
+  default     = ""
+}
+
+variable "llm_provider" {
+  type        = string
+  description = "LLM provider mode for AURA Copilot: vertex, openai-compatible, or disabled"
+  default     = "vertex"
+}
+
+variable "openai_base_url" {
+  type        = string
+  description = "Base URL when llm_provider is openai-compatible"
+  default     = ""
+}
+
+variable "openai_model" {
+  type        = string
+  description = "Model name when llm_provider is openai-compatible"
+  default     = "gpt-4o-mini"
+}
+
 # 1. Dedicated Service Account for the Cloud Run App (ADC with Least Privilege)
 resource "google_service_account" "free_apm_sa" {
   account_id   = "free-apm-sa"
@@ -168,6 +204,30 @@ resource "google_cloud_run_service" "free_apm_app" {
         env {
           name  = "VERTEX_AI_MODEL"
           value = var.vertex_ai_model
+        }
+        env {
+          name  = "OIDC_ISSUER"
+          value = var.oidc_issuer
+        }
+        env {
+          name  = "OIDC_AUDIENCE"
+          value = var.oidc_audience
+        }
+        env {
+          name  = "OIDC_JWKS_URI"
+          value = var.oidc_jwks_uri
+        }
+        env {
+          name  = "LLM_PROVIDER"
+          value = var.llm_provider
+        }
+        env {
+          name  = "OPENAI_BASE_URL"
+          value = var.openai_base_url
+        }
+        env {
+          name  = "OPENAI_MODEL"
+          value = var.openai_model
         }
       }
     }

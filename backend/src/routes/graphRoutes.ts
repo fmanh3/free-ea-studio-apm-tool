@@ -1,6 +1,5 @@
 import { Router } from "express";
 import crypto from "crypto";
-import { VertexAI } from "@google-cloud/vertexai";
 import { validateEAEdgePayload, validateEANodePayload } from "../types/coreTypes";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
 import {
@@ -32,18 +31,6 @@ interface ScenarioDecision {
 export function createGraphRouter(ctx: DomainRouteContext): Router {
   const router = Router();
   router.use(createApiRateLimiter());
-
-  let cachedVertexClient: { key: string; client: VertexAI } | null = null;
-  function getVertexAiClient(projectId: string, region: string): VertexAI {
-    const cacheKey = `${projectId}:${region}`;
-    if (!cachedVertexClient || cachedVertexClient.key !== cacheKey) {
-      cachedVertexClient = {
-        key: cacheKey,
-        client: new VertexAI({ project: projectId, location: region })
-      };
-    }
-    return cachedVertexClient.client;
-  }
 
   router.get("/api/seams", async (req, res) => {
     try {
@@ -285,8 +272,6 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
 
     try {
-      const projectId = process.env.GOOGLE_CLOUD_PROJECT || "joakim-hansson-lab";
-      const region = process.env.GCP_REGION || "europe-west1";
       const { nodes: currentNodes, edges: currentEdges } = await ctx.getActiveGraphData();
 
       const nodesSummary = currentNodes
@@ -314,38 +299,14 @@ ${edgesSummary.substring(0, 3000)}
 
 Svara på användarens frågor på svenska. Håll dina svar fokuserade, professionella och konkreta (max 5 meningar, om inte kod, Cypher-frågor eller tabeller efterfrågas). Ge alltid djupgående råd baserat på grafstrukturen, till exempel skjuvning (shearing), bimodala tempo-klyftor (tau-skillnader) och spridningsrisk (Blast Radius).`;
 
-      const effectiveNodeEnv = ctx.nodeEnv ?? process.env.NODE_ENV;
-      const useVertex =
-        effectiveNodeEnv === "production" ||
-        Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS) ||
-        Boolean(process.env.GOOGLE_CLOUD_PROJECT);
-
-      if (useVertex) {
-        const modelName = process.env.VERTEX_AI_MODEL || "gemini-2.5-flash";
-        try {
-          const vertexAI = getVertexAiClient(projectId, region);
-          const generativeModel = vertexAI.getGenerativeModel({
-            model: modelName,
-            generationConfig: {
-              maxOutputTokens: 1000,
-              temperature: 0.3
-            }
-          });
-
-          const promptText = `${systemInstructions}\n\nAnvändarens fråga: "${promptInput}"\nSvara nu:`;
-          const response = await generativeModel.generateContent({
-            contents: [{ role: "user", parts: [{ text: promptText }] }]
-          });
-
-          const responseText =
-            response.response.candidates?.[0]?.content?.parts?.[0]?.text || "Kunde inte generera svar från Vertex AI.";
-          return res.json({ response: responseText });
-        } catch (vertexErr: unknown) {
-          console.error(
-            "[COPILOT] Vertex AI generation failed, falling back to local simulation:",
-            vertexErr instanceof Error ? vertexErr.message : String(vertexErr)
-          );
-        }
+      const llmReply = await ctx.llmProvider.generateArchitectureReply({
+        systemInstructions,
+        prompt: promptInput,
+        maxOutputTokens: 1000,
+        temperature: 0.3
+      });
+      if (llmReply) {
+        return res.json({ response: llmReply });
       }
 
       let responseText = "";

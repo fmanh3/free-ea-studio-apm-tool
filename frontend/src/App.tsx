@@ -38,20 +38,20 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
       setLoading(true);
 
       try {
-        const res = await fetch(getApiUrl("/api/auth/google"), {
+        const res = await fetch(getApiUrl("/api/auth/oidc"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id_token: idToken })
+          body: JSON.stringify({ idToken, id_token: idToken })
         });
 
         const data = await res.json();
         if (res.ok && data.success) {
           onLoginSuccess(data.token, data.user);
         } else {
-          setError(data.error || "Google-inloggning misslyckades.");
+          setError(data.error || "OIDC-inloggning misslyckades.");
         }
       } catch {
-        setError("Anslutningsfel vid verifiering mot Google. Försök igen.");
+        setError("Anslutningsfel vid OIDC-verifiering. Försök igen.");
       } finally {
         setLoading(false);
       }
@@ -67,8 +67,9 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
     fetch(getApiUrl("/api/config"))
       .then((res) => res.json())
       .then((config) => {
-        if (cancelled || !config?.googleClientId) return;
-        setGoogleClientId(config.googleClientId);
+        const oidcClientId = config?.oidcClientId || config?.googleClientId;
+        if (cancelled || !oidcClientId) return;
+        setGoogleClientId(oidcClientId);
 
         intervalId = setInterval(() => {
           if (cancelled) {
@@ -85,7 +86,7 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
             }
 
             google.accounts.id.initialize({
-              client_id: config.googleClientId,
+              client_id: oidcClientId,
               callback: (response: { credential: string }) => {
                 void handleGoogleLogin(response.credential);
               }

@@ -188,7 +188,7 @@ sequenceDiagram
 ## 6. Kvalitetssäkring, Säkerhet & CI/CD-grindar
 
 * **Säkerhet & Runtime-härdning (`backend/src/services/securityEngine.ts` + `index.ts`):**
-  * `SESSION_SECRET` är strikt frikopplad från lösenord (kryptografisk nyckel via GitHub Secrets/Cloud Run), lösenord och `MCP_API_KEY` valideras med `crypto.timingSafeEqual` över SHA-256, och `/api/auth/*` skyddas av IP-baserad rate-limiting.
+  * `SESSION_SECRET` är strikt frikopplad från lösenord (kryptografisk nyckel via GitHub Secrets/Cloud Run), lösenord och `MCP_API_KEY` valideras med `crypto.timingSafeEqual` över SHA-256, `/api/auth/*` skyddas av IP-baserad rate-limiting och federerade inloggningar verifieras kryptografiskt via standardiserad OIDC JWKS (`adapters/oidcJwksVerifier.ts`) medan AI Copilot abstraheras bakom `adapters/llmProvider.ts` (`vertex | openai-compatible | disabled`, [ADR 0012](adr/0012-moln-och-ai-portabilitet.md)).
   * Express körs utan `x-powered-by`, med säkerhetsheaders (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), origin-kontrollerad CORS, `2mb` JSON-gräns, fältvitlistning mot mass-assignment samt kontrollerad `SIGTERM`-stängning av HTTP, Yjs WebSockets (`1001`) och PostgreSQL-poolen.
 * **Container & IaC Best Practices (`Dockerfile`, `terraform/main.tf`):**
   * Multi-stage Docker-bygget använder deterministiska `npm ci` / `npm ci --omit=dev`, körs som icke-privilegierad användare (`USER node`) och exponerar en inbyggd `HEALTHCHECK` mot `/livez`.

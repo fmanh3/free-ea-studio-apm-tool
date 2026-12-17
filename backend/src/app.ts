@@ -8,6 +8,12 @@ import type { EANode, EAEdge, GraphStoreAdapter } from "./types/coreTypes";
 import { applySealGuardOnNodeUpdate } from "./services/sealEngine";
 import type { CreateFieldProposalInput, FieldProposalRecord } from "./services/proposalsEngine";
 import {
+  createLlmProvider,
+  type LlmProvider,
+  type LlmProviderMode
+} from "./adapters/llmProvider";
+import type { OidcTokenVerifier } from "./adapters/oidcJwksVerifier";
+import {
   type UserSession,
   buildStandardSecurityHeaders,
   createApiRateLimiter,
@@ -39,6 +45,15 @@ export interface CreateAppOptions {
   allowedOriginsEnv?: string;
   mcpApiKey?: string;
   googleClientId?: string;
+  oidcIssuer?: string;
+  oidcAudience?: string;
+  oidcJwksUri?: string;
+  oidcVerifier?: OidcTokenVerifier;
+  llmProvider?: LlmProvider;
+  llmProviderMode?: LlmProviderMode;
+  openAiBaseUrl?: string;
+  openAiApiKey?: string;
+  openAiModel?: string;
   serveStatic?: boolean;
   yjsDocsMap?: Map<string, Y.Doc>;
   sqlDb?: SqlDatabase;
@@ -212,6 +227,16 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     return stored.record;
   }
 
+  const llmProvider =
+    options.llmProvider ??
+    createLlmProvider({
+      mode: options.llmProviderMode,
+      nodeEnv,
+      openAiBaseUrl: options.openAiBaseUrl,
+      openAiApiKey: options.openAiApiKey,
+      openAiModel: options.openAiModel
+    });
+
   const authBundle = createAuthBundle({
     nodeEnv,
     sessionSecret: options.sessionSecret,
@@ -219,6 +244,11 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     allowedDomains: options.allowedDomains,
     mcpApiKey: options.mcpApiKey,
     googleClientId: options.googleClientId,
+    oidcIssuer: options.oidcIssuer,
+    oidcAudience: options.oidcAudience,
+    oidcJwksUri: options.oidcJwksUri,
+    oidcVerifier: options.oidcVerifier,
+    llmProviderMode: llmProvider.mode,
     sqlDb,
     migrationsDir: options.migrationsDir,
     getRepos
@@ -238,7 +268,8 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     upsertGraphNode,
     nodeEnv,
     createProposalRecord,
-    pushPageUpdateToYjs
+    pushPageUpdateToYjs,
+    llmProvider
   };
 
   app.use(createGraphRouter(domainRouteCtx));
