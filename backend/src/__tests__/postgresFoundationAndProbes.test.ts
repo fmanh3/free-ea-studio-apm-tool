@@ -20,15 +20,10 @@ import {
 } from "../db/migrator";
 
 async function copyBaselineMigrations(targetDir: string): Promise<void> {
-  const entries = await fs.readdir(DEFAULT_MIGRATIONS_DIR);
-  for (const entry of entries) {
-    if (entry.endsWith(".sql")) {
-      await fs.copyFile(
-        path.join(DEFAULT_MIGRATIONS_DIR, entry),
-        path.join(targetDir, entry)
-      );
-    }
-  }
+  await fs.copyFile(
+    path.join(DEFAULT_MIGRATIONS_DIR, "0001_initial_schema.sql"),
+    path.join(targetDir, "0001_initial_schema.sql")
+  );
 }
 
 describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness probes (#171)", () => {

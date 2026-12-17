@@ -4,8 +4,12 @@ import { WebSocketServer } from "ws";
 import { createAppBundle } from "./app";
 import { createPgDatabase, type SqlDatabase } from "./db/database";
 import { runPendingMigrations } from "./db/migrator";
-
-const { setupWSConnection, docs: yjsDocs } = require("y-websocket/bin/utils");
+import {
+  createPgNotifyTransport,
+  createYjsSyncBridge,
+  type YjsNotifyTransport
+} from "./db/yjsSyncBridge";
+import { createYjsWsRoomManager } from "./db/yjsWsRoomManager";
 
 export interface StartedServer {
   server: Server;
@@ -20,6 +24,8 @@ export interface StartServerOptions {
   sqlDb?: SqlDatabase;
   migrationsDir?: string;
   runMigrations?: boolean;
+  notifyTransport?: YjsNotifyTransport;
+  listenerIdleMs?: number;
 }
 
 export async function startServer(portOrOptions?: number | StartServerOptions): Promise<StartedServer> {
@@ -59,9 +65,35 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
     }
   }
 
+  const notifyTransport: YjsNotifyTransport | undefined =
+    opts.notifyTransport ??
+    (sqlDb && sqlDb.dialect === "pg" && databaseUrl
+      ? createPgNotifyTransport({ connectionString: databaseUrl, sqlDb })
+      : undefined);
+
+  const syncBridge = createYjsSyncBridge({
+    sqlDb,
+    transport: notifyTransport,
+    listenerIdleMs: opts.listenerIdleMs
+  });
+
+  const roomManager = createYjsWsRoomManager({
+    gc: true,
+    onRoomInit: (roomKey, doc) => syncBridge.hydrateRoom(roomKey, doc),
+    onLocalUpdate: (roomKey, update, _origin, encodeFullState) => {
+      void syncBridge.recordAndPublishLocalUpdate(roomKey, update, encodeFullState);
+    },
+    onActiveConnectionsChanged: count => {
+      syncBridge.onActiveConnectionsChanged(count);
+    }
+  });
+
+  syncBridge.setOnRemoteUpdate((roomKey, update) => roomManager.applyRemoteUpdate(roomKey, update));
+
   const bundle = createAppBundle({
     nodeEnv: process.env.NODE_ENV,
-    yjsDocsMap: yjsDocs,
+    pushPageUpdate: (boardId, pageId, nodes, edges) =>
+      roomManager.applyPageSnapshot(`${boardId}-${pageId}`, nodes, edges),
     sqlDb,
     migrationsDir: opts.migrationsDir,
     requireDatabase
@@ -77,7 +109,7 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
   const wss = new WebSocketServer({ noServer: true });
 
   wss.on("connection", (ws, req) => {
-    setupWSConnection(ws, req, { gc: true });
+    roomManager.handleConnection(ws, req);
   });
 
   server.on("upgrade", (request, socket, head) => {
@@ -140,12 +172,8 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
       server.closeAllConnections();
     }
     await new Promise<void>(resolve => wss.close(() => resolve()));
-    for (const doc of yjsDocs.values()) {
-      if (doc && typeof doc.destroy === "function") {
-        doc.destroy();
-      }
-    }
-    yjsDocs.clear();
+    roomManager.close();
+    await syncBridge.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
     await bundle.closeResources();
     clearTimeout(forceExitTimer);
