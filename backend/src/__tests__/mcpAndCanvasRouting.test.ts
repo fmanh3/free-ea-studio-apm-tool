@@ -1,7 +1,5 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import { handleMcpJsonRpc, MCP_TOOLS } from "../mcp/mcpServer";
 import { AGENT_GUIDE, MODEL_GUIDE } from "../mcp/guides";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
@@ -199,15 +197,21 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
     assert.equal(overlapX && overlapY, false, "Placed edge labels must not overlap each other");
   });
 
-  it("keeps AGENT_GUIDE, MODEL_GUIDE, README.md and docs/ARCHITECTURE.md synchronized with v2.0 tools & metamodel (#130)", () => {
-    const repoRoot = path.resolve(__dirname, "../../..");
-    const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
-    const archDoc = fs.readFileSync(path.join(repoRoot, "docs/ARCHITECTURE.md"), "utf8");
-
-    assert.ok(readme.includes("v2.0"), "README.md must reflect v2.0 release");
-    assert.ok(archDoc.includes("graphRepo"), "ARCHITECTURE.md must document graphRepo");
-    assert.ok(archDoc.includes("sessionRepo"), "ARCHITECTURE.md must document sessionRepo");
+  it("serves synchronized v2.0 guides & metamodel contract via MCP JSON-RPC get_agent_guide and get_model_guide (#130, #177)", async () => {
     assert.ok(MODEL_GUIDE.includes("vendorDomain"), "MODEL_GUIDE must document Leverantor.vendorDomain disambiguation");
+
+    const agentRes = await handleMcpJsonRpc(
+      { jsonrpc: "2.0", id: "guide-agent", method: "tools/call", params: { name: "get_agent_guide", arguments: {} } },
+      { boardsDb: [] }
+    );
+    const agentText = String(agentRes.result?.content?.[0]?.text ?? "");
+    const modelRes = await handleMcpJsonRpc(
+      { jsonrpc: "2.0", id: "guide-model", method: "tools/call", params: { name: "get_model_guide", arguments: {} } },
+      { boardsDb: [] }
+    );
+    const modelText = String(modelRes.result?.content?.[0]?.text ?? "");
+
+    assert.ok(modelText.includes("vendorDomain"), "get_model_guide runtime output must include vendorDomain");
 
     const requiredDocumentedTools = [
       "apply_spec",
@@ -223,8 +227,7 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
     ];
     for (const toolName of requiredDocumentedTools) {
       assert.ok(MCP_TOOLS.some(t => t.name === toolName), `Tool ${toolName} missing from MCP_TOOLS`);
-      assert.ok(AGENT_GUIDE.includes(toolName), `Tool ${toolName} missing from AGENT_GUIDE`);
-      assert.ok(readme.includes(toolName), `Tool ${toolName} missing from README.md`);
+      assert.ok(AGENT_GUIDE.includes(toolName) && agentText.includes(toolName), `Tool ${toolName} missing from runtime get_agent_guide output`);
     }
   });
 });

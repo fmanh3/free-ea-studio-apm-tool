@@ -51,7 +51,7 @@ jobs:
           npm --prefix frontend ci --no-audit
 
       - name: Backend Static Code Quality Gate (oxlint)
-        run: ./frontend/node_modules/.bin/oxlint --deny-warnings ./backend/src
+        run: ./frontend/node_modules/.bin/oxlint -D no-empty --deny-warnings ./backend/src ./backend/scripts
 
       - name: Verify Explicit Database Seed CLI (db:seed)
         env:
