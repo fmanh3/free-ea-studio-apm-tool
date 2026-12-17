@@ -1,5 +1,5 @@
 # Stage 1: Build React 19 / Vite 8 Frontend
-FROM node:20-alpine AS frontend-builder
+FROM node:25-alpine AS frontend-builder
 WORKDIR /frontend
 COPY shared /shared
 COPY frontend/package*.json ./
@@ -8,7 +8,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Build TypeScript / Express Backend
-FROM node:20-alpine AS backend-builder
+FROM node:25-alpine AS backend-builder
 WORKDIR /backend
 COPY shared /shared
 COPY backend/package*.json backend/tsconfig.json ./
@@ -17,7 +17,7 @@ COPY backend/src ./src
 RUN npm run build
 
 # Stage 3: Hardened Non-Root Production Runner
-FROM node:20-alpine AS runner
+FROM node:25-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
