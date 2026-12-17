@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "fs/promises";
+import { existsSync } from "fs";
 import path from "path";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
@@ -23,9 +24,11 @@ async function createSeededTestDb() {
 describe("Epic 4 Del 1 (#174): Stateless Services, Session Revocation & ACID Transactions", () => {
   it("contains zero statePersistence imports and zero module-global mutable stores/caches/hooks across backend/src/services/*.ts", async () => {
     const servicesDir = path.resolve(__dirname, "../../src/services");
-    const files = (await fs.readdir(servicesDir)).filter(
-      f => f.endsWith(".ts") && f !== "statePersistence.ts"
-    );
+    const files = (await fs.readdir(servicesDir)).filter(f => f.endsWith(".ts"));
+
+    assert.equal(existsSync(path.join(servicesDir, "statePersistence.ts")), false);
+    assert.equal(existsSync(path.join(servicesDir, "neo4jEdgeMapper.ts")), false);
+    assert.equal(existsSync(path.resolve(__dirname, "../../src/deploy_to_prod.ts")), false);
 
     assert.ok(files.length >= 10, "Expected refactored service modules in backend/src/services");
 
