@@ -11,5 +11,5 @@
 - [ ] Ev. datamodelländring ligger i delad, stängd modell utan `| (string & {})`, med uppdaterad ADR/SQL-migrering vid behov ([ADR 0016](../docs/adr/0016-metamodellversionering-och-migreringar.md), [ADR 0017](../docs/adr/0017-gemensam-stangd-metamodell.md))
 - [ ] Ändringar är verifierade med beteendetester (ej nya textletande källkodstester) ([ADR 0019](../docs/adr/0019-beteendetester-och-databastester.md))
 - [ ] Kod, tester och exempeldata är fria från organisationsdomäner och personuppgifter (`example.org`) ([ADR 0020](../docs/adr/0020-leverantorsneutral-kodbas-och-exempeldata.md))
-- [ ] Inga beroenden under `GPL-3.0` eller `AGPL-3.0` har lagts till ([ADR 0013](../docs/adr/0013-licens-apache-2-0.md), [ADR 0018](../docs/adr/0018-beroendelicenser-i-ci.md))
+- [ ] Endast beroenden med tillåtande, Apache-2.0-kompatibla licenser enligt CI:s tillåtelselista (`allow-licenses`) används ([ADR 0013](../docs/adr/0013-licens-apache-2-0.md), [ADR 0018](../docs/adr/0018-beroendelicenser-i-ci.md))
 - [ ] `npm --prefix backend test` och `npm --prefix frontend test` passerar lokalt
