@@ -1,6 +1,6 @@
 # AGENTS.md — Riktlinjer för AI-agenter och utvecklare i `free-apm-tool`
 
-Detta dokument sammanfattar bindande regler för all kodutveckling i detta arkiv. Läs alltid [docs/adr/README.md](docs/adr/README.md) (`0001`–`0021`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
+Detta dokument (tillsammans med modulvisa `AGENTS.md` i `backend/`, `frontend/` och `shared/`) är den **enda normerande källan** för all kodutveckling och alla agentverktyg (Copilot, Cursor, Antigravity, Claude Code, Codex m.fl.) i detta arkiv. Pekarfiler (`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) får enbart hänvisa hit, och att införa egna verktygsspecifika regelkataloger (t.ex. `.cursor/rules`, `.agents/rules`) kräver ett föregående arkitekturbeslut (ADR). Läs alltid [docs/adr/README.md](docs/adr/README.md) (`0001`–`0021`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
 
 ---
 
@@ -39,7 +39,7 @@ Domänmotorerna under `backend/src/services/` ska vara rena, tillståndslösa fu
    * Skriv **aldrig** nya tester som använder `fs.readFileSync` för att leta efter textsträngar i källkod, Dockerfile eller konfiguration.
 5. **Leverantörsneutral kod & Apache-2.0 ([ADR 0013](docs/adr/0013-licens-apache-2-0.md), [ADR 0018](docs/adr/0018-beroendelicenser-i-ci.md), [ADR 0020](docs/adr/0020-leverantorsneutral-kodbas-och-exempeldata.md)):**
    * Lägg aldrig in kund- eller företagsspecifika domäner eller verkliga personnamn i kod, `.env.example`, Terraform-defaults, tester eller seeddata – använd `example.org`.
-   * Projektet använder **Apache License 2.0**; lägg inte till beroenden under `GPL-3.0` eller `AGPL-3.0`.
+   * Projektet använder **Apache License 2.0**; enbart beroenden med tillåtande, Apache-2.0-kompatibla licenser enligt tillåtelselistan (`allow-licenses`) i CI tillåts.
 6. **Git/OneDrive-hygien i arbetsmiljön:**
    * Använd platta branchnamn utan `/` om arbetet sker i en OneDrive-synkad mapp, och kör aldrig `git add .` (exkludera eventuella tillfälliga filer under `output/`).
 

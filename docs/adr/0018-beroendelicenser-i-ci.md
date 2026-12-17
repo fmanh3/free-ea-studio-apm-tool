@@ -1,6 +1,6 @@
-# ADR 0018: Beroendelicenser i CI (`AGPL-3.0` och `GPL-3.0` nekas)
+# ADR 0018: Beroendelicenser i CI (tillåtelselista för tillåtande licenser)
 
-- **Status:** Accepterat (uppdaterad 2026-12-16 efter licensbyte till Apache-2.0)
+- **Status:** Accepterat (uppdaterad 2026-12-17: byte från nekalista till uttrycklig tillåtelselista)
 - **Datum:** 2026-12-16
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Plattform
@@ -8,24 +8,24 @@
 
 ## Sammanhang
 
-Projektets egen källkod är licensierad under **Apache License 2.0** ([LICENSE](../../LICENSE), [ADR 0013](0013-licens-apache-2-0.md)). Vår säkerhetsgrind i `.github/workflows/deploy.yml` (`dependency-review-action`) nekar nya tredjepartsberoenden med licenserna `AGPL-3.0` och `GPL-3.0`.
+Projektets egen källkod är licensierad under **Apache License 2.0** ([LICENSE](../../LICENSE), [ADR 0013](0013-licens-apache-2-0.md)). En ren nekalista (`deny-licenses: AGPL-3.0, GPL-3.0`) fångar bara exakt de angivna SPDX-strängarna och riskerar att släppa igenom exempelvis `GPL-3.0-only`, `GPL-2.0-only` eller `AGPL-3.0-only`. Vår säkerhetsgrind i `.github/workflows/deploy.yml` (`dependency-review-action`) ska därför bygga på en explicit tillåtelselista (`allow-licenses`).
 
 ## Beslut
 
-Vi behåller `deny-licenses: AGPL-3.0, GPL-3.0` i `.github/workflows/deploy.yml` eftersom regeln är direkt nödvändig för vår egen projektlicens:
+Vi konfigurerar `allow-licenses` i `.github/workflows/deploy.yml` så att enbart tillåtande och Apache-2.0-kompatibla licenser (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `0BSD`, `BlueOak-1.0.0`, `Unlicense`, `CC0-1.0`, `CC-BY-4.0`, `Python-2.0`, `MPL-2.0`) godkänns automatiskt:
 
-1. **Licenskompatibilitet med `Apache-2.0`:**
-   Starka copyleft-licenser (`GPL-3.0` och `AGPL-3.0`) är oförenliga med att distribuera och licensiera projektet som helhet under `Apache-2.0`. Alla npm- och runtime-beroenden ska därför ha tillåtande licenser (`MIT`, `Apache-2.0`, `BSD-2/3-Clause`, `ISC` eller motsvarande).
-2. **`AGPL-3.0` och nätverkscopyleft:**
-   `AGPL-3.0` utlöser dessutom nätverkscopyleft (§13) när plattformen tillhandahålls som driftad webbtjänst.
+1. **Bara tillåtande licenser (skydd för `Apache-2.0`):**
+   Copyleft- och källkodsskyddande licenser som är oförenliga med `Apache-2.0` (inklusive `GPL-2.0-only`, `GPL-3.0-only`, `AGPL-3.0-only`, `LGPL-*`, `SSPL-*`, `BUSL-*` och okända/ospecificerade licenser) stoppas automatiskt i PR:er.
+2. **Nätverkscopyleft:**
+   Licenser som `AGPL-3.0*` eller `SSPL-*` utlöser dessutom nätverkscopyleft när plattformen tillhandahålls som driftad webbtjänst.
 3. **Externa bidrag (Apache-2.0 §5):**
    Externa kodbidrag via Pull Requests licensieras automatiskt under Apache-2.0 §5 i enlighet med [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Konsekvenser
 
 **Positiva**
-- 100 % konsekvent licenskedja mellan egen projektlicens (`Apache-2.0`) och tillåtna tredjepartsberoenden.
+- 100 % konsekvent licenskedja mellan egen projektlicens (`Apache-2.0`) och tillåtna tredjepartsberoenden utan kryphål för `-only`-varianter.
 - Enkel SBOM-granskning för organisationer som inför plattformen.
 
 **Negativa**
-- Eventuella `GPL-3.0`- eller `AGPL-3.0`-licensierade paket stoppas automatiskt i PR:er tills ett kompatibelt alternativ valts.
+- Eventuella nya beroenden under en tidigare oprövad tillåtande licens stoppas tills tillåtelselistan uppdateras och godkänns via PR.
