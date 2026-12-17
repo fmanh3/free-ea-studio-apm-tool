@@ -100,8 +100,13 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
           wss.handleUpgrade(request, socket, head, (ws) => {
             wss.emit("connection", ws, request);
           });
-        } catch (err: any) {
-          const statusLine = err?.statusCode === 503 ? "HTTP/1.1 503 Service Unavailable" : "HTTP/1.1 500 Internal Server Error";
+        } catch (err: unknown) {
+          const statusCode =
+            err && typeof err === "object" && "statusCode" in err
+              ? (err as { statusCode?: unknown }).statusCode
+              : undefined;
+          const statusLine =
+            statusCode === 503 ? "HTTP/1.1 503 Service Unavailable" : "HTTP/1.1 500 Internal Server Error";
           socket.write(`${statusLine}\r\n\r\n`);
           socket.destroy();
         }

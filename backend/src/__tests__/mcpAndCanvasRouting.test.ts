@@ -1,9 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { handleMcpJsonRpc, MCP_TOOLS } from "../mcp/mcpServer";
+import { handleMcpJsonRpc, MCP_TOOLS, type McpJsonRpcResponse } from "../mcp/mcpServer";
 import { AGENT_GUIDE, MODEL_GUIDE } from "../mcp/guides";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
 import { placeEdgeLabels, routeCanvasEdges } from "../services/canvasRouting";
+
+function parseToolJson<T = Record<string, unknown>>(res: McpJsonRpcResponse): T {
+  const text = res.result?.content?.[0]?.text;
+  assert.ok(text, "Expected JSON-RPC tool result text");
+  return JSON.parse(text) as T;
+}
 
 describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placement", () => {
   it("exposes >= 52 MCP tools and executes JSON-RPC initialize, tools/list, and domain tool calls", async () => {
@@ -22,13 +28,13 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       { jsonrpc: "2.0", id: 1, method: "initialize" },
       { boardsDb, getGraph: async () => graph }
     );
-    assert.equal(initRes.result.serverInfo.name, "free-ea-studio-mcp");
+    assert.equal(initRes.result?.serverInfo?.name, "free-ea-studio-mcp");
 
     const listRes = await handleMcpJsonRpc(
       { jsonrpc: "2.0", id: 2, method: "tools/list" },
       { boardsDb, getGraph: async () => graph }
     );
-    assert.equal(listRes.result.tools.length, MCP_TOOLS.length);
+    assert.equal(listRes.result?.tools?.length, MCP_TOOLS.length);
 
     const qRes = await handleMcpJsonRpc(
       {
@@ -39,7 +45,7 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       },
       { boardsDb, getGraph: async () => graph }
     );
-    const parsed = JSON.parse(qRes.result.content[0].text);
+    const parsed = parseToolJson<{ totalCount: number }>(qRes);
     assert.ok(parsed.totalCount >= 5);
   });
 
@@ -57,7 +63,7 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       },
       { boardsDb: [] }
     );
-    const allNodes = JSON.parse(findRes.result.content[0].text);
+    const allNodes = parseToolJson<unknown[]>(findRes);
     assert.ok(allNodes.length >= 45, "Fallback MCP graph must use full canonical seed landscape");
 
     const soundingArgs = {
@@ -87,8 +93,8 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       },
       { boardsDb: [] }
     );
-    assert.equal(JSON.parse(canonicalCall.result.content[0].text).createdCount, 1);
-    assert.equal(JSON.parse(aliasCall.result.content[0].text).createdCount, 1);
+    assert.equal(parseToolJson<{ createdCount: number }>(canonicalCall).createdCount, 1);
+    assert.equal(parseToolJson<{ createdCount: number }>(aliasCall).createdCount, 1);
 
     const matrixRes = await handleMcpJsonRpc(
       {
@@ -99,7 +105,15 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       },
       { boardsDb: [] }
     );
-    const matrix = JSON.parse(matrixRes.result.content[0].text);
+    const matrix = parseToolJson<{
+      referenceOptionId: string;
+      observations: unknown[];
+      alternatives: Array<{ summary: { fulfilled: unknown } }>;
+      rows: Array<{
+        requirementType: unknown;
+        cells: Array<{ value: unknown; varde: unknown; status: unknown; lage: unknown; sourceClasses: unknown; kallklasser: unknown }>;
+      }>;
+    }>(matrixRes);
     assert.ok("referenceOptionId" in matrix);
     assert.ok(Array.isArray(matrix.observations));
     assert.ok("summary" in matrix.alternatives[0]);
@@ -130,7 +144,7 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       },
       { boardsDb: [] }
     );
-    assert.equal(JSON.parse(engSounding.result.content[0].text).createdCount, 1);
+    assert.equal(parseToolJson<{ createdCount: number }>(engSounding).createdCount, 1);
 
     const engReqs = await handleMcpJsonRpc(
       {
@@ -141,7 +155,7 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       },
       { boardsDb: [] }
     );
-    const reqList = JSON.parse(engReqs.result.content[0].text);
+    const reqList = parseToolJson<{ requirements: Array<{ deliveryForms: unknown[] }> }>(engReqs);
     assert.ok(Array.isArray(reqList.requirements[0].deliveryForms));
 
     const engCrossMatrix = await handleMcpJsonRpc(
@@ -153,7 +167,7 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       },
       { boardsDb: [] }
     );
-    const crossM = JSON.parse(engCrossMatrix.result.content[0].text);
+    const crossM = parseToolJson<{ unlinkedRows: unknown[]; unlinkedCols: unknown[] }>(engCrossMatrix);
     assert.ok(Array.isArray(crossM.unlinkedRows));
     assert.ok(Array.isArray(crossM.unlinkedCols));
 
@@ -166,7 +180,7 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
       },
       { boardsDb: [] }
     );
-    const entraOverview = JSON.parse(engEntra.result.content[0].text);
+    const entraOverview = parseToolJson<{ rows: Array<{ saasIam001Evidence: Record<string, unknown> }> }>(engEntra);
     assert.ok("sourceClass" in entraOverview.rows[0].saasIam001Evidence);
     assert.ok("value" in entraOverview.rows[0].saasIam001Evidence);
   });

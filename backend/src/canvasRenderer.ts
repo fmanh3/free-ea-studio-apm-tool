@@ -24,7 +24,48 @@ function escapeXml(unsafe: string) {
   });
 }
 
-function drawNode(n: any, lensStyle?: NodeLensStyle) {
+interface CanvasSvgNode {
+  id: string;
+  type?: string;
+  name?: string;
+  position?: { x: number; y: number };
+  width?: number;
+  height?: number;
+  style?: { width?: number; height?: number };
+  data?: {
+    label?: string;
+    description?: string;
+    changeStatus?: string;
+    tempo?: number | string;
+    criticality?: string;
+    color?: string;
+    tint?: string;
+    roleKind?: string;
+    reference?: string;
+    [key: string]: unknown;
+  };
+}
+
+interface CanvasSvgEdge {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string;
+  targetHandle?: string;
+  kind?: string;
+  label?: string;
+  style?: { stroke?: string; strokeWidth?: number; strokeDasharray?: string };
+  data?: {
+    label?: string;
+    relationType?: string;
+    routing?: "orthogonal" | "smooth" | "straight";
+    waypoints?: Array<{ x: number; y: number }>;
+    labelPosition?: number;
+    [key: string]: unknown;
+  };
+}
+
+function drawNode(n: CanvasSvgNode, lensStyle?: NodeLensStyle) {
   const x = n.position?.x ?? 0;
   const y = n.position?.y ?? 0;
   const w = n.width || n.style?.width || defaultWidth;
@@ -215,8 +256,8 @@ function drawNode(n: any, lensStyle?: NodeLensStyle) {
 }
 
 export function generateCanvasSvg(
-  nodes: any[],
-  edges: any[],
+  nodes: CanvasSvgNode[],
+  edges: CanvasSvgEdge[],
   pageName: string,
   options?: { lensEvaluation?: LensEvaluationResult }
 ): string {

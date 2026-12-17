@@ -73,7 +73,29 @@ function isDecorNode(type?: string): boolean {
   );
 }
 
-function resolveApmNode(canvasNode: any, graphNodes: EANode[]): EANode | undefined {
+interface LensCanvasNodeInput {
+  id: string;
+  type?: string;
+  name?: string;
+  data?: {
+    reference?: string;
+    apmId?: string;
+    label?: string;
+    action?: string;
+    tempo?: number | string;
+    security?: string;
+    [key: string]: unknown;
+  };
+}
+
+interface LensCanvasEdgeInput {
+  id?: string;
+  source?: string;
+  target?: string;
+  data?: Record<string, unknown>;
+}
+
+function resolveApmNode(canvasNode: LensCanvasNodeInput, graphNodes: EANode[]): EANode | undefined {
   const ref = canvasNode.data?.reference || canvasNode.data?.apmId;
   if (ref) {
     const byId = graphNodes.find(g => g.id === ref);
@@ -85,8 +107,8 @@ function resolveApmNode(canvasNode: any, graphNodes: EANode[]): EANode | undefin
 }
 
 export function evaluatePageLens(
-  pageNodes: any[],
-  pageEdges: any[],
+  pageNodes: LensCanvasNodeInput[],
+  pageEdges: LensCanvasEdgeInput[],
   graphNodes: EANode[],
   graphEdges: EAEdge[],
   options: {
@@ -329,8 +351,9 @@ export function evaluatePageLens(
     for (const n of archNodes) {
       const apm = resolveApmNode(n, graphNodes);
       if (apm?.type === "Information") {
-        const k = Number((apm as any).confidentiality ?? 2);
-        const personal = Boolean((apm as any).containsPersonalData || String(apm.security || "").includes("GDPR"));
+        const extra = apm as unknown as { confidentiality?: unknown; containsPersonalData?: unknown };
+        const k = Number(extra.confidentiality ?? 2);
+        const personal = Boolean(extra.containsPersonalData || String(apm.security || "").includes("GDPR"));
         const key = k >= 4 ? "k4" : k >= 3 || personal ? "gdpr_k3" : "internal";
         assignStyle(n.id, key, false, `Direkt informationsklassning: K${k}${personal ? " • Personuppgifter" : ""}`);
       } else if (apm) {
@@ -341,8 +364,9 @@ export function evaluatePageLens(
           let maxK = 1;
           let hasGdpr = false;
           for (const inf of linkedInfos) {
-            maxK = Math.max(maxK, Number((inf as any).confidentiality ?? 2));
-            if ((inf as any).containsPersonalData || String(inf.security || "").includes("GDPR")) hasGdpr = true;
+            const infExtra = inf as unknown as { confidentiality?: unknown; containsPersonalData?: unknown };
+            maxK = Math.max(maxK, Number(infExtra.confidentiality ?? 2));
+            if (infExtra.containsPersonalData || String(inf.security || "").includes("GDPR")) hasGdpr = true;
           }
           const key = maxK >= 4 ? "k4" : maxK >= 3 || hasGdpr ? "gdpr_k3" : "internal";
           assignStyle(

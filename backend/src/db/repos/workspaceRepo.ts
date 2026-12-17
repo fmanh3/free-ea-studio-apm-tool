@@ -1,4 +1,8 @@
-import type { PageVersionSnapshot } from "../../services/eaWorkspaceEngine";
+import type {
+  PageVersionSnapshot,
+  WorkspaceCanvasEdge,
+  WorkspaceCanvasNode
+} from "../../services/eaWorkspaceEngine";
 import {
   OptimisticLockConflictError,
   type SqlDatabase,
@@ -93,8 +97,8 @@ interface RawPageVersionRow extends Record<string, unknown> {
 }
 
 function hydratePageVersionRow(row: RawPageVersionRow): PageVersionSnapshot {
-  const nodes = parseJsonColumn<unknown[]>(row.nodes, []);
-  const edges = parseJsonColumn<unknown[]>(row.edges, []);
+  const nodes = parseJsonColumn<WorkspaceCanvasNode[]>(row.nodes, []);
+  const edges = parseJsonColumn<WorkspaceCanvasEdge[]>(row.edges, []);
   return {
     id: row.id,
     boardId: row.board_id,

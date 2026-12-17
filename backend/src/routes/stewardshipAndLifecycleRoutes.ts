@@ -1,5 +1,6 @@
-import { Router, Request } from "express";
-import { DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
+import { Router } from "express";
+import type { EAEdge, EANode } from "../types/coreTypes";
+import { type AuthenticatedRequest, DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
 import { bindTransactionAsDatabase } from "../db/database";
 import { createGovernanceRepo } from "../db/repos/governanceRepo";
 import { createGraphRepo } from "../db/repos/graphRepo";
@@ -24,11 +25,7 @@ import {
   getHorizonAlertsSnapshotInDb,
   runEcosystemHorizonScanInDb
 } from "../services/horizonEngine";
-import { authorizeHumanGovernanceDecision, createApiRateLimiter, UserSession } from "../services/securityEngine";
-
-interface AuthenticatedRequest extends Request {
-  user?: UserSession;
-}
+import { authorizeHumanGovernanceDecision, createApiRateLimiter } from "../services/securityEngine";
 
 export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Router {
   const router = Router();
@@ -162,11 +159,11 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
         const txGov = createGovernanceRepo(txDb);
         const adapter = {
           getGraph: () => txGraph.getGraph(),
-          upsertNode: async (n: any) => (await txGraph.upsertNode(n)).node,
+          upsertNode: async (n: EANode) => (await txGraph.upsertNode(n)).node,
           deleteNode: async (id: string) => {
             await txGraph.deleteNode(id);
           },
-          upsertEdge: async (e: any) => (await txGraph.upsertEdge(e)).edge,
+          upsertEdge: async (e: EAEdge) => (await txGraph.upsertEdge(e)).edge,
           deleteEdge: async (id: string) => {
             await txGraph.deleteEdge(id);
           }
@@ -200,11 +197,11 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
         const txGov = createGovernanceRepo(txDb);
         const adapter = {
           getGraph: () => txGraph.getGraph(),
-          upsertNode: async (n: any) => (await txGraph.upsertNode(n)).node,
+          upsertNode: async (n: EANode) => (await txGraph.upsertNode(n)).node,
           deleteNode: async (id: string) => {
             await txGraph.deleteNode(id);
           },
-          upsertEdge: async (e: any) => (await txGraph.upsertEdge(e)).edge,
+          upsertEdge: async (e: EAEdge) => (await txGraph.upsertEdge(e)).edge,
           deleteEdge: async (id: string) => {
             await txGraph.deleteEdge(id);
           }

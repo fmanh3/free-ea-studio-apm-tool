@@ -88,13 +88,15 @@ export interface SpecResult {
   layoutValidation?: LayoutValidationResult;
 }
 
+import type { WorkspaceBoardInput, WorkspaceBoardPage, WorkspaceCanvasEdge, WorkspaceCanvasNode } from "../services/eaWorkspaceEngine";
+
 interface UndoEntry {
   changeId: string;
   timestamp: number;
   boardId: string;
   pageId: string;
-  previousNodes: any[];
-  previousEdges: any[];
+  previousNodes: WorkspaceCanvasNode[];
+  previousEdges: WorkspaceCanvasEdge[];
 }
 
 // In-memory undo ledger for agent transactions (valid for 15 minutes)
@@ -149,22 +151,32 @@ const KIND_TO_TYPE: Record<string, string> = {
 
 export interface ApplySpecOptions {
   apmNodes?: Array<{ id: string; tempo?: number; criticality?: string; description?: string }>;
-  onPageUpdated?: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void;
-  persistBoard?: (board: any) => Promise<void>;
+  onPageUpdated?: (boardId: string, pageId: string, nodes: WorkspaceCanvasNode[], edges: WorkspaceCanvasEdge[]) => void;
+  persistBoard?: (board: WorkspaceBoardInput & { folderId?: string | null; revision?: number }) => Promise<void>;
 }
 
 export class SpecBuilder {
-  private static yjsSyncHandler?: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void;
+  private static yjsSyncHandler?: (
+    boardId: string,
+    pageId: string,
+    nodes: WorkspaceCanvasNode[],
+    edges: WorkspaceCanvasEdge[]
+  ) => void;
 
   public static setYjsSyncHandler(
-    handler: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void
+    handler: (
+      boardId: string,
+      pageId: string,
+      nodes: WorkspaceCanvasNode[],
+      edges: WorkspaceCanvasEdge[]
+    ) => void
   ): void {
     SpecBuilder.yjsSyncHandler = handler;
   }
 
   public static async applySpec(
     spec: CanvasSpec,
-    boardsDb: any[],
+    boardsDb: Array<WorkspaceBoardInput & { folderId?: string | null; revision?: number }>,
     _db?: unknown,
     options?: ApplySpecOptions
   ): Promise<SpecResult> {
@@ -198,14 +210,15 @@ export class SpecBuilder {
     }
 
     // 2. Locate or create page
-    let page = board.pages.find(
-      (p: any) =>
+    const boardPages = (Array.isArray(board.pages) ? board.pages : (board.pages = [])) as WorkspaceBoardPage[];
+    let page = boardPages.find(
+      p =>
         (spec.page.id && p.id === spec.page.id) ||
         p.name.toLowerCase() === spec.page.name.toLowerCase()
     );
 
     const isNewPage = !page;
-    if (isNewPage) {
+    if (!page) {
       page = {
         id: spec.page.id || `page-${shortUid()}`,
         name: spec.page.name,
@@ -214,7 +227,7 @@ export class SpecBuilder {
         architectureState: spec.page.architectureState || "target",
         reviewStatus: spec.page.reviewStatus || "draft"
       };
-      board.pages.push(page);
+      boardPages.push(page);
     } else {
       // If page is reviewed/locked, prevent overwrite unless explicitly changed
       if (page.reviewStatus === "reviewed") {
@@ -256,8 +269,8 @@ export class SpecBuilder {
     }
 
     const keyToId = new Map<string, string>();
-    const generatedNodes: any[] = [];
-    const generatedEdges: any[] = [];
+    const generatedNodes: WorkspaceCanvasNode[] = [];
+    const generatedEdges: import("../services/canvasRouting").RoutableEdge[] = [];
 
     // 3. Render Lanes (Swimlanes)
     (spec.lanes || []).forEach((lane, idx) => {
@@ -421,13 +434,13 @@ export class SpecBuilder {
       if (geom) {
         ge.sourceHandle = geom.sourceHandle;
         ge.targetHandle = geom.targetHandle;
-        if (ge.data?.routing !== "smooth" && ge.data?.routing !== "straight") {
+        if (ge.data && ge.data.routing !== "smooth" && ge.data.routing !== "straight") {
           ge.data.waypoints = geom.waypoints;
           ge.data.autoRouted = true;
         }
       }
       const placedLbl = labelMap.get(ge.id);
-      if (placedLbl) {
+      if (placedLbl && ge.data) {
         ge.data.labelPosition = placedLbl.fraction;
       }
     }
@@ -438,7 +451,7 @@ export class SpecBuilder {
     if (spec.dryRun) {
       UNDO_STACK.delete(changeId);
       if (isNewPage && !isNewBoard) {
-        board.pages = board.pages.filter((p: any) => p.id !== page.id);
+        board.pages = boardPages.filter(p => p.id !== page.id);
       }
       return {
         changeId: `dryrun-${changeId}`,
@@ -493,7 +506,7 @@ export class SpecBuilder {
 
   public static async undo(
     changeId: string,
-    boardsDb: any[],
+    boardsDb: Array<WorkspaceBoardInput & { folderId?: string | null; revision?: number }>,
     _db?: unknown,
     options?: ApplySpecOptions
   ): Promise<{ success: boolean; message: string }> {
@@ -508,7 +521,8 @@ export class SpecBuilder {
       return { success: false, message: `Board '${entry.boardId}' hittades inte.` };
     }
 
-    const page = board.pages.find((p: any) => p.id === entry.pageId);
+    const pages = (Array.isArray(board.pages) ? board.pages : []) as WorkspaceBoardPage[];
+    const page = pages.find(p => p.id === entry.pageId);
     if (!page) {
       return { success: false, message: `Flik '${entry.pageId}' hittades inte på tavlan.` };
     }

@@ -1,0 +1,339 @@
+import { Router, type NextFunction, type Request, type Response } from "express";
+import type { DbRepositories, SqlDatabase } from "../db";
+import { checkDatabaseReadiness } from "../db/migrator";
+import {
+  type UserSession,
+  createApiRateLimiter,
+  createFixedWindowRateLimiter,
+  createSignedSessionToken,
+  isValidMcpApiKeyHeader,
+  resolveSessionSecret,
+  resolveSharedPassword,
+  timingSafeSecretEquals,
+  verifySignedSessionToken
+} from "../services/securityEngine";
+import { type AuthenticatedRequest, sendRouteError } from "./routeContext";
+
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface GoogleTokenInfoPayload {
+  aud?: string;
+  email?: string;
+  email_verified?: boolean | string;
+  name?: string;
+  picture?: string;
+}
+
+export interface AuthBundleOptions {
+  nodeEnv?: string;
+  sessionSecret?: string;
+  sharedPassword?: string | null;
+  allowedDomains?: string[];
+  mcpApiKey?: string;
+  googleClientId?: string;
+  sqlDb?: SqlDatabase;
+  migrationsDir?: string;
+  getRepos: () => DbRepositories;
+}
+
+export interface AuthBundle {
+  publicRouter: Router;
+  protectedRouter: Router;
+  authMiddleware: (req: Request, res: Response, next: NextFunction) => Promise<void>;
+  verifySessionToken: (token?: string | null) => Promise<UserSession | null>;
+}
+
+/**
+ * Modul 7: Plattform — Autentisering, sessionsvalidering i PostgreSQL och hälsoprobes.
+ */
+export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
+  const nodeEnv = options.nodeEnv ?? process.env.NODE_ENV;
+  const { password: APP_SHARED_PASSWORD, isGeneratedDevPassword } =
+    options.sharedPassword === null
+      ? { password: null, isGeneratedDevPassword: false }
+      : resolveSharedPassword(
+          options.sharedPassword !== undefined ? options.sharedPassword : process.env.APP_SHARED_PASSWORD,
+          nodeEnv
+        );
+
+  if (isGeneratedDevPassword && APP_SHARED_PASSWORD) {
+    console.log(
+      `[AUTH] Local dev password generated for this run: ${APP_SHARED_PASSWORD} (set APP_SHARED_PASSWORD in .env to pin)`
+    );
+  }
+
+  const { secret: SESSION_SECRET, isEphemeral: isEphemeralSessionSecret } = resolveSessionSecret(
+    options.sessionSecret ?? process.env.SESSION_SECRET
+  );
+  if (nodeEnv === "production" && isEphemeralSessionSecret) {
+    console.warn(
+      "[AUTH] SESSION_SECRET is not set; using ephemeral cryptographic secret per instance. Configure SESSION_SECRET for multi-instance continuity."
+    );
+  }
+
+  const ALLOWED_DOMAINS = (
+    options.allowedDomains ??
+    (process.env.ALLOWED_DOMAINS || "example.org")
+      .split(",")
+      .map(d => d.trim().toLowerCase())
+      .filter(Boolean)
+  ).map(d => d.trim().toLowerCase());
+  const MCP_API_KEY = options.mcpApiKey !== undefined ? options.mcpApiKey : process.env.MCP_API_KEY || "";
+  const GOOGLE_CLIENT_ID =
+    options.googleClientId !== undefined ? options.googleClientId : process.env.GOOGLE_CLIENT_ID || "";
+  const authRateLimiter = createFixedWindowRateLimiter({ windowMs: 60_000, maxAttempts: 15 });
+
+  async function verifySessionToken(token?: string | null): Promise<UserSession | null> {
+    if (!token) return null;
+    const verified = verifySignedSessionToken(token, SESSION_SECRET);
+    if (!verified) return null;
+    return options.getRepos().session.verifyActiveSession(token);
+  }
+
+  async function isAuthorizedMcp(req: Request): Promise<boolean> {
+    const authHeader = req.headers.authorization;
+    const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+
+    if (
+      isValidMcpApiKeyHeader({
+        authorizationHeader: authHeader,
+        mcpApiKeyHeader: typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"] : undefined,
+        configuredMcpApiKey: MCP_API_KEY
+      })
+    ) {
+      return true;
+    }
+    return Boolean(await verifySessionToken(bearerToken));
+  }
+
+  const publicRouter = Router();
+  publicRouter.use(createApiRateLimiter());
+
+  publicRouter.get("/livez", (_req, res) => {
+    res.status(200).json({ status: "OK", probe: "livez" });
+  });
+
+  publicRouter.get("/readyz", async (_req, res) => {
+    const report = await checkDatabaseReadiness(options.sqlDb, {
+      migrationsDir: options.migrationsDir
+    });
+    res.status(report.ready ? 200 : 503).json(report);
+  });
+
+  publicRouter.get("/healthz", async (_req, res) => {
+    res.status(200).json({
+      status: "OK",
+      probe: "livez",
+      database: options.sqlDb ? "PostgreSQL configured (see /readyz)" : "No SQL DB configured"
+    });
+  });
+
+  publicRouter.get("/api/config", (_req, res) => {
+    res.json({
+      googleClientId: GOOGLE_CLIENT_ID
+    });
+  });
+
+  publicRouter.post("/api/auth/login", async (req, res) => {
+    const clientIp = req.ip || "unknown";
+    const rateCheck = authRateLimiter.consume(`login:${clientIp}`);
+    if (!rateCheck.allowed) {
+      res.setHeader("Retry-After", String(rateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        error: "För många inloggningsförsök. Vänta en stund och försök igen."
+      });
+    }
+
+    if (!APP_SHARED_PASSWORD) {
+      return res.status(503).json({
+        success: false,
+        error: "Lösenordsinloggning är inte aktiverad i denna miljö. Logga in med Google SSO."
+      });
+    }
+
+    const body = (req.body || {}) as { password?: unknown };
+    if (typeof body.password === "string" && timingSafeSecretEquals(body.password, APP_SHARED_PASSWORD)) {
+      try {
+        const repos = options.getRepos();
+        const userSession: UserSession = {
+          name: "Team Medlem",
+          email: "dev@example.org",
+          authMethod: "dev_password"
+        };
+        const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
+        await repos.session.createSession(
+          sessionToken,
+          userSession,
+          new Date(Date.now() + SESSION_TTL_MS).toISOString()
+        );
+        authRateLimiter.reset(`login:${clientIp}`);
+        res.json({
+          success: true,
+          token: sessionToken,
+          user: userSession
+        });
+      } catch (err: unknown) {
+        sendRouteError(res, err, "POST /api/auth/login");
+      }
+    } else {
+      res.status(401).json({ success: false, error: "Felaktigt lösenord." });
+    }
+  });
+
+  publicRouter.post("/api/auth/google", async (req, res) => {
+    const clientIp = req.ip || "unknown";
+    const rateCheck = authRateLimiter.consume(`google:${clientIp}`);
+    if (!rateCheck.allowed) {
+      res.setHeader("Retry-After", String(rateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        error: "För många autentiseringsförsök. Vänta en stund och försök igen."
+      });
+    }
+
+    const body = (req.body || {}) as { id_token?: unknown };
+    if (!body.id_token || typeof body.id_token !== "string") {
+      return res.status(400).json({ success: false, error: "id_token saknas." });
+    }
+
+    try {
+      const googleRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.id_token)}`
+      );
+      if (!googleRes.ok) {
+        return res.status(401).json({ success: false, error: "Ogiltig Google-autentisering." });
+      }
+
+      const payload = (await googleRes.json()) as GoogleTokenInfoPayload;
+      if (GOOGLE_CLIENT_ID && payload.aud !== GOOGLE_CLIENT_ID) {
+        return res.status(401).json({ success: false, error: "Ogiltig Google-klient (audience mismatch)." });
+      }
+      if (payload.email_verified !== true && payload.email_verified !== "true") {
+        return res.status(401).json({ success: false, error: "Google-kontots e-postadress är inte verifierad." });
+      }
+
+      const email = payload.email || "";
+      const domain = email.substring(email.lastIndexOf("@") + 1).toLowerCase();
+      const isDomainAllowed = ALLOWED_DOMAINS.some(d => domain === d);
+      if (!isDomainAllowed) {
+        return res.status(403).json({
+          success: false,
+          error: `Inloggning misslyckades. Endast e-postadresser som tillhör följande domäner tillåts: ${ALLOWED_DOMAINS.join(", ")}`
+        });
+      }
+
+      const repos = options.getRepos();
+      const userSession: UserSession = {
+        name: payload.name || "Namnlös användare",
+        email,
+        authMethod: "oidc",
+        picture: payload.picture
+      };
+      const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
+      await repos.session.createSession(
+        sessionToken,
+        userSession,
+        new Date(Date.now() + SESSION_TTL_MS).toISOString()
+      );
+
+      authRateLimiter.reset(`google:${clientIp}`);
+      const safeEmail = email.replace(/[\r\n]/g, " ");
+      const safeName = userSession.name.replace(/[\r\n]/g, " ");
+      console.log("[AUTH GOOGLE] Successful SSO login:", { email: safeEmail, name: safeName });
+
+      res.json({
+        success: true,
+        token: sessionToken,
+        user: userSession
+      });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/auth/google");
+    }
+  });
+
+  const authMiddleware = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (
+      req.path === "/healthz" ||
+      req.path === "/livez" ||
+      req.path === "/readyz" ||
+      req.path === "/api/auth/login" ||
+      req.path === "/api/auth/google" ||
+      req.path === "/api/config" ||
+      (req.path === "/api/mcp" && req.method === "GET") ||
+      !req.path.startsWith("/api/")
+    ) {
+      next();
+      return;
+    }
+
+    try {
+      if (req.path.startsWith("/api/mcp")) {
+        if (await isAuthorizedMcp(req)) {
+          next();
+          return;
+        }
+        console.warn("[AUTH FAIL MCP] Unauthorized MCP request.");
+        res.status(401).json({
+          jsonrpc: "2.0",
+          id: (req.body as { id?: unknown } | undefined)?.id ?? null,
+          error: { code: -32001, message: "Oauktoriserad MCP-åtkomst. Ange giltig Bearer-token eller x-mcp-api-key." }
+        });
+        return;
+      }
+
+      const authHeader = req.headers.authorization;
+      const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : undefined;
+      const session = await verifySessionToken(token);
+
+      if (
+        !session &&
+        isValidMcpApiKeyHeader({
+          authorizationHeader: authHeader,
+          mcpApiKeyHeader: typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"] : undefined,
+          configuredMcpApiKey: MCP_API_KEY
+        })
+      ) {
+        res.status(403).json({
+          success: false,
+          error: "Maskinnyckel (MCP_API_KEY) har endast åtkomst till /api/mcp och får inte anropa mänskliga API- eller beslutsendpoints (ADR 0009)."
+        });
+        return;
+      }
+
+      if (session) {
+        (req as AuthenticatedRequest).user = session;
+        next();
+      } else {
+        console.warn("[AUTH FAIL] Unauthorized API request.");
+        res.status(401).json({ success: false, error: "Oauktoriserad. Vänligen logga in." });
+      }
+    } catch (err: unknown) {
+      sendRouteError(res, err, "authMiddleware");
+    }
+  };
+
+  const protectedRouter = Router();
+  protectedRouter.use(createApiRateLimiter());
+
+  protectedRouter.post("/api/auth/logout", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (!token) {
+        return res.status(401).json({ success: false, error: "Autentiseringstoken saknas." });
+      }
+      const revoked = await options.getRepos().session.revokeSession(token);
+      res.json({ success: true, status: "logged_out", revoked });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/auth/logout");
+    }
+  });
+
+  return {
+    publicRouter,
+    protectedRouter,
+    authMiddleware,
+    verifySessionToken
+  };
+}
