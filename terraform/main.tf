@@ -37,7 +37,7 @@ variable "image_tag" {
 
 variable "max_instances" {
   type        = string
-  description = "Maximum number of Cloud Run instances (pinned to 1 while state and Yjs rooms run single-instance)"
+  description = "Maximum number of Cloud Run instances (multi-instance Yjs sync is supported via PostgreSQL LISTEN/NOTIFY; kept at 1 by default for prototype cost control)"
   default     = "1"
 }
 

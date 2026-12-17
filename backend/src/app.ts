@@ -55,6 +55,12 @@ export interface CreateAppOptions {
   openAiApiKey?: string;
   openAiModel?: string;
   serveStatic?: boolean;
+  pushPageUpdate?: (
+    boardId: string,
+    pageId: string,
+    nodes: CanvasNodeRecord[],
+    edges: CanvasEdgeRecord[]
+  ) => void | Promise<void>;
   yjsDocsMap?: Map<string, Y.Doc>;
   sqlDb?: SqlDatabase;
   migrationsDir?: string;
@@ -129,6 +135,13 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     nodes: CanvasNodeRecord[],
     edges: CanvasEdgeRecord[]
   ): void {
+    if (options.pushPageUpdate) {
+      void Promise.resolve(options.pushPageUpdate(boardId, pageId, nodes, edges)).catch(err => {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[YJS BRIDGE] Error pushing page update: ${msg}`);
+      });
+    }
+
     const roomKey = `${boardId}-${pageId}`;
     const ydoc: Y.Doc | undefined = yjsDocs?.get(`ws/${roomKey}`) || yjsDocs?.get(roomKey);
     if (!ydoc) return;
@@ -145,7 +158,9 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
         if (e && e.id) yedges.set(e.id, e);
       });
     }, "mcp-spec-builder");
-    console.log("[YJS BRIDGE] Pushed page update to active Yjs room.");
+    if (!options.pushPageUpdate) {
+      console.log("[YJS BRIDGE] Pushed page update to active Yjs room.");
+    }
   }
 
   async function getActiveGraphData(): Promise<{ nodes: EANode[]; edges: EAEdge[] }> {

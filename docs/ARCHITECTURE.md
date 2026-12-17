@@ -129,8 +129,8 @@ All persistens hanteras via sex tunna moduler ovanpå `pg` (`Pool | PoolClient`)
    * En rad per entitet med optimistisk låsning (`status = 'pending'`) och en tilläggsbaserad (*append-only*) `audit_events`-tabell.
 4. **`transformationRepo` *(Modul 4 – `initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`)*:**
    * Relationer + `JSONB` för versionsfrysta krav- och bedömningsstrukturer med `revision`.
-5. **`workspaceRepo` *(Modul 5 – `folders`, `boards`, `page_versions`)*:**
-   * Varaktiga mappar, tavlor (`JSONB` + `revision`) och oföränderliga sidversioner. Yjs hanterar realtidssynkronisering under aktiv session ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)); `max_instances = "1"` gäller tills rumssynk via PostgreSQL `LISTEN / NOTIFY` införts.
+5. **`workspaceRepo` *(Modul 5 – `folders`, `boards`, `page_versions`, `yjs_room_updates`)*:**
+   * Varaktiga mappar, tavlor (`JSONB` + `revision`) och oföränderliga sidversioner. Yjs hanterar realtidssynkronisering under aktiv session via instansisolerad `yjsWsRoomManager` och `yjsSyncBridge` över PostgreSQL `LISTEN / NOTIFY` samt `yjs_room_updates` ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)).
 6. **`sessionRepo` *(Modul 7 – `user_sessions`)*:**
    * Lagrar aktiva sessioner (`token_hash`, `user_email`, `user_name`, `auth_method`, `expires_at`, `revoked_at`) i PostgreSQL i stället för `ACTIVE_SESSIONS` i RAM ([ADR 0021](adr/0021-sessionshantering-i-postgresql.md)).
 
@@ -146,7 +146,7 @@ All persistens hanteras via sex tunna moduler ovanpå `pg` (`Pool | PoolClient`)
 * **`/livez` (liveness-probe):** Kontrollerar att Node-processen svarar utan databasberoende (undviker omstartsloop vid tillfälligt databasavbrott).
 * **`/readyz` (startup-/readiness-probe & larm):** Kör `SELECT 1` mot PostgreSQL och gör **två skilda versionskontroller**: (1) att alla SQL-migreringsfiler finns applicerade i `schema_migrations`, och (2) att `system_metadata.metamodel_version` matchar kodens `METAMODEL_VERSION` ([ADR 0016](adr/0016-metamodellversionering-och-migreringar.md)). Svarar `503` vid avvikelse.
 * **`/healthz`:** Behålls tills vidare som alias för `/livez`.
-* **Scale-to-zero:** Eftersom all varaktig data, domänstate och aktiva sessioner lagras i PostgreSQL tål API:t full nedskalning till noll; `max_instances = "1"` gäller tills Yjs-rummen synkas via `LISTEN / NOTIFY`.
+* **Scale-to-zero:** Eftersom all varaktig data, domänstate, Yjs-rumssynk (`LISTEN / NOTIFY` aktiverad enbart vid aktiva WebSocket-anslutningar) och aktiva sessioner lagras i PostgreSQL tål både API:t och Neon-databasen full nedskalning till noll, liksom horisontell skalning över flera instanser.
 
 ---
 
