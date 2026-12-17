@@ -76,6 +76,9 @@ jobs:
       - name: Explicit Any Ratchet Gate (#213)
         run: node ./scripts/check-any-ratchet.cjs
 
+      - name: Component Max-Lines Gate (#212)
+        run: node ./scripts/check-component-size.cjs
+
       - name: Architecture Module Boundary Gate (#209)
         run: node ./scripts/check-module-boundaries.cjs
 
