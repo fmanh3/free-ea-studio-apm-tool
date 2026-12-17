@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import type { LlmProvider } from "../adapters/llmProvider";
 import type { DbRepositories, SqlDatabase } from "../db";
 import type { EAEdge, EANode, GraphStoreAdapter } from "../types/coreTypes";
 import type { CreateFieldProposalInput, FieldProposalRecord } from "../services/proposalsEngine";
@@ -63,6 +64,7 @@ export interface DomainRouteContext {
   nodeEnv?: string;
   createProposalRecord: (input: CreateFieldProposalInput) => Promise<FieldProposalRecord>;
   pushPageUpdateToYjs?: PushPageUpdateToYjs;
+  llmProvider: LlmProvider;
 }
 
 export function resolveRouteErrorStatus(err: unknown, fallback = 500): number {
@@ -82,7 +84,8 @@ export function resolveRouteErrorStatus(err: unknown, fallback = 500): number {
 export function sendRouteError(res: Response, err: unknown, label?: string, fallback = 500): void {
   const status = resolveRouteErrorStatus(err, fallback);
   if (status >= 500 && label) {
-    console.error(`[${label}] Error:`, err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    console.error(`[${label}] Error: ${rawMsg.replace(/[\r\n]/g, " ")}`);
   }
   res.status(status).json({
     error: err instanceof Error ? err.message : String(err)

@@ -1,4 +1,10 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
+import type { LlmProviderMode } from "../adapters/llmProvider";
+import {
+  OidcVerificationError,
+  createOidcJwksVerifier,
+  type OidcTokenVerifier
+} from "../adapters/oidcJwksVerifier";
 import type { DbRepositories, SqlDatabase } from "../db";
 import { checkDatabaseReadiness } from "../db/migrator";
 import {
@@ -16,14 +22,6 @@ import { type AuthenticatedRequest, sendRouteError } from "./routeContext";
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
-interface GoogleTokenInfoPayload {
-  aud?: string;
-  email?: string;
-  email_verified?: boolean | string;
-  name?: string;
-  picture?: string;
-}
-
 export interface AuthBundleOptions {
   nodeEnv?: string;
   sessionSecret?: string;
@@ -31,6 +29,11 @@ export interface AuthBundleOptions {
   allowedDomains?: string[];
   mcpApiKey?: string;
   googleClientId?: string;
+  oidcIssuer?: string;
+  oidcAudience?: string;
+  oidcJwksUri?: string;
+  oidcVerifier?: OidcTokenVerifier;
+  llmProviderMode?: LlmProviderMode;
   sqlDb?: SqlDatabase;
   migrationsDir?: string;
   getRepos: () => DbRepositories;
@@ -81,6 +84,13 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
   const MCP_API_KEY = options.mcpApiKey !== undefined ? options.mcpApiKey : process.env.MCP_API_KEY || "";
   const GOOGLE_CLIENT_ID =
     options.googleClientId !== undefined ? options.googleClientId : process.env.GOOGLE_CLIENT_ID || "";
+  const oidcVerifier =
+    options.oidcVerifier ??
+    createOidcJwksVerifier({
+      issuer: options.oidcIssuer,
+      audience: options.oidcAudience ?? GOOGLE_CLIENT_ID,
+      jwksUri: options.oidcJwksUri
+    });
   const authRateLimiter = createFixedWindowRateLimiter({ windowMs: 60_000, maxAttempts: 15 });
 
   async function verifySessionToken(token?: string | null): Promise<UserSession | null> {
@@ -130,7 +140,10 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
 
   publicRouter.get("/api/config", (_req, res) => {
     res.json({
-      googleClientId: GOOGLE_CLIENT_ID
+      googleClientId: GOOGLE_CLIENT_ID,
+      oidcIssuer: oidcVerifier.issuer,
+      oidcClientId: oidcVerifier.audience || GOOGLE_CLIENT_ID,
+      llmProvider: options.llmProviderMode ?? "disabled"
     });
   });
 
@@ -181,54 +194,48 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     }
   });
 
-  publicRouter.post("/api/auth/google", async (req, res) => {
+  async function handleOidcTokenLogin(req: Request, res: Response, routeLabel: string): Promise<void> {
     const clientIp = req.ip || "unknown";
-    const rateCheck = authRateLimiter.consume(`google:${clientIp}`);
+    const rateCheck = authRateLimiter.consume(`oidc:${clientIp}`);
     if (!rateCheck.allowed) {
       res.setHeader("Retry-After", String(rateCheck.retryAfterSeconds));
-      return res.status(429).json({
+      res.status(429).json({
         success: false,
         error: "För många autentiseringsförsök. Vänta en stund och försök igen."
       });
+      return;
     }
 
-    const body = (req.body || {}) as { id_token?: unknown };
-    if (!body.id_token || typeof body.id_token !== "string") {
-      return res.status(400).json({ success: false, error: "id_token saknas." });
+    const body = (req.body || {}) as { idToken?: unknown; id_token?: unknown };
+    const rawIdToken = typeof body.idToken === "string" && body.idToken.trim()
+      ? body.idToken
+      : typeof body.id_token === "string" && body.id_token.trim()
+      ? body.id_token
+      : "";
+    if (!rawIdToken) {
+      res.status(400).json({ success: false, error: "idToken / id_token saknas." });
+      return;
     }
 
     try {
-      const googleRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.id_token)}`
-      );
-      if (!googleRes.ok) {
-        return res.status(401).json({ success: false, error: "Ogiltig Google-autentisering." });
-      }
-
-      const payload = (await googleRes.json()) as GoogleTokenInfoPayload;
-      if (GOOGLE_CLIENT_ID && payload.aud !== GOOGLE_CLIENT_ID) {
-        return res.status(401).json({ success: false, error: "Ogiltig Google-klient (audience mismatch)." });
-      }
-      if (payload.email_verified !== true && payload.email_verified !== "true") {
-        return res.status(401).json({ success: false, error: "Google-kontots e-postadress är inte verifierad." });
-      }
-
-      const email = payload.email || "";
+      const claims = await oidcVerifier.verifyIdToken(rawIdToken);
+      const email = claims.email;
       const domain = email.substring(email.lastIndexOf("@") + 1).toLowerCase();
       const isDomainAllowed = ALLOWED_DOMAINS.some(d => domain === d);
       if (!isDomainAllowed) {
-        return res.status(403).json({
+        res.status(403).json({
           success: false,
           error: `Inloggning misslyckades. Endast e-postadresser som tillhör följande domäner tillåts: ${ALLOWED_DOMAINS.join(", ")}`
         });
+        return;
       }
 
       const repos = options.getRepos();
       const userSession: UserSession = {
-        name: payload.name || "Namnlös användare",
+        name: claims.name || "Namnlös användare",
         email,
         authMethod: "oidc",
-        picture: payload.picture
+        picture: claims.picture
       };
       const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
       await repos.session.createSession(
@@ -237,10 +244,10 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
         new Date(Date.now() + SESSION_TTL_MS).toISOString()
       );
 
-      authRateLimiter.reset(`google:${clientIp}`);
+      authRateLimiter.reset(`oidc:${clientIp}`);
       const safeEmail = email.replace(/[\r\n]/g, " ");
       const safeName = userSession.name.replace(/[\r\n]/g, " ");
-      console.log("[AUTH GOOGLE] Successful SSO login:", { email: safeEmail, name: safeName });
+      console.log("[AUTH OIDC] Successful SSO login:", { email: safeEmail, name: safeName });
 
       res.json({
         success: true,
@@ -248,8 +255,20 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
         user: userSession
       });
     } catch (err: unknown) {
-      sendRouteError(res, err, "POST /api/auth/google");
+      if (err instanceof OidcVerificationError) {
+        res.status(err.statusCode).json({ success: false, error: err.message });
+        return;
+      }
+      sendRouteError(res, err, routeLabel);
     }
+  }
+
+  publicRouter.post("/api/auth/oidc", (req, res) => {
+    void handleOidcTokenLogin(req, res, "POST /api/auth/oidc");
+  });
+
+  publicRouter.post("/api/auth/google", (req, res) => {
+    void handleOidcTokenLogin(req, res, "POST /api/auth/google");
   });
 
   const authMiddleware = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -258,6 +277,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       req.path === "/livez" ||
       req.path === "/readyz" ||
       req.path === "/api/auth/login" ||
+      req.path === "/api/auth/oidc" ||
       req.path === "/api/auth/google" ||
       req.path === "/api/config" ||
       (req.path === "/api/mcp" && req.method === "GET") ||
