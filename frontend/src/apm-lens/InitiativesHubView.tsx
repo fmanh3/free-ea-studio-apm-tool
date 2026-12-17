@@ -1,7 +1,12 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, type FormEvent } from "react";
 import { ProcurementWorkspacePanel } from "./ProcurementWorkspacePanel";
 import { DecisionComparisonMatrixView } from "./DecisionComparisonMatrixView";
 import { getApiUrl } from "./apiClient";
+import { HotspotsAndLibrarySection } from "./initiatives/HotspotsAndLibrarySection";
+import {
+  BaselineAndP25Section,
+  type BaselineDeliveryForm
+} from "./initiatives/BaselineAndP25Section";
 
 type SubTab = "initiatives" | "hotspots" | "library" | "baseline_p25" | "procurement" | "comparison_matrix";
 
@@ -35,7 +40,7 @@ export function InitiativesHubView({
   const [customArea, setCustomArea] = useState("Verksamhetsspecifikt");
 
   // Baseline & P25
-  const [baselineDelivery, setBaselineDelivery] = useState<"SaaS" | "Egen drift" | "On-prem">("Egen drift");
+  const [baselineDelivery, setBaselineDelivery] = useState<BaselineDeliveryForm>("Egen drift");
   const [baselinePreview, setBaselinePreview] = useState<any>(null);
   const [p25ReviewerId, setP25ReviewerId] = useState<string>("person-1");
   const [p25Comment, setP25Comment] = useState<string>("");
@@ -169,7 +174,7 @@ export function InitiativesHubView({
     await loadSelectedDetail();
   };
 
-  const handleAddImpact = async (e: React.FormEvent) => {
+  const handleAddImpact = async (e: FormEvent) => {
     e.preventDefault();
     if (!newImpObjId || !selectedId) return;
     const obj = nodes.find(n => n.id === newImpObjId);
@@ -192,7 +197,7 @@ export function InitiativesHubView({
     onDataChanged?.();
   };
 
-  const handleCreateCustomReq = async (e: React.FormEvent) => {
+  const handleCreateCustomReq = async (e: FormEvent) => {
     e.preventDefault();
     if (!customTitle.trim() || !customText.trim()) return;
     await fetch(getApiUrl("/api/requirement-libraries/custom"), {
@@ -526,306 +531,45 @@ export function InitiativesHubView({
         </div>
       )}
 
-      {/* SUBTAB 2: HOTSPOTS & ÖVERLAPPSVY */}
-      {subTab === "hotspots" && (
-        <div className="space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-            <h3 className="text-sm font-bold text-white">
-              Automatiskt detekterade Skärningspunkter / Hotspots ({intersections.length} st)
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {intersections.map(h => (
-                <div
-                  key={h.id}
-                  className={`p-4 rounded-xl border space-y-1.5 ${
-                    h.category === "Konflikt"
-                      ? "bg-rose-950/30 border-rose-500/40"
-                      : h.category === "Samordning" || h.category === "Okänd tid"
-                        ? "bg-amber-950/25 border-amber-500/40"
-                        : "bg-slate-950 border-slate-800"
-                  }`}
-                >
-                  <div className="flex justify-between items-center">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-purple-300 border border-slate-700">
-                      {h.category}
-                    </span>
-                    <span className="text-xs font-bold text-white">{h.objectName} ({h.objectType})</span>
-                  </div>
-                  <p className="text-xs text-slate-300">{h.explanation}</p>
-                  <div className="text-[10px] font-mono text-slate-400">
-                    • {h.initiativeA.name} [{h.initiativeA.period}] &harr; {h.initiativeB.name} [{h.initiativeB.period}]
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-            <h3 className="text-sm font-bold text-white">Överlappsvy inför Make-vs-Buy (Förmåga × Befintligt stöd &amp; Initiativ)</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-500 uppercase text-[10px]">
-                    <th className="py-2 px-2">Förmåga</th>
-                    <th className="py-2 px-2">Mognad</th>
-                    <th className="py-2 px-2">Befintliga Realiserare</th>
-                    <th className="py-2 px-2">Pågående Initiativ</th>
-                    <th className="py-2 px-2">Make-vs-Buy-indikation</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/50">
-                  {overlap.map(ov => (
-                    <tr key={ov.capabilityId}>
-                      <td className="py-2.5 px-2 font-bold text-white">L{ov.level} {ov.capabilityName}</td>
-                      <td className="py-2.5 px-2 font-mono text-slate-300">{ov.maturityNow}/5 &rarr; {ov.maturityTarget}/5</td>
-                      <td className="py-2.5 px-2 text-slate-300">
-                        {ov.existingRealisers?.map((r: any) => r.nodeName).join(", ") || "Saknas"}
-                      </td>
-                      <td className="py-2.5 px-2 text-purple-300">
-                        {ov.touchingInitiatives?.map((i: any) => i.name).join(", ") || "Inga"}
-                      </td>
-                      <td className="py-2.5 px-2 text-[11px] text-amber-300">{ov.makeVsBuyHint}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SUBTAB 3: KRAVBIBLIOTEK & EGNA KRAV */}
-      {subTab === "library" && (
-        <div className="space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-            <div className="flex flex-wrap justify-between items-center gap-3 border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-3">
-                <h3 className="text-sm font-bold text-white">Versionerat Kravbibliotek</h3>
-                <select
-                  value={selectedVer}
-                  onChange={e => setSelectedVer(Number(e.target.value))}
-                  className="bg-slate-950 border border-slate-800 rounded px-2.5 py-1 text-xs font-bold text-purple-300"
-                >
-                  {(libMeta?.versions || []).map((v: any) => (
-                    <option key={v.versionNumber} value={v.versionNumber}>
-                      {v.versionLabel} ({v.requirementsCount} krav)
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={deliveryFilter}
-                  onChange={e => setDeliveryFilter(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded px-2.5 py-1 text-xs text-slate-300"
-                >
-                  <option value="ALL">Alla leveransformer</option>
-                  <option value="SaaS">SaaS</option>
-                  <option value="Egen drift">Egen drift</option>
-                  <option value="On-prem">On-prem</option>
-                </select>
-              </div>
-              {verDiff && (
-                <span className="text-[11px] font-mono text-emerald-400">
-                  Diff v1&rarr;v2: +{verDiff.added?.length || 0} nya ({verDiff.added?.map((a: any) => a.id).join(", ")}), {verDiff.modified?.length || 0} ändrade
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {(libReqs.requirements || []).map((r: any) => (
-                <div key={r.id} className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1.5">
-                  <div className="flex justify-between items-center">
-                    <span className="font-mono text-xs font-extrabold text-purple-300">{r.id} &bull; {r.area}</span>
-                    <span className="text-[10px] font-mono text-slate-400">{(r.leveransformer || []).join(" / ")}</span>
-                  </div>
-                  <div className="text-xs font-bold text-white">{r.title}</div>
-                  <p className="text-[11px] text-slate-400">{r.requirementText}</p>
-                  <div className="text-[10px] text-sky-300 font-mono pt-1">
-                    AI-bevis: {r.verificationEvidence}
-                    {r.motsvarigheter?.length > 0 && ` | Motsvarighet: ${r.motsvarigheter.join(", ")}`}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Egna krav (EGEN-serien) */}
-            <div className="pt-4 border-t border-slate-800 space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Lokala Egna Krav ({libReqs.customRequirements?.length || 0} i EGEN-serien)
-              </h4>
-              {(libReqs.customRequirements || []).map((c: any) => (
-                <div key={c.id} className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-xs">
-                  <span className="font-mono font-bold text-amber-300">{c.id}: {c.title}</span> — <span className="text-slate-300">{c.requirementText}</span>
-                </div>
-              ))}
-              <form onSubmit={handleCreateCustomReq} className="grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
-                <input
-                  type="text"
-                  placeholder="Område (t.ex. Ekonomi)"
-                  value={customArea}
-                  onChange={e => setCustomArea(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                />
-                <input
-                  type="text"
-                  placeholder="Kravrubrik..."
-                  value={customTitle}
-                  onChange={e => setCustomTitle(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                />
-                <input
-                  type="text"
-                  placeholder="Skall-kravformulering..."
-                  value={customText}
-                  onChange={e => setCustomText(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                />
-                <button type="submit" className="bg-purple-600 hover:bg-purple-500 text-white font-bold rounded p-2">
-                  + Skapa EGEN-krav
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
+      {/* SUBTAB 2 & 3: HOTSPOTS & KRAVBIBLIOTEK */}
+      {(subTab === "hotspots" || subTab === "library") && (
+        <HotspotsAndLibrarySection
+          mode={subTab}
+          intersections={intersections}
+          overlap={overlap}
+          libMeta={libMeta}
+          selectedVer={selectedVer}
+          onSelectVer={setSelectedVer}
+          deliveryFilter={deliveryFilter}
+          onDeliveryFilterChange={setDeliveryFilter}
+          verDiff={verDiff}
+          libReqs={libReqs}
+          customArea={customArea}
+          onCustomAreaChange={setCustomArea}
+          customTitle={customTitle}
+          onCustomTitleChange={setCustomTitle}
+          customText={customText}
+          onCustomTextChange={setCustomText}
+          onCreateCustomReq={handleCreateCustomReq}
+        />
       )}
 
       {/* SUBTAB 4: FRYST KRAVBILD UR 3 KÄLLOR & OBEROENDE P25-JÄVSPRÖVNING */}
       {subTab === "baseline_p25" && detail && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-            <div className="flex flex-wrap justify-between items-center gap-3 border-b border-slate-800 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-white">Sammansatt Kravbild ur Tre Källor (Härledd + Bibliotek + Manuell)</h3>
-                <p className="text-[11px] text-slate-400">
-                  Motsvarigheter växlas automatiskt vid byte mellan SaaS och Egen drift (t.ex. SEC-001-DRIFT &harr; SEC-001).
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <select
-                  value={baselineDelivery}
-                  onChange={e => setBaselineDelivery(e.target.value as any)}
-                  className="bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs font-bold text-white"
-                >
-                  <option value="Egen drift">Egen drift</option>
-                  <option value="SaaS">SaaS</option>
-                  <option value="On-prem">On-prem</option>
-                </select>
-                <button
-                  onClick={handleFreezeBaseline}
-                  className="bg-purple-600 hover:bg-purple-500 text-white text-xs font-extrabold px-3 py-1.5 rounded-lg"
-                >
-                  ❄ Frys Kravbildsbaslinje
-                </button>
-              </div>
-            </div>
-
-            {detail.frozenBaselines?.length > 0 && (
-              <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-lg p-3 text-xs text-emerald-200 font-mono">
-                Frysta baslinjer: {detail.frozenBaselines.map((b: any) => `v${b.baselineVersion} (${b.deliveryForm}, SHA-256: ${b.sha256Hash})`).join(" | ")}
-              </div>
-            )}
-
-            <div className="space-y-2 max-h-[360px] overflow-y-auto">
-              {(baselinePreview?.items || []).map((item: any) => (
-                <div key={item.reqId} className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                  <div className="flex justify-between items-center text-[10px] font-mono">
-                    <span
-                      className={`px-2 py-0.5 rounded font-bold ${
-                        item.sourceType === "Härledd"
-                          ? "bg-sky-950 text-sky-300"
-                          : item.sourceType === "Bibliotek"
-                            ? "bg-purple-950 text-purple-300"
-                            : "bg-amber-950 text-amber-300"
-                      }`}
-                    >
-                      [{item.sourceType}] {item.reqId}
-                    </span>
-                    <span className="text-slate-500">{item.rationaleOrOrigin}</span>
-                  </div>
-                  <div className="text-xs font-bold text-white">{item.title}</div>
-                  <div className="text-[11px] text-slate-400">{item.requirementText}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Independent P25 Review & Conflict-of-Interest Guard */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-            <div className="border-b border-slate-800 pb-2">
-              <h3 className="text-sm font-bold text-white">Roller, Jävsdeklaration &amp; P25-prövning</h3>
-              <span className="text-[10px] text-slate-400 font-mono">
-                Status: {detail.p25Review?.status || "Ej prövad"}
-                {detail.p25Review?.reviewerName ? ` (${detail.p25Review.reviewerName})` : ""}
-              </span>
-            </div>
-
-            <div className="space-y-1.5 text-xs">
-              <div className="text-[10px] uppercase font-bold text-slate-500">Registrerade initiativroller:</div>
-              {(detail.roles || []).map((r: any) => (
-                <div key={r.id} className="bg-slate-950 p-2 rounded border border-slate-800 flex justify-between">
-                  <span className="text-white font-semibold">{r.personName}</span>
-                  <span className="text-purple-300 font-mono text-[10px]">{r.role}</span>
-                </div>
-              ))}
-            </div>
-
-            {detail.conflictWarnings?.length > 0 && (
-              <div className="bg-rose-950/40 border border-rose-500/40 p-3 rounded-lg text-xs text-rose-200">
-                {detail.conflictWarnings.map((w: string, idx: number) => (
-                  <div key={idx}>⚠ {w}</div>
-                ))}
-              </div>
-            )}
-
-            <div className="pt-2 border-t border-slate-800 space-y-3 text-xs">
-              <label className="block text-[10px] uppercase font-bold text-slate-400">
-                Utför Oberoende P25-prövning (testa jävsspärr 409):
-              </label>
-              <select
-                value={p25ReviewerId}
-                onChange={e => setP25ReviewerId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-              >
-                {peopleNodes.map((p: any) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.roleTitle || p.id})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                placeholder="Granskningskommentar..."
-                value={p25Comment}
-                onChange={e => setP25Comment(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => handleSubmitP25("Godkänd")}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded"
-                >
-                  ✓ Godkänn (P25)
-                </button>
-                <button
-                  onClick={() => handleSubmitP25("Återremitterad")}
-                  className="bg-amber-600 hover:bg-amber-500 text-white font-bold py-2 rounded"
-                >
-                  ↺ Återremittera
-                </button>
-              </div>
-              {p25ResultMsg && (
-                <div
-                  className={`p-3 rounded-lg border text-xs font-medium ${
-                    p25ResultMsg.ok
-                      ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-200"
-                      : "bg-rose-950/50 border-rose-500/50 text-rose-200"
-                  }`}
-                >
-                  {p25ResultMsg.text}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <BaselineAndP25Section
+          detail={detail}
+          baselineDelivery={baselineDelivery}
+          onBaselineDeliveryChange={setBaselineDelivery}
+          onFreezeBaseline={handleFreezeBaseline}
+          baselinePreview={baselinePreview}
+          p25ReviewerId={p25ReviewerId}
+          onP25ReviewerChange={setP25ReviewerId}
+          peopleNodes={peopleNodes}
+          p25Comment={p25Comment}
+          onP25CommentChange={setP25Comment}
+          onSubmitP25={handleSubmitP25}
+          p25ResultMsg={p25ResultMsg}
+        />
       )}
 
       {subTab === "procurement" && (

@@ -20,7 +20,7 @@ interface SummaryDecisionItem {
 }
 
 interface SummaryScenarioData {
-  affectedSystems?: SummaryAffectedItem[];
+  affectedSystems?: Array<string | SummaryAffectedItem>;
   decisions?: SummaryDecisionItem[];
   background?: string;
 }
@@ -53,10 +53,18 @@ export function AiExecutiveSummaryModal({
   const [generatedDate] = useState(() => new Date().toLocaleDateString("sv-SE"));
 
   const summaryStats = useMemo(() => {
+    const affectedItems = scenario?.affectedSystems || [];
     const affectedIds = new Set<string>(
-      (scenario?.affectedSystems || []).map(s => s.id).filter((id): id is string => Boolean(id))
+      affectedItems
+        .map(s => (typeof s === "string" ? s : s.id))
+        .filter((id): id is string => Boolean(id))
     );
-    const affectedNodes = nodes.filter(n => affectedIds.has(n.id) || (scenario?.affectedSystems || []).some(s => s.name === n.name));
+    const affectedNames = new Set<string>(
+      affectedItems
+        .map(s => (typeof s === "string" ? s : s.name))
+        .filter((name): name is string => Boolean(name))
+    );
+    const affectedNodes = nodes.filter(n => affectedIds.has(n.id) || (n.name ? affectedNames.has(n.name) : false));
     const criticalCount = affectedNodes.filter(n => n.criticality === "Critical").length;
     const highDebtCount = affectedNodes.filter(n => n.techDebt === "High").length;
     const decision = scenario?.decisions?.[0];
