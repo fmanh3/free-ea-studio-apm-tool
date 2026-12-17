@@ -39,15 +39,28 @@ import {
   buildPageVersionSnapshot,
   applyPageVersionSnapshotToPage,
   diffTwoNodeEdgeSets,
-  deletePageItems
+  deletePageItems,
+  type WorkspaceBoardInput,
+  type WorkspaceBoardPage,
+  type WorkspaceCanvasEdge,
+  type WorkspaceCanvasNode
 } from "../services/eaWorkspaceEngine";
-import { runEcosystemHorizonScanInDb } from "../services/horizonEngine";
+import {
+  runEcosystemHorizonScanInDb,
+  type HorizonSeverity,
+  type RawEcosystemSignal
+} from "../services/horizonEngine";
 import {
   buildEntraSsoOverview,
   ingestEntraApplications,
-  SAMPLE_ENTRA_APP_DUMP
+  SAMPLE_ENTRA_APP_DUMP,
+  type EntraAppDumpEntry
 } from "../services/entraIngestEngine";
-import { scanAndIngestVersions } from "../services/versionDiscoveryEngine";
+import {
+  scanAndIngestVersions,
+  type CloudRuntimeSpecInput,
+  type ManifestArtifactInput
+} from "../services/versionDiscoveryEngine";
 import {
   buildProductDomainPortfolio,
   buildCrossDomainSeamsAndOverlap
@@ -79,12 +92,134 @@ import {
 } from "../services/questionRegistryEngine";
 import { resolveEdgeContract, type EAEdge, type EANode, type GraphStoreAdapter } from "../types/coreTypes";
 
+export type McpBoardRecord = WorkspaceBoardInput & {
+  folderId?: string | null;
+  description?: string;
+  revision?: number;
+};
+
+export interface McpJsonRpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: {
+    name?: string;
+    arguments?: McpToolArgs;
+    [key: string]: unknown;
+  };
+}
+
+export interface McpJsonRpcResponse {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: {
+    protocolVersion?: string;
+    capabilities?: Record<string, unknown>;
+    serverInfo?: { name: string; version: string };
+    tools?: typeof MCP_TOOLS;
+    prompts?: Array<{ name: string; description: string }>;
+    messages?: Array<{ role: string; content: { type: string; text: string } }>;
+    content?: Array<{ type: string; text: string }>;
+    [key: string]: unknown;
+  };
+  error?: { code: number; message: string; data?: { statusCode: number } };
+}
+
+export interface McpToolArgs {
+  action?: string;
+  actor?: string;
+  againstPageId?: string;
+  againstVersion?: number | string;
+  agentSource?: string;
+  applyGovernanceEffects?: boolean;
+  area?: string;
+  artifacts?: unknown[];
+  assessments?: unknown[];
+  baseRevision?: number;
+  batchId?: string;
+  batchTitle?: string;
+  boardId?: string;
+  changeId?: string;
+  cloudRuntime?: unknown;
+  colType?: string;
+  confidence?: number;
+  contract?: string;
+  coupling?: number;
+  customSignals?: unknown[];
+  decisionOrProcId?: string;
+  deliveryForm?: string;
+  description?: string;
+  direction?: "TB" | "BT" | "LR" | "RL";
+  domain?: string;
+  domainId?: string;
+  dryRun?: boolean;
+  edgeIds?: string[];
+  edgeType?: string;
+  entries?: unknown[];
+  fieldName?: string;
+  fromVersion?: string;
+  gapsFirst?: boolean;
+  impacts?: Array<Record<string, unknown>>;
+  includeDescendants?: boolean;
+  infraOwnerId?: string;
+  initiativeId?: string;
+  items?: unknown[];
+  kontrakt?: string;
+  label?: string;
+  layerSpacing?: number;
+  legalName?: string;
+  lensId?: string;
+  leveransform?: string;
+  maxHops?: number;
+  minSeverity?: "Critical" | "High" | "Medium" | "Low";
+  name?: string;
+  nodeIds?: string[];
+  nodeSpacing?: number;
+  objectId?: string;
+  objectType?: string;
+  onlyDifferences?: boolean;
+  optionId?: string;
+  optionName?: string;
+  pageId?: string;
+  pageIds?: string[];
+  parameterId?: string;
+  parentVendorId?: string;
+  persona?: string;
+  preset?: string;
+  procurementId?: string;
+  productName?: string;
+  proposedValue?: string;
+  query?: string;
+  questionId?: string;
+  rationale?: string;
+  rows?: unknown[];
+  rowType?: string;
+  savedBy?: string;
+  slug?: string;
+  source?: string;
+  sourceId?: string;
+  spec?: CanvasSpec;
+  status?: string;
+  targetEdgeId?: string;
+  targetId?: string;
+  targetObjectId?: string;
+  teamId?: string;
+  themeId?: string;
+  toVersion?: string;
+  transpose?: boolean;
+  type?: string;
+  vendorDomain?: string;
+  vendorName?: string;
+  versionNumber?: number | string;
+  [key: string]: unknown;
+}
+
 export interface McpContext {
   sqlDb?: SqlDatabase;
   requireDatabase?: boolean;
-  boardsDb?: any[];
-  db?: any;
-  getGraph?: () => Promise<{ nodes: any[]; edges: any[] }>;
+  boardsDb?: McpBoardRecord[];
+  db?: unknown;
+  getGraph?: () => Promise<{ nodes: EANode[]; edges: EAEdge[] }>;
   graphStoreAdapter?: GraphStoreAdapter;
   createProposal?: (proposal: {
     objectId: string;
@@ -94,8 +229,13 @@ export interface McpContext {
     rationale?: string;
     confidence?: number;
     agentSource?: string;
-  }) => Promise<any>;
-  onPageUpdated?: (boardId: string, pageId: string, nodes: any[], edges: any[]) => void;
+  }) => Promise<unknown>;
+  onPageUpdated?: (
+    boardId: string,
+    pageId: string,
+    nodes: WorkspaceCanvasNode[],
+    edges: WorkspaceCanvasEdge[]
+  ) => void;
 }
 
 export { MCP_TOOLS };
@@ -117,14 +257,14 @@ async function resolveMcpGraph(context: McpContext): Promise<{ nodes: EANode[]; 
   return generateDecoupledLandscape();
 }
 
-async function getActiveBoards(context: McpContext): Promise<any[]> {
+async function getActiveBoards(context: McpContext): Promise<McpBoardRecord[]> {
   if (context.sqlDb || context.requireDatabase) {
     return createRepositories(requireMcpSqlDb(context)).workspace.listBoards();
   }
   return context.boardsDb || [];
 }
 
-async function persistBoardRecord(context: McpContext, board: any): Promise<void> {
+async function persistBoardRecord(context: McpContext, board: McpBoardRecord): Promise<void> {
   if (context.sqlDb || context.requireDatabase) {
     const saved = await createRepositories(requireMcpSqlDb(context)).workspace.upsertBoard({
       id: board.id,
@@ -137,16 +277,41 @@ async function persistBoardRecord(context: McpContext, board: any): Promise<void
   }
 }
 
+function getBoardPages(board: McpBoardRecord): WorkspaceBoardPage[] {
+  return (Array.isArray(board.pages) ? board.pages : []) as WorkspaceBoardPage[];
+}
+
+function resolveBoardAndPage(
+  boards: McpBoardRecord[],
+  boardIdOrName: unknown,
+  pageIdOrName?: unknown
+): { board: McpBoardRecord; page: WorkspaceBoardPage } {
+  const boardQuery = String(boardIdOrName ?? "");
+  const board = boards.find(
+    b => b.id === boardQuery || b.name.toLowerCase() === boardQuery.toLowerCase()
+  );
+  if (!board) throw new Error(`Board '${boardQuery}' hittades inte.`);
+  const pages = getBoardPages(board);
+  const page = pageIdOrName
+    ? pages.find(
+        p => p.id === String(pageIdOrName) || p.name.toLowerCase() === String(pageIdOrName).toLowerCase()
+      )
+    : pages[0];
+  if (!page) throw new Error(`Flik '${String(pageIdOrName ?? "")}' hittades inte på tavlan '${board.name}'.`);
+  return { board, page };
+}
+
 export async function handleMcpJsonRpc(
-  body: any,
+  body: McpJsonRpcRequest,
   context: McpContext
-): Promise<any> {
-  const { jsonrpc, id, method, params } = body;
+): Promise<McpJsonRpcResponse> {
+  const { jsonrpc, method, params } = body;
+  const id = body.id ?? null;
 
   if (jsonrpc !== "2.0") {
     return {
       jsonrpc: "2.0",
-      id: id || null,
+      id,
       error: { code: -32600, message: "Ogiltigt format: jsonrpc måste vara '2.0'." }
     };
   }
@@ -223,7 +388,7 @@ export async function handleMcpJsonRpc(
     // 5. tools/call
     if (method === "tools/call") {
       const toolName = params?.name;
-      const args = params?.arguments || {};
+      const args: McpToolArgs = params?.arguments || {};
 
       let resultText = "";
 
@@ -279,7 +444,7 @@ export async function handleMcpJsonRpc(
           const boards = activeBoards.map(b => ({
             id: b.id,
             name: b.name,
-            pages: (b.pages || []).map((p: any) => ({
+            pages: getBoardPages(b).map(p => ({
               id: p.id,
               name: p.name,
               architectureState: p.architectureState || "target",
@@ -294,34 +459,20 @@ export async function handleMcpJsonRpc(
 
         case "get_page": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error(`Fliken hittades inte på tavlan '${board.name}'.`);
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
           resultText = JSON.stringify({ boardId: board.id, boardName: board.name, ...page }, null, 2);
           break;
         }
 
         case "describe_page": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error(`Fliken hittades inte på tavlan '${board.name}'.`);
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
 
           const nodeSummary = (page.nodes || [])
-            .map((n: any) => `• [${n.type || "node"}] ${n.data?.label || "Namnlös"} ${n.data?.reference ? "(APM-knuten: " + n.data.reference + ")" : ""}`)
+            .map(n => `• [${n.type || "node"}] ${n.data?.label || "Namnlös"} ${n.data?.reference ? "(APM-knuten: " + n.data.reference + ")" : ""}`)
             .join("\n");
           const edgeSummary = (page.edges || [])
-            .map((e: any) => `• ${e.source} -> ${e.target} (${e.data?.relationType || "association"}${e.data?.label ? ": " + e.data.label : ""})`)
+            .map(e => `• ${e.source} -> ${e.target} (${e.data?.relationType || "association"}${e.data?.label ? ": " + e.data.label : ""})`)
             .join("\n");
 
           resultText = `Flik: ${page.name} (Status: ${page.architectureState || "target"} / ${page.reviewStatus || "draft"})\nTavla: ${board.name}\n\nElement (${page.nodes?.length || 0}):\n${nodeSummary || "Inga element"}\n\nKopplingar (${page.edges?.length || 0}):\n${edgeSummary || "Inga kopplingar"}`;
@@ -331,7 +482,7 @@ export async function handleMcpJsonRpc(
         case "apply_spec": {
           const activeBoards = await getActiveBoards(context);
           const graphData = await resolveMcpGraph(context);
-          const spec: CanvasSpec = args.spec || args;
+          const spec: CanvasSpec = args.spec || (args as unknown as CanvasSpec);
           const specResult = await SpecBuilder.applySpec(spec, activeBoards, undefined, {
             apmNodes: graphData.nodes,
             onPageUpdated: context.onPageUpdated,
@@ -353,10 +504,10 @@ export async function handleMcpJsonRpc(
             return lower;
           };
 
-          const matches = (graphData.nodes || []).filter((item: any) => {
+          const matches = (graphData.nodes || []).filter(item => {
             const itemName = String(item.name || "").toLowerCase();
             const itemId = String(item.id || "").toLowerCase();
-            const itemDesc = String(item.description || item.desc || "").toLowerCase();
+            const itemDesc = String(item.description || (item as { desc?: string }).desc || "").toLowerCase();
             const itemType = String(item.type || "").toLowerCase();
 
             const queryMatch = !q || itemName.includes(q) || itemId.includes(q) || itemDesc.includes(q);
@@ -369,40 +520,32 @@ export async function handleMcpJsonRpc(
 
         case "compare_apm": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error("Flik hittades inte.");
-
+          const { page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
           const graphData = await resolveMcpGraph(context);
 
-          const apmIdToNodeMap = new Map<string, any>();
-          (page.nodes || []).forEach((n: any) => {
+          const apmIdToNodeMap = new Map<string, WorkspaceCanvasNode>();
+          (page.nodes || []).forEach(n => {
             const ref = n.data?.reference || n.data?.apmId;
-            if (ref) apmIdToNodeMap.set(ref, n);
+            if (ref) apmIdToNodeMap.set(String(ref), n);
           });
 
           const drawnPairs = new Set<string>();
-          (page.edges || []).forEach((e: any) => {
-            const src = page.nodes.find((n: any) => n.id === e.source);
-            const tgt = page.nodes.find((n: any) => n.id === e.target);
+          (page.edges || []).forEach(e => {
+            const src = (page.nodes || []).find(n => n.id === e.source);
+            const tgt = (page.nodes || []).find(n => n.id === e.target);
             const srcRef = src?.data?.reference || src?.data?.apmId;
             const tgtRef = tgt?.data?.reference || tgt?.data?.apmId;
             if (srcRef && tgtRef) drawnPairs.add(`${srcRef}->${tgtRef}`);
           });
 
-          const missing: any[] = [];
+          const missing: Array<{ sourceApmId: string; targetApmId: string; type: string; label: string }> = [];
           const canonicalPairs = new Set<string>();
-          (graphData.edges || []).forEach((r: any) => {
+          (graphData.edges || []).forEach(r => {
             canonicalPairs.add(`${r.sourceId}->${r.targetId}`);
             if (apmIdToNodeMap.has(r.sourceId) && apmIdToNodeMap.has(r.targetId)) {
               if (!drawnPairs.has(`${r.sourceId}->${r.targetId}`)) {
-                const srcName = graphData.nodes.find((n: any) => n.id === r.sourceId)?.name || r.sourceId;
-                const tgtName = graphData.nodes.find((n: any) => n.id === r.targetId)?.name || r.targetId;
+                const srcName = graphData.nodes.find(n => n.id === r.sourceId)?.name || r.sourceId;
+                const tgtName = graphData.nodes.find(n => n.id === r.targetId)?.name || r.targetId;
                 missing.push({
                   sourceApmId: r.sourceId,
                   targetApmId: r.targetId,
@@ -426,7 +569,7 @@ export async function handleMcpJsonRpc(
 
         case "undo": {
           const activeBoards = await getActiveBoards(context);
-          const undoResult = await SpecBuilder.undo(args.changeId, activeBoards, undefined, {
+          const undoResult = await SpecBuilder.undo(String(args.changeId || ""), activeBoards, undefined, {
             onPageUpdated: context.onPageUpdated,
             persistBoard: board => persistBoardRecord(context, board)
           });
@@ -453,19 +596,12 @@ export async function handleMcpJsonRpc(
 
         case "validate_canvas_layout": {
           if (args.spec) {
-            const validation = LayoutValidator.validate(args.spec);
+            const validation = LayoutValidator.validate(args.spec as CanvasSpec);
             resultText = JSON.stringify(validation, null, 2);
             break;
           }
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
 
           const isContainer = (type?: string) =>
             type === "groupNode" || type === "swimlaneNode" || type === "group" || type === "swimlane" || type === "stickyNode";
@@ -473,25 +609,24 @@ export async function handleMcpJsonRpc(
             board: board.name,
             page: { name: page.name },
             nodes: (page.nodes || [])
-              .filter((n: any) => !isContainer(n.type))
-              .map((n: any) => ({
+              .filter(n => !isContainer(n.type))
+              .map(n => ({
                 key: n.id,
-                kind: n.type,
-                name: n.data?.label || n.id,
+                kind: n.type || "application",
+                name: String(n.data?.label || n.id),
                 x: n.position?.x ?? 0,
                 y: n.position?.y ?? 0,
-                width: n.width || n.style?.width || 200,
-                height: n.height || n.style?.height || 80
+                width: Number(n.width || n.style?.width || 200),
+                height: Number(n.height || n.style?.height || 80)
               })),
-            edges: (page.edges || []).map((e: any) => ({
+            edges: (page.edges || []).map(e => ({
               from: e.source,
               to: e.target,
-              kind: e.data?.relationType || e.kind || "association",
-              label: e.data?.label || e.label || "",
-              routing: e.data?.routing || "orthogonal",
-              waypoints: e.data?.waypoints,
-              anchors: [e.sourceHandle || "bottom", e.targetHandle || "top"]
-            })) as any
+              kind: String(e.data?.relationType || e.kind || "association"),
+              label: String(e.data?.label || e.label || ""),
+              routing: (e.data?.routing as "orthogonal" | "smooth" | "straight" | undefined) || "orthogonal",
+              anchors: [e.sourceHandle || "bottom", e.targetHandle || "top"] as [string, string]
+            }))
           };
 
           const validation = LayoutValidator.validate(specFromPage);
@@ -501,24 +636,17 @@ export async function handleMcpJsonRpc(
 
         case "auto_layout_canvas": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
 
           const specToLayout: CanvasSpec = {
             board: board.name,
             boardId: board.id,
-            folderId: board.folderId,
+            folderId: board.folderId ?? undefined,
             page: {
               id: page.id,
               name: page.name,
-              architectureState: page.architectureState,
-              reviewStatus: page.reviewStatus
+              architectureState: page.architectureState as "current" | "transition" | "target" | undefined,
+              reviewStatus: page.reviewStatus as "draft" | "review" | "reviewed" | undefined
             },
             autoLayout: true,
             layoutDirection: args.direction || "TB",
@@ -527,21 +655,21 @@ export async function handleMcpJsonRpc(
               nodeSpacing: args.nodeSpacing,
               layerSpacing: args.layerSpacing
             },
-            nodes: (page.nodes || []).map((n: any) => ({
+            nodes: (page.nodes || []).map(n => ({
               key: n.id,
-              kind: n.type,
-              name: n.data?.label || n.id,
-              description: n.data?.description,
-              apm: n.data?.reference,
-              color: n.data?.color,
-              width: n.width || n.style?.width,
-              height: n.height || n.style?.height
+              kind: n.type || "application",
+              name: String(n.data?.label || n.id),
+              description: typeof n.data?.description === "string" ? n.data.description : undefined,
+              apm: typeof n.data?.reference === "string" ? n.data.reference : undefined,
+              color: typeof n.data?.color === "string" ? n.data.color : undefined,
+              width: typeof (n.width || n.style?.width) === "number" ? Number(n.width || n.style?.width) : undefined,
+              height: typeof (n.height || n.style?.height) === "number" ? Number(n.height || n.style?.height) : undefined
             })),
-            edges: (page.edges || []).map((e: any) => ({
+            edges: (page.edges || []).map(e => ({
               from: e.source,
               to: e.target,
-              kind: e.data?.relationType || e.kind || "association",
-              label: e.data?.label || e.label || ""
+              kind: String(e.data?.relationType || e.kind || "association"),
+              label: String(e.data?.label || e.label || "")
             }))
           };
 
@@ -558,14 +686,11 @@ export async function handleMcpJsonRpc(
 
         case "get_canvas_preview": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error(`Flik '${args.pageId}' hittades inte.`);
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
+          const pageExtras = page as WorkspaceBoardPage & {
+            defaultLensParameterId?: string;
+            defaultLensOptionId?: string;
+          };
 
           const activeLensId = (args.lensId || page.defaultLens || "standard") as LensId;
           let lensEvaluation = undefined;
@@ -581,8 +706,8 @@ export async function handleMcpJsonRpc(
               : [undefined, undefined, undefined];
             lensEvaluation = evaluatePageLens(page.nodes || [], page.edges || [], graph.nodes, graph.edges, {
               lensId: activeLensId,
-              parameterId: args.parameterId || page.defaultLensParameterId,
-              optionId: page.defaultLensOptionId,
+              parameterId: args.parameterId || pageExtras.defaultLensParameterId,
+              optionId: pageExtras.defaultLensOptionId,
               initiatives: inits,
               versions,
               bindings
@@ -727,10 +852,13 @@ export async function handleMcpJsonRpc(
             ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
             : undefined;
           const derived = getDerivedImpactBfs(
-            args.initiativeId,
+            String(args.initiativeId || ""),
             graph.nodes,
             graph.edges,
-            { maxHops: args.maxHops, optionId: args.optionId },
+            {
+              maxHops: args.maxHops !== undefined ? Number(args.maxHops) : undefined,
+              optionId: args.optionId ? String(args.optionId) : undefined
+            },
             inits
           );
           resultText = JSON.stringify(derived, null, 2);
@@ -760,10 +888,10 @@ export async function handleMcpJsonRpc(
           resultText = JSON.stringify(
             getRequirementsForVersion(
               {
-                versionNumber: args.versionNumber,
-                area: args.area,
+                versionNumber: args.versionNumber !== undefined ? Number(args.versionNumber) : undefined,
+                area: args.area ? String(args.area) : undefined,
                 deliveryForm: (args.deliveryForm ?? args.leveransform) as DeliveryForm | undefined,
-                initiativeId: args.initiativeId
+                initiativeId: args.initiativeId ? String(args.initiativeId) : undefined
               },
               versions && versions.length > 0 ? versions : undefined,
               custom
@@ -795,7 +923,10 @@ export async function handleMcpJsonRpc(
             const repos = createRepositories(requireMcpSqlDb(context));
             const allEntries = await repos.governance.listProposals({
               category: "structural",
-              status: args.status === "ALL" ? undefined : args.status
+              status:
+                args.status === "pending" || args.status === "accepted" || args.status === "rejected"
+                  ? args.status
+                  : undefined
             });
             const entries = args.batchId
               ? allEntries.filter(e => e.category === "structural" && e.record.batchId === args.batchId)
@@ -829,19 +960,19 @@ export async function handleMcpJsonRpc(
             items: [
               {
                 proposalKind: kind as "NyRelation" | "TaBortRelation",
-                confidence: args.confidence ?? 85,
-                rationale: args.rationale,
-                targetEdgeId: args.targetEdgeId,
+                confidence: args.confidence !== undefined ? Number(args.confidence) : 85,
+                rationale: String(args.rationale || "MCP-förslag"),
+                targetEdgeId: args.targetEdgeId ? String(args.targetEdgeId) : undefined,
                 edgePayload:
                   kind === "NyRelation"
                     ? {
                         id: `edge-mcp-${Date.now()}`,
-                        sourceId: args.sourceId,
-                        targetId: args.targetId,
-                        type: args.edgeType || "INTEGRATES",
-                        coupling: args.coupling,
-                        contract: args.contract ?? args.kontrakt,
-                        kontrakt: args.contract ?? args.kontrakt
+                        sourceId: String(args.sourceId || ""),
+                        targetId: String(args.targetId || ""),
+                        type: (args.edgeType ? String(args.edgeType) : "INTEGRATES") as EAEdge["type"],
+                        coupling: args.coupling !== undefined ? Number(args.coupling) : undefined,
+                        contract: (args.contract ?? args.kontrakt) as EAEdge["contract"],
+                        kontrakt: (args.contract ?? args.kontrakt) as EAEdge["kontrakt"]
                       }
                     : undefined
               }
@@ -864,13 +995,13 @@ export async function handleMcpJsonRpc(
             items: [
               {
                 proposalKind: "NyttObjekt" as const,
-                confidence: args.confidence ?? 85,
-                rationale: args.rationale,
+                confidence: args.confidence !== undefined ? Number(args.confidence) : 85,
+                rationale: String(args.rationale || "MCP-förslag"),
                 nodePayload: {
                   id: `node-mcp-${Date.now()}`,
-                  type: args.type,
-                  name: args.name,
-                  description: args.description || ""
+                  type: (args.type ? String(args.type) : "Applikation") as EANode["type"],
+                  name: String(args.name || "Namnlöst objekt"),
+                  description: args.description ? String(args.description) : ""
                 }
               }
             ]
@@ -897,19 +1028,24 @@ export async function handleMcpJsonRpc(
             dryRun: Boolean(args.dryRun),
             alsoAffectedLookup: (objId: string, excludeId: string) =>
               findOtherInitiativesTouchingObject(objId, excludeId, inits),
-            items: (args.impacts || []).map((imp: any) => ({
+            items: (args.impacts || []).map((imp: Record<string, unknown>) => ({
               proposalKind: "Paverkan" as const,
               confidence: 88,
-              rationale: imp.rationale || `Föreslagen påverkan (${imp.changeType})`,
+              rationale: String(imp.rationale || `Föreslagen påverkan (${String(imp.changeType || "")})`),
               impactPayload: {
-                initiativeId: args.initiativeId,
-                objectId: imp.objectId,
-                objectName: imp.objectName,
-                objectType: imp.objectType || "Applikation",
-                changeType: imp.changeType,
-                changeCategories: imp.changeCategories,
-                optionIds: imp.optionIds,
-                replacesObjectId: imp.replacesObjectId
+                initiativeId: String(args.initiativeId || ""),
+                objectId: String(imp.objectId || ""),
+                objectName: String(imp.objectName || ""),
+                objectType: String(imp.objectType || "Applikation"),
+                changeType: String(imp.changeType || "Förändras") as
+                  | "Införs"
+                  | "Förändras"
+                  | "Avvecklas"
+                  | "Tar över"
+                  | "Ej påverkad",
+                changeCategories: imp.changeCategories as string[] | undefined,
+                optionIds: imp.optionIds as string[] | undefined,
+                replacesObjectId: imp.replacesObjectId as string | undefined
               }
             }))
           };
@@ -922,18 +1058,15 @@ export async function handleMcpJsonRpc(
 
         case "set_lens": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error("Flik hittades inte.");
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
+          const mutablePage = page as WorkspaceBoardPage & {
+            defaultLensParameterId?: string;
+            defaultLensOptionId?: string;
+          };
 
-          page.defaultLens = args.lensId;
-          page.defaultLensParameterId = args.parameterId || undefined;
-          page.defaultLensOptionId = args.optionId || undefined;
+          mutablePage.defaultLens = args.lensId;
+          mutablePage.defaultLensParameterId = args.parameterId || undefined;
+          mutablePage.defaultLensOptionId = args.optionId || undefined;
 
           await persistBoardRecord(context, board);
 
@@ -971,14 +1104,7 @@ export async function handleMcpJsonRpc(
 
         case "list_versions": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error("Flik hittades inte.");
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
           const versions = context.sqlDb
             ? await createRepositories(context.sqlDb).workspace.listPageVersions(board.id, page.id)
             : [];
@@ -988,14 +1114,7 @@ export async function handleMcpJsonRpc(
 
         case "save_version": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error("Flik hittades inte.");
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
           const existingVersions = context.sqlDb
             ? await createRepositories(context.sqlDb).workspace.listPageVersions(board.id, page.id)
             : [];
@@ -1014,14 +1133,7 @@ export async function handleMcpJsonRpc(
 
         case "restore_version": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error("Flik hittades inte.");
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
           const snap =
             context.sqlDb || context.requireDatabase
               ? await createRepositories(requireMcpSqlDb(context)).workspace.getPageVersion(
@@ -1036,7 +1148,7 @@ export async function handleMcpJsonRpc(
           applyPageVersionSnapshotToPage(page, snap);
           await persistBoardRecord(context, board);
           if (context.onPageUpdated) {
-            context.onPageUpdated(board.id, page.id, page.nodes, page.edges);
+            context.onPageUpdated(board.id, page.id, page.nodes || [], page.edges || []);
           }
           resultText = JSON.stringify({ restored: true, versionNumber: snap.versionNumber, revision: page.revision }, null, 2);
           break;
@@ -1044,17 +1156,10 @@ export async function handleMcpJsonRpc(
 
         case "diff_page": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error("Flik hittades inte.");
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
 
-          let baseNodes: any[] = [];
-          let baseEdges: any[] = [];
+          let baseNodes: WorkspaceCanvasNode[] = [];
+          let baseEdges: WorkspaceCanvasEdge[] = [];
           let baseLabel = "Tom baslinje";
 
           const vers = context.sqlDb
@@ -1068,8 +1173,8 @@ export async function handleMcpJsonRpc(
             baseEdges = v.edges;
             baseLabel = v.label;
           } else if (args.againstPageId) {
-            const other = board.pages.find(
-              (p: any) => p.id === args.againstPageId || p.name.toLowerCase() === String(args.againstPageId).toLowerCase()
+            const other = getBoardPages(board).find(
+              p => p.id === args.againstPageId || p.name.toLowerCase() === String(args.againstPageId).toLowerCase()
             );
             if (!other) throw new Error(`Jämförelseflik '${args.againstPageId}' hittades inte.`);
             baseNodes = other.nodes || [];
@@ -1097,14 +1202,7 @@ export async function handleMcpJsonRpc(
 
         case "delete_items": {
           const activeBoards = await getActiveBoards(context);
-          const board = activeBoards.find(
-            b => b.id === args.boardId || b.name.toLowerCase() === String(args.boardId).toLowerCase()
-          );
-          if (!board) throw new Error(`Board '${args.boardId}' hittades inte.`);
-          const page = args.pageId
-            ? board.pages.find((p: any) => p.id === args.pageId || p.name.toLowerCase() === String(args.pageId).toLowerCase())
-            : board.pages[0];
-          if (!page) throw new Error("Flik hittades inte.");
+          const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
           if (page.reviewStatus === "reviewed") {
             throw new Error(`Fliken '${page.name}' är fastställd/låst och kan inte ändras.`);
           }
@@ -1114,7 +1212,7 @@ export async function handleMcpJsonRpc(
           const delRes = deletePageItems(page, { nodeIds: args.nodeIds, edgeIds: args.edgeIds });
           await persistBoardRecord(context, board);
           if (context.onPageUpdated) {
-            context.onPageUpdated(board.id, page.id, page.nodes, page.edges);
+            context.onPageUpdated(board.id, page.id, page.nodes || [], page.edges || []);
           }
           resultText = JSON.stringify({ success: true, ...delRes }, null, 2);
           break;
@@ -1122,9 +1220,9 @@ export async function handleMcpJsonRpc(
 
         case "scan_ecosystem_horizon_changes": {
           const scanReport = await runEcosystemHorizonScanInDb(requireMcpSqlDb(context), {
-            minSeverity: args.minSeverity,
+            minSeverity: args.minSeverity as HorizonSeverity | undefined,
             applyGovernanceEffects: args.applyGovernanceEffects !== false,
-            customSignals: args.customSignals
+            customSignals: args.customSignals as RawEcosystemSignal[] | undefined
           });
           resultText = JSON.stringify(scanReport, null, 2);
           break;
@@ -1149,7 +1247,9 @@ export async function handleMcpJsonRpc(
                   upsertEdge: async e => e,
                   deleteEdge: async () => {}
                 });
-          const entries = Array.isArray(args.entries) && args.entries.length > 0 ? args.entries : SAMPLE_ENTRA_APP_DUMP;
+          const entries = (Array.isArray(args.entries) && args.entries.length > 0
+            ? args.entries
+            : SAMPLE_ENTRA_APP_DUMP) as EntraAppDumpEntry[];
           const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : true;
           const res = await ingestEntraApplications(adapter, entries, {
             dryRun,
@@ -1176,8 +1276,8 @@ export async function handleMcpJsonRpc(
           const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : true;
           const res = await scanAndIngestVersions(adapter, {
             targetObjectId: String(args.targetObjectId),
-            artifacts: args.artifacts,
-            cloudRuntime: args.cloudRuntime,
+            artifacts: args.artifacts as ManifestArtifactInput[] | undefined,
+            cloudRuntime: args.cloudRuntime as CloudRuntimeSpecInput | undefined,
             dryRun,
             sqlDb: context.sqlDb
           });
@@ -1262,7 +1362,9 @@ export async function handleMcpJsonRpc(
             initiativeId: String(args.initiativeId),
             procurementId: args.procurementId ? String(args.procurementId) : undefined,
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
-            items: Array.isArray(args.items) ? args.items : []
+            items: (Array.isArray(args.items) ? args.items : []) as Parameters<
+              typeof proposeRequirementsWithChecksInDb
+            >[1]["items"]
           };
           if (context.sqlDb || context.requireDatabase) {
             const res = await proposeRequirementsWithChecksInDb(requireMcpSqlDb(context), input);
@@ -1340,7 +1442,9 @@ export async function handleMcpJsonRpc(
             domain: String(args.vendorDomain ?? args.domain ?? ""),
             parentVendorId: args.parentVendorId ? String(args.parentVendorId) : undefined,
             infraOwnerId: args.infraOwnerId ? String(args.infraOwnerId) : undefined,
-            assessments: Array.isArray(args.assessments) ? args.assessments : [],
+            assessments: (Array.isArray(args.assessments) ? args.assessments : []) as NonNullable<
+              Parameters<typeof proposeMarketCandidateInDb>[1]["assessments"]
+            >,
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true
           };
           const res =
@@ -1391,7 +1495,9 @@ export async function handleMcpJsonRpc(
             optionId: String(args.optionId),
             actor: args.actor ? String(args.actor) : "MCP Bedömningsagent",
             dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
-            rows: Array.isArray(args.rows) ? args.rows : []
+            rows: (Array.isArray(args.rows) ? args.rows : []) as Parameters<
+              typeof submitDecisionAssessmentsInDb
+            >[1]["rows"]
           };
           if (context.sqlDb || context.requireDatabase) {
             const out = await submitDecisionAssessmentsInDb(requireMcpSqlDb(context), input);
@@ -1471,14 +1577,15 @@ export async function handleMcpJsonRpc(
       id,
       error: { code: -32601, message: `Okänd JSON-RPC metod: '${method}'.` }
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const errObj = err as { message?: string; statusCode?: number } | undefined;
     return {
       jsonrpc: "2.0",
-      id,
+      id: id ?? null,
       error: {
         code: -32000,
-        message: err?.message || "Ett internt serverfel inträffade vid MCP-körning.",
-        ...(typeof err?.statusCode === "number" ? { data: { statusCode: err.statusCode } } : {})
+        message: errObj?.message || "Ett internt serverfel inträffade vid MCP-körning.",
+        ...(typeof errObj?.statusCode === "number" ? { data: { statusCode: errObj.statusCode } } : {})
       }
     };
   }

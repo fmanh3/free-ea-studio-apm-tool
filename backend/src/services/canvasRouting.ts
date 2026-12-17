@@ -15,7 +15,7 @@ export interface RoutableNode {
   width?: number;
   height?: number;
   style?: { width?: number; height?: number };
-  data?: any;
+  data?: Record<string, unknown>;
 }
 
 export interface RoutableEdge {
@@ -24,7 +24,10 @@ export interface RoutableEdge {
   target: string;
   sourceHandle?: string;
   targetHandle?: string;
+  type?: string;
+  kind?: string;
   label?: string;
+  markerEnd?: Record<string, unknown>;
   data?: {
     label?: string;
     relationType?: string;
@@ -32,9 +35,9 @@ export interface RoutableEdge {
     waypoints?: Point[];
     labelPosition?: number;
     autoRouted?: boolean;
-    [key: string]: any;
+    [key: string]: unknown;
   };
-  style?: any;
+  style?: Record<string, unknown>;
 }
 
 export interface RoutedEdgeGeometry {

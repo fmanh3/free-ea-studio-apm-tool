@@ -22,15 +22,23 @@ flowchart TD
   end
 
   subgraph Transport["Transport & Routing Layer (backend/src)"]
-    Index["index.ts (Auth, Graph CRUD, Yjs WS Upgrade)"]
-    R1["routes/stewardshipAndLifecycleRoutes.ts"]
-    R2["routes/zon4AndProposalsRoutes.ts"]
-    R3["routes/domainIngestAndQualityRoutes.ts"]
+    App["app.ts + server.ts (Composition & WS Upgrade)"]
+    RAuth["routes/authRoutes.ts (Modul 7: Auth & Probes)"]
+    RGraph["routes/graphRoutes.ts (Modul 1 & 2: Graf & Portfölj)"]
+    RWork["routes/workspaceRoutes.ts (Modul 5 & 6: EA Studio & MCP)"]
+    R1["routes/stewardshipAndLifecycleRoutes.ts (Modul 2 & 3)"]
+    R2["routes/governanceRoutes.ts (Modul 3: Granskningskö)"]
+    R3["routes/transformationRoutes.ts (Modul 4: Zon 4)"]
+    R4["routes/domainIngestAndQualityRoutes.ts (Modul 1–3: Domän & Kvalitet)"]
     Mcp["mcp/mcpServer.ts + mcp/toolDefinitions.ts (52 tools)"]
-    Index --> R1
-    Index --> R2
-    Index --> R3
-    Index --> Mcp
+    App --> RAuth
+    App --> RGraph
+    App --> RWork
+    App --> R1
+    App --> R2
+    App --> R3
+    App --> R4
+    RWork --> Mcp
   end
 
   subgraph Engines["Pure Domain Engines (backend/src/services)"]
@@ -56,20 +64,20 @@ flowchart TD
     SessRepo --> PgDb
   end
 
-  ApiClient -->|REST & WS| Index
+  ApiClient -->|REST & WS| App
   R1 --> E2
   R1 --> E4
   R2 --> E3
-  R3 --> E1
-  R3 --> E2
-  R3 --> E4
+  R4 --> E1
+  R4 --> E2
+  R4 --> E4
   Mcp --> E1
   Mcp --> E2
   Mcp --> E3
   Mcp --> E4
-  Index --> GraphRepo
-  Index --> WorkRepo
-  Index --> SessRepo
+  RGraph --> GraphRepo
+  RWork --> WorkRepo
+  RAuth --> SessRepo
   Mcp --> WorkRepo
   E2 --> PortRepo
   E2 --> GovRepo

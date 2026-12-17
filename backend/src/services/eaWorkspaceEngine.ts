@@ -78,6 +78,66 @@ export interface WorkspaceCatalogEntry {
   }>;
 }
 
+export interface WorkspaceCanvasNode {
+  id: string;
+  type?: string;
+  name?: string;
+  position?: { x: number; y: number };
+  width?: number;
+  height?: number;
+  style?: Record<string, unknown>;
+  data?: {
+    reference?: string;
+    apmId?: string;
+    label?: string;
+    description?: string;
+    changeStatus?: string;
+    tempo?: number;
+    criticality?: string;
+    tint?: string;
+    [key: string]: unknown;
+  };
+}
+
+export interface WorkspaceCanvasEdge {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string;
+  targetHandle?: string;
+  type?: string;
+  kind?: string;
+  label?: string;
+  markerEnd?: Record<string, unknown>;
+  style?: Record<string, unknown>;
+  data?: {
+    relationType?: string;
+    label?: string;
+    rationale?: string;
+    routing?: "orthogonal" | "smooth" | "straight";
+    waypoints?: Array<{ x: number; y: number }>;
+    labelPosition?: number;
+    [key: string]: unknown;
+  };
+}
+
+export interface WorkspaceBoardPage {
+  id: string;
+  name: string;
+  architectureState?: string;
+  reviewStatus?: string;
+  defaultLens?: string;
+  revision?: number;
+  nodes?: WorkspaceCanvasNode[];
+  edges?: WorkspaceCanvasEdge[];
+}
+
+export interface WorkspaceBoardInput {
+  id: string;
+  name: string;
+  pages?: unknown[];
+}
+
 export interface PageVersionSnapshot {
   versionNumber: number;
   id: string;
@@ -90,8 +150,8 @@ export interface PageVersionSnapshot {
   revision: number;
   nodesCount: number;
   edgesCount: number;
-  nodes: any[];
-  edges: any[];
+  nodes: WorkspaceCanvasNode[];
+  edges: WorkspaceCanvasEdge[];
 }
 
 export interface PageDiffResult {
@@ -116,7 +176,7 @@ function isContainer(type?: string): boolean {
   );
 }
 
-function canonicalKeyForNode(n: any): string {
+function canonicalKeyForNode(n: WorkspaceCanvasNode): string {
   const ref = n.data?.reference || n.data?.apmId;
   if (ref) return `apm:${String(ref).trim()}`;
   const normName = String(n.data?.label || n.name || n.id || "")
@@ -130,16 +190,16 @@ function canonicalKeyForNode(n: any): string {
  * Compares 2–10 pages on a board side-by-side across objects, local changeStatus, and relations (incl. `replaces`).
  */
 export function compareBoardPages(
-  board: any,
+  board: WorkspaceBoardInput,
   pageIds?: string[],
   onlyDifferences = false
 ): PageComparisonResult {
-  const allPages: any[] = board.pages || [];
+  const allPages = (Array.isArray(board.pages) ? board.pages : []) as WorkspaceBoardPage[];
   let selectedPages =
     pageIds && pageIds.length >= 2
       ? pageIds
           .map(pid => allPages.find(p => p.id === pid || p.name.toLowerCase() === String(pid).toLowerCase()))
-          .filter(Boolean)
+          .filter((p): p is WorkspaceBoardPage => Boolean(p))
       : allPages.slice(0, 10);
 
   if (selectedPages.length < 1 && allPages.length > 0) {
@@ -170,8 +230,8 @@ export function compareBoardPages(
   let replacesCount = 0;
 
   for (const page of selectedPages) {
-    const pNodes = (page.nodes || []).filter((n: any) => !isContainer(n.type));
-    const pNodeById = new Map<string, any>(pNodes.map((n: any) => [n.id, n]));
+    const pNodes = (page.nodes || []).filter(n => !isContainer(n.type));
+    const pNodeById = new Map<string, WorkspaceCanvasNode>(pNodes.map(n => [n.id, n]));
 
     // Pre-scan `replaces` edges on this page
     const replacesBySourceNodeId = new Map<string, string>();
@@ -296,7 +356,7 @@ export function compareBoardPages(
       id: p.id,
       name: p.name,
       architectureState: p.architectureState || "target",
-      nodesCount: (p.nodes || []).filter((n: any) => !isContainer(n.type)).length,
+      nodesCount: (p.nodes || []).filter(n => !isContainer(n.type)).length,
       edgesCount: (p.edges || []).length
     })),
     nodeRows,
@@ -314,12 +374,16 @@ export function compareBoardPages(
 /**
  * Workspace-wide catalog of all modeled architectural objects across every board and page (#82).
  */
-export function buildWorkspaceCatalogIndex(boards: any[], searchQuery = ""): WorkspaceCatalogEntry[] {
+export function buildWorkspaceCatalogIndex(
+  boards: WorkspaceBoardInput[],
+  searchQuery = ""
+): WorkspaceCatalogEntry[] {
   const index = new Map<string, WorkspaceCatalogEntry>();
   const q = searchQuery.trim().toLowerCase();
 
   for (const board of boards || []) {
-    for (const page of board.pages || []) {
+    const pages = (Array.isArray(board.pages) ? board.pages : []) as WorkspaceBoardPage[];
+    for (const page of pages) {
       for (const node of page.nodes || []) {
         if (isContainer(node.type)) continue;
         const key = canonicalKeyForNode(node);
@@ -371,11 +435,12 @@ export function buildWorkspaceCatalogIndex(boards: any[], searchQuery = ""): Wor
  * Clones a tab to the next architecture state (current -> transition -> target) preserving canonical APM identity (#82).
  */
 export function createNextStatePage(
-  board: any,
+  board: WorkspaceBoardInput,
   sourcePageId: string,
   options?: { pruneRetired?: boolean; customName?: string }
-): any {
-  const srcPage = (board.pages || []).find((p: any) => p.id === sourcePageId) || board.pages?.[0];
+): WorkspaceBoardPage {
+  const pages = (Array.isArray(board.pages) ? board.pages : (board.pages = [])) as WorkspaceBoardPage[];
+  const srcPage = pages.find(p => p.id === sourcePageId) || pages[0];
   if (!srcPage) {
     throw new Error(`Källfliken '${sourcePageId}' hittades inte.`);
   }
@@ -390,7 +455,7 @@ export function createNextStatePage(
   const idMap = new Map<string, string>();
   const retiredIds = new Set<string>();
 
-  const clonedNodes: any[] = [];
+  const clonedNodes: WorkspaceCanvasNode[] = [];
   for (const n of srcPage.nodes || []) {
     if (options?.pruneRetired && n.data?.changeStatus === "Avvecklas") {
       retiredIds.add(n.id);
@@ -415,7 +480,7 @@ export function createNextStatePage(
     });
   }
 
-  const clonedEdges: any[] = [];
+  const clonedEdges: WorkspaceCanvasEdge[] = [];
   for (const e of srcPage.edges || []) {
     if (retiredIds.has(e.source) || retiredIds.has(e.target)) continue;
     const mappedSrc = idMap.get(e.source);
@@ -431,7 +496,7 @@ export function createNextStatePage(
     });
   }
 
-  const newPage = {
+  const newPage: WorkspaceBoardPage = {
     id: newPageId,
     name: options?.customName || `${srcPage.name.replace(/\s*\((Nuläge|Omställning|Målbild)\)$/i, "")} (${stateLabel})`,
     architectureState: nextState,
@@ -442,7 +507,7 @@ export function createNextStatePage(
     edges: clonedEdges
   };
 
-  board.pages.push(newPage);
+  pages.push(newPage);
   return newPage;
 }
 
@@ -467,8 +532,8 @@ export function expandNodeFromApmGraph(
   graphEdges: EAEdge[]
 ): {
   matchedApmNode?: { id: string; name: string; type: string };
-  spawnedNodes: any[];
-  spawnedEdges: any[];
+  spawnedNodes: WorkspaceCanvasNode[];
+  spawnedEdges: WorkspaceCanvasEdge[];
   summary: string;
 } {
   const existingSet = new Set(params.existingApmIds || []);
@@ -599,8 +664,8 @@ export function expandNodeFromApmGraph(
   }
 
   const list = Array.from(deduped.values()).slice(0, 8);
-  const spawnedNodes: any[] = [];
-  const spawnedEdges: any[] = [];
+  const spawnedNodes: WorkspaceCanvasNode[] = [];
+  const spawnedEdges: WorkspaceCanvasEdge[] = [];
 
   list.forEach((item, idx) => {
     const cols = Math.min(3, Math.max(1, list.length));
@@ -668,8 +733,8 @@ export function expandNodeFromApmGraph(
 // ==================== PURE WORKSPACE COMPARISON & VERSION SNAPSHOTS (#82) ====================
 
 export function buildPageVersionSnapshot(
-  board: any,
-  page: any,
+  board: WorkspaceBoardInput,
+  page: WorkspaceBoardPage,
   existingVersions: readonly PageVersionSnapshot[] = [],
   options?: { label?: string; savedBy?: string }
 ): PageVersionSnapshot {
@@ -695,7 +760,7 @@ export function buildPageVersionSnapshot(
 }
 
 export function applyPageVersionSnapshotToPage(
-  page: any,
+  page: WorkspaceBoardPage,
   target: PageVersionSnapshot
 ): PageVersionSnapshot {
   page.nodes = JSON.parse(JSON.stringify(target.nodes));
@@ -708,17 +773,17 @@ export function diffTwoNodeEdgeSets(
   boardId: string,
   pageId: string,
   fromLabel: string,
-  fromNodes: any[],
-  fromEdges: any[],
+  fromNodes: WorkspaceCanvasNode[],
+  fromEdges: WorkspaceCanvasEdge[],
   toLabel: string,
-  toNodes: any[],
-  toEdges: any[]
+  toNodes: WorkspaceCanvasNode[],
+  toEdges: WorkspaceCanvasEdge[]
 ): PageDiffResult {
-  const fNodes = new Map<string, any>();
+  const fNodes = new Map<string, WorkspaceCanvasNode>();
   for (const n of (fromNodes || []).filter(x => !isContainer(x.type))) {
     fNodes.set(canonicalKeyForNode(n), n);
   }
-  const tNodes = new Map<string, any>();
+  const tNodes = new Map<string, WorkspaceCanvasNode>();
   for (const n of (toNodes || []).filter(x => !isContainer(x.type))) {
     tNodes.set(canonicalKeyForNode(n), n);
   }
@@ -754,7 +819,7 @@ export function diffTwoNodeEdgeSets(
     }
   }
 
-  const buildEdgeMap = (nodesArr: any[], edgesArr: any[]) => {
+  const buildEdgeMap = (nodesArr: WorkspaceCanvasNode[], edgesArr: WorkspaceCanvasEdge[]) => {
     const byId = new Map((nodesArr || []).map(n => [n.id, n]));
     const map = new Map<string, string>();
     for (const e of edgesArr || []) {
@@ -795,7 +860,7 @@ export function diffTwoNodeEdgeSets(
 }
 
 export function deletePageItems(
-  page: any,
+  page: WorkspaceBoardPage,
   options: { nodeIds?: string[]; edgeIds?: string[] }
 ): { removedNodesCount: number; removedEdgesCount: number; revision: number } {
   const nodeDel = new Set(options.nodeIds || []);
@@ -804,9 +869,9 @@ export function deletePageItems(
   const beforeNodes = (page.nodes || []).length;
   const beforeEdges = (page.edges || []).length;
 
-  page.nodes = (page.nodes || []).filter((n: any) => !nodeDel.has(n.id));
+  page.nodes = (page.nodes || []).filter(n => !nodeDel.has(n.id));
   page.edges = (page.edges || []).filter(
-    (e: any) => !edgeDel.has(e.id) && !nodeDel.has(e.source) && !nodeDel.has(e.target)
+    e => !edgeDel.has(e.id) && !nodeDel.has(e.source) && !nodeDel.has(e.target)
   );
   page.revision = (typeof page.revision === "number" ? page.revision : 1) + 1;
 

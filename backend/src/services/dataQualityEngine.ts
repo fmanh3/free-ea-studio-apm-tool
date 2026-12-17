@@ -525,7 +525,7 @@ export function detectPlaceholderOwners(nodes: EANode[]): PlaceholderOwnerAnomal
   for (const n of nodes) {
     if (n.isCandidate) continue;
     for (const field of OWNER_FIELDS) {
-      const raw = (n as any)[field];
+      const raw = (n as unknown as Record<string, unknown>)[field];
       if (raw === undefined || raw === null || raw === "") continue;
       const check = isFieldValueValid(n, field, teamMap);
       if (check.isPlaceholder) {
