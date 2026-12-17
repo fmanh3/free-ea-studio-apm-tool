@@ -71,7 +71,10 @@ jobs:
           npm --prefix frontend ci --no-audit
 
       - name: Backend Static Code Quality Gate (oxlint)
-        run: ./frontend/node_modules/.bin/oxlint -D no-empty --deny-warnings ./backend/src ./backend/scripts
+        run: ./frontend/node_modules/.bin/oxlint -D no-empty -W typescript/no-explicit-any --deny-warnings ./backend/src ./backend/scripts
+
+      - name: Explicit Any Ratchet Gate (#213)
+        run: node ./scripts/check-any-ratchet.cjs
 
       - name: Architecture Module Boundary Gate (#209)
         run: node ./scripts/check-module-boundaries.cjs

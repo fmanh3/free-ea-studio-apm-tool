@@ -33,6 +33,25 @@ export interface LeverageRecommendationDto {
   missingObjectNames: string[];
 }
 
+export interface FieldLeverageEntryDto {
+  objectType: EAObjectType;
+  fieldName: string;
+  label: string;
+  isMust: boolean;
+  totalEligible: number;
+  filledValid: number;
+  missingCount: number;
+  placeholderCount: number;
+  coveragePct: number;
+  objectsNeededFor50Pct: number;
+  category: string;
+  missingObjectIds: string[];
+  missingObjectNames: string[];
+  totalDependentQuestionsCount: number;
+  unlockedQuestionsCount: number;
+  unlockedQuestions: Array<{ id: string; text: string; status: QuestionStatusDto }>;
+}
+
 export interface VendorConcentrationWarningDto {
   kind: "Koncerngemenskap" | "Delad infrastrukturägare";
   sharedEntityId: string;

@@ -3,6 +3,7 @@ import path from "path";
 import { workflowSpecs } from "./workflows";
 import { SpecBuilder } from "./mcp/specBuilder";
 import { generateCanvasSvg } from "./canvasRenderer";
+import type { WorkspaceBoardInput, WorkspaceBoardPage } from "./services/eaWorkspaceEngine";
 
 async function run() {
   const outputDir = path.join(__dirname, "../../output/svg");
@@ -10,7 +11,7 @@ async function run() {
     fs.mkdirSync(outputDir, { recursive: true });
   }
 
-  const boardsDb: any[] = [];
+  const boardsDb: WorkspaceBoardInput[] = [];
   
   for (const spec of workflowSpecs) {
     try {
@@ -21,8 +22,9 @@ async function run() {
   }
 
   for (const board of boardsDb) {
-    for (const page of board.pages) {
-      const svg = generateCanvasSvg(page.nodes, page.edges, page.name);
+    for (const rawPage of board.pages || []) {
+      const page = rawPage as WorkspaceBoardPage;
+      const svg = generateCanvasSvg(page.nodes || [], page.edges || [], page.name);
       const safeBoardName = board.name.replace(/[^a-z0-9]/gi, "_").toLowerCase();
       const safePageName = page.name.replace(/[^a-z0-9]/gi, "_").toLowerCase();
       const filename = path.join(outputDir, `${safeBoardName}_${safePageName}.svg`);

@@ -149,7 +149,7 @@ export function MatrixExplorerView({
   nodes = [],
   onRefreshGraph
 }: {
-  nodes?: any[];
+  nodes?: Array<{ id: string; name?: string; type?: string }>;
   onRefreshGraph?: () => void;
 }) {
   const initial = useMemo(() => readInitialQueryState(), []);
@@ -207,9 +207,9 @@ export function MatrixExplorerView({
 
       const data: CrossMatrixResult = await res.json();
       setMatrix(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Fel vid hämtning av korsmatris:", err);
-      setError(err?.message || "Kunde inte ladda korsmatrisen.");
+      setError(err instanceof Error ? err.message : "Kunde inte ladda korsmatrisen.");
     } finally {
       setLoading(false);
     }

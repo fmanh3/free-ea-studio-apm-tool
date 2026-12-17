@@ -40,24 +40,33 @@ export function ApmCompareModal({
         ]);
 
         if (edgesRes.ok) {
-          const edgeData = await edgesRes.json();
-          const nodesData = nodesRes.ok ? await nodesRes.json() : [];
+          const edgeData = (await edgesRes.json()) as Array<{
+            sourceId?: string;
+            source?: string;
+            targetId?: string;
+            target?: string;
+            type?: string;
+            kontrakt?: string;
+          }>;
+          const nodesData = nodesRes.ok ? ((await nodesRes.json()) as Array<{ id: string; name: string }>) : [];
           const nodeNameMap = new Map<string, string>();
-          nodesData.forEach((n: any) => nodeNameMap.set(n.id, n.name));
+          nodesData.forEach(n => nodeNameMap.set(n.id, n.name));
 
           if (Array.isArray(edgeData) && edgeData.length > 0) {
-            const mapped = edgeData.map((e: any) => {
-              const srcId = e.sourceId || e.source;
-              const tgtId = e.targetId || e.target;
-              const srcName = nodeNameMap.get(srcId) || srcId;
-              const tgtName = nodeNameMap.get(tgtId) || tgtId;
-              return {
-                sourceApmId: srcId,
-                targetApmId: tgtId,
-                type: e.type || "dependsOn",
-                label: e.kontrakt || `${srcName} -> ${tgtName}`
-              };
-            });
+            const mapped = edgeData
+              .map(e => {
+                const srcId = e.sourceId || e.source || "";
+                const tgtId = e.targetId || e.target || "";
+                const srcName = nodeNameMap.get(srcId) || srcId;
+                const tgtName = nodeNameMap.get(tgtId) || tgtId;
+                return {
+                  sourceApmId: srcId,
+                  targetApmId: tgtId,
+                  type: e.type || "dependsOn",
+                  label: e.kontrakt || `${srcName} -> ${tgtName}`
+                };
+              })
+              .filter(m => m.sourceApmId && m.targetApmId);
             setCanonicalRelations(mapped);
           }
         }

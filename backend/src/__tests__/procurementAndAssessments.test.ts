@@ -61,14 +61,14 @@ describe("Zon 4 Procurement, P23/P24, Evidence, Comparison Matrix & XLSX Export 
             typ: "Bör",
             typMotivering: ""
           }),
-        (err: any) => err.statusCode === 400
+        (err: unknown) => (err as { statusCode?: number }).statusCode === 400
       );
 
       // P23: Scoring conflicted option before independent review must throw 409
       const initiatives = (await repos.transformation.listInitiatives()).map(i => i.record);
       assert.throws(
         () => assertOptionScoringAllowed(savedProc, "opt-conf", initiatives),
-        (err: any) => err.statusCode === 409
+        (err: unknown) => (err as { statusCode?: number }).statusCode === 409
       );
 
       const reviewedProc = await transitionKravurvalStateInDb(

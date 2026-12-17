@@ -1,11 +1,48 @@
 import type * as Y from "yjs";
 
+export interface SanitizedNodeInput {
+  id: string;
+  type?: string;
+  position?: { x?: number; y?: number };
+  data?: {
+    label?: string;
+    description?: string;
+    color?: string;
+    tint?: string;
+    createdBy?: string;
+    createdAt?: string;
+    tempo?: unknown;
+    criticality?: unknown;
+    reference?: unknown;
+    apmId?: unknown;
+    activeOverlay?: unknown;
+  };
+  style?: object;
+}
+
+export interface SanitizedEdgeInput {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+  type?: string;
+  data?: object;
+  animated?: boolean;
+  markerEnd?: unknown;
+  markerStart?: unknown;
+  style?: object;
+  label?: unknown;
+  labelStyle?: object;
+  labelBgStyle?: object;
+}
+
 export const activeYjsRef = {
-  nodes: null as Y.Map<any> | null,
-  edges: null as Y.Map<any> | null
+  nodes: null as Y.Map<unknown> | null,
+  edges: null as Y.Map<unknown> | null
 };
 
-export const sanitizeNodeForYjs = (n: any) => {
+export const sanitizeNodeForYjs = (n: SanitizedNodeInput) => {
   return {
     id: n.id,
     type: n.type,
@@ -30,7 +67,7 @@ export const sanitizeNodeForYjs = (n: any) => {
   };
 };
 
-export const sanitizeEdgeForYjs = (e: any) => {
+export const sanitizeEdgeForYjs = (e: SanitizedEdgeInput) => {
   return {
     id: e.id,
     source: e.source,

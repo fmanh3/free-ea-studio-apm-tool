@@ -4,8 +4,12 @@ import {
   CANONICAL_EDGE_TYPES,
   EA_OBJECT_TYPES,
   METAMODEL_VERSION,
+  isAssessmentValueDto,
+  isEvidenceSourceClassDto,
   validateEAEdgePayload,
-  validateEANodePayload
+  validateEANodePayload,
+  validateQuestionSummaryDto,
+  validateVendorConcentrationWarningDto
 } from "../../shared/dist/index.js";
 
 describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () => {
@@ -85,5 +89,38 @@ describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () 
       assert.equal(okEdge.value.updates, false);
       assert.deepEqual(okEdge.value.viaComponentIds, ["comp-1"]);
     }
+
+    assert.equal(isAssessmentValueDto("Delvis"), true);
+    assert.equal(isEvidenceSourceClassDto("Egen"), true);
+    assert.equal(
+      validateQuestionSummaryDto({
+        id: "Q1",
+        themeId: "T1",
+        themeName: "Tema",
+        text: "Fråga?",
+        personas: ["EA"],
+        personaNames: ["Arkitekt"],
+        status: "Delvis",
+        targetTab: "catalog",
+        subTab: null,
+        description: "Beskrivning",
+        note: null,
+        coveragePct: 40,
+        dependency: null,
+        apiEndpoint: null
+      }).valid,
+      true
+    );
+    assert.equal(
+      validateVendorConcentrationWarningDto({
+        kind: "Delad infrastrukturägare",
+        sharedEntityId: "ven-2",
+        sharedEntityName: "Host Infra",
+        affectedOptionIds: ["opt-a", "opt-b"],
+        affectedOptionNames: ["Opt A", "Opt B"],
+        warningText: "Delar infrastrukturägare"
+      }).valid,
+      true
+    );
   });
 });

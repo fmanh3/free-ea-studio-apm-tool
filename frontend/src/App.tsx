@@ -76,10 +76,24 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
             if (intervalId) clearInterval(intervalId);
             return;
           }
-          const google = (window as unknown as { google?: any }).google;
+          const google = (
+            window as unknown as {
+              google?: {
+                accounts?: {
+                  id?: {
+                    initialize: (cfg: {
+                      client_id: string;
+                      callback: (res: { credential: string }) => void;
+                    }) => void;
+                    renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+                  };
+                };
+              };
+            }
+          ).google;
           const buttonElement = document.getElementById("google-signin-button");
 
-          if (google && buttonElement) {
+          if (google?.accounts?.id && buttonElement) {
             if (intervalId) {
               clearInterval(intervalId);
               intervalId = null;

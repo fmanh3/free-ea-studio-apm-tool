@@ -104,7 +104,7 @@ function getNodeAnchorPoint(node: Rect, anchorSide: string): Point {
 export class LayoutValidator {
   public static validate(spec: CanvasSpec): LayoutValidationResult {
     const violations: LayoutViolation[] = [];
-    const isContainer = (n: any) =>
+    const isContainer = (n: { kind?: string; type?: string; key: string }) =>
       n.kind === "group" ||
       n.kind === "swimlane" ||
       n.type === "groupNode" ||
@@ -167,7 +167,7 @@ export class LayoutValidator {
 
       // Build actual polyline segments (using waypoints or A* orthogonal route when orthogonal)
       let polyPoints: Point[] = [p1, p2];
-      const rawWps = (edge as any).waypoints as Point[] | undefined;
+      const rawWps = (edge as SpecEdge & { waypoints?: Point[] }).waypoints;
       if (Array.isArray(rawWps) && rawWps.length > 0) {
         polyPoints = [p1, ...rawWps, p2];
       } else if ((edge.routing || "orthogonal") === "orthogonal") {

@@ -1,6 +1,37 @@
 import { useState, useMemo, useCallback } from "react";
 import { getApiUrl } from "./apiClient";
 
+interface SummaryAffectedItem {
+  id?: string;
+  name?: string;
+}
+
+interface SummaryAlternativeItem {
+  name?: string;
+  description?: string;
+  isApproved?: boolean;
+  isRecommended?: boolean;
+}
+
+interface SummaryDecisionItem {
+  title?: string;
+  status?: string;
+  alternatives?: SummaryAlternativeItem[];
+}
+
+interface SummaryScenarioData {
+  affectedSystems?: SummaryAffectedItem[];
+  decisions?: SummaryDecisionItem[];
+  background?: string;
+}
+
+interface SummaryNodeData {
+  id: string;
+  name?: string;
+  criticality?: string;
+  techDebt?: string;
+}
+
 export function AiExecutiveSummaryModal({
   isOpen,
   onClose,
@@ -12,9 +43,9 @@ export function AiExecutiveSummaryModal({
   isOpen: boolean;
   onClose: () => void;
   scenarioTitle?: string;
-  scenario?: any;
-  nodes?: any[];
-  edges?: any[];
+  scenario?: SummaryScenarioData;
+  nodes?: SummaryNodeData[];
+  edges?: unknown[];
 }) {
   const [copied, setCopied] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -22,12 +53,14 @@ export function AiExecutiveSummaryModal({
   const [generatedDate] = useState(() => new Date().toLocaleDateString("sv-SE"));
 
   const summaryStats = useMemo(() => {
-    const affectedIds = new Set<string>((scenario?.affectedSystems || []).map((s: any) => s.id));
-    const affectedNodes = nodes.filter(n => affectedIds.has(n.id) || (scenario?.affectedSystems || []).some((s: any) => s.name === n.name));
+    const affectedIds = new Set<string>(
+      (scenario?.affectedSystems || []).map(s => s.id).filter((id): id is string => Boolean(id))
+    );
+    const affectedNodes = nodes.filter(n => affectedIds.has(n.id) || (scenario?.affectedSystems || []).some(s => s.name === n.name));
     const criticalCount = affectedNodes.filter(n => n.criticality === "Critical").length;
     const highDebtCount = affectedNodes.filter(n => n.techDebt === "High").length;
     const decision = scenario?.decisions?.[0];
-    const approvedAlt = decision?.alternatives?.find((a: any) => a.isApproved) || decision?.alternatives?.find((a: any) => a.isRecommended) || decision?.alternatives?.[0];
+    const approvedAlt = decision?.alternatives?.find(a => a.isApproved) || decision?.alternatives?.find(a => a.isRecommended) || decision?.alternatives?.[0];
     return {
       totalNodes: nodes.length,
       totalEdges: edges.length,
