@@ -126,7 +126,7 @@ All persistens hanteras via sex tunna moduler ovanpå `pg` (`Pool | PoolClient`)
 6. **`sessionRepo` *(Modul 7 – `user_sessions`)*:**
    * Lagrar aktiva sessioner (`token_hash`, `user_email`, `user_name`, `auth_method`, `expires_at`, `revoked_at`) i PostgreSQL i stället för `ACTIVE_SESSIONS` i RAM ([ADR 0021](adr/0021-sessionshantering-i-postgresql.md)).
 
-> *Övergångsnotis:* Under migreringen till PostgreSQL ersätter dessa sex SQL-moduler de äldre lagren (`neo4jEdgeMapper.ts`, `statePersistence.ts`, in-memory-tabeller, `ACTIVE_SESSIONS` och direkta `db.collection(...)`-anrop i `index.ts` och `mcpServer.ts`), samt kör en verifierad engångsmigrering av befintlig Firestore-demodata (`scripts/migrate-firestore-to-postgres.ts`).
+> *Databasarkitektur:* Dessa sex SQL-moduler (`graphRepo`, `portfolioRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`, `sessionRepo`) utgör den enda persistenta lagringsmotorn; engångsmigreringen från Firestore till PostgreSQL sker med `backend/scripts/migrate-firestore-to-postgres.ts` (3-stegs export → transaktionell import → integritetskontroll).
 
 ### 3.3 ACID-transaktioner och synlig felhantering (`503`)
 
@@ -181,10 +181,10 @@ sequenceDiagram
 
 * **Säkerhet & Runtime-härdning (`backend/src/services/securityEngine.ts` + `index.ts`):**
   * `SESSION_SECRET` är strikt frikopplad från lösenord (kryptografisk nyckel via GitHub Secrets/Cloud Run), lösenord och `MCP_API_KEY` valideras med `crypto.timingSafeEqual` över SHA-256, och `/api/auth/*` skyddas av IP-baserad rate-limiting.
-  * Express körs utan `x-powered-by`, med säkerhetsheaders (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), origin-kontrollerad CORS, `2mb` JSON-gräns, fältvitlistning mot mass-assignment samt kontrollerad `SIGTERM`-stängning av HTTP, Yjs WebSockets (`1001`) och Neo4j (`disableLosslessIntegers: true`).
+  * Express körs utan `x-powered-by`, med säkerhetsheaders (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), origin-kontrollerad CORS, `2mb` JSON-gräns, fältvitlistning mot mass-assignment samt kontrollerad `SIGTERM`-stängning av HTTP, Yjs WebSockets (`1001`) och PostgreSQL-poolen.
 * **Container & IaC Best Practices (`Dockerfile`, `terraform/main.tf`):**
-  * Multi-stage Docker-bygget använder deterministiska `npm ci` / `npm ci --omit=dev`, körs som icke-privilegierad användare (`USER node`) och exponerar en inbyggd `HEALTHCHECK` mot `/healthz`.
-  * Cloud Run konfigureras i Terraform med immutabla `${{ github.sha }}`-avbildstaggar, `startup_probe` & `liveness_probe` mot `/healthz`, `maxScale`-kostnadsskydd och `sensitive = true`-variabler utan klartexthemligheter i versionshanterad kod.
+  * Multi-stage Docker-bygget använder deterministiska `npm ci` / `npm ci --omit=dev`, körs som icke-privilegierad användare (`USER node`) och exponerar en inbyggd `HEALTHCHECK` mot `/livez`.
+  * Cloud Run konfigureras i Terraform med immutabla `${{ github.sha }}`-avbildstaggar, `startup_probe` mot `/readyz`, `liveness_probe` mot `/livez`, `maxScale`-kostnadsskydd och `sensitive = true`-variabler utan klartexthemligheter i versionshanterad kod.
 * **Enhetstester & Täckning (`backend/src/__tests__/*.test.ts`):** Varje domän- och säkerhetsmotor verifieras isolerat med Node 20:s inbyggda testrunner (`npm --prefix backend test` samt `--experimental-test-coverage` i CI).
 * **Statisk analys, nollberoende kalkylblad & buntkontroll (`frontend`):** `oxlint`, strikt TypeScript (`"strict": true`, `tsc -b`), `<WorkspaceErrorBoundary>` runt lazy-vyer, autentiserad Blob-nedladdning för `.xlsx`, nollberoende webbstandard-codec (`spreadsheetCodecCore.mjs` för `.ods`/`.xlsx` utan sårbara externa Excel-paket) samt modulär code-splitting i `vite.config.ts`.
 * **DevSecOps & CI/CD-grindar (`.github/workflows/deploy.yml`, `codeql.yml`, `dependabot.yml`):**

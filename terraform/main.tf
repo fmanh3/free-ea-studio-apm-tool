@@ -80,33 +80,7 @@ variable "vertex_ai_model" {
   default     = "gemini-2.5-flash"
 }
 
-variable "neo4j_uri" {
-  type        = string
-  description = "Optional Neo4j AuraDB Bolt URI (leave empty/placeholder for bimodal fallback)"
-  default     = ""
-}
-
-variable "neo4j_user" {
-  type        = string
-  description = "Neo4j database username"
-  default     = "neo4j"
-}
-
-variable "neo4j_password" {
-  type        = string
-  description = "Neo4j database password"
-  sensitive   = true
-  default     = ""
-}
-
-# 1. GCP Firestore in Native mode (for boards, proposals, and bimodal domain state persistence)
-resource "google_firestore_database" "ea_document_db" {
-  name        = "(default)"
-  location_id = var.gcp_region
-  type        = "FIRESTORE_NATIVE"
-}
-
-# 2. Dedicated Service Account for the Cloud Run App (ADC with Least Privilege)
+# 1. Dedicated Service Account for the Cloud Run App (ADC with Least Privilege)
 resource "google_service_account" "free_apm_sa" {
   account_id   = "free-apm-sa"
   display_name = "Dedicated Service Account for Free APM Cloud Run App"
@@ -118,13 +92,7 @@ resource "google_project_iam_member" "vertex_ai_user" {
   member  = "serviceAccount:${google_service_account.free_apm_sa.email}"
 }
 
-resource "google_project_iam_member" "firestore_user" {
-  project = var.gcp_project_id
-  role    = "roles/datastore.user"
-  member  = "serviceAccount:${google_service_account.free_apm_sa.email}"
-}
-
-# 3. Google Cloud Run Service for the Unified App (Static Frontend + Express API + Yjs WS)
+# 2. Google Cloud Run Service for the Unified App (Static Frontend + Express API + Yjs WS)
 resource "google_cloud_run_service" "free_apm_app" {
   name                       = "free-apm-app"
   location                   = var.gcp_region
@@ -153,18 +121,18 @@ resource "google_cloud_run_service" "free_apm_app" {
 
         startup_probe {
           http_get {
-            path = "/healthz"
+            path = "/readyz"
             port = 8080
           }
           initial_delay_seconds = 2
-          period_seconds        = 5
-          timeout_seconds       = 3
-          failure_threshold     = 6
+          period_seconds        = 10
+          timeout_seconds       = 10
+          failure_threshold     = 12
         }
 
         liveness_probe {
           http_get {
-            path = "/healthz"
+            path = "/livez"
             port = 8080
           }
           initial_delay_seconds = 15
@@ -200,18 +168,6 @@ resource "google_cloud_run_service" "free_apm_app" {
         env {
           name  = "VERTEX_AI_MODEL"
           value = var.vertex_ai_model
-        }
-        env {
-          name  = "NEO4J_URI"
-          value = var.neo4j_uri
-        }
-        env {
-          name  = "NEO4J_USER"
-          value = var.neo4j_user
-        }
-        env {
-          name  = "NEO4J_PASSWORD"
-          value = var.neo4j_password
         }
       }
     }

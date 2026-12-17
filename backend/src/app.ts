@@ -1,10 +1,8 @@
 import express from "express";
 import cors from "cors";
-import neo4j from "neo4j-driver";
 import path from "path";
 import crypto from "crypto";
 import fs from "fs";
-import { Firestore } from "@google-cloud/firestore";
 import { VertexAI } from "@google-cloud/vertexai";
 import * as Y from "yjs";
 import { handleMcpJsonRpc, MCP_TOOLS } from "./mcp/mcpServer";
@@ -35,7 +33,6 @@ import {
   applyPageVersionSnapshotToPage,
   diffTwoNodeEdgeSets
 } from "./services/eaWorkspaceEngine";
-import { configureDomainPersistence, hydrateAllDomainSlices } from "./services/statePersistence";
 import {
   CreateFieldProposalInput,
   FieldProposalRecord
@@ -77,12 +74,6 @@ export interface CreateAppOptions {
   allowedOriginsEnv?: string;
   mcpApiKey?: string;
   googleClientId?: string;
-  enableFirestore?: boolean;
-  firestoreDatabaseId?: string;
-  neo4jUri?: string;
-  neo4jUser?: string;
-  neo4jPassword?: string;
-  seedWorkflows?: boolean;
   serveStatic?: boolean;
   yjsDocsMap?: Map<string, Y.Doc>;
   sqlDb?: SqlDatabase;
@@ -157,19 +148,6 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     res.status(status).json({
       error: err instanceof Error ? err.message : String(err)
     });
-  }
-
-  if (options.enableFirestore) {
-    try {
-      const fsDb = new Firestore({
-        databaseId: options.firestoreDatabaseId || process.env.FIRESTORE_DATABASE_ID || undefined,
-        ignoreUndefinedProperties: true
-      });
-      configureDomainPersistence(fsDb);
-      void hydrateAllDomainSlices();
-    } catch (err) {
-      console.error("Failed to initialize Google Cloud Firestore:", err);
-    }
   }
 
   const yjsDocs = options.yjsDocsMap;
@@ -453,21 +431,6 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
       googleClientId: GOOGLE_CLIENT_ID
     });
   });
-
-  const neo4jUri = options.neo4jUri ?? "";
-  const neo4jUser = options.neo4jUser ?? "neo4j";
-  const neo4jPassword = options.neo4jPassword ?? "password";
-
-  let driver: any;
-  if (neo4jUri && !neo4jUri.includes("placeholder")) {
-    try {
-      driver = neo4j.driver(neo4jUri, neo4j.auth.basic(neo4jUser, neo4jPassword), {
-        disableLosslessIntegers: true
-      });
-    } catch {
-      console.log("Could not initialize Neo4j driver.");
-    }
-  }
 
   app.get("/livez", (_req, res) => {
     res.status(200).json({ status: "OK", probe: "livez" });
@@ -818,9 +781,9 @@ ${edgesSummary.substring(0, 3000)}
 Svara på användarens frågor på svenska. Håll dina svar fokuserade, professionella och konkreta (max 5 meningar, om inte kod, Cypher-frågor eller tabeller efterfrågas). Ge alltid djupgående råd baserat på grafstrukturen, till exempel skjuvning (shearing), bimodala tempo-klyftor (tau-skillnader) och spridningsrisk (Blast Radius).`;
 
       const useVertex =
-        (nodeEnv === "production" && options.enableFirestore) ||
-        process.env.GOOGLE_APPLICATION_CREDENTIALS ||
-        process.env.GOOGLE_CLOUD_PROJECT;
+        nodeEnv === "production" ||
+        Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS) ||
+        Boolean(process.env.GOOGLE_CLOUD_PROJECT);
 
       if (useVertex) {
         const modelName = process.env.VERTEX_AI_MODEL || "gemini-2.5-flash";
@@ -1427,14 +1390,6 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
   });
 
   async function closeResources(): Promise<void> {
-    if (driver && typeof driver.close === "function") {
-      try {
-        await driver.close();
-        console.log("[SHUTDOWN] Neo4j driver closed cleanly.");
-      } catch (err) {
-        console.warn("[SHUTDOWN] Error closing Neo4j driver:", err);
-      }
-    }
     if (options.sqlDb) {
       try {
         await options.sqlDb.close();

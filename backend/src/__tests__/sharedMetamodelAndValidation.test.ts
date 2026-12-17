@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { PGlite } from "@electric-sql/pglite";
 import {
   CANONICAL_EDGE_TYPES,
   EA_OBJECT_TYPES,
@@ -9,8 +10,8 @@ import {
   type EAEdge,
   type EANode
 } from "../../../shared";
+import { createPgliteDatabase, createRepositories, runPendingMigrations } from "../db";
 import { expandNodeFromApmGraph } from "../services/eaWorkspaceEngine";
-import { normalizeNeo4jEdgeRecord, serializeEdgeForNeo4j } from "../services/neo4jEdgeMapper";
 
 describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
   it("exposes METAMODEL_VERSION and strictly excludes System, Verksamhetsprodukt and REALIZES", () => {
@@ -52,7 +53,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
     assert.equal(badCrit.valid, false);
   });
 
-  it("validates canonical edges and rejects REALIZES or RELATES_TO both at boundary and mapper", () => {
+  it("validates canonical edges and rejects REALIZES or RELATES_TO both at boundary and PostgreSQL CHECK constraints", async () => {
     const okEdge = validateEAEdgePayload({
       id: "e-ok",
       sourceId: "app-1",
@@ -69,27 +70,42 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
     });
     assert.equal(misspelled.valid, false);
 
-    assert.throws(
-      () =>
-        serializeEdgeForNeo4j({
+    const sqlDb = createPgliteDatabase(new PGlite());
+    await runPendingMigrations(sqlDb);
+    try {
+      const repos = createRepositories(sqlDb);
+      await repos.graph.upsertNode({ id: "app-1", type: "Applikation", name: "App 1", description: "" });
+      await repos.graph.upsertNode({ id: "cap-1", type: "Formaga", name: "Cap 1", description: "" });
+
+      await assert.rejects(() =>
+        repos.graph.upsertNode({
+          id: "sys-bad",
+          type: "System" as unknown as "Applikation",
+          name: "Legacy System",
+          description: ""
+        })
+      );
+
+      await assert.rejects(() =>
+        repos.graph.upsertEdge({
           id: "e-raw",
           sourceId: "app-1",
           targetId: "cap-1",
           type: "RELATES_TO" as unknown as "REALISES"
-        }),
-      /Icke-kanonisk relationstyp/
-    );
+        })
+      );
 
-    assert.throws(
-      () =>
-        normalizeNeo4jEdgeRecord({
-          id: "e-raw",
+      await assert.rejects(() =>
+        repos.graph.upsertEdge({
+          id: "e-realizes",
           sourceId: "app-1",
           targetId: "cap-1",
-          type: "REALIZES"
-        }),
-      /Odeklarerad relationstyp/
-    );
+          type: "REALIZES" as unknown as "REALISES"
+        })
+      );
+    } finally {
+      await sqlDb.close();
+    }
   });
 
   it("expands realizing Applikation and Service onto EA Studio canvas via canonical REALISES edges (#167)", () => {

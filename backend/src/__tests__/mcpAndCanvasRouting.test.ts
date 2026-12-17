@@ -205,8 +205,8 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
     const archDoc = fs.readFileSync(path.join(repoRoot, "docs/ARCHITECTURE.md"), "utf8");
 
     assert.ok(readme.includes("v2.0"), "README.md must reflect v2.0 release");
-    assert.ok(archDoc.includes("statePersistence.ts"), "ARCHITECTURE.md must document bimodal statePersistence");
-    assert.ok(archDoc.includes("neo4jEdgeMapper.ts"), "ARCHITECTURE.md must document neo4jEdgeMapper");
+    assert.ok(archDoc.includes("graphRepo"), "ARCHITECTURE.md must document graphRepo");
+    assert.ok(archDoc.includes("sessionRepo"), "ARCHITECTURE.md must document sessionRepo");
     assert.ok(MODEL_GUIDE.includes("vendorDomain"), "MODEL_GUIDE must document Leverantor.vendorDomain disambiguation");
 
     const requiredDocumentedTools = [

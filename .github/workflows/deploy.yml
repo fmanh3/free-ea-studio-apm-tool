@@ -253,6 +253,9 @@ jobs:
         run: |
           set -euo pipefail
           terraform init
+          if terraform state list | grep -q '^google_firestore_database\.ea_document_db$'; then
+            terraform state rm google_firestore_database.ea_document_db
+          fi
           if [ -n "${GOOGLE_CLIENT_ID_SECRET}" ]; then
             export TF_VAR_google_client_id="${GOOGLE_CLIENT_ID_SECRET}"
           fi

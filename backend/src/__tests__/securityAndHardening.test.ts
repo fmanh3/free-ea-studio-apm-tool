@@ -186,14 +186,18 @@ test("generateCanvasSvg escapes special XML characters without splitting XML ent
   assert.equal(/&(?!(?:amp|lt|gt|apos|quot);)/.test(svg), false);
 });
 
-test("backend index.ts, app.ts and server.ts enforce disableLosslessIntegers, SIGTERM shutdown, and zero hardcoded passwords", () => {
+test("backend index.ts, app.ts and server.ts enforce /livez + /readyz probes, SIGTERM shutdown, and zero legacy drivers or hardcoded passwords", () => {
   const entrypointSrc = [
     fs.readFileSync(path.resolve(__dirname, "../../src/index.ts"), "utf8"),
     fs.readFileSync(path.resolve(__dirname, "../../src/app.ts"), "utf8"),
     fs.readFileSync(path.resolve(__dirname, "../../src/server.ts"), "utf8")
   ].join("\n");
   assert.equal(entrypointSrc.includes("labb-ea-"), false);
-  assert.ok(entrypointSrc.includes("disableLosslessIntegers: true"));
+  assert.equal(entrypointSrc.includes("neo4j-driver"), false);
+  assert.equal(entrypointSrc.includes("@google-cloud/firestore"), false);
+  assert.ok(entrypointSrc.includes('app.get("/livez"'));
+  assert.ok(entrypointSrc.includes('app.get("/readyz"'));
+  assert.ok(entrypointSrc.includes("checkDatabaseReadiness"));
   assert.ok(entrypointSrc.includes('process.on("SIGTERM"'));
   assert.ok(entrypointSrc.includes('app.disable("x-powered-by")'));
 });
@@ -205,6 +209,7 @@ test("Dockerfile, Terraform and CI/CD pipeline adhere to non-root, immutable-tag
   assert.ok(dockerfile.includes("USER node"), "Production container must run as non-root USER node");
   assert.ok(dockerfile.includes("npm ci --omit=dev"), "Production runner must use deterministic npm ci --omit=dev");
   assert.ok(dockerfile.includes("HEALTHCHECK"), "Dockerfile must define a HEALTHCHECK");
+  assert.ok(dockerfile.includes("/livez"), "Dockerfile HEALTHCHECK must probe /livez");
   assert.equal(fs.existsSync(path.join(repoRoot, "backend/Dockerfile")), false, "Obsolete backend/Dockerfile must be removed");
 
   const dockerignore = fs.readFileSync(path.join(repoRoot, ".dockerignore"), "utf8");
@@ -214,7 +219,10 @@ test("Dockerfile, Terraform and CI/CD pipeline adhere to non-root, immutable-tag
   assert.equal(mainTf.includes("labb-ea-"), false, "terraform/main.tf must contain zero plaintext passwords");
   assert.ok(mainTf.includes("autoscaling.knative.dev/maxScale"), "Cloud Run must set maxScale cost protection");
   assert.ok(mainTf.includes("startup_probe"), "Cloud Run must configure startup_probe");
+  assert.ok(mainTf.includes('path = "/readyz"'), "Cloud Run startup_probe must probe /readyz");
   assert.ok(mainTf.includes("liveness_probe"), "Cloud Run must configure liveness_probe");
+  assert.ok(mainTf.includes('path = "/livez"'), "Cloud Run liveness_probe must probe /livez");
+  assert.equal(mainTf.includes("google_firestore_database"), false, "Terraform must no longer declare Firestore database");
   assert.ok(mainTf.includes('name  = "SESSION_SECRET"'), "Cloud Run must inject SESSION_SECRET");
 
   const deployYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8");
@@ -235,6 +243,8 @@ test("DevSecOps workflows enforce SHA-pinned actions, CodeQL, Trivy, Gitleaks, Z
   const frontendPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "frontend/package.json"), "utf8"));
   assert.equal(Boolean(frontendPkg.dependencies?.xlsx), false, "xlsx must remain removed (#145)");
   assert.equal(Boolean(backendPkg.devDependencies?.["ts-node-dev"]), false, "ts-node-dev must remain replaced by tsx (#145)");
+  assert.equal(Boolean(backendPkg.dependencies?.["neo4j-driver"]), false, "neo4j-driver must remain removed (#176)");
+  assert.equal(Boolean(backendPkg.dependencies?.["@google-cloud/firestore"]), false, "@google-cloud/firestore must remain removed (#176)");
 
   const deployYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8");
   const codeqlYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/codeql.yml"), "utf8");

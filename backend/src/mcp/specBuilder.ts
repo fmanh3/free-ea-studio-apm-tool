@@ -165,7 +165,7 @@ export class SpecBuilder {
   public static async applySpec(
     spec: CanvasSpec,
     boardsDb: any[],
-    db?: any,
+    _db?: unknown,
     options?: ApplySpecOptions
   ): Promise<SpecResult> {
     if (!spec.board || !spec.page || !spec.page.name) {
@@ -463,8 +463,6 @@ export class SpecBuilder {
     // Persist updated board when a persistence handler is supplied
     if (options?.persistBoard) {
       await options.persistBoard(board);
-    } else if (db && typeof db.collection === "function") {
-      await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
     }
 
     // Bridge to live Yjs room if active
@@ -496,7 +494,7 @@ export class SpecBuilder {
   public static async undo(
     changeId: string,
     boardsDb: any[],
-    db?: any,
+    _db?: unknown,
     options?: ApplySpecOptions
   ): Promise<{ success: boolean; message: string }> {
     pruneUndoStack();
@@ -521,8 +519,6 @@ export class SpecBuilder {
 
     if (options?.persistBoard) {
       await options.persistBoard(board);
-    } else if (db && typeof db.collection === "function") {
-      await db.collection("boards").doc(board.id).set(JSON.parse(JSON.stringify(board)), { merge: true });
     }
 
     const syncHandler = options?.onPageUpdated || SpecBuilder.yjsSyncHandler;

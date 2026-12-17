@@ -61,12 +61,6 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
 
   const bundle = createAppBundle({
     nodeEnv: process.env.NODE_ENV,
-    enableFirestore: process.env.NODE_ENV === "production",
-    firestoreDatabaseId: process.env.FIRESTORE_DATABASE_ID,
-    neo4jUri: process.env.NEO4J_URI,
-    neo4jUser: process.env.NEO4J_USER,
-    neo4jPassword: process.env.NEO4J_PASSWORD,
-    seedWorkflows: true,
     yjsDocsMap: yjsDocs,
     sqlDb,
     migrationsDir: opts.migrationsDir,
