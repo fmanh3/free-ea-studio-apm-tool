@@ -304,7 +304,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
 
     if (fs.existsSync(frontendPath)) {
       app.use(express.static(frontendPath));
-      app.get("*", (req, res) => {
+      app.get("/{*splat}", (req, res) => {
         if (!req.path.startsWith("/api/")) {
           res.sendFile(path.join(frontendPath, "index.html"));
         } else {
@@ -312,7 +312,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
         }
       });
     } else {
-      app.use("/api/*", (_req, res) => {
+      app.use("/api", (_req, res) => {
         res.status(404).json({ error: "API-endpoint hittades inte." });
       });
     }

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import dotenv from "dotenv";
 import { PGlite } from "@electric-sql/pglite";
 import { createAppBundle } from "../app";
 import { createPgliteDatabase, runPendingMigrations, seedDatabase } from "../db";
@@ -266,5 +270,74 @@ test("createAppBundle enforces security headers, CORS blocking, /livez + /readyz
     assert.equal(closedLive.status, 200);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("Express 5 serveStatic wildcard routes and dotenv v18 quiet mode run cleanly (#226, #229)", async () => {
+  // 1. Verify Express 5 serves SPA static fallback and /api 404 without path-to-regexp crash
+  const sqlDb = createPgliteDatabase(new PGlite());
+  await runPendingMigrations(sqlDb);
+  await seedDatabase(sqlDb);
+
+  const staticBundle = createAppBundle({
+    sqlDb,
+    requireDatabase: true,
+    nodeEnv: "test",
+    serveStatic: true,
+    sharedPassword: "hardening-runtime-password",
+    sessionSecret: "hardening-session-secret-0123456789abcdef"
+  });
+  const server = await new Promise<import("http").Server>(resolve => {
+    const s = staticBundle.app.listen(0, () => resolve(s));
+  });
+
+  try {
+    const addr = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "hardening-runtime-password" })
+    });
+    assert.equal(loginRes.status, 200);
+    const { token } = (await loginRes.json()) as { token: string };
+
+    const missingApi = await fetch(`${baseUrl}/api/non-existent-express5-probe`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(missingApi.status, 404);
+    const missingBody = (await missingApi.json()) as { error?: string };
+    assert.equal(missingBody.error, "API-endpoint hittades inte.");
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await sqlDb.close();
+  }
+
+  // 2. Verify dotenv@18 quiet: true suppresses stdout injection banner (required for MCP stdio)
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-dotenv-"));
+  const envFile = path.join(tmpDir, ".env");
+  await fs.writeFile(envFile, "FREE_APM_DOTENV_QUIET_TEST=ok_value\n", "utf8");
+  const prevVal = process.env.FREE_APM_DOTENV_QUIET_TEST;
+  delete process.env.FREE_APM_DOTENV_QUIET_TEST;
+
+  let capturedStdout = "";
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk: unknown) => {
+    capturedStdout += typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8");
+    return true;
+  }) as typeof process.stdout.write;
+
+  try {
+    dotenv.config({ path: envFile, quiet: true });
+    assert.equal(process.env.FREE_APM_DOTENV_QUIET_TEST, "ok_value");
+    assert.equal(capturedStdout, "", `Expected empty stdout in quiet mode, got: ${capturedStdout}`);
+  } finally {
+    process.stdout.write = originalWrite;
+    if (prevVal === undefined) {
+      delete process.env.FREE_APM_DOTENV_QUIET_TEST;
+    } else {
+      process.env.FREE_APM_DOTENV_QUIET_TEST = prevVal;
+    }
+    await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });

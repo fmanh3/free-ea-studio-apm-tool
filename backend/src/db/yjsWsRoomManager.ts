@@ -66,6 +66,7 @@ const awarenessProtocol = require("y-protocols/dist/awareness.cjs") as Awareness
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
+const MESSAGE_QUERY_AWARENESS = 3;
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 const PING_INTERVAL_MS = 30_000;
@@ -186,6 +187,14 @@ export function createYjsWsRoomManager(options: YjsWsRoomManagerOptions = {}): Y
           decoding.readVarUint8Array(decoder),
           conn
         );
+      } else if (messageType === MESSAGE_QUERY_AWARENESS) {
+        const awarenessEncoder = encoding.createEncoder();
+        encoding.writeVarUint(awarenessEncoder, MESSAGE_AWARENESS);
+        encoding.writeVarUint8Array(
+          awarenessEncoder,
+          awarenessProtocol.encodeAwarenessUpdate(room.awareness, Array.from(room.awareness.getStates().keys()))
+        );
+        sendBytes(room, conn, encoding.toUint8Array(awarenessEncoder));
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);

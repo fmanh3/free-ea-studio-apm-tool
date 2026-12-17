@@ -32,7 +32,7 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
   const opts: StartServerOptions =
     typeof portOrOptions === "number" ? { port: portOrOptions } : (portOrOptions ?? {});
   if (opts.sqlDb === undefined && opts.databaseUrl === undefined) {
-    dotenv.config();
+    dotenv.config({ quiet: true });
   }
 
   const port = opts.port ?? (process.env.PORT || 8080);

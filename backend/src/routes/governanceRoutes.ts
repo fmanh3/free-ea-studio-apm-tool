@@ -1,5 +1,5 @@
-import { Router, Request } from "express";
-import { DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
+import { Router } from "express";
+import { type AuthenticatedRequest, DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
 import { toIsoTimestamp } from "../db/database";
 import {
   decideFieldProposalTransactional,
@@ -9,13 +9,8 @@ import {
 } from "../services/proposalsEngine";
 import {
   authorizeHumanGovernanceDecision,
-  createApiRateLimiter,
-  UserSession
+  createApiRateLimiter
 } from "../services/securityEngine";
-
-interface AuthenticatedRequest extends Request {
-  user?: UserSession;
-}
 
 /**
  * Modul 3: Förvaltning & kvalitet — Fältförslag och strukturförslag (Human-in-the-Loop).
@@ -56,7 +51,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/proposals/:id/decide", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/proposals/:id/decide", async (req: AuthenticatedRequest<{ id: string }>, res) => {
     const auth = authorizeHumanGovernanceDecision({
       user: req.user,
       nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
@@ -135,7 +130,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/structural-proposals/:id/decide", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/structural-proposals/:id/decide", async (req: AuthenticatedRequest<{ id: string }>, res) => {
     try {
       const auth = authorizeHumanGovernanceDecision({
         user: req.user,
@@ -163,7 +158,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/structural-proposals/batch/:batchId/decide", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/structural-proposals/batch/:batchId/decide", async (req: AuthenticatedRequest<{ batchId: string }>, res) => {
     try {
       const auth = authorizeHumanGovernanceDecision({
         user: req.user,
