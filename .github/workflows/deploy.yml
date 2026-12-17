@@ -53,6 +53,13 @@ jobs:
       - name: Backend Static Code Quality Gate (oxlint)
         run: ./frontend/node_modules/.bin/oxlint --deny-warnings ./backend/src
 
+      - name: Verify Explicit Database Seed CLI (db:seed)
+        env:
+          DATABASE_URL: postgres://apm:apm@localhost:5432/free_apm_test
+        run: |
+          npm --prefix backend run db:seed
+          npm --prefix backend run db:seed
+
       - name: Backend TypeScript Build, Tests & Coverage Report
         env:
           DATABASE_URL: postgres://apm:apm@localhost:5432/free_apm_test

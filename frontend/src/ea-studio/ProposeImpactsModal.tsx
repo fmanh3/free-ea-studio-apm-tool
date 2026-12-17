@@ -34,6 +34,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
   const [dryRunWarnings, setDryRunWarnings] = useState<Record<string, Array<{ initiativeId: string; initiativeName: string; changeType: string }>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submittedSummary, setSubmittedSummary] = useState<string | null>(null);
+  const [impactError, setImpactError] = useState<string | null>(null);
 
   const initialCandidates = useMemo<CandidateImpact[]>(() => {
     const nodeById = new Map(nodes.map(n => [n.id, n]));
@@ -144,8 +145,14 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
             }
           }
           setDryRunWarnings(map);
+          setImpactError(null);
+        } else {
+          setImpactError(`Kunde inte köra förhandskontroll av påverkansförslag (HTTP ${res.status}).`);
         }
-      } catch {}
+      } catch (err) {
+        console.error("[ProposeImpactsModal] Dry-run misslyckades:", err);
+        setImpactError("Kunde inte kontakta servern för att kontrollera initiativpåverkan.");
+      }
     };
     runDry();
   }, [selectedInitiativeId, selectedOptionId, candidates, getApiUrl]);
@@ -189,9 +196,14 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
         setSubmittedSummary(
           `Skickade ${data.createdCount ?? activeItems.length} påverkansförslag till Granskningskön för '${activeInit?.name || selectedInitiativeId}'!`
         );
+        setImpactError(null);
+      } else {
+        const body = await res.json().catch(() => ({ error: res.statusText }));
+        setImpactError(body?.error || `Kunde inte skicka påverkansförslag (HTTP ${res.status}).`);
       }
     } catch (err) {
       console.error("Misslyckades skicka påverkansförslag:", err);
+      setImpactError("Nätverksfel vid sändning av påverkansförslag.");
     } finally {
       setSubmitting(false);
     }
@@ -216,6 +228,11 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
             ✕
           </button>
         </div>
+        {impactError && (
+          <div role="alert" className="mx-6 mt-4 rounded-lg border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+            ⚠️ {impactError}
+          </div>
+        )}
 
         <div className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
           {submittedSummary ? (

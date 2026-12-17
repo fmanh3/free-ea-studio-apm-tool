@@ -229,8 +229,12 @@ export function parseManifestArtifacts(
             });
           }
         }
-      } catch {
-        // Ignore malformed package.json
+      } catch (parseErr) {
+        if (parseErr instanceof SyntaxError) {
+          console.warn(`[versionDiscovery] Skipping malformed JSON in ${art.fileName}: ${parseErr.message}`);
+        } else {
+          throw parseErr;
+        }
       }
     }
 

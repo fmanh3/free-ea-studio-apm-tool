@@ -79,12 +79,12 @@ describe("Epic 4 Del 1 (#174): Stateless Services, Session Revocation & ACID Tra
       });
       assert.equal(graphOk.status, 200);
 
-      // 3. Authenticated WS upgrade succeeds -> opens cleanly
+      // 3. Authenticated WS upgrade succeeds -> opens and closes cleanly
       await new Promise<void>((resolve, reject) => {
         const ws = new WebSocket(`${wsBase}/ws/board-1-page-1?token=${encodeURIComponent(token)}`);
         ws.on("open", () => {
+          ws.once("close", () => resolve());
           ws.close();
-          resolve();
         });
         ws.on("error", reject);
       });

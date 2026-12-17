@@ -33,6 +33,7 @@ export const WorkspaceToolsModal: React.FC<WorkspaceToolsModalProps> = ({
   const [versionLabel, setVersionLabel] = useState("");
   const [diffResult, setDiffResult] = useState<any | null>(null);
   const [loadingVersions, setLoadingVersions] = useState(false);
+  const [toolError, setToolError] = useState<string | null>(null);
 
   const loadCatalog = useCallback(
     async (q = "") => {
@@ -115,8 +116,14 @@ export const WorkspaceToolsModal: React.FC<WorkspaceToolsModalProps> = ({
       );
       if (res.ok) {
         setDiffResult(await res.json());
+        setToolError(null);
+      } else {
+        setToolError(`Kunde inte jämföra version v${verNum} (HTTP ${res.status}).`);
       }
-    } catch {}
+    } catch (err) {
+      console.error("[WorkspaceToolsModal] Diff-fel:", err);
+      setToolError("Kunde inte hämta versionsjämförelse från servern.");
+    }
   };
 
   const handleRestoreVersion = async (verNum: number) => {
@@ -137,10 +144,16 @@ export const WorkspaceToolsModal: React.FC<WorkspaceToolsModalProps> = ({
       );
       if (res.ok) {
         const data = await res.json();
+        setToolError(null);
         if (data.page) onPageRestored(data.page);
         onClose();
+      } else {
+        setToolError(`Kunde inte återställa version v${verNum} (HTTP ${res.status}).`);
       }
-    } catch {}
+    } catch (err) {
+      console.error("[WorkspaceToolsModal] Återställningsfel:", err);
+      setToolError("Nätverksfel vid återställning av flikversion.");
+    }
   };
 
   return (
@@ -175,6 +188,19 @@ export const WorkspaceToolsModal: React.FC<WorkspaceToolsModalProps> = ({
             ✕
           </button>
         </div>
+
+        {toolError && (
+          <div role="alert" className="mx-6 mt-3 rounded-lg border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-200 flex items-center justify-between">
+            <span>⚠️ {toolError}</span>
+            <button
+              type="button"
+              onClick={() => setToolError(null)}
+              className="text-rose-300 hover:text-white text-[11px] font-bold"
+            >
+              Stäng
+            </button>
+          </div>
+        )}
 
         {tab === "catalog" ? (
           <div className="flex-1 flex flex-col overflow-hidden p-6 space-y-4 text-xs">

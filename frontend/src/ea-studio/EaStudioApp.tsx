@@ -1905,6 +1905,7 @@ function EaStudioAppContent() {
   // Modal batch publish state
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [publishForm, setPublishPublishForm] = useState<Array<{ id: string; name: string; owner: string; tempo: number; criticality: string }>>([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const { setViewport } = useReactFlow();
   const rf = useReactFlow();
@@ -2219,11 +2220,18 @@ function EaStudioAppContent() {
 
       if (checkAuthError(res)) return;
       if (res.ok) {
-        alert(`Sparat! Din whiteboard "${activeBoardName}" är nu tryggt sparad i GCP Firestore.`);
+        setSaveError(null);
+        alert(`Sparat! Din whiteboard "${activeBoardName}" är nu sparad i PostgreSQL.`);
         loadWorkspaceCatalog(elementSearch);
+      } else {
+        const errBody = await res.json().catch(() => ({ error: res.statusText }));
+        setSaveError(
+          `Kunde inte spara "${activeBoardName}" (${res.status}): ${errBody?.error || "Databasfel vid sparning."}`
+        );
       }
     } catch (err) {
       console.error("Kunde inte spara board:", err);
+      setSaveError(`Nätverks- eller serverfel vid sparning av "${activeBoardName}". Ändringar har ej sparats i databasen.`);
     }
   };
 
@@ -2365,7 +2373,7 @@ function EaStudioAppContent() {
       const pruneRetired = currPage?.architectureState === "transition";
       // Save current page state first so backend clones latest nodes/edges
       const syncedPages = pages.map(p => (p.id === activePageId ? { ...p, nodes, edges } : p));
-      await fetch(getApiUrl("/api/boards"), {
+      const saveRes = await fetch(getApiUrl("/api/boards"), {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -2375,6 +2383,11 @@ function EaStudioAppContent() {
           pages: syncedPages
         })
       });
+      if (!saveRes.ok) {
+        const errBody = await saveRes.json().catch(() => ({ error: saveRes.statusText }));
+        setSaveError(`Kunde inte spara fliken innan nästa tillstånd skapades (${saveRes.status}): ${errBody?.error || "Databasfel."}`);
+        return;
+      }
 
       const res = await fetch(
         getApiUrl(`/api/boards/${encodeURIComponent(activeBoardId)}/pages/${encodeURIComponent(activePageId)}/next-state`),
@@ -2506,6 +2519,7 @@ function EaStudioAppContent() {
 
       if (checkAuthError(res)) return;
       if (res.ok) {
+        setSaveError(null);
         setPages(defaultPages);
         setNodes([]);
         setEdges([]);
@@ -2515,9 +2529,13 @@ function EaStudioAppContent() {
         setSelectedNodeId(null);
         setSelectedEdgeId(null);
         loadWorkspaceCatalog(elementSearch);
+      } else {
+        const errBody = await res.json().catch(() => ({ error: res.statusText }));
+        setSaveError(`Kunde inte skapa rittavla "${name}" (${res.status}): ${errBody?.error || "Databasfel."}`);
       }
     } catch (err) {
       console.error("Kunde inte skapa board:", err);
+      setSaveError(`Nätverksfel vid skapande av rittavla "${name}".`);
     }
   };
 
@@ -4103,7 +4121,7 @@ function EaStudioAppContent() {
                 <button
                   onClick={handleSaveBoard}
                   className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
-                  title="Spara board till GCP Firestore"
+                  title="Spara board till PostgreSQL"
                 >
                   <Save /> Spara tavla
                 </button>
@@ -4270,6 +4288,33 @@ function EaStudioAppContent() {
             )}
           </div>
         </div>
+
+        {/* Sparfel-banner (#175: synligt fel i UI istället för tyst lokal fallbacks-framgång) */}
+        {saveError && (
+          <div
+            role="alert"
+            className="bg-rose-950/90 border-b border-rose-500/50 px-4 py-2 text-xs text-rose-100 flex items-center justify-between gap-3 z-20"
+          >
+            <span className="font-semibold">⚠️ {saveError}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleSaveBoard}
+                className="px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white font-bold text-[10px] uppercase tracking-wider"
+              >
+                Försök igen
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveError(null)}
+                className="text-rose-300 hover:text-white font-bold text-xs px-1.5"
+                aria-label="Stäng felmeddelande"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Fastställd / Låst vy banner (Issue #18) */}
         {pages.find(p => p.id === activePageId)?.reviewStatus === "reviewed" && (

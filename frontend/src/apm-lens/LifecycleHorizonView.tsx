@@ -198,8 +198,8 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
             setScanContent(first.artifacts?.[0]?.content || "");
           }
         }
-      } catch {
-        // Ignorera om presets inte laddats ännu
+      } catch (err) {
+        console.warn("[LifecycleHorizonView] Kunde inte hämta versionspresets:", err);
       }
     })();
   }, [loadHorizon]);

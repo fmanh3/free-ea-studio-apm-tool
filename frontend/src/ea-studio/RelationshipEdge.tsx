@@ -214,7 +214,9 @@ export function RelationshipEdge({
     const targetEl = e.currentTarget;
     try {
       targetEl.setPointerCapture(e.pointerId);
-    } catch {}
+    } catch (capErr) {
+      console.warn("[RelationshipEdge] setPointerCapture skipped:", capErr);
+    }
 
     const workingWaypoints = [...waypoints];
 
@@ -240,7 +242,9 @@ export function RelationshipEdge({
       upEvent.preventDefault();
       try {
         targetEl.releasePointerCapture(e.pointerId);
-      } catch {}
+      } catch (capErr) {
+        console.warn("[RelationshipEdge] releasePointerCapture skipped:", capErr);
+      }
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
 
@@ -282,7 +286,9 @@ export function RelationshipEdge({
     const targetEl = e.currentTarget;
     try {
       targetEl.setPointerCapture(e.pointerId);
-    } catch {}
+    } catch (capErr) {
+      console.warn("[RelationshipEdge] setPointerCapture skipped:", capErr);
+    }
 
     const onPointerMove = (moveEvent: PointerEvent) => {
       moveEvent.stopPropagation();
@@ -300,7 +306,9 @@ export function RelationshipEdge({
       upEvent.preventDefault();
       try {
         targetEl.releasePointerCapture(e.pointerId);
-      } catch {}
+      } catch (capErr) {
+        console.warn("[RelationshipEdge] releasePointerCapture skipped:", capErr);
+      }
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
 
@@ -339,7 +347,9 @@ export function RelationshipEdge({
     const targetEl = e.currentTarget;
     try {
       targetEl.setPointerCapture(e.pointerId);
-    } catch {}
+    } catch (capErr) {
+      console.warn("[RelationshipEdge] setPointerCapture skipped:", capErr);
+    }
 
     let currentPos = labelPosition;
 
@@ -358,7 +368,9 @@ export function RelationshipEdge({
       upEvent.preventDefault();
       try {
         targetEl.releasePointerCapture(e.pointerId);
-      } catch {}
+      } catch (capErr) {
+        console.warn("[RelationshipEdge] releasePointerCapture skipped:", capErr);
+      }
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
 

@@ -64,8 +64,11 @@ export async function downloadAuthenticatedFile(path: string, fallbackFileName: 
     try {
       const errJson = await res.json();
       if (errJson?.error) errText = String(errJson.error);
-    } catch {
-      // Non-JSON error body
+    } catch (parseErr) {
+      console.warn("[downloadAuthenticatedFile] Kunde inte parsa JSON-felsvar:", parseErr);
+      if (res.statusText) {
+        errText = `${errText} (${res.statusText})`;
+      }
     }
     throw new Error(errText);
   }
