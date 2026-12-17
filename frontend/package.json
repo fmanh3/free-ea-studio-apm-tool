@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint -D no-empty -W typescript/no-explicit-any",
-    "test": "oxlint -D no-empty -W typescript/no-explicit-any && tsc -b && tsc -p ../shared/tsconfig.json --ignoreDeprecations 6.0 && node --test tests/*.test.mjs",
+    "test": "oxlint -D no-empty -W typescript/no-explicit-any && tsc -b && tsc -p ../shared/tsconfig.json && node --test tests/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -29,7 +29,7 @@
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.3.1",
     "oxlint": "^1.96.0",
-    "typescript": "~6.0.2",
+    "typescript": "~7.0.2",
     "vite": "^8.4.1"
   }
 }
