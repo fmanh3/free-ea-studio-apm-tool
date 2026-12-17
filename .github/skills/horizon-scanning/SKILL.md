@@ -1,5 +1,6 @@
 ---
 name: horizon-scanning
+version: "1.0.0"
 description: Periodisk AI-omvärldsbevakning (Horizon Scanning) för leverantörs-, licens-, M&A-, sårbarhets- och EOL-risker i APM Lens. Använd denna skill när en agent ska scanna ekosystemet och flagga påverkade applikationer och förmågor.
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: kravurval
+version: "1.0.0"
 description: Metod och arbetsgång för AI-stödd kravfångst och kravurval i free-apm-tool (propose_requirements) med dubblettkontroll, versionsråd och P23-jävsmedvetenhet.
 ---
 

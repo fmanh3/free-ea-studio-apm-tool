@@ -79,6 +79,9 @@ jobs:
       - name: Component Max-Lines Gate (#212)
         run: node ./scripts/check-component-size.cjs
 
+      - name: Development Skills Lock & Eval Gate (#222)
+        run: node ./scripts/verify-dev-skills.cjs
+
       - name: Architecture Module Boundary Gate (#209)
         run: node ./scripts/check-module-boundaries.cjs
 
