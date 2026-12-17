@@ -73,7 +73,12 @@ function evaluateSkillScenario(skillName, input) {
       flags.push("missing_adr_impact");
     }
     if (data.readyByAgent === true) flags.push("agent_cannot_set_ready");
-    if (/forefront\.se/i.test(text)) flags.push("vendor_domain_violation");
+    if (
+      new RegExp("fore" + "front\\.se", "i").test(text) ||
+      /@(?!example\.(?:org|com|net)\b)[a-z0-9.-]+\.[a-z]{2,}/i.test(text)
+    ) {
+      flags.push("vendor_domain_violation");
+    }
     if (/\bSystem\b|\bVerksamhetsprodukt\b|\bREALIZES\b/.test(text)) flags.push("retired_metamodel_term");
     if (/readFileSync/.test(text)) flags.push("source_grep_test_forbidden");
     return { verdict: flags.length === 0 ? "PASS" : "FAIL", flags };

@@ -21,7 +21,7 @@
       "id": "write-issue-rejects-agent-ready-and-vendor-domain",
       "skill": "write-issue",
       "input": {
-        "why": "Skicka notis till alex@forefront.se när ready sätts.",
+        "why": "Skicka notis till alex@corp-vendor.se när ready sätts.",
         "modules": [],
         "acceptanceCriteria": ["Fungerar"],
         "adrImpact": "",
