@@ -95,6 +95,8 @@
 # Modul 6: AI- och agentgränssnitt (MCP-server & LlmProvider)
 /backend/src/mcp/ @fmanh3
 /backend/src/adapters/llmProvider.ts @fmanh3
+/backend/src/adapters/skillLlmEvaluator.ts @fmanh3
+/backend/scripts/eval-skills-llm.ts @fmanh3
 /frontend/src/apm-lens/AiExecutiveSummaryModal.tsx @fmanh3
 /frontend/src/apm-lens/tabs/ApmLensCopilotSidebar.tsx @fmanh3
 

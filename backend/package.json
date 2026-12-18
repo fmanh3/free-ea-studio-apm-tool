@@ -12,6 +12,7 @@
     "lint:codeowners": "node ../scripts/check-codeowners.cjs",
     "lint:size": "node ../scripts/check-component-size.cjs",
     "lint:skills": "node ../scripts/verify-dev-skills.cjs",
+    "eval:skills": "tsc -b ../shared && tsx scripts/eval-skills-llm.ts",
     "copy-migrations": "node -e \"const fs=require('fs'),path=require('path');const src='src/db/migrations',dst='dist/db/migrations';fs.mkdirSync(dst,{recursive:true});for(const f of fs.readdirSync(src)){if(f.endsWith('.sql'))fs.copyFileSync(path.join(src,f),path.join(dst,f));}\"",
     "test": "npm run build && node --test dist/__tests__/*.test.js",
     "test:coverage": "npm run build && node --test --experimental-test-coverage dist/__tests__/*.test.js",

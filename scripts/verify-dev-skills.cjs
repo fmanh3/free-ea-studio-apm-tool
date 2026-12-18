@@ -23,6 +23,13 @@ const HIGH_RISK_EXACT = new Set([
 ]);
 const PROD_SRC_PREFIXES = ["backend/src/", "frontend/src/", "shared/src/"];
 
+const REQUIRED_SKILL_MARKERS = {
+  "write-issue": ["ready", "example.org", "ADR 0019"],
+  "align-issues": ["Godkänd för ready", "Arkitekturkonflikt", "METAMODEL_VERSION"],
+  "review-against-issue": ["Godkänd", "Begär ändring", "skip-test-first", "risk:high", "lint:codeowners"],
+  "write-adr": ["## Sammanhang", "## Beslut", "## Konsekvenser", "docs/adr/README.md"]
+};
+
 function isProductionSourceFile(filePath) {
   const normalized = String(filePath || "").replace(/\\/g, "/").replace(/^\.\//, "");
   const isTest =
@@ -75,7 +82,7 @@ function buildSkillsLock(rootDir) {
   return lock;
 }
 
-function evaluateSkillScenario(skillName, input) {
+function checkSkillRuleScenario(skillName, input) {
   const flags = [];
   const data = input || {};
 
@@ -160,11 +167,23 @@ function verifyDevSkills({ rootDir }) {
   const resolvedRoot = path.resolve(rootDir);
   const skillsRoot = path.join(resolvedRoot, ".github", "skills");
   const lockPath = path.join(skillsRoot, "skills-lock.json");
-  const evalPath = path.join(skillsRoot, "eval-fixtures.json");
+  const rulesPath = path.join(skillsRoot, "rule-fixtures.json");
+  const legacyEvalPath = path.join(skillsRoot, "eval-fixtures.json");
   const errors = [];
 
+  if (fs.existsSync(legacyEvalPath)) {
+    errors.push(
+      "Föråldrad fil '.github/skills/eval-fixtures.json' finns kvar — använd '.github/skills/rule-fixtures.json' för deterministiska regeltester och '.github/skills/llm-eval-prompts.json' för modell-eval (#262)."
+    );
+  }
+
   if (!fs.existsSync(lockPath)) {
-    return { ok: false, errors: ["Låsfil saknas: .github/skills/skills-lock.json"], checkedSkills: 0, passedEvals: 0 };
+    return {
+      ok: false,
+      errors: ["Låsfil saknas: .github/skills/skills-lock.json"],
+      checkedSkills: 0,
+      passedRuleCases: 0
+    };
   }
 
   const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
@@ -182,9 +201,20 @@ function verifyDevSkills({ rootDir }) {
     const content = fs.readFileSync(absSkill, "utf8");
     const meta = parseFrontmatter(content);
     if (!meta || meta.name !== skillName || !meta.description || !SEMVER_RE.test(meta.version || "")) {
-      errors.push(`.github/skills/${skillName}/SKILL.md saknar giltig YAML-frontmatter (name, description, semver version).`);
+      errors.push(
+        `.github/skills/${skillName}/SKILL.md saknar giltig YAML-frontmatter (name, description, semver version).`
+      );
       continue;
     }
+
+    for (const marker of REQUIRED_SKILL_MARKERS[skillName] || []) {
+      if (!content.includes(marker)) {
+        errors.push(
+          `Skill '${skillName}' saknar obligatorisk instruktionsmarkör '${marker}' i SKILL.md.`
+        );
+      }
+    }
+
     const lockEntry = lockSkills[skillName];
     if (!lockEntry) {
       errors.push(`Skill '${skillName}' saknas i .github/skills/skills-lock.json.`);
@@ -205,35 +235,41 @@ function verifyDevSkills({ rootDir }) {
     }
   }
 
-  let passedEvals = 0;
-  if (!fs.existsSync(evalPath)) {
-    errors.push("Testsvit saknas: .github/skills/eval-fixtures.json");
+  let passedRuleCases = 0;
+  if (!fs.existsSync(rulesPath)) {
+    errors.push("Regelfixturer saknas: .github/skills/rule-fixtures.json");
   } else {
-    const evalData = JSON.parse(fs.readFileSync(evalPath, "utf8"));
-    const cases = Array.isArray(evalData.cases) ? evalData.cases : [];
+    const ruleData = JSON.parse(fs.readFileSync(rulesPath, "utf8"));
+    const cases = Array.isArray(ruleData.cases) ? ruleData.cases : [];
     for (const tc of cases) {
-      const actual = evaluateSkillScenario(tc.skill, tc.input);
+      const actual = checkSkillRuleScenario(tc.skill, tc.input);
       if (actual.verdict !== tc.expectedVerdict) {
-        errors.push(`Eval '${tc.id}' (${tc.skill}): förväntade verdict='${tc.expectedVerdict}', fick '${actual.verdict}' (${actual.flags.join(",")}).`);
+        errors.push(
+          `Regeltest '${tc.id}' (${tc.skill}): förväntade verdict='${tc.expectedVerdict}', fick '${actual.verdict}' (${actual.flags.join(",")}).`
+        );
         continue;
       }
       const missingFlags = (tc.expectedFlags || []).filter(f => !actual.flags.includes(f));
       if (missingFlags.length > 0) {
-        errors.push(`Eval '${tc.id}' (${tc.skill}): saknade förväntade flaggor [${missingFlags.join(", ")}].`);
+        errors.push(
+          `Regeltest '${tc.id}' (${tc.skill}): saknade förväntade flaggor [${missingFlags.join(", ")}].`
+        );
         continue;
       }
       if (tc.expectedNumber && actual.expectedNumber !== tc.expectedNumber) {
-        errors.push(`Eval '${tc.id}' (${tc.skill}): förväntade ADR-nr '${tc.expectedNumber}', fick '${actual.expectedNumber}'.`);
+        errors.push(
+          `Regeltest '${tc.id}' (${tc.skill}): förväntade ADR-nr '${tc.expectedNumber}', fick '${actual.expectedNumber}'.`
+        );
         continue;
       }
-      passedEvals += 1;
+      passedRuleCases += 1;
     }
   }
 
   return {
     ok: errors.length === 0,
     checkedSkills: foundSkills.length,
-    passedEvals,
+    passedRuleCases,
     errors
   };
 }
@@ -268,7 +304,14 @@ if (require.main === module) {
     process.exit(1);
   }
 
-  console.log(`Dev skills gate passed: ${res.checkedSkills} skills lock-verified, ${res.passedEvals} golden eval cases passed.`);
+  console.log(
+    `Dev skills lock & rule gate passed: ${res.checkedSkills} skills lock-verified, ${res.passedRuleCases} deterministic rule cases passed.`
+  );
 }
 
-module.exports = { buildSkillsLock, evaluateSkillScenario, verifyDevSkills };
+module.exports = {
+  REQUIRED_SKILL_MARKERS,
+  buildSkillsLock,
+  checkSkillRuleScenario,
+  verifyDevSkills
+};
