@@ -9,6 +9,7 @@
     "lint:agents": "node ../scripts/check-agent-instructions.cjs",
     "lint:any": "node ../scripts/check-any-ratchet.cjs",
     "lint:boundaries": "node ../scripts/check-module-boundaries.cjs",
+    "lint:codeowners": "node ../scripts/check-codeowners.cjs",
     "lint:size": "node ../scripts/check-component-size.cjs",
     "lint:skills": "node ../scripts/verify-dev-skills.cjs",
     "copy-migrations": "node -e \"const fs=require('fs'),path=require('path');const src='src/db/migrations',dst='dist/db/migrations';fs.mkdirSync(dst,{recursive:true});for(const f of fs.readdirSync(src)){if(f.endsWith('.sql'))fs.copyFileSync(path.join(src,f),path.join(dst,f));}\"",

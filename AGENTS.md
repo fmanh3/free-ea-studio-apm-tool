@@ -57,6 +57,7 @@ Domänmotorerna under `backend/src/services/` ska vara rena, tillståndslösa fu
 ```bash
 npm --prefix backend run lint:agents
 npm --prefix backend run lint:boundaries
+npm --prefix backend run lint:codeowners
 npm --prefix backend test
 npm --prefix frontend test
 terraform -chdir=terraform fmt -check

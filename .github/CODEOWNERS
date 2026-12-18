@@ -1,27 +1,132 @@
-# Kodägarskap per domänmodul (#214)
-# Minst två ägare per modul krävs när fler parter släpps in.
-# Ersättarmall (lägg till @<ersattare> efter @fmanh3 så snart kontot har skrivrätt i repot):
-# /backend/src/db/       @fmanh3 @<ersattare-db>
-# /backend/src/services/ @fmanh3 @<ersattare-services>
+# Kodägarskap per domänmodul (#214, #259)
+# Repot har i nuläget en enda mänsklig underhållare (@fmanh3).
+# Fiktiva konton eller agent-/botkonton (-agent, -bot, [bot]) får aldrig läggas till här (ADR 0009).
+# När en andra mänsklig granskare ansluter med skrivrätt kräver scripts/check-codeowners.cjs
+# automatiskt minst två mänskliga ägare per domänmodul (t.ex. @fmanh3 @<medagare>).
 
-# Övergripande fallback & plattformsfiler
+# Övergripande fallback
 * @fmanh3
+
+# Modul 1: Metamodell & graf (graphRepo, @shared, analys & katalog)
+/shared/ @fmanh3
+/backend/src/types/ @fmanh3
+/backend/src/db/repos/graphRepo.ts @fmanh3
+/backend/src/services/seamsEngine.ts @fmanh3
+/backend/src/services/capabilityRealisation.ts @fmanh3
+/backend/src/services/integrationAnalysis.ts @fmanh3
+/backend/src/services/seedLandscape.ts @fmanh3
+/backend/src/services/canvasRouting.ts @fmanh3
+/backend/src/routes/graphRoutes.ts @fmanh3
+/frontend/src/apm-lens/ApmGraphContext.tsx @fmanh3
+/frontend/src/apm-lens/useApmGraph.ts @fmanh3
+/frontend/src/apm-lens/apmCoreTypes.ts @fmanh3
+/frontend/src/apm-lens/sharedDtoTypes.ts @fmanh3
+/frontend/src/apm-lens/apmSpreadsheetSync.ts @fmanh3
+/frontend/src/apm-lens/spreadsheetCodec.ts @fmanh3
+/frontend/src/apm-lens/spreadsheetCodecCore.mjs @fmanh3
+/frontend/src/apm-lens/spreadsheetCodecCore.d.mts @fmanh3
+/frontend/src/apm-lens/tabs/AssetCatalogTab.tsx @fmanh3
+/frontend/src/apm-lens/tabs/AssetCatalogObjectsPanel.tsx @fmanh3
+/frontend/src/apm-lens/tabs/AssetCatalogNodeEditor.tsx @fmanh3
+/frontend/src/apm-lens/tabs/AssetCatalogConnectionsPanel.tsx @fmanh3
+/frontend/src/apm-lens/tabs/SeamsWorkspaceTab.tsx @fmanh3
+/frontend/src/apm-lens/tabs/WardleyMapTab.tsx @fmanh3
+
+# Modul 2: Portfölj & livscykel (portfolioRepo, horisont, matris & produktdomän)
+/backend/src/db/repos/portfolioRepo.ts @fmanh3
+/backend/src/services/lifecycleEngine.ts @fmanh3
+/backend/src/services/matrixEngine.ts @fmanh3
+/backend/src/services/productDomainEngine.ts @fmanh3
+/backend/src/services/versionDiscoveryEngine.ts @fmanh3
+/backend/src/services/horizonEngine.ts @fmanh3
+/backend/src/routes/stewardshipAndLifecycleRoutes.ts @fmanh3
+/frontend/src/apm-lens/LifecycleHorizonView.tsx @fmanh3
+/frontend/src/apm-lens/lifecycle/ @fmanh3
+/frontend/src/apm-lens/ComponentObsolescenceView.tsx @fmanh3
+/frontend/src/apm-lens/MatrixExplorerView.tsx @fmanh3
+/frontend/src/apm-lens/ProductDomainView.tsx @fmanh3
+/frontend/src/apm-lens/ReplacementAnalysisView.tsx @fmanh3
+/frontend/src/apm-lens/tabs/LifecyclePortfolioTab.tsx @fmanh3
+
+# Modul 3: Förvaltning & kvalitet (governanceRepo, förslag, sigill & datakvalitet)
+/backend/src/db/repos/governanceRepo.ts @fmanh3
+/backend/src/services/proposalsEngine.ts @fmanh3
+/backend/src/services/sealEngine.ts @fmanh3
+/backend/src/services/dataQualityEngine.ts @fmanh3
+/backend/src/services/questionRegistryEngine.ts @fmanh3
+/backend/src/services/entraIngestEngine.ts @fmanh3
+/backend/src/routes/governanceRoutes.ts @fmanh3
+/backend/src/routes/domainIngestAndQualityRoutes.ts @fmanh3
+/frontend/src/apm-lens/ReviewQueueView.tsx @fmanh3
+/frontend/src/apm-lens/review/ @fmanh3
+/frontend/src/apm-lens/MyStewardshipView.tsx @fmanh3
+/frontend/src/apm-lens/stewardship/ @fmanh3
+/frontend/src/apm-lens/DataQualityView.tsx @fmanh3
+/frontend/src/apm-lens/DataClassificationView.tsx @fmanh3
+/frontend/src/apm-lens/CrowdsourceEnrichmentModal.tsx @fmanh3
+/frontend/src/apm-lens/apmQuestionsCatalog.ts @fmanh3
+
+# Modul 4: Initiativ, krav & upphandling (transformationRepo, scenarier & Zon 4-effekter)
+/backend/src/db/repos/transformationRepo.ts @fmanh3
+/backend/src/services/initiativesEngine.ts @fmanh3
+/backend/src/services/requirementsEngine.ts @fmanh3
+/backend/src/services/procurementEngine.ts @fmanh3
+/backend/src/services/assessmentEngine.ts @fmanh3
+/backend/src/services/transformationProposalEffects.ts @fmanh3
+/backend/src/services/xlsxExporter.ts @fmanh3
+/backend/src/routes/initiativesAndRequirementsRoutes.ts @fmanh3
+/backend/src/routes/procurementRoutes.ts @fmanh3
+/frontend/src/apm-lens/InitiativesHubView.tsx @fmanh3
+/frontend/src/apm-lens/initiatives/ @fmanh3
+/frontend/src/apm-lens/ProcurementWorkspacePanel.tsx @fmanh3
+/frontend/src/apm-lens/DecisionComparisonMatrixView.tsx @fmanh3
+/frontend/src/apm-lens/tabs/ScenariosComparisonTab.tsx @fmanh3
+
+# Modul 5: Ritmiljö EA Studio (workspaceRepo, Yjs CRDT, linser & SVG-rendering)
+/backend/src/db/repos/workspaceRepo.ts @fmanh3
+/backend/src/db/yjsSyncBridge.ts @fmanh3
+/backend/src/db/yjsWsRoomManager.ts @fmanh3
+/backend/src/canvasRenderer.ts @fmanh3
+/backend/src/services/eaWorkspaceEngine.ts @fmanh3
+/backend/src/services/lensesEngine.ts @fmanh3
+/backend/src/routes/workspaceRoutes.ts @fmanh3
+/frontend/src/ea-studio/ @fmanh3
+
+# Modul 6: AI- och agentgränssnitt (MCP-server & LlmProvider)
+/backend/src/mcp/ @fmanh3
+/backend/src/adapters/llmProvider.ts @fmanh3
+/frontend/src/apm-lens/AiExecutiveSummaryModal.tsx @fmanh3
+/frontend/src/apm-lens/tabs/ApmLensCopilotSidebar.tsx @fmanh3
+
+# Modul 7: Plattform, säkerhet & CI/CD (sessionRepo, auth, migreringar & skal)
 /.github/ @fmanh3
 /terraform/ @fmanh3
 /scripts/ @fmanh3
 /docs/adr/ @fmanh3
-
-# Delad metamodell & kontrakt (kräver risk:high-granskning)
-/shared/ @fmanh3
-
-# Backend per domänmodul (7 moduler + adaptrar)
-/backend/src/types/ @fmanh3
-/backend/src/db/ @fmanh3
-/backend/src/services/ @fmanh3
-/backend/src/routes/ @fmanh3
-/backend/src/mcp/ @fmanh3
-/backend/src/adapters/ @fmanh3
-
-# Frontend per applikationsdel
-/frontend/src/ea-studio/ @fmanh3
-/frontend/src/apm-lens/ @fmanh3
+/Dockerfile @fmanh3
+/architecture-boundaries.json @fmanh3
+/any-baseline.json @fmanh3
+/backend/src/db/database.ts @fmanh3
+/backend/src/db/index.ts @fmanh3
+/backend/src/db/migrator.ts @fmanh3
+/backend/src/db/migrations/ @fmanh3
+/backend/src/db/seed.ts @fmanh3
+/backend/src/db/seedCli.ts @fmanh3
+/backend/src/db/firestoreMigration.ts @fmanh3
+/backend/src/db/repos/sessionRepo.ts @fmanh3
+/backend/src/adapters/oidcJwksVerifier.ts @fmanh3
+/backend/src/services/securityEngine.ts @fmanh3
+/backend/src/routes/authRoutes.ts @fmanh3
+/backend/src/routes/routeContext.ts @fmanh3
+/backend/src/app.ts @fmanh3
+/backend/src/server.ts @fmanh3
+/backend/src/index.ts @fmanh3
+/backend/src/workflows.ts @fmanh3
+/frontend/src/App.tsx @fmanh3
+/frontend/src/main.tsx @fmanh3
+/frontend/src/WorkspaceErrorBoundary.tsx @fmanh3
+/frontend/src/apm-lens/ApmLensApp.tsx @fmanh3
+/frontend/src/apm-lens/ApmLensSidebar.tsx @fmanh3
+/frontend/src/apm-lens/ApmIcons.tsx @fmanh3
+/frontend/src/apm-lens/SearchableCombobox.tsx @fmanh3
+/frontend/src/apm-lens/apiClient.ts @fmanh3
