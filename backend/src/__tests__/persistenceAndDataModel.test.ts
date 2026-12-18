@@ -1,20 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
-import {
-  createPgliteDatabase,
-  createRepositories,
-  decodeFirestoreFields,
-  importFirestoreSnapshotToPostgres,
-  runPendingMigrations,
-  verifyFirestoreMigration,
-  type FirestoreExportSnapshot
-} from "../db";
+import * as dbModule from "../db";
+import { createPgliteDatabase, createRepositories, runPendingMigrations, seedDatabase } from "../db";
 import { EAEdge, EANode, resolveVendorDomain } from "../types/coreTypes";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
 import { measureFieldCoverage } from "../services/dataQualityEngine";
 
-describe("Data Model Disambiguation, PostgreSQL Graph Serialization & Firestore Migration (#128, #176)", () => {
+describe("Data Model Disambiguation, PostgreSQL Graph Serialization & Seeded Platform Workflows (#128, #264)", () => {
   it("preserves S/L/Ä flags (creates/reads/updates) and viaComponentIds through PostgreSQL graphRepo without leaking nulls", async () => {
     const sqlDb = createPgliteDatabase(new PGlite());
     await runPendingMigrations(sqlDb);
@@ -85,92 +78,32 @@ describe("Data Model Disambiguation, PostgreSQL Graph Serialization & Firestore 
     assert.equal(coverage.coveragePct, 100);
   });
 
-  it("decodes Firestore REST snapshots, imports atomically into PostgreSQL, verifies counts, and rolls back mid-batch errors", async () => {
-    const decodedFolder = decodeFirestoreFields({
-      id: { stringValue: "fold-parent" },
-      name: { stringValue: "Arkitektur" },
-      sortOrder: { integerValue: "1" },
-      active: { booleanValue: true },
-      tags: { arrayValue: { values: [{ stringValue: "core" }, { doubleValue: 1.5 }] } },
-      parentId: { nullValue: null }
-    });
-    assert.deepEqual(decodedFolder, {
-      id: "fold-parent",
-      name: "Arkitektur",
-      sortOrder: 1,
-      active: true,
-      tags: ["core", 1.5],
-      parentId: null
-    });
+  it("seeds workflow board wf-page-4 with PostgreSQL platform architecture (no legacy Neo4j/Firestore/SignalR) and exposes no retired Firestore migration APIs (#264)", async () => {
+    assert.equal("exportFirestoreToSnapshot" in dbModule, false);
+    assert.equal("importFirestoreSnapshotToPostgres" in dbModule, false);
+    assert.equal("verifyFirestoreMigration" in dbModule, false);
 
     const sqlDb = createPgliteDatabase(new PGlite());
     await runPendingMigrations(sqlDb);
     try {
-      const validSnapshot: FirestoreExportSnapshot = {
-        exportedAt: new Date().toISOString(),
-        projectId: "test-project",
-        databaseId: "(default)",
-        counts: { folders: 2, boards: 1, proposals: 0, domain_state: 0 },
-        collections: {
-          folders: [
-            { id: "fold-child", name: "Underkatalog", parentId: "fold-parent", sortOrder: 2 },
-            { id: "fold-parent", name: "Huvudkatalog", sortOrder: 1 }
-          ],
-          boards: [
-            {
-              id: "board-mig-1",
-              folderId: "fold-child",
-              name: "Målarkitektur 2027",
-              description: "Migrerad tavla",
-              pages: [{ id: "page-1", name: "Översikt", nodes: [], edges: [] }]
-            }
-          ],
-          proposals: [],
-          domain_state: []
-        }
-      };
+      await seedDatabase(sqlDb);
+      const board = await createRepositories(sqlDb).workspace.getBoardById("board-ea-workflows");
+      assert.ok(board, "Expected seeded board-ea-workflows to exist");
+      const pages = Array.isArray(board.pages)
+        ? (board.pages as Array<{ id?: string; nodes?: Array<{ data?: { label?: string } }> }>)
+        : [];
+      const wfPage4 = pages.find(p => p.id === "wf-page-4");
+      assert.ok(wfPage4, "Expected wf-page-4 page in board-ea-workflows");
 
-      const importResult = await importFirestoreSnapshotToPostgres(sqlDb, validSnapshot);
-      assert.equal(importResult.foldersImported, 2);
-      assert.equal(importResult.boardsImported, 1);
-
-      const report = await verifyFirestoreMigration(sqlDb, validSnapshot);
-      assert.equal(report.verified, true);
-      assert.equal(report.dbFolderCount, 2);
-      assert.equal(report.dbBoardCount, 1);
-      assert.equal(report.orphanBoardsCount, 0);
-
-      // Corrupt batch with unknown folderId on second board must roll back ENTIRE transaction (no fold-corrupt-ok kept)
-      const corruptSnapshot: FirestoreExportSnapshot = {
-        exportedAt: new Date().toISOString(),
-        projectId: "test-project",
-        databaseId: "(default)",
-        counts: { folders: 1, boards: 1, proposals: 0, domain_state: 0 },
-        collections: {
-          folders: [{ id: "fold-corrupt-ok", name: "Should Rollback" }],
-          boards: [
-            {
-              id: "board-corrupt-1",
-              folderId: "missing-folder-id",
-              name: "Broken Board",
-              pages: []
-            }
-          ],
-          proposals: [],
-          domain_state: []
-        }
-      };
-
-      await assert.rejects(
-        () => importFirestoreSnapshotToPostgres(sqlDb, corruptSnapshot),
-        /saknad mapp/
+      const labels = (wfPage4.nodes ?? []).map(n => String(n.data?.label ?? ""));
+      assert.ok(
+        labels.some(l => l.includes("PostgreSQL")),
+        `Expected wf-page-4 nodes to reference PostgreSQL, got: ${labels.join(", ")}`
       );
-
-      const foldersAfter = await createRepositories(sqlDb).workspace.listFolders();
       assert.equal(
-        foldersAfter.some(f => f.id === "fold-corrupt-ok"),
+        labels.some(l => /neo4j|firestore|signalr/i.test(l)),
         false,
-        "Atomic transaction rollback must leave zero partial writes from corrupt migration batch"
+        `Expected wf-page-4 nodes to exclude legacy Neo4j/Firestore/SignalR references, got: ${labels.join(", ")}`
       );
     } finally {
       await sqlDb.close();
