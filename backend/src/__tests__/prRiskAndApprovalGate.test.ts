@@ -220,6 +220,44 @@ describe("PR Risk, Diff-Size & Human Approval Gate (#244)", () => {
     assert.equal(multiOwnerDenied.statusState, "failure");
   });
 
+  it("escalates skip-test-first label to sticky risk:high requiring human CODEOWNERS approval (#248)", async () => {
+    const blocked = await runGateFixture({
+      prAuthor: "fmanh3-agent",
+      headSha: "sha-skip-1",
+      files: [{ filename: "frontend/src/apm-lens/SmallCard.tsx", additions: 10, deletions: 2 }],
+      currentLabels: ["skip-test-first"],
+      reviews: []
+    });
+    assert.equal(blocked.targetRisk, "risk:high");
+    assert.equal(blocked.statusState, "failure");
+    assert.ok(blocked.reasons.some(r => r.includes("skip-test-first")));
+
+    const approved = await runGateFixture({
+      prAuthor: "fmanh3-agent",
+      headSha: "sha-skip-1",
+      files: [{ filename: "frontend/src/apm-lens/SmallCard.tsx", additions: 10, deletions: 2 }],
+      currentLabels: ["skip-test-first"],
+      reviews: [
+        { user: { login: "fmanh3", type: "User" }, state: "APPROVED", commit_id: "sha-skip-1" }
+      ]
+    });
+    assert.equal(approved.targetRisk, "risk:high");
+    assert.equal(approved.statusState, "success");
+    assert.deepEqual(approved.approvedBy, ["fmanh3"]);
+
+    const unlabeledSticky = await runGateFixture({
+      prAuthor: "fmanh3-agent",
+      headSha: "sha-skip-1",
+      eventAction: "unlabeled",
+      unlabeledName: "skip-test-first",
+      files: [{ filename: "frontend/src/apm-lens/SmallCard.tsx", additions: 10, deletions: 2 }],
+      currentLabels: [],
+      reviews: []
+    });
+    assert.equal(unlabeledSticky.targetRisk, "risk:high");
+    assert.equal(unlabeledSticky.statusState, "failure");
+  });
+
   it("caps GitHub commit status description at <= 140 characters even with many high-risk paths", async () => {
     const res = await runGateFixture({
       prAuthor: "fmanh3-agent",
