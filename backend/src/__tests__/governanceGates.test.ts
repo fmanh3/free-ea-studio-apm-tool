@@ -10,6 +10,7 @@ const execFileAsync = promisify(execFile);
 
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const AGENT_GATE = path.join(REPO_ROOT, "scripts", "check-agent-instructions.cjs");
+const CODEOWNERS_GATE = path.join(REPO_ROOT, "scripts", "check-codeowners.cjs");
 const DCO_GATE = path.join(REPO_ROOT, "scripts", "check-dco.cjs");
 const TEST_FIRST_GATE = path.join(REPO_ROOT, "scripts", "check-test-first-commits.cjs");
 
@@ -37,7 +38,7 @@ function git(repoDir: string, args: string[]): string {
   return execFileSync("git", ["-C", repoDir, ...args], { encoding: "utf8" }).trim();
 }
 
-describe("Prio:2 Styrnings- och CI-grindar (#201, #207, #218)", () => {
+describe("Prio:2 Styrnings- och CI-grindar (#201, #207, #218, #259)", () => {
   it("verifies AGENTS.md pointers and references pass on live repo and fail on drifted pointer or broken links (#201)", async () => {
     const live = await runNodeScript(AGENT_GATE, ["--root", REPO_ROOT]);
     assert.equal(live.code, 0, `Expected agent gate pass on live repo, got stderr:\n${live.stderr}`);
@@ -349,6 +350,204 @@ describe("Prio:2 Styrnings- och CI-grindar (#201, #207, #218)", () => {
       assert.notEqual(mixedFail.code, 0, "Unlabeled mixed first commit (prod + test) must fail test-first gate");
     } finally {
       await fs.rm(tmpRepo, { recursive: true, force: true });
+    }
+  });
+
+  it("validates domain-structured .github/CODEOWNERS paths, 7-module coverage, bot exclusion, and multi-owner threshold (#259)", async () => {
+    const buildSyntheticCodeowners = (
+      ownersByModule: Record<number, string>,
+      options: { omitModule?: number; extraRules?: string; fallbackOwners?: string } = {}
+    ): string => {
+      const moduleAnchors: Array<{ num: number; title: string; paths: string[] }> = [
+        {
+          num: 1,
+          title: "Metamodell & graf",
+          paths: ["/shared/", "/backend/src/db/repos/graphRepo.ts", "/backend/src/routes/graphRoutes.ts"]
+        },
+        {
+          num: 2,
+          title: "Portfölj & livscykel",
+          paths: ["/backend/src/db/repos/portfolioRepo.ts", "/backend/src/routes/stewardshipAndLifecycleRoutes.ts"]
+        },
+        {
+          num: 3,
+          title: "Förvaltning & kvalitet",
+          paths: [
+            "/backend/src/db/repos/governanceRepo.ts",
+            "/backend/src/services/proposalsEngine.ts",
+            "/backend/src/routes/governanceRoutes.ts"
+          ]
+        },
+        {
+          num: 4,
+          title: "Initiativ, krav & upphandling",
+          paths: [
+            "/backend/src/db/repos/transformationRepo.ts",
+            "/backend/src/services/transformationProposalEffects.ts",
+            "/backend/src/routes/procurementRoutes.ts"
+          ]
+        },
+        {
+          num: 5,
+          title: "Ritmiljö EA Studio",
+          paths: [
+            "/backend/src/db/repos/workspaceRepo.ts",
+            "/backend/src/routes/workspaceRoutes.ts",
+            "/frontend/src/ea-studio/"
+          ]
+        },
+        {
+          num: 6,
+          title: "AI- och agentgränssnitt",
+          paths: ["/backend/src/mcp/", "/backend/src/adapters/llmProvider.ts"]
+        },
+        {
+          num: 7,
+          title: "Plattform, säkerhet & CI/CD",
+          paths: ["/backend/src/db/repos/sessionRepo.ts", "/backend/src/routes/authRoutes.ts"]
+        }
+      ];
+
+      const lines: string[] = [
+        "# Övergripande fallback",
+        `* ${options.fallbackOwners ?? "@fmanh3"}`,
+        ""
+      ];
+      for (const mod of moduleAnchors) {
+        if (options.omitModule === mod.num) continue;
+        lines.push(`# Modul ${mod.num}: ${mod.title}`);
+        const owners = ownersByModule[mod.num] ?? "@fmanh3";
+        for (const p of mod.paths) {
+          lines.push(`${p} ${owners}`);
+        }
+        if (mod.num === 1 && options.extraRules) {
+          lines.push(options.extraRules);
+        }
+        lines.push("");
+      }
+      return lines.join("\n");
+    };
+
+    const soloOwners = { 1: "@fmanh3", 2: "@fmanh3", 3: "@fmanh3", 4: "@fmanh3", 5: "@fmanh3", 6: "@fmanh3", 7: "@fmanh3" };
+    const multiOwners = {
+      1: "@fmanh3 @colleague",
+      2: "@fmanh3 @colleague",
+      3: "@fmanh3 @colleague",
+      4: "@fmanh3 @colleague",
+      5: "@fmanh3 @colleague",
+      6: "@fmanh3 @colleague",
+      7: "@fmanh3 @colleague"
+    };
+
+    // 1. Live repo passes in solo-owner mode with all 7 domain modules covered
+    const live = await runNodeScript(CODEOWNERS_GATE, ["--root", REPO_ROOT, "--json"]);
+    assert.equal(live.code, 0, `Expected CODEOWNERS gate pass on live repo, got stderr:\n${live.stderr}`);
+    const liveParsed = JSON.parse(live.stdout) as {
+      ok: boolean;
+      mode: string;
+      humanOwners: string[];
+      coveredModules: number[];
+    };
+    assert.equal(liveParsed.ok, true);
+    assert.equal(liveParsed.mode, "solo-owner");
+    assert.deepEqual(liveParsed.humanOwners, ["fmanh3"]);
+    assert.deepEqual(liveParsed.coveredModules, [1, 2, 3, 4, 5, 6, 7]);
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-codeowners-gate-"));
+    try {
+      const writeAndRun = async (name: string, content: string, extraArgs: string[] = []) => {
+        const filePath = path.join(tmpDir, name);
+        await fs.writeFile(filePath, content, "utf8");
+        return runNodeScript(CODEOWNERS_GATE, ["--root", REPO_ROOT, "--codeowners", filePath, ...extraArgs]);
+      };
+
+      // 2. Missing disk path fails
+      const missingPathRes = await writeAndRun(
+        "CODEOWNERS.missing-path",
+        buildSyntheticCodeowners(soloOwners, {
+          extraRules: "/backend/src/services/nonExistentDomainEngine.ts @fmanh3"
+        })
+      );
+      assert.notEqual(missingPathRes.code, 0, "Missing file path in CODEOWNERS must fail");
+      assert.ok(
+        missingPathRes.stderr.includes("nonExistentDomainEngine.ts"),
+        `Expected missing path error in stderr:\n${missingPathRes.stderr}`
+      );
+
+      // 3. Horizontal layer sweep fails
+      const layerSweepRes = await writeAndRun(
+        "CODEOWNERS.layer-sweep",
+        buildSyntheticCodeowners(soloOwners, {
+          extraRules: "/backend/src/services/ @fmanh3"
+        })
+      );
+      assert.notEqual(layerSweepRes.code, 0, "Horizontal layer rule /backend/src/services/ must fail");
+      assert.ok(
+        layerSweepRes.stderr.includes("/backend/src/services/"),
+        `Expected layer sweep error in stderr:\n${layerSweepRes.stderr}`
+      );
+
+      // 4. Missing domain module fails
+      const missingModuleRes = await writeAndRun(
+        "CODEOWNERS.missing-mod4",
+        buildSyntheticCodeowners(soloOwners, { omitModule: 4 })
+      );
+      assert.notEqual(missingModuleRes.code, 0, "Omitting Modul 4 from CODEOWNERS must fail");
+      assert.ok(
+        missingModuleRes.stderr.includes("Modul 4"),
+        `Expected Modul 4 coverage error in stderr:\n${missingModuleRes.stderr}`
+      );
+
+      // 5. Agent or bot handle fails
+      const agentOwnerRes = await writeAndRun(
+        "CODEOWNERS.agent-owner",
+        buildSyntheticCodeowners({ ...soloOwners, 1: "@fmanh3 @fmanh3-agent" })
+      );
+      assert.notEqual(agentOwnerRes.code, 0, "-agent handle in CODEOWNERS must fail");
+      assert.ok(
+        agentOwnerRes.stderr.includes("fmanh3-agent"),
+        `Expected fmanh3-agent rejection in stderr:\n${agentOwnerRes.stderr}`
+      );
+
+      const botOwnerRes = await writeAndRun(
+        "CODEOWNERS.bot-owner",
+        buildSyntheticCodeowners({ ...soloOwners, 2: "@fmanh3 @dependabot[bot]" })
+      );
+      assert.notEqual(botOwnerRes.code, 0, "[bot] handle in CODEOWNERS must fail");
+
+      // 6. Multi-owner threshold (>= 2 human owners per module when >= 2 human owners exist or --require-two-owners)
+      const partialMultiRes = await writeAndRun(
+        "CODEOWNERS.partial-multi",
+        buildSyntheticCodeowners({ ...soloOwners, 1: "@fmanh3 @colleague" })
+      );
+      assert.notEqual(
+        partialMultiRes.code,
+        0,
+        "Once >= 2 human owners exist in CODEOWNERS, single-owner module rules must fail"
+      );
+
+      const forcedTwoOwnersOnSoloRes = await writeAndRun(
+        "CODEOWNERS.solo-forced",
+        buildSyntheticCodeowners(soloOwners),
+        ["--require-two-owners"]
+      );
+      assert.notEqual(
+        forcedTwoOwnersOnSoloRes.code,
+        0,
+        "--require-two-owners must fail when CODEOWNERS only has 1 human owner"
+      );
+
+      const fullMultiRes = await writeAndRun(
+        "CODEOWNERS.full-multi",
+        buildSyntheticCodeowners(multiOwners, { fallbackOwners: "@fmanh3 @colleague" }),
+        ["--require-two-owners", "--json"]
+      );
+      assert.equal(fullMultiRes.code, 0, `Expected full multi-owner CODEOWNERS to pass:\n${fullMultiRes.stderr}`);
+      const fullMultiParsed = JSON.parse(fullMultiRes.stdout) as { mode: string; humanOwners: string[] };
+      assert.equal(fullMultiParsed.mode, "multi-owner");
+      assert.deepEqual(fullMultiParsed.humanOwners, ["colleague", "fmanh3"]);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
 });
