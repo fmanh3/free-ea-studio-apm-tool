@@ -23,8 +23,8 @@
     },
     "review-against-issue": {
       "path": ".github/skills/review-against-issue/SKILL.md",
-      "version": "1.0.0",
-      "sha256": "fa487a3d39ea21bc45ad9d4bc78b66f198907792bdfa60253e3b38578a864fa8"
+      "version": "1.1.0",
+      "sha256": "2774c6e8e5bcbce200634a103fb2f18fa2f1c56c5337237776b93f8b71a93348"
     },
     "write-adr": {
       "path": ".github/skills/write-adr/SKILL.md",

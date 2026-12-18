@@ -7,6 +7,7 @@ const path = require("path");
 const STATUS_CONTEXT = "Risk & Human Approval Gate";
 const MAX_LOW_RISK_LINES = 400;
 const MAX_LOW_RISK_FILES = 12;
+const EXEMPT_TEST_FIRST_LABEL = "skip-test-first";
 
 const HIGH_RISK_PREFIXES = [
   "shared/",
@@ -83,8 +84,14 @@ function evaluatePrRiskAndApproval(input) {
   const currentLabels = Array.isArray(input.currentLabels)
     ? input.currentLabels.map(l => String(l))
     : [];
+  const normalizedLabelsLower = currentLabels.map(l => l.trim().toLowerCase());
+  const eventActionLower = String(input.eventAction || "").trim().toLowerCase();
+  const unlabeledNameLower = String(input.unlabeledName || "").trim().toLowerCase();
   const wasHighRemoved =
-    input.eventAction === "unlabeled" && input.unlabeledName === "risk:high";
+    eventActionLower === "unlabeled" && unlabeledNameLower === "risk:high";
+  const hasSkipTestFirst =
+    normalizedLabelsLower.includes(EXEMPT_TEST_FIRST_LABEL) ||
+    (eventActionLower === "unlabeled" && unlabeledNameLower === EXEMPT_TEST_FIRST_LABEL);
   const lineSizeTriggered = nonLockfileChangedLines > MAX_LOW_RISK_LINES;
   const fileCountTriggered = changedFilesCount > MAX_LOW_RISK_FILES;
 
@@ -97,6 +104,9 @@ function evaluatePrRiskAndApproval(input) {
   }
   if (fileCountTriggered) {
     reasons.push(`${changedFilesCount} > ${MAX_LOW_RISK_FILES} filer`);
+  }
+  if (hasSkipTestFirst) {
+    reasons.push(`undantag ${EXEMPT_TEST_FIRST_LABEL}`);
   }
   if ((currentLabels.includes("risk:high") || wasHighRemoved) && reasons.length === 0) {
     reasons.push("befintlig risk:high (sticky)");
@@ -311,6 +321,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  EXEMPT_TEST_FIRST_LABEL,
   MAX_LOW_RISK_FILES,
   MAX_LOW_RISK_LINES,
   STATUS_CONTEXT,

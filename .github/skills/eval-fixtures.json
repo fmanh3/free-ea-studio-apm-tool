@@ -106,6 +106,40 @@
       ]
     },
     {
+      "id": "review-against-issue-enforces-test-first-on-unlabeled-prod-change",
+      "skill": "review-against-issue",
+      "input": {
+        "issueReady": true,
+        "changedFiles": ["backend/src/routes/graphRoutes.ts"],
+        "prLabels": ["risk:low"],
+        "hasDco": true,
+        "commitCount": 1,
+        "firstCommitTestOnly": false,
+        "firstCommitFailedOnMain": false,
+        "usesReadFileSyncTest": false,
+        "hasEmptyCatch": false
+      },
+      "expectedVerdict": "Begär ändring",
+      "expectedFlags": ["test_first_two_commits_failed"]
+    },
+    {
+      "id": "review-against-issue-requires-risk-high-for-skip-test-first",
+      "skill": "review-against-issue",
+      "input": {
+        "issueReady": true,
+        "changedFiles": ["frontend/src/apm-lens/SmallCard.tsx"],
+        "prLabels": ["skip-test-first", "risk:low"],
+        "hasDco": true,
+        "commitCount": 1,
+        "firstCommitTestOnly": false,
+        "firstCommitFailedOnMain": false,
+        "usesReadFileSyncTest": false,
+        "hasEmptyCatch": false
+      },
+      "expectedVerdict": "Begär ändring",
+      "expectedFlags": ["missing_high_risk_label"]
+    },
+    {
       "id": "write-adr-valid-next-sequence",
       "skill": "write-adr",
       "input": {
