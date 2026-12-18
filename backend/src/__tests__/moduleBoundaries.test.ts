@@ -106,6 +106,7 @@ describe("Epic: Modulgränser (#209) — CI AST Module Boundary Gate", () => {
         "domain-1-graph-repos",
         "domain-2-portfolio-repos",
         "domain-3-governance-repos",
+        "domain-3-proposals-no-modul4-cycle",
         "domain-4-transformation-repos",
         "domain-5-workspace-repos",
         "domain-6-mcp-no-session-repo",

@@ -220,6 +220,10 @@ function evaluateRule(rule, fromRel, imp, resolved) {
     return `otillåtet beroende till '${target}'`;
   }
 
+  if (Array.isArray(rule.forbidExactTargets) && rule.forbidExactTargets.includes(target)) {
+    return `otillåten paraplyimport till '${target}' (importera tillåtet domän-repository direkt)`;
+  }
+
   if (!imp.isTypeOnly && matchesPrefix(target, rule.forbidValueTargetPrefixes)) {
     return `otillåten runtime-import till '${target}' (endast import type tillåts)`;
   }

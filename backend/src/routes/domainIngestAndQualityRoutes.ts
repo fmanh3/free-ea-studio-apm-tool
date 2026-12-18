@@ -15,6 +15,8 @@ import {
   buildCrossDomainSeamsAndOverlap,
   buildProductDomainPortfolio
 } from "../services/productDomainEngine";
+import { listInitiativesRecordsInDb } from "../services/initiativesEngine";
+import { loadLifecycleVersionsAndBindingsInDb } from "../services/lifecycleEngine";
 import {
   getObjectContractTemplate,
   listObjectContractTemplates
@@ -81,12 +83,11 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
 
   router.get("/api/product-domains", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const [{ nodes, edges }, initEntries, versions, bindings] = await Promise.all([
+      const db = ctx.requireDb();
+      const [{ nodes, edges }, initiatives, { versions, bindings }] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.listInitiatives(),
-        repos.portfolio.listComponentVersions(),
-        repos.portfolio.listReplacements()
+        listInitiativesRecordsInDb(db),
+        loadLifecycleVersionsAndBindingsInDb(db)
       ]);
       const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
       const includeDescendants = req.query.includeDescendants !== "false";
@@ -94,7 +95,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
         buildProductDomainPortfolio(nodes, edges, {
           domainId,
           includeDescendants,
-          initiatives: initEntries.map(i => i.record),
+          initiatives,
           versions,
           bindings
         })

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createWorkspaceRepo } from "../db/repos/workspaceRepo";
 import { handleMcpJsonRpc, MCP_TOOLS } from "../mcp/mcpServer";
 import { generateCanvasSvg } from "../canvasRenderer";
 import {
@@ -10,7 +11,9 @@ import {
   diffTwoNodeEdgeSets,
   expandNodeFromApmGraph
 } from "../services/eaWorkspaceEngine";
+import { listInitiativesRecordsInDb } from "../services/initiativesEngine";
 import { evaluatePageLens, type LensId } from "../services/lensesEngine";
+import { loadLifecycleVersionsAndBindingsInDb } from "../services/lifecycleEngine";
 import { createApiRateLimiter } from "../services/securityEngine";
 import {
   type AuthenticatedRequest,
@@ -35,7 +38,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/folders", async (_req, res) => {
     try {
-      const list = await ctx.getRepos().workspace.listFolders();
+      const list = await createWorkspaceRepo(ctx.requireDb()).listFolders();
       res.json(list.map(f => ({ id: f.id, name: f.name, parentId: f.parentId ?? null })));
     } catch (err: unknown) {
       sendRouteError(res, err, "GET /api/folders");
@@ -47,7 +50,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     if (!name) return res.status(400).json({ error: "Namn saknas." });
     const folderId = id || `fold-${Date.now()}`;
     try {
-      const saved = await ctx.getRepos().workspace.upsertFolder({
+      const saved = await createWorkspaceRepo(ctx.requireDb()).upsertFolder({
         id: folderId,
         name,
         parentId: parentId || undefined
@@ -60,7 +63,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.delete("/api/folders/:id", async (req, res) => {
     try {
-      await ctx.getRepos().workspace.deleteFolder(req.params.id);
+      await createWorkspaceRepo(ctx.requireDb()).deleteFolder(req.params.id);
       res.json({ success: true });
     } catch (err: unknown) {
       sendRouteError(res, err, "DELETE /api/folders/:id");
@@ -70,7 +73,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
   router.get("/api/boards", async (req, res) => {
     const { searchElement } = req.query;
     try {
-      const listToProcess = await ctx.getRepos().workspace.listBoards();
+      const listToProcess = await createWorkspaceRepo(ctx.requireDb()).listBoards();
       let filtered = listToProcess;
       if (searchElement) {
         const query = String(searchElement).toLowerCase();
@@ -98,7 +101,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/boards/:id", async (req, res) => {
     try {
-      const board = await ctx.getRepos().workspace.getBoardById(req.params.id);
+      const board = await createWorkspaceRepo(ctx.requireDb()).getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
       res.json(board);
     } catch (err: unknown) {
@@ -109,8 +112,9 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
   router.get("/api/boards/:id/pages/:pageId/preview", async (req, res) => {
     const { id, pageId } = req.params;
     try {
-      const repos = ctx.getRepos();
-      const board = await repos.workspace.getBoardById(id);
+      const db = ctx.requireDb();
+      const workspaceRepo = createWorkspaceRepo(db);
+      const board = await workspaceRepo.getBoardById(id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
 
       const pages = Array.isArray(board.pages) ? (board.pages as BoardPageRecord[]) : [];
@@ -120,11 +124,10 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
       const activeLensId = (typeof req.query.lensId === "string" ? req.query.lensId : page.defaultLens || "standard") as LensId;
       let lensEvaluation = undefined;
       if (activeLensId && activeLensId !== "standard") {
-        const [{ nodes: gNodes, edges: gEdges }, inits, versions, bindings] = await Promise.all([
+        const [{ nodes: gNodes, edges: gEdges }, inits, { versions, bindings }] = await Promise.all([
           ctx.getActiveGraphData(),
-          repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
-          repos.portfolio.listComponentVersions(),
-          repos.portfolio.listReplacements()
+          listInitiativesRecordsInDb(db),
+          loadLifecycleVersionsAndBindingsInDb(db)
         ]);
         lensEvaluation = evaluatePageLens(page.nodes || [], page.edges || [], gNodes, gEdges, {
           lensId: activeLensId,
@@ -171,7 +174,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     if (!name) return res.status(400).json({ error: "Namn saknas." });
     const boardId = id || `board-${Date.now()}`;
     try {
-      const saved = await ctx.getRepos().workspace.upsertBoard(
+      const saved = await createWorkspaceRepo(ctx.requireDb()).upsertBoard(
         {
           id: boardId,
           name,
@@ -188,7 +191,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.delete("/api/boards/:id", async (req, res) => {
     try {
-      await ctx.getRepos().workspace.deleteBoard(req.params.id);
+      await createWorkspaceRepo(ctx.requireDb()).deleteBoard(req.params.id);
       res.json({ success: true });
     } catch (err: unknown) {
       sendRouteError(res, err, "DELETE /api/boards/:id");
@@ -210,12 +213,11 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
         parameterId?: string;
         optionId?: string;
       };
-      const repos = ctx.getRepos();
-      const [{ nodes: gNodes, edges: gEdges }, inits, versions, bindings] = await Promise.all([
+      const db = ctx.requireDb();
+      const [{ nodes: gNodes, edges: gEdges }, inits, { versions, bindings }] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
-        repos.portfolio.listComponentVersions(),
-        repos.portfolio.listReplacements()
+        listInitiativesRecordsInDb(db),
+        loadLifecycleVersionsAndBindingsInDb(db)
       ]);
       const evaluation = evaluatePageLens(pageNodes, pageEdges, gNodes, gEdges, {
         lensId: lensId as LensId,
@@ -233,8 +235,9 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.post("/api/boards/:id/pages/:pageId/lens", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const board = await repos.workspace.getBoardById(req.params.id);
+      const db = ctx.requireDb();
+      const workspaceRepo = createWorkspaceRepo(db);
+      const board = await workspaceRepo.getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
       const pages = structuredClone(board.pages) as BoardPageRecord[];
       const page = pages.find(p => p.id === req.params.pageId) || pages[0];
@@ -249,16 +252,15 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
       page.defaultLensParameterId = parameterId || undefined;
       page.defaultLensOptionId = optionId || undefined;
 
-      await repos.workspace.upsertBoard(
+      await workspaceRepo.upsertBoard(
         { id: board.id, folderId: board.folderId, name: board.name, description: board.description, pages },
         { expectedRevision: board.revision }
       );
 
-      const [{ nodes: gNodes, edges: gEdges }, inits, versions, bindings] = await Promise.all([
+      const [{ nodes: gNodes, edges: gEdges }, inits, { versions, bindings }] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
-        repos.portfolio.listComponentVersions(),
-        repos.portfolio.listReplacements()
+        listInitiativesRecordsInDb(db),
+        loadLifecycleVersionsAndBindingsInDb(db)
       ]);
       const evaluation = evaluatePageLens(page.nodes || [], page.edges || [], gNodes, gEdges, {
         lensId: lensId as LensId,
@@ -276,7 +278,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/boards/:id/compare", async (req, res) => {
     try {
-      const board = await ctx.getRepos().workspace.getBoardById(req.params.id);
+      const board = await createWorkspaceRepo(ctx.requireDb()).getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
       const rawPageIds = typeof req.query.pageIds === "string" ? req.query.pageIds.split(",").filter(Boolean) : undefined;
       const onlyDiff = req.query.onlyDifferences === "true" || req.query.onlyDifferences === "1";
@@ -288,7 +290,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/workspace/catalog", async (req, res) => {
     try {
-      const allBoards = await ctx.getRepos().workspace.listBoards();
+      const allBoards = await createWorkspaceRepo(ctx.requireDb()).listBoards();
       const q = typeof req.query.q === "string" ? req.query.q : "";
       res.json({ entries: buildWorkspaceCatalogIndex(allBoards, q) });
     } catch (err: unknown) {
@@ -298,15 +300,15 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.post("/api/boards/:id/pages/:pageId/next-state", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const board = await repos.workspace.getBoardById(req.params.id);
+      const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
+      const board = await workspaceRepo.getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
       const cloned = structuredClone(board);
       const newPage = createNextStatePage(cloned, req.params.pageId, {
         pruneRetired: Boolean(req.body?.pruneRetired),
         customName: req.body?.customName
       });
-      const saved = await repos.workspace.upsertBoard(
+      const saved = await workspaceRepo.upsertBoard(
         {
           id: cloned.id,
           folderId: cloned.folderId,
@@ -349,7 +351,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/boards/:id/pages/:pageId/versions", async (req, res) => {
     try {
-      const versions = await ctx.getRepos().workspace.listPageVersions(req.params.id, req.params.pageId);
+      const versions = await createWorkspaceRepo(ctx.requireDb()).listPageVersions(req.params.id, req.params.pageId);
       res.json({ versions });
     } catch (err: unknown) {
       sendRouteError(res, err, "GET /api/boards/:id/pages/:pageId/versions");
@@ -358,19 +360,19 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.post("/api/boards/:id/pages/:pageId/versions", async (req: AuthenticatedRequest, res) => {
     try {
-      const repos = ctx.getRepos();
-      const board = await repos.workspace.getBoardById(req.params.id);
+      const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
+      const board = await workspaceRepo.getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
       const pages = Array.isArray(board.pages) ? (board.pages as BoardPageRecord[]) : [];
       const page = pages.find(p => p.id === req.params.pageId) || pages[0];
       if (!page) return res.status(404).json({ error: "Flik hittades inte." });
 
-      const existingVersions = await repos.workspace.listPageVersions(board.id, page.id);
+      const existingVersions = await workspaceRepo.listPageVersions(board.id, page.id);
       const snap = buildPageVersionSnapshot(board, page, existingVersions, {
         label: req.body?.label,
         savedBy: req.body?.savedBy || req.user?.name || "Arkitekt"
       });
-      const savedSnap = await repos.workspace.savePageVersionSnapshot(snap);
+      const savedSnap = await workspaceRepo.savePageVersionSnapshot(snap);
       res.json(savedSnap);
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/boards/:id/pages/:pageId/versions");
@@ -379,14 +381,14 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.post("/api/boards/:id/pages/:pageId/versions/:versionNumber/restore", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const board = await repos.workspace.getBoardById(req.params.id);
+      const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
+      const board = await workspaceRepo.getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
       const pages = structuredClone(board.pages) as BoardPageRecord[];
       const page = pages.find(p => p.id === req.params.pageId) || pages[0];
       if (!page) return res.status(404).json({ error: "Flik hittades inte." });
 
-      const snap = await repos.workspace.getPageVersion(
+      const snap = await workspaceRepo.getPageVersion(
         board.id,
         page.id,
         Number(req.params.versionNumber)
@@ -395,7 +397,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
         return res.status(404).json({ error: `Version v${req.params.versionNumber} hittades inte.` });
       }
       applyPageVersionSnapshotToPage(page, snap);
-      await repos.workspace.upsertBoard(
+      await workspaceRepo.upsertBoard(
         { id: board.id, folderId: board.folderId, name: board.name, description: board.description, pages },
         { expectedRevision: board.revision }
       );
@@ -408,8 +410,8 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/boards/:id/pages/:pageId/diff", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const board = await repos.workspace.getBoardById(req.params.id);
+      const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
+      const board = await workspaceRepo.getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
       const pages = Array.isArray(board.pages) ? (board.pages as BoardPageRecord[]) : [];
       const page = pages.find(p => p.id === req.params.pageId) || pages[0];
@@ -420,7 +422,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
       let baseLabel = "Tom baslinje";
 
       if (req.query.againstVersion !== undefined) {
-        const vers = await repos.workspace.listPageVersions(board.id, page.id);
+        const vers = await workspaceRepo.listPageVersions(board.id, page.id);
         const v = vers.find(x => x.versionNumber === Number(req.query.againstVersion));
         if (!v) return res.status(404).json({ error: `Version v${req.query.againstVersion} hittades inte.` });
         baseNodes = v.nodes as CanvasNodeRecord[];

@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { bindTransactionAsDatabase } from "../db/database";
-import { createGovernanceRepo } from "../db/repos/governanceRepo";
 import { createTransformationRepo } from "../db/repos/transformationRepo";
 import {
   applyInitiativeImpactToRecord,
@@ -14,7 +13,7 @@ import {
   previewOrFreezeRequirementBaseline
 } from "../services/initiativesEngine";
 import { buildP24ReviewProposalForImpactRow } from "../services/procurementEngine";
-import { buildStructuralProposalsBatch } from "../services/proposalsEngine";
+import { submitStructuralProposalsBatchInDb } from "../services/proposalsEngine";
 import {
   buildCustomRequirementRecord,
   compareRequirementVersions,
@@ -27,8 +26,21 @@ import { createApiRateLimiter } from "../services/securityEngine";
 import {
   type AuthenticatedRequest,
   type DomainRouteContext,
-  resolveRouteErrorStatus
+  resolveRouteErrorStatus,
+  sendRouteError
 } from "./routeContext";
+
+interface ScenarioDecisionAlternative {
+  id: string;
+  name?: string;
+  isApproved?: boolean;
+}
+
+interface ScenarioDecision {
+  id: string;
+  status?: string;
+  alternatives: ScenarioDecisionAlternative[];
+}
 
 /**
  * Modul 4A: Initiativportfölj, härledd påverkan, skärningspunkter & kravbibliotek (Zon 4).
@@ -39,8 +51,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/initiatives", async (_req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const entries = await repos.transformation.listInitiatives();
+      const entries = await createTransformationRepo(ctx.requireDb()).listInitiatives();
       res.json(listInitiatives(undefined, entries.map(e => e.record)));
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
@@ -49,8 +60,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/initiatives/:id", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const entries = await repos.transformation.listInitiatives();
+      const entries = await createTransformationRepo(ctx.requireDb()).listInitiatives();
       const optId = typeof req.query.optionId === "string" ? req.query.optionId : undefined;
       res.json(getInitiativeById(req.params.id, optId, entries.map(e => e.record)));
     } catch (err: unknown) {
@@ -61,16 +71,59 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
   router.post("/api/initiatives", async (req, res) => {
     try {
       if (!req.body?.name) return res.status(400).json({ error: "name krävs." });
-      const repos = ctx.getRepos();
-      const existing = req.body?.id ? await repos.transformation.getInitiativeById(String(req.body.id)) : null;
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const existing = req.body?.id ? await transRepo.getInitiativeById(String(req.body.id)) : null;
       const next = buildUpsertedInitiativeRecord(req.body, existing?.record);
-      const saved = await repos.transformation.upsertInitiative(
+      const saved = await transRepo.upsertInitiative(
         next,
         existing ? { expectedRevision: existing.revision } : undefined
       );
       res.json(saved.record);
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/scenarios", async (_req, res) => {
+    try {
+      const scenarios = await createTransformationRepo(ctx.requireDb()).listScenarios();
+      res.json(scenarios.map(s => s.record));
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/scenarios");
+    }
+  });
+
+  router.post("/api/scenarios/:scenarioId/decide", async (req, res) => {
+    try {
+      const { scenarioId } = req.params;
+      const { decisionId, alternativeId } = (req.body || {}) as { decisionId?: string; alternativeId?: string };
+      const repo = createTransformationRepo(ctx.requireDb());
+      const list = await repo.listScenarios();
+      const entry = list.find(s => s.record.id === scenarioId);
+      if (!entry) {
+        return res.status(404).json({ error: "Scenario hittades inte." });
+      }
+      const scenario = structuredClone(entry.record) as typeof entry.record & {
+        decisions?: ScenarioDecision[];
+      };
+      const decisions = Array.isArray(scenario.decisions) ? scenario.decisions : [];
+      const decision = decisions.find(d => d.id === decisionId);
+      if (!decision) {
+        return res.status(404).json({ error: "Beslut hittades inte." });
+      }
+
+      decision.status = "Beslutat";
+      decision.alternatives.forEach(alt => {
+        alt.isApproved = alt.id === alternativeId;
+      });
+      const saved = await repo.upsertScenario(scenario, { expectedRevision: entry.revision });
+      res.json({
+        success: true,
+        message: `Beslut fattat! Det vinnande alternativet var: ${decision.alternatives.find(a => a.isApproved)?.name}`,
+        scenario: saved.record
+      });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/scenarios/:scenarioId/decide");
     }
   });
 
@@ -84,7 +137,6 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
       const row = await db.withTransaction(async tx => {
         const txDb = bindTransactionAsDatabase(tx, db.dialect);
         const transRepo = createTransformationRepo(txDb);
-        const govRepo = createGovernanceRepo(txDb);
 
         const existing = await transRepo.getInitiativeById(req.params.id);
         if (!existing) throw new Error(`Initiativ '${req.params.id}' hittades inte.`);
@@ -102,24 +154,12 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
         const targetProc = allProcs.find(p => p.record.initiativeId === req.params.id)?.record;
         const p24Item = buildP24ReviewProposalForImpactRow(req.params.id, impactRow, targetProc);
         if (p24Item) {
-          const pending = await govRepo.listProposals({ category: "structural", status: "pending" });
-          const ignored = await govRepo.listIgnoredDedupKeys();
-          const ignoredMap = new Map(ignored.map(k => [k, { reason: "Ignoreringslista" }]));
-          const batch = buildStructuralProposalsBatch(
-            {
-              batchTitle: `P24 Automatisk prövning vid rollbyte (${impactRow.objectName})`,
-              agentSource: "P24 Rollbytesvakt",
-              dryRun: false,
-              items: [p24Item]
-            },
-            pending
-              .filter((p): p is Extract<typeof p, { category: "structural" }> => p.category === "structural")
-              .map(p => p.record),
-            ignoredMap
-          );
-          for (const prop of batch.proposals) {
-            await govRepo.upsertStructuralProposal(prop);
-          }
+          await submitStructuralProposalsBatchInDb(txDb, {
+            batchTitle: `P24 Automatisk prövning vid rollbyte (${impactRow.objectName})`,
+            agentSource: "P24 Rollbytesvakt",
+            dryRun: false,
+            items: [p24Item]
+          });
         }
         return impactRow;
       });
@@ -131,10 +171,9 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/initiatives/:id/derived-impact", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
       const [{ nodes, edges }, initEntries] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.listInitiatives()
+        createTransformationRepo(ctx.requireDb()).listInitiatives()
       ]);
       const maxHops = req.query.maxHops ? Number(req.query.maxHops) : 2;
       const optionId = typeof req.query.optionId === "string" ? req.query.optionId : undefined;
@@ -148,10 +187,9 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/intersections", async (_req, res) => {
     try {
-      const repos = ctx.getRepos();
       const [{ nodes, edges }, initEntries] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.listInitiatives()
+        createTransformationRepo(ctx.requireDb()).listInitiatives()
       ]);
       res.json({ intersections: detectPortfolioIntersections(nodes, edges, initEntries.map(e => e.record)) });
     } catch (err: unknown) {
@@ -161,10 +199,9 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/initiatives-overlap", async (_req, res) => {
     try {
-      const repos = ctx.getRepos();
       const [{ nodes, edges }, initEntries] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.listInitiatives()
+        createTransformationRepo(ctx.requireDb()).listInitiatives()
       ]);
       res.json({ overlap: getInitiativeCapabilityOverlap(nodes, edges, initEntries.map(e => e.record)) });
     } catch (err: unknown) {
@@ -174,8 +211,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/requirement-libraries", async (_req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const versions = await repos.transformation.listRequirementLibraryVersions();
+      const versions = await createTransformationRepo(ctx.requireDb()).listRequirementLibraryVersions();
       res.json(listRequirementLibraryVersions(versions.length > 0 ? versions : undefined));
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
@@ -184,10 +220,10 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/requirement-libraries/requirements", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const transRepo = createTransformationRepo(ctx.requireDb());
       const [versions, custom] = await Promise.all([
-        repos.transformation.listRequirementLibraryVersions(),
-        repos.transformation.listCustomRequirements()
+        transRepo.listRequirementLibraryVersions(),
+        transRepo.listCustomRequirements()
       ]);
       const versionNumber = req.query.versionNumber ? Number(req.query.versionNumber) : undefined;
       const area = typeof req.query.area === "string" ? req.query.area : undefined;
@@ -212,8 +248,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/requirement-libraries/compare", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const versions = await repos.transformation.listRequirementLibraryVersions();
+      const versions = await createTransformationRepo(ctx.requireDb()).listRequirementLibraryVersions();
       const fromVer = Number(req.query.from || 1);
       const toVer = Number(req.query.to || 2);
       res.json(compareRequirementVersions(fromVer, toVer, versions.length > 0 ? versions : undefined));
@@ -227,14 +262,14 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
       if (!Array.isArray(req.body?.requirements)) {
         return res.status(400).json({ error: "requirements[] krävs." });
       }
-      const repos = ctx.getRepos();
-      const existing = await repos.transformation.listRequirementLibraryVersions();
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const existing = await transRepo.listRequirementLibraryVersions();
       const prepared = prepareImportedRequirementLibraryVersion(
         req.body,
         existing.length > 0 ? existing : undefined
       );
       if (!prepared.dryRun) {
-        await repos.transformation.upsertRequirementLibraryVersion(prepared.version);
+        await transRepo.upsertRequirementLibraryVersion(prepared.version);
       }
       res.json(prepared);
     } catch (err: unknown) {
@@ -249,8 +284,8 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
       if (!title || !requirementText) {
         return res.status(400).json({ error: "title och requirementText krävs." });
       }
-      const repos = ctx.getRepos();
-      const existingCustom = await repos.transformation.listCustomRequirements();
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const existingCustom = await transRepo.listCustomRequirements();
       const rawForms = Array.isArray(deliveryForms) ? deliveryForms : leveransformer;
       const resolvedForms =
         Array.isArray(rawForms) && rawForms.length > 0 ? rawForms : ["SaaS", "Egen drift", "On-prem"];
@@ -267,7 +302,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
         },
         existingCustom
       );
-      const saved = await repos.transformation.upsertCustomRequirement(created);
+      const saved = await transRepo.upsertCustomRequirement(created);
       res.json(saved);
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
@@ -276,12 +311,12 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.post("/api/initiatives/:id/baseline", async (req: AuthenticatedRequest, res) => {
     try {
-      const repos = ctx.getRepos();
+      const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes, edges }, initEntry, versions, customReqs] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.getInitiativeById(req.params.id),
-        repos.transformation.listRequirementLibraryVersions(),
-        repos.transformation.listCustomRequirements()
+        transRepo.getInitiativeById(req.params.id),
+        transRepo.listRequirementLibraryVersions(),
+        transRepo.listCustomRequirements()
       ]);
       if (!initEntry) throw new Error(`Initiativ '${req.params.id}' hittades inte.`);
 
@@ -299,7 +334,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
         [initEntry.record]
       );
       if (result.frozen && result.updatedInitiative) {
-        await repos.transformation.upsertInitiative(result.updatedInitiative, {
+        await transRepo.upsertInitiative(result.updatedInitiative, {
           expectedRevision: initEntry.revision
         });
       }
@@ -315,8 +350,8 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
       if (!reviewerPersonId || !decision) {
         return res.status(400).json({ error: "reviewerPersonId och decision krävs." });
       }
-      const repos = ctx.getRepos();
-      const allInits = await repos.transformation.listInitiatives();
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const allInits = await transRepo.listInitiatives();
       const targetEntry = allInits.find(e => e.record.id === req.params.id);
       if (!targetEntry) throw new Error(`Initiativ '${req.params.id}' hittades inte.`);
 
@@ -333,7 +368,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
       if (!result.ok) {
         return res.status(409).json({ error: result.conflictError });
       }
-      await repos.transformation.upsertInitiative(result.updatedInitiative, {
+      await transRepo.upsertInitiative(result.updatedInitiative, {
         expectedRevision: targetEntry.revision
       });
       res.json({ success: true, p25Review: result.p25Review });

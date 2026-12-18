@@ -1,14 +1,13 @@
 import crypto from "crypto";
 import { EANode } from "../types/coreTypes";
 import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
-import { createGovernanceRepo } from "../db/repos/governanceRepo";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { createPortfolioRepo, StoredHorizonSignalRecord } from "../db/repos/portfolioRepo";
-import { createTransformationRepo } from "../db/repos/transformationRepo";
 import { syncEndOfLifeProducts, buildLifecycleHorizonReport } from "./lifecycleEngine";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
-import { findOtherInitiativesTouchingObject } from "./initiativesEngine";
+import { findOtherInitiativesTouchingObject, listInitiativesRecordsInDb } from "./initiativesEngine";
 import { submitStructuralProposalsBatchInDb } from "./proposalsEngine";
+import { breakQualitySealInDb } from "./sealEngine";
 
 export type HorizonSignalCategory =
   | "M&A / Förvärv"
@@ -183,7 +182,6 @@ export async function runEcosystemHorizonScanInDb(
   }
 
   const graphRepo = createGraphRepo(sqlDb);
-  const transRepo = createTransformationRepo(sqlDb);
 
   const { nodes, edges } = await graphRepo.getGraph();
   const existingVersions = await portfolioRepo.listComponentVersions();
@@ -222,7 +220,7 @@ export async function runEcosystemHorizonScanInDb(
     return true;
   });
 
-  const initiatives = (await transRepo.listInitiatives()).map(i => i.record);
+  const initiatives = await listInitiativesRecordsInDb(sqlDb);
   const defaultInit = initiatives[0];
   const nodeById = new Map(nodes.map(n => [n.id, n]));
   const alerts: HorizonAlertRecord[] = [];
@@ -308,7 +306,6 @@ export async function runEcosystemHorizonScanInDb(
       await sqlDb.withTransaction(async tx => {
         const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
         const txGraph = createGraphRepo(txDb);
-        const txGov = createGovernanceRepo(txDb);
         const reason = `Omvärldsbevakning [${sig.category}]: ${sig.title}`;
         const nowIso = new Date().toISOString();
 
@@ -321,7 +318,7 @@ export async function runEcosystemHorizonScanInDb(
               flaggedBy: "AI-Horizon Scanner",
               flaggedAt: nowIso
             });
-            await txGov.breakQualitySeal(target.id, "AI-Horizon Scanner", reason);
+            await breakQualitySealInDb(txDb, target.id, "AI-Horizon Scanner", reason);
             brokenSeals++;
           }
         }

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { type AuthenticatedRequest, DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
 import { toIsoTimestamp } from "../db/database";
+import { createGovernanceRepo } from "../db/repos/governanceRepo";
 import {
   decideFieldProposalTransactional,
   decideStructuralBatchTransactional,
@@ -21,8 +22,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/proposals", async (_req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const entries = await repos.governance.listProposals({ category: "field" });
+      const entries = await createGovernanceRepo(ctx.requireDb()).listProposals({ category: "field" });
       res.json(entries.map(e => e.record));
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
@@ -84,13 +84,13 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
   router.get("/api/structural-proposals", async (req, res) => {
     try {
       const db = ctx.requireDb();
-      const repos = ctx.getRepos();
+      const govRepo = createGovernanceRepo(db);
       const status = typeof req.query.status === "string" && req.query.status !== "ALL" ? req.query.status : undefined;
       const batchId = typeof req.query.batchId === "string" ? req.query.batchId : undefined;
       const validStatus =
         status === "pending" || status === "accepted" || status === "rejected" ? status : undefined;
 
-      const allEntries = await repos.governance.listProposals({
+      const allEntries = await govRepo.listProposals({
         category: "structural",
         status: validStatus
       });
@@ -123,7 +123,10 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
       if (!Array.isArray(req.body?.items)) {
         return res.status(400).json({ error: "items[] krävs." });
       }
-      const batch = await submitStructuralProposalsBatchInDb(ctx.requireDb(), req.body);
+      const batch = await submitStructuralProposalsBatchInDb(ctx.requireDb(), {
+        ...req.body,
+        resolveAlsoAffectedLookup: ctx.resolveAlsoAffectedLookup
+      });
       res.json(batch);
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
@@ -150,7 +153,8 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
         reviewerEmail: auth.reviewerEmail,
         authMethod: req.user?.authMethod,
         comment,
-        expectedRevision: typeof expectedRevision === "number" ? expectedRevision : undefined
+        expectedRevision: typeof expectedRevision === "number" ? expectedRevision : undefined,
+        applyDomainProposalInTx: ctx.applyDomainProposalInTx
       });
       res.json({ success: true, proposal: updated });
     } catch (err: unknown) {
@@ -177,7 +181,8 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
         reviewerName: auth.reviewerName,
         reviewerEmail: auth.reviewerEmail,
         authMethod: req.user?.authMethod,
-        comment
+        comment,
+        applyDomainProposalInTx: ctx.applyDomainProposalInTx
       });
       res.json({ success: true, count: updated.length, proposals: updated });
     } catch (err: unknown) {
@@ -187,8 +192,9 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
 
   router.delete("/api/structural-proposals/ignored/:dedupKey", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
-      const removed = await repos.governance.unignoreDedupKey(decodeURIComponent(req.params.dedupKey));
+      const removed = await createGovernanceRepo(ctx.requireDb()).unignoreDedupKey(
+        decodeURIComponent(req.params.dedupKey)
+      );
       res.json({ success: true, removed });
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });

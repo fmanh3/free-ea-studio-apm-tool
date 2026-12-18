@@ -1,4 +1,6 @@
 import { EANode, EAEdge } from "../types/coreTypes";
+import type { SqlDatabase } from "../db/database";
+import { createPortfolioRepo } from "../db/repos/portfolioRepo";
 
 export type TechnicalLifecycleRiskLevel =
   | "Utgången (EOL)"
@@ -558,4 +560,16 @@ export function buildLifecycleHorizonReport(
     versions: [...versions],
     bindings: [...bindings]
   };
+}
+
+export async function loadLifecycleVersionsAndBindingsInDb(sqlDb: SqlDatabase): Promise<{
+  versions: ComponentVersionRecord[];
+  bindings: AppComponentVersionBinding[];
+}> {
+  const repo = createPortfolioRepo(sqlDb);
+  const [versions, bindings] = await Promise.all([
+    repo.listComponentVersions(),
+    repo.listReplacements()
+  ]);
+  return { versions, bindings };
 }

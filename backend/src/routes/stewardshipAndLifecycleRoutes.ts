@@ -1,9 +1,16 @@
+import crypto from "crypto";
 import { Router } from "express";
-import type { EAEdge, EANode } from "../types/coreTypes";
-import { type AuthenticatedRequest, DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
-import { bindTransactionAsDatabase } from "../db/database";
-import { createGovernanceRepo } from "../db/repos/governanceRepo";
-import { createGraphRepo } from "../db/repos/graphRepo";
+import {
+  type AuthenticatedRequest,
+  DomainRouteContext,
+  resolveRouteErrorStatus,
+  sendRouteError
+} from "./routeContext";
+import {
+  createPortfolioRepo,
+  type PortfolioObsolescenceRecord,
+  type PortfolioReplacementCandidateRecord
+} from "../db/repos/portfolioRepo";
 import { buildCrossMatrix, MatrixPresetId } from "../services/matrixEngine";
 import {
   buildAppVersionBindingRecord,
@@ -13,8 +20,8 @@ import {
 } from "../services/lifecycleEngine";
 import {
   buildStewardshipAndQualitySummary,
-  confirmNodeStewardshipSeal,
-  flagNodeStewardshipReview
+  confirmNodeStewardshipSealInDb,
+  flagNodeStewardshipReviewInDb
 } from "../services/sealEngine";
 import {
   analyzeIntegrationsAndExternalFlows,
@@ -33,11 +40,11 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
 
   router.get("/api/matrix", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const { nodes, edges } = await ctx.getActiveGraphData();
       const [versions, bindings] = await Promise.all([
-        repos.portfolio.listComponentVersions(),
-        repos.portfolio.listReplacements()
+        portfolioRepo.listComponentVersions(),
+        portfolioRepo.listReplacements()
       ]);
       const preset = (typeof req.query.preset === "string" ? req.query.preset : "app_x_capability") as MatrixPresetId;
       const rowType = typeof req.query.rowType === "string" ? req.query.rowType : undefined;
@@ -63,11 +70,11 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
 
   router.get("/api/lifecycle/horizon", async (_req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const [{ nodes, edges }, versions, bindings] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.portfolio.listComponentVersions(),
-        repos.portfolio.listReplacements()
+        portfolioRepo.listComponentVersions(),
+        portfolioRepo.listReplacements()
       ]);
       res.json(buildLifecycleHorizonReport(nodes, edges, new Date(), versions, bindings));
     } catch (err: unknown) {
@@ -77,15 +84,15 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
 
   router.post("/api/lifecycle/sync", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const [{ nodes }, versions] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.portfolio.listComponentVersions()
+        portfolioRepo.listComponentVersions()
       ]);
       const slug = typeof req.body?.slug === "string" ? req.body.slug : undefined;
       const result = await syncEndOfLifeProducts(nodes, slug, versions);
       if (result.updatedCount > 0) {
-        await repos.portfolio.upsertComponentVersionsBatch(result.versions);
+        await portfolioRepo.upsertComponentVersionsBatch(result.versions);
       }
       res.json(result);
     } catch (err: unknown) {
@@ -99,9 +106,9 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       if (!componentId || !versionCycle) {
         return res.status(400).json({ error: "componentId och versionCycle krävs." });
       }
-      const repos = ctx.getRepos();
+      const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const record = buildComponentVersionRecord(req.body);
-      const saved = await repos.portfolio.upsertComponentVersion(record);
+      const saved = await portfolioRepo.upsertComponentVersion(record);
       res.json(saved);
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
@@ -114,14 +121,14 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       if (!appId || !componentId) {
         return res.status(400).json({ error: "appId och componentId krävs." });
       }
-      const repos = ctx.getRepos();
+      const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const record = buildAppVersionBindingRecord(
         String(appId),
         String(componentId),
         versionId ? String(versionId) : undefined,
         notes
       );
-      const saved = await repos.portfolio.upsertReplacement(record);
+      const saved = await portfolioRepo.upsertReplacement(record);
       res.json(saved);
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
@@ -130,11 +137,11 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
 
   router.get("/api/stewardship", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const [{ nodes, edges }, versions, bindings] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.portfolio.listComponentVersions(),
-        repos.portfolio.listReplacements()
+        portfolioRepo.listComponentVersions(),
+        portfolioRepo.listReplacements()
       ]);
       const teamId = typeof req.query.teamId === "string" ? req.query.teamId : undefined;
       res.json(buildStewardshipAndQualitySummary(nodes, edges, teamId, { versions, bindings }));
@@ -152,33 +159,10 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       if (!auth.allowed) {
         return res.status(auth.statusCode).json({ error: auth.error });
       }
-      const db = ctx.requireDb();
-      const updated = await db.withTransaction(async tx => {
-        const txDb = bindTransactionAsDatabase(tx, db.dialect);
-        const txGraph = createGraphRepo(txDb);
-        const txGov = createGovernanceRepo(txDb);
-        const adapter = {
-          getGraph: () => txGraph.getGraph(),
-          upsertNode: async (n: EANode) => (await txGraph.upsertNode(n)).node,
-          deleteNode: async (id: string) => {
-            await txGraph.deleteNode(id);
-          },
-          upsertEdge: async (e: EAEdge) => (await txGraph.upsertEdge(e)).edge,
-          deleteEdge: async (id: string) => {
-            await txGraph.deleteEdge(id);
-          }
-        };
-        const resNode = await confirmNodeStewardshipSeal(adapter, req.params.nodeId, auth.reviewerName);
-        const confirmedAt = resNode.confirmedAt || new Date().toISOString();
-        await txGov.upsertQualitySeal({
-          nodeId: resNode.id,
-          status: "Bekräftad",
-          confirmedBy: auth.reviewerName,
-          confirmedByEmail: auth.reviewerEmail,
-          confirmedAt,
-          needsReview: false
-        });
-        return resNode;
+      const updated = await confirmNodeStewardshipSealInDb(ctx.requireDb(), {
+        nodeId: req.params.nodeId,
+        reviewerName: auth.reviewerName,
+        reviewerEmail: auth.reviewerEmail
       });
       res.json({ success: true, node: updated });
     } catch (err: unknown) {
@@ -190,25 +174,10 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     try {
       const reason = req.body?.reason || "Behöver förvaltningskontroll";
       const flaggedBy = req.body?.flaggedBy || req.user?.name || "Arkitekt";
-      const db = ctx.requireDb();
-      const updated = await db.withTransaction(async tx => {
-        const txDb = bindTransactionAsDatabase(tx, db.dialect);
-        const txGraph = createGraphRepo(txDb);
-        const txGov = createGovernanceRepo(txDb);
-        const adapter = {
-          getGraph: () => txGraph.getGraph(),
-          upsertNode: async (n: EANode) => (await txGraph.upsertNode(n)).node,
-          deleteNode: async (id: string) => {
-            await txGraph.deleteNode(id);
-          },
-          upsertEdge: async (e: EAEdge) => (await txGraph.upsertEdge(e)).edge,
-          deleteEdge: async (id: string) => {
-            await txGraph.deleteEdge(id);
-          }
-        };
-        const flagged = await flagNodeStewardshipReview(adapter, req.params.nodeId, reason, flaggedBy);
-        await txGov.breakQualitySeal(flagged.id, flaggedBy, reason);
-        return flagged;
+      const updated = await flagNodeStewardshipReviewInDb(ctx.requireDb(), {
+        nodeId: req.params.nodeId,
+        reason,
+        flaggedBy
       });
       res.json({ success: true, node: updated });
     } catch (err: unknown) {
@@ -267,6 +236,52 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       res.json({ success: true, alert: updated });
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/portfolio/obsolescence", async (_req, res) => {
+    try {
+      res.json(await createPortfolioRepo(ctx.requireDb()).listObsolescenceRecords());
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/portfolio/obsolescence");
+    }
+  });
+
+  router.post("/api/portfolio/obsolescence", async (req, res) => {
+    try {
+      const item = (req.body || {}) as Partial<PortfolioObsolescenceRecord>;
+      if (!item.name) return res.status(400).json({ error: "Komponentnamn saknas." });
+      const record: PortfolioObsolescenceRecord = {
+        ...item,
+        id: item.id || `obs-${crypto.randomUUID().split("-")[0]}`,
+        name: String(item.name)
+      };
+      res.json(await createPortfolioRepo(ctx.requireDb()).upsertObsolescenceRecord(record));
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/portfolio/obsolescence");
+    }
+  });
+
+  router.get("/api/portfolio/replacements", async (_req, res) => {
+    try {
+      res.json(await createPortfolioRepo(ctx.requireDb()).listReplacementCandidates());
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/portfolio/replacements");
+    }
+  });
+
+  router.post("/api/portfolio/replacements", async (req, res) => {
+    try {
+      const item = (req.body || {}) as Partial<PortfolioReplacementCandidateRecord>;
+      if (!item.id && !item.name) return res.status(400).json({ error: "Ogiltig ersättningskandidat." });
+      const record: PortfolioReplacementCandidateRecord = {
+        ...item,
+        id: item.id || `rep-${crypto.randomUUID().split("-")[0]}`,
+        name: String(item.name || item.id)
+      };
+      res.json(await createPortfolioRepo(ctx.requireDb()).upsertReplacementCandidate(record));
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/portfolio/replacements");
     }
   });
 

@@ -1,5 +1,4 @@
 import { Router } from "express";
-import crypto from "crypto";
 import { validateEAEdgePayload, validateEANodePayload } from "../types/coreTypes";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
 import {
@@ -10,23 +9,11 @@ import {
 } from "../services/seamsEngine";
 import { computeCapabilityCoverage } from "../services/capabilityRealisation";
 import { createApiRateLimiter } from "../services/securityEngine";
-import type { PortfolioObsolescenceRecord, PortfolioReplacementCandidateRecord } from "../db";
+import { createGraphRepo } from "../db/repos/graphRepo";
 import { DomainRouteContext, sendRouteError } from "./routeContext";
 
-interface ScenarioDecisionAlternative {
-  id: string;
-  name?: string;
-  isApproved?: boolean;
-}
-
-interface ScenarioDecision {
-  id: string;
-  status?: string;
-  alternatives: ScenarioDecisionAlternative[];
-}
-
 /**
- * Modul 1 & 2: Metamodell, EA-graf, skjuvsömmar, förmågetäckning, scenarier, portfölj & Copilot.
+ * Modul 1: Metamodell, EA-graf, skjuvsömmar, förmågetäckning & Copilot.
  */
 export function createGraphRouter(ctx: DomainRouteContext): Router {
   const router = Router();
@@ -69,52 +56,9 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/scenarios", async (_req, res) => {
-    try {
-      const scenarios = await ctx.getRepos().transformation.listScenarios();
-      res.json(scenarios.map(s => s.record));
-    } catch (err: unknown) {
-      sendRouteError(res, err, "GET /api/scenarios");
-    }
-  });
-
-  router.post("/api/scenarios/:scenarioId/decide", async (req, res) => {
-    try {
-      const { scenarioId } = req.params;
-      const { decisionId, alternativeId } = (req.body || {}) as { decisionId?: string; alternativeId?: string };
-      const repo = ctx.getRepos().transformation;
-      const list = await repo.listScenarios();
-      const entry = list.find(s => s.record.id === scenarioId);
-      if (!entry) {
-        return res.status(404).json({ error: "Scenario hittades inte." });
-      }
-      const scenario = structuredClone(entry.record) as typeof entry.record & {
-        decisions?: ScenarioDecision[];
-      };
-      const decisions = Array.isArray(scenario.decisions) ? scenario.decisions : [];
-      const decision = decisions.find(d => d.id === decisionId);
-      if (!decision) {
-        return res.status(404).json({ error: "Beslut hittades inte." });
-      }
-
-      decision.status = "Beslutat";
-      decision.alternatives.forEach(alt => {
-        alt.isApproved = alt.id === alternativeId;
-      });
-      const saved = await repo.upsertScenario(scenario, { expectedRevision: entry.revision });
-      res.json({
-        success: true,
-        message: `Beslut fattat! Det vinnande alternativet var: ${decision.alternatives.find(a => a.isApproved)?.name}`,
-        scenario: saved.record
-      });
-    } catch (err: unknown) {
-      sendRouteError(res, err, "POST /api/scenarios/:scenarioId/decide");
-    }
-  });
-
   router.get("/api/graph/nodes", async (_req, res) => {
     try {
-      const entries = await ctx.getRepos().graph.listNodes();
+      const entries = await createGraphRepo(ctx.requireDb()).listNodes();
       res.json(entries.map(e => e.node));
     } catch (err: unknown) {
       sendRouteError(res, err, "GET /api/graph/nodes");
@@ -123,7 +67,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/graph/edges", async (_req, res) => {
     try {
-      const entries = await ctx.getRepos().graph.listEdges();
+      const entries = await createGraphRepo(ctx.requireDb()).listEdges();
       res.json(entries.map(e => e.edge));
     } catch (err: unknown) {
       sendRouteError(res, err, "GET /api/graph/edges");
@@ -194,7 +138,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
   router.post("/api/graph/seed", async (_req, res) => {
     try {
       const data = generateDecoupledLandscape();
-      await ctx.getRepos().graph.replaceFullGraph(data);
+      await createGraphRepo(ctx.requireDb()).replaceFullGraph(data);
       res.json({
         success: true,
         message: `PostgreSQL-databasen rensades och fylldes med ${data.nodes.length} noder och ${data.edges.length} relationer!`
@@ -211,7 +155,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
 
     try {
-      const repo = ctx.getRepos().graph;
+      const repo = createGraphRepo(ctx.requireDb());
       const savedNodes = await repo.upsertNodesBatch(nodes);
       const savedEdges = await repo.upsertEdgesBatch(edges);
       res.json({
@@ -226,7 +170,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
   router.get("/api/graph/blast-radius/:nodeId", async (req, res) => {
     const { nodeId } = req.params;
     try {
-      const graphRepo = ctx.getRepos().graph;
+      const graphRepo = createGraphRepo(ctx.requireDb());
       const startEntry = await graphRepo.getNodeById(nodeId);
       if (!startEntry) {
         return res.status(404).json({ error: "Start-nod hittades inte." });
@@ -325,52 +269,6 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
       res.json({ response: responseText });
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/copilot/chat");
-    }
-  });
-
-  router.get("/api/portfolio/obsolescence", async (_req, res) => {
-    try {
-      res.json(await ctx.getRepos().portfolio.listObsolescenceRecords());
-    } catch (err: unknown) {
-      sendRouteError(res, err, "GET /api/portfolio/obsolescence");
-    }
-  });
-
-  router.post("/api/portfolio/obsolescence", async (req, res) => {
-    try {
-      const item = (req.body || {}) as Partial<PortfolioObsolescenceRecord>;
-      if (!item.name) return res.status(400).json({ error: "Komponentnamn saknas." });
-      const record: PortfolioObsolescenceRecord = {
-        ...item,
-        id: item.id || `obs-${crypto.randomUUID().split("-")[0]}`,
-        name: String(item.name)
-      };
-      res.json(await ctx.getRepos().portfolio.upsertObsolescenceRecord(record));
-    } catch (err: unknown) {
-      sendRouteError(res, err, "POST /api/portfolio/obsolescence");
-    }
-  });
-
-  router.get("/api/portfolio/replacements", async (_req, res) => {
-    try {
-      res.json(await ctx.getRepos().portfolio.listReplacementCandidates());
-    } catch (err: unknown) {
-      sendRouteError(res, err, "GET /api/portfolio/replacements");
-    }
-  });
-
-  router.post("/api/portfolio/replacements", async (req, res) => {
-    try {
-      const item = (req.body || {}) as Partial<PortfolioReplacementCandidateRecord>;
-      if (!item.id && !item.name) return res.status(400).json({ error: "Ogiltig ersättningskandidat." });
-      const record: PortfolioReplacementCandidateRecord = {
-        ...item,
-        id: item.id || `rep-${crypto.randomUUID().split("-")[0]}`,
-        name: String(item.name || item.id)
-      };
-      res.json(await ctx.getRepos().portfolio.upsertReplacementCandidate(record));
-    } catch (err: unknown) {
-      sendRouteError(res, err, "POST /api/portfolio/replacements");
     }
   });
 

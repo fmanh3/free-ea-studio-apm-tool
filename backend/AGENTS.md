@@ -10,6 +10,7 @@
   - `src/services/` får inte importera `routes/`, `mcp/`, `adapters/`, `app.ts`, `server.ts` eller `frontend/`.
   - `src/db/` får inte importera `routes/`, `mcp/`, `adapters/`, `app.ts` eller `server.ts` (och endast typimporter från `services/` i repos).
   - `src/routes/` får inte importera andra `*Routes.ts`-filer direkt (dela via `routeContext.ts`) och inte anropa `pg` direkt; lägg alltid `createApiRateLimiter()` på nya `Router()`-instanser.
+  - **Domänbaserade repository-gränser (#258):** Varje domänmodul (1–7) i `src/services/` och `src/routes/` får enbart importera sitt eget domän-repository (`+ graphRepo` i Modul 1–5; `sessionRepo` strikt isolerat till Modul 7) enligt `architecture-boundaries.json` — importera aldrig paraplyfilen `src/db/index.ts` i `services/` eller `routes/`.
   - Logga aldrig okontrollerade strängar utan att sanera `\r`/`\n` och undvik polynomiella regexar med kvantifierare (`/+$/` osv.).
 - **Human-in-the-Loop:** Granskningsbeslut ska alltid ta identitet från `req.user` (aldrig `req.body`) och neka `MCP_API_KEY` samt `dev_password` i produktion med `403`.
 - **Tester:** Skriv HTTP-/MCP-/DB-beteendetester mot `createAppBundle()`/`startServer()` med PGlite eller `postgres:17`, aldrig textgreppande `fs.readFileSync`-tester över källkod.
