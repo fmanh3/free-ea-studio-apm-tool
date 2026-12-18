@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import type { LlmProvider } from "../adapters/llmProvider";
-import type { DbRepositories, SqlDatabase } from "../db";
+import type { SqlDatabase } from "../db/database";
 import type {
   CanvasEdgeRecord,
   CanvasNodeRecord,
@@ -8,7 +8,12 @@ import type {
   EANode,
   GraphStoreAdapter
 } from "../types/coreTypes";
-import type { CreateFieldProposalInput, FieldProposalRecord } from "../services/proposalsEngine";
+import type {
+  ApplyDomainProposalInTx,
+  CreateFieldProposalInput,
+  FieldProposalRecord,
+  SubmitStructuralBatchInput
+} from "../services/proposalsEngine";
 import type { UserSession } from "../services/securityEngine";
 
 export type { CanvasEdgeRecord, CanvasNodeRecord };
@@ -41,12 +46,13 @@ export type PushPageUpdateToYjs = (
 export interface DomainRouteContext {
   sqlDb?: SqlDatabase;
   requireDb: () => SqlDatabase;
-  getRepos: () => DbRepositories;
   getActiveGraphData: () => Promise<{ nodes: EANode[]; edges: EAEdge[] }>;
   graphStoreAdapter: GraphStoreAdapter;
   upsertGraphNode?: (rawNode: EANode) => Promise<EANode>;
   nodeEnv?: string;
   createProposalRecord: (input: CreateFieldProposalInput) => Promise<FieldProposalRecord>;
+  resolveAlsoAffectedLookup?: SubmitStructuralBatchInput["resolveAlsoAffectedLookup"];
+  applyDomainProposalInTx?: ApplyDomainProposalInTx;
   pushPageUpdateToYjs?: PushPageUpdateToYjs;
   llmProvider: LlmProvider;
 }

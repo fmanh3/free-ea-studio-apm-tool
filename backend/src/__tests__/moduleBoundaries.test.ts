@@ -79,4 +79,44 @@ describe("Epic: Modulgränser (#209) — CI AST Module Boundary Gate", () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("enforces per-domain repository boundaries across Modules 1-7 and forbids omnibus db barrel in services/routes (#258)", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-domain-boundaries-"));
+    try {
+      const files: Record<string, string> = {
+        "backend/src/services/seamsEngine.ts": `import { createPortfolioRepo } from "../db/repos/portfolioRepo";\nexport { createPortfolioRepo };\n`,
+        "backend/src/services/horizonEngine.ts": `import { createGovernanceRepo } from "../db/repos/governanceRepo";\nexport { createGovernanceRepo };\n`,
+        "backend/src/services/proposalsEngine.ts": `import { createTransformationRepo } from "../db/repos/transformationRepo";\nimport { normalizeVendorDomain } from "./procurementEngine";\nexport { createTransformationRepo, normalizeVendorDomain };\n`,
+        "backend/src/routes/initiativesAndRequirementsRoutes.ts": `import { createGovernanceRepo } from "../db/repos/governanceRepo";\nexport { createGovernanceRepo };\n`,
+        "backend/src/routes/workspaceRoutes.ts": `import { createRepositories } from "../db";\nexport { createRepositories };\n`,
+        "backend/src/mcp/handlers/badMcpHandler.ts": `import { createSessionRepo } from "../../db/repos/sessionRepo";\nexport { createSessionRepo };\n`,
+        "backend/src/routes/authRoutes.ts": `import { createGraphRepo } from "../db/repos/graphRepo";\nexport { createGraphRepo };\n`
+      };
+
+      for (const [relPath, content] of Object.entries(files)) {
+        const full = path.join(tmpRoot, relPath);
+        await fs.mkdir(path.dirname(full), { recursive: true });
+        await fs.writeFile(full, content, "utf8");
+      }
+
+      const res = await runBoundaryCheck(tmpRoot);
+      assert.notEqual(res.code, 0, "Synthetic cross-domain repository imports must fail the boundary gate");
+
+      const expectedDomainRules = [
+        "domain-1-graph-repos",
+        "domain-2-portfolio-repos",
+        "domain-3-governance-repos",
+        "domain-3-proposals-no-modul4-cycle",
+        "domain-4-transformation-repos",
+        "domain-5-workspace-repos",
+        "domain-6-mcp-no-session-repo",
+        "domain-7-platform-repos"
+      ];
+      for (const ruleId of expectedDomainRules) {
+        assert.ok(res.stderr.includes(`[${ruleId}]`), `Expected violation for [${ruleId}] in:\n${res.stderr}`);
+      }
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

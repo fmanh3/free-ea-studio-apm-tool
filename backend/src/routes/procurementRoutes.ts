@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createTransformationRepo } from "../db/repos/transformationRepo";
 import {
   buildDecisionComparisonMatrix,
   setDecisionReferenceOptionInDb,
@@ -29,12 +30,12 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/procurements", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes }, procs, inits, versions] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.listProcurements(),
-        repos.transformation.listInitiatives(),
-        repos.transformation.listRequirementLibraryVersions()
+        transRepo.listProcurements(),
+        transRepo.listInitiatives(),
+        transRepo.listRequirementLibraryVersions()
       ]);
       const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
       res.json({
@@ -65,12 +66,12 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/procurements/:id", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes }, procEntry, inits, versions] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.getProcurementById(req.params.id),
-        repos.transformation.listInitiatives(),
-        repos.transformation.listRequirementLibraryVersions()
+        transRepo.getProcurementById(req.params.id),
+        transRepo.listInitiatives(),
+        transRepo.listRequirementLibraryVersions()
       ]);
       if (!procEntry) throw new Error(`Upphandling '${req.params.id}' hittades inte.`);
       res.json(
@@ -172,11 +173,11 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/decisions/:id/assessments", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes }, procs, inits] = await Promise.all([
         ctx.getActiveGraphData(),
-        repos.transformation.listProcurements(),
-        repos.transformation.listInitiatives()
+        transRepo.listProcurements(),
+        transRepo.listInitiatives()
       ]);
       const procurementId = typeof req.query.procurementId === "string" ? req.query.procurementId : undefined;
       const procList = procs.map(p => p.record);
@@ -191,7 +192,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
       if (!targetProc) {
         throw new Error(`Beslut eller upphandling '${req.params.id}' hittades inte.`);
       }
-      const assessments = await repos.transformation.listAssessmentsForProcurement(targetProc.id);
+      const assessments = await transRepo.listAssessmentsForProcurement(targetProc.id);
       res.json(
         buildDecisionComparisonMatrix(
           req.params.id,
@@ -240,11 +241,11 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/procurements/:id/requirements-matrix.xlsx", async (req, res) => {
     try {
-      const repos = ctx.getRepos();
+      const transRepo = createTransformationRepo(ctx.requireDb());
       const [procEntry, inits, versions] = await Promise.all([
-        repos.transformation.getProcurementById(req.params.id),
-        repos.transformation.listInitiatives(),
-        repos.transformation.listRequirementLibraryVersions()
+        transRepo.getProcurementById(req.params.id),
+        transRepo.listInitiatives(),
+        transRepo.listRequirementLibraryVersions()
       ]);
       if (!procEntry) {
         throw new Error(`Upphandling '${req.params.id}' hittades inte.`);

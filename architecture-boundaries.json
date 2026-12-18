@@ -96,6 +96,143 @@
         "frontend/"
       ],
       "forbidPackages": ["pg", "pg-pool"]
+    },
+    {
+      "id": "route-context-no-repos",
+      "description": "routeContext.ts får inte importera repositories eller db-paraplyfilen (ingen delad getRepos()-påse).",
+      "fromPrefixes": ["backend/src/routes/routeContext.ts"],
+      "forbidTargetPrefixes": ["backend/src/db/repos/"],
+      "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
+    },
+    {
+      "id": "domain-1-graph-repos",
+      "description": "Modul 1 (Metamodell & graf) får endast importera graphRepo, inte övriga domänrepositories eller db-paraplyet.",
+      "fromPrefixes": [
+        "backend/src/services/seamsEngine.ts",
+        "backend/src/services/capabilityRealisation.ts",
+        "backend/src/services/integrationAnalysis.ts",
+        "backend/src/services/seedLandscape.ts",
+        "backend/src/services/canvasRouting.ts",
+        "backend/src/routes/graphRoutes.ts"
+      ],
+      "forbidTargetPrefixes": [
+        "backend/src/db/repos/portfolioRepo",
+        "backend/src/db/repos/governanceRepo",
+        "backend/src/db/repos/transformationRepo",
+        "backend/src/db/repos/workspaceRepo",
+        "backend/src/db/repos/sessionRepo"
+      ],
+      "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
+    },
+    {
+      "id": "domain-2-portfolio-repos",
+      "description": "Modul 2 (Portfölj & livscykel) får endast importera portfolioRepo (+ graphRepo), inte Modul 3/4/5/7-repositories eller db-paraplyet.",
+      "fromPrefixes": [
+        "backend/src/services/lifecycleEngine.ts",
+        "backend/src/services/matrixEngine.ts",
+        "backend/src/services/productDomainEngine.ts",
+        "backend/src/services/versionDiscoveryEngine.ts",
+        "backend/src/services/horizonEngine.ts",
+        "backend/src/routes/stewardshipAndLifecycleRoutes.ts"
+      ],
+      "forbidTargetPrefixes": [
+        "backend/src/db/repos/governanceRepo",
+        "backend/src/db/repos/transformationRepo",
+        "backend/src/db/repos/workspaceRepo",
+        "backend/src/db/repos/sessionRepo"
+      ],
+      "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
+    },
+    {
+      "id": "domain-3-governance-repos",
+      "description": "Modul 3 (Förvaltning & kvalitet) får endast importera governanceRepo (+ graphRepo), inte Modul 2/4/5/7-repositories eller db-paraplyet.",
+      "fromPrefixes": [
+        "backend/src/services/proposalsEngine.ts",
+        "backend/src/services/sealEngine.ts",
+        "backend/src/services/dataQualityEngine.ts",
+        "backend/src/services/questionRegistryEngine.ts",
+        "backend/src/services/entraIngestEngine.ts",
+        "backend/src/routes/governanceRoutes.ts",
+        "backend/src/routes/domainIngestAndQualityRoutes.ts"
+      ],
+      "forbidTargetPrefixes": [
+        "backend/src/db/repos/portfolioRepo",
+        "backend/src/db/repos/transformationRepo",
+        "backend/src/db/repos/workspaceRepo",
+        "backend/src/db/repos/sessionRepo"
+      ],
+      "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
+    },
+    {
+      "id": "domain-3-proposals-no-modul4-cycle",
+      "description": "proposalsEngine.ts (Modul 3) får inte importera Modul 4-motorer (initiativesEngine, procurementEngine, assessmentEngine, requirementsEngine, transformationProposalEffects).",
+      "fromPrefixes": ["backend/src/services/proposalsEngine.ts"],
+      "forbidTargetPrefixes": [
+        "backend/src/services/initiativesEngine",
+        "backend/src/services/requirementsEngine",
+        "backend/src/services/procurementEngine",
+        "backend/src/services/assessmentEngine",
+        "backend/src/services/transformationProposalEffects"
+      ]
+    },
+    {
+      "id": "domain-4-transformation-repos",
+      "description": "Modul 4 (Initiativ, krav & upphandling) får endast importera transformationRepo (+ graphRepo), inte Modul 2/3/5/7-repositories eller db-paraplyet.",
+      "fromPrefixes": [
+        "backend/src/services/initiativesEngine.ts",
+        "backend/src/services/requirementsEngine.ts",
+        "backend/src/services/procurementEngine.ts",
+        "backend/src/services/assessmentEngine.ts",
+        "backend/src/services/transformationProposalEffects.ts",
+        "backend/src/services/xlsxExporter.ts",
+        "backend/src/routes/initiativesAndRequirementsRoutes.ts",
+        "backend/src/routes/procurementRoutes.ts"
+      ],
+      "forbidTargetPrefixes": [
+        "backend/src/db/repos/portfolioRepo",
+        "backend/src/db/repos/governanceRepo",
+        "backend/src/db/repos/workspaceRepo",
+        "backend/src/db/repos/sessionRepo"
+      ],
+      "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
+    },
+    {
+      "id": "domain-5-workspace-repos",
+      "description": "Modul 5 (Ritmiljö EA Studio) får endast importera workspaceRepo (+ graphRepo), inte Modul 2/3/4/7-repositories eller db-paraplyet.",
+      "fromPrefixes": [
+        "backend/src/services/eaWorkspaceEngine.ts",
+        "backend/src/services/lensesEngine.ts",
+        "backend/src/routes/workspaceRoutes.ts"
+      ],
+      "forbidTargetPrefixes": [
+        "backend/src/db/repos/portfolioRepo",
+        "backend/src/db/repos/governanceRepo",
+        "backend/src/db/repos/transformationRepo",
+        "backend/src/db/repos/sessionRepo"
+      ],
+      "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
+    },
+    {
+      "id": "domain-6-mcp-no-session-repo",
+      "description": "Modul 6 (MCP-gränssnittet) får aldrig importera sessionRepo.",
+      "fromPrefixes": ["backend/src/mcp/"],
+      "forbidTargetPrefixes": ["backend/src/db/repos/sessionRepo"]
+    },
+    {
+      "id": "domain-7-platform-repos",
+      "description": "Modul 7 (Plattform & Auth) får endast importera sessionRepo, inte domänrepositories 1–5 eller db-paraplyet.",
+      "fromPrefixes": [
+        "backend/src/services/securityEngine.ts",
+        "backend/src/routes/authRoutes.ts"
+      ],
+      "forbidTargetPrefixes": [
+        "backend/src/db/repos/graphRepo",
+        "backend/src/db/repos/portfolioRepo",
+        "backend/src/db/repos/governanceRepo",
+        "backend/src/db/repos/transformationRepo",
+        "backend/src/db/repos/workspaceRepo"
+      ],
+      "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
     }
   ]
 }

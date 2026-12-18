@@ -1,4 +1,7 @@
 import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import { bindTransactionAsDatabase, type SqlDatabase } from "../db/database";
+import { createGovernanceRepo } from "../db/repos/governanceRepo";
+import { createGraphRepo } from "../db/repos/graphRepo";
 import {
   AppComponentVersionBinding,
   ComponentVersionRecord,
@@ -254,4 +257,79 @@ export function buildStewardshipAndQualitySummary(
     byTeam,
     worklist: filteredSeals
   };
+}
+
+export async function breakQualitySealInDb(
+  sqlDb: SqlDatabase,
+  nodeId: string,
+  brokenBy: string,
+  reason: string
+): Promise<void> {
+  await createGovernanceRepo(sqlDb).breakQualitySeal(nodeId, brokenBy, reason);
+}
+
+export async function confirmNodeStewardshipSealInDb(
+  sqlDb: SqlDatabase,
+  params: {
+    nodeId: string;
+    reviewerName: string;
+    reviewerEmail?: string;
+  }
+): Promise<EANode> {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const txGraph = createGraphRepo(txDb);
+    const txGov = createGovernanceRepo(txDb);
+    const adapter: GraphStoreAdapter = {
+      getGraph: () => txGraph.getGraph(),
+      upsertNode: async (n: EANode) => (await txGraph.upsertNode(n)).node,
+      deleteNode: async (id: string) => {
+        await txGraph.deleteNode(id);
+      },
+      upsertEdge: async (e: EAEdge) => (await txGraph.upsertEdge(e)).edge,
+      deleteEdge: async (id: string) => {
+        await txGraph.deleteEdge(id);
+      }
+    };
+    const resNode = await confirmNodeStewardshipSeal(adapter, params.nodeId, params.reviewerName);
+    const confirmedAt = resNode.confirmedAt || new Date().toISOString();
+    await txGov.upsertQualitySeal({
+      nodeId: resNode.id,
+      status: "Bekräftad",
+      confirmedBy: params.reviewerName,
+      confirmedByEmail: params.reviewerEmail,
+      confirmedAt,
+      needsReview: false
+    });
+    return resNode;
+  });
+}
+
+export async function flagNodeStewardshipReviewInDb(
+  sqlDb: SqlDatabase,
+  params: {
+    nodeId: string;
+    reason: string;
+    flaggedBy: string;
+  }
+): Promise<EANode> {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const txGraph = createGraphRepo(txDb);
+    const txGov = createGovernanceRepo(txDb);
+    const adapter: GraphStoreAdapter = {
+      getGraph: () => txGraph.getGraph(),
+      upsertNode: async (n: EANode) => (await txGraph.upsertNode(n)).node,
+      deleteNode: async (id: string) => {
+        await txGraph.deleteNode(id);
+      },
+      upsertEdge: async (e: EAEdge) => (await txGraph.upsertEdge(e)).edge,
+      deleteEdge: async (id: string) => {
+        await txGraph.deleteEdge(id);
+      }
+    };
+    const flagged = await flagNodeStewardshipReview(adapter, params.nodeId, params.reason, params.flaggedBy);
+    await txGov.breakQualitySeal(flagged.id, params.flaggedBy, params.reason);
+    return flagged;
+  });
 }

@@ -6,8 +6,9 @@ import {
   createOidcJwksVerifier,
   type OidcTokenVerifier
 } from "../adapters/oidcJwksVerifier";
-import type { DbRepositories, SqlDatabase } from "../db";
+import type { SqlDatabase } from "../db/database";
 import { checkDatabaseReadiness } from "../db/migrator";
+import { createSessionRepo } from "../db/repos/sessionRepo";
 import {
   type UserSession,
   createApiRateLimiter,
@@ -37,7 +38,7 @@ export interface AuthBundleOptions {
   llmProviderMode?: LlmProviderMode;
   sqlDb?: SqlDatabase;
   migrationsDir?: string;
-  getRepos: () => DbRepositories;
+  requireDb: () => SqlDatabase;
 }
 
 export interface AuthBundle {
@@ -99,12 +100,12 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     if (!token) return null;
     const verified = verifySignedSessionToken(token, SESSION_SECRET);
     if (!verified) return null;
-    return options.getRepos().session.verifyActiveSession(token);
+    return createSessionRepo(options.requireDb()).verifyActiveSession(token);
   }
 
   async function consumeWsTicket(ticket?: string | null): Promise<UserSession | null> {
     if (!ticket) return null;
-    return options.getRepos().session.consumeWsTicket(ticket);
+    return createSessionRepo(options.requireDb()).consumeWsTicket(ticket);
   }
 
   async function isAuthorizedMcp(req: Request): Promise<boolean> {
@@ -175,14 +176,14 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     const body = (req.body || {}) as { password?: unknown };
     if (typeof body.password === "string" && timingSafeSecretEquals(body.password, APP_SHARED_PASSWORD)) {
       try {
-        const repos = options.getRepos();
+        const sessionRepo = createSessionRepo(options.requireDb());
         const userSession: UserSession = {
           name: "Team Medlem",
           email: "dev@example.org",
           authMethod: "dev_password"
         };
         const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
-        await repos.session.createSession(
+        await sessionRepo.createSession(
           sessionToken,
           userSession,
           new Date(Date.now() + SESSION_TTL_MS).toISOString()
@@ -237,7 +238,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
         return;
       }
 
-      const repos = options.getRepos();
+      const sessionRepo = createSessionRepo(options.requireDb());
       const userSession: UserSession = {
         name: claims.name || "Namnlös användare",
         email,
@@ -245,7 +246,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
         picture: claims.picture
       };
       const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
-      await repos.session.createSession(
+      await sessionRepo.createSession(
         sessionToken,
         userSession,
         new Date(Date.now() + SESSION_TTL_MS).toISOString()
@@ -350,7 +351,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       if (!token) {
         return res.status(401).json({ success: false, error: "Autentiseringstoken saknas." });
       }
-      const issued = await options.getRepos().session.issueWsTicket(token, WS_TICKET_TTL_MS);
+      const issued = await createSessionRepo(options.requireDb()).issueWsTicket(token, WS_TICKET_TTL_MS);
       if (!issued) {
         return res.status(401).json({ success: false, error: "Ogiltig eller återkallad session." });
       }
@@ -367,7 +368,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       if (!token) {
         return res.status(401).json({ success: false, error: "Autentiseringstoken saknas." });
       }
-      const revoked = await options.getRepos().session.revokeSession(token);
+      const revoked = await createSessionRepo(options.requireDb()).revokeSession(token);
       res.json({ success: true, status: "logged_out", revoked });
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/auth/logout");

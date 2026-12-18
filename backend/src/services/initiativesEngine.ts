@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import { EANode, EAEdge } from "../types/coreTypes";
+import type { SqlDatabase } from "../db/database";
+import { createTransformationRepo } from "../db/repos/transformationRepo";
 import {
   CustomRequirementRecord,
   DeliveryForm,
@@ -975,4 +977,8 @@ export function getDerivedImpactBfs(
       blindSpots
     }
   };
+}
+
+export async function listInitiativesRecordsInDb(sqlDb: SqlDatabase): Promise<InitiativeRecord[]> {
+  return (await createTransformationRepo(sqlDb).listInitiatives()).map(i => i.record);
 }

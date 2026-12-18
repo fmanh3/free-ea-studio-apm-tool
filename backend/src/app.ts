@@ -8,6 +8,10 @@ import type { EANode, EAEdge, GraphStoreAdapter } from "./types/coreTypes";
 import { applySealGuardOnNodeUpdate } from "./services/sealEngine";
 import type { CreateFieldProposalInput, FieldProposalRecord } from "./services/proposalsEngine";
 import {
+  applyApprovedTransformationProposalInTx,
+  resolveTransformationAlsoAffectedLookup
+} from "./services/transformationProposalEffects";
+import {
   createLlmProvider,
   type LlmProvider,
   type LlmProviderMode
@@ -268,7 +272,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     llmProviderMode: llmProvider.mode,
     sqlDb,
     migrationsDir: options.migrationsDir,
-    getRepos
+    requireDb
   });
 
   app.use(createApiRateLimiter());
@@ -279,12 +283,13 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
   const domainRouteCtx: DomainRouteContext = {
     sqlDb,
     requireDb,
-    getRepos,
     getActiveGraphData,
     graphStoreAdapter,
     upsertGraphNode,
     nodeEnv,
     createProposalRecord,
+    resolveAlsoAffectedLookup: resolveTransformationAlsoAffectedLookup,
+    applyDomainProposalInTx: applyApprovedTransformationProposalInTx,
     pushPageUpdateToYjs,
     llmProvider
   };

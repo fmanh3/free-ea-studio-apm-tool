@@ -1,7 +1,7 @@
 import { EANode, GraphStoreAdapter } from "../types/coreTypes";
 import { SqlDatabase } from "../db/database";
-import { createGovernanceRepo } from "../db/repos/governanceRepo";
 import { createPortfolioRepo } from "../db/repos/portfolioRepo";
+import { breakQualitySealInDb } from "./sealEngine";
 import {
   buildAppVersionBindingRecord,
   buildComponentVersionRecord,
@@ -544,8 +544,7 @@ export async function scanAndIngestVersions(
       };
       await store.upsertNode(updatedTarget);
       if (input.sqlDb) {
-        const govRepo = createGovernanceRepo(input.sqlDb);
-        await govRepo.breakQualitySeal(target.id, "Version Discovery Scanner", sealBreakReason);
+        await breakQualitySealInDb(input.sqlDb, target.id, "Version Discovery Scanner", sealBreakReason);
       }
     }
   }
