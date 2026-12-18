@@ -1,45 +1,139 @@
+import { useCallback, useMemo, useState } from "react";
+import type { PointerEvent } from "react";
+import { getApiUrl } from "../apiClient";
+import { useApmGraph } from "../useApmGraph";
 import { MapIcon, Search } from "../ApmIcons";
-import type { EAEdge, EANode } from "../apmQuestionsCatalog";
+import type { EANode, EAObjectType } from "../apmQuestionsCatalog";
 
 const WARDLEY_TYPES = ["ALL", "Formaga", "Applikation", "Service", "Information", "Komponent"] as const;
+const WARDLEY_ALLOWED_SET = new Set<string>(["Formaga", "Applikation", "Service", "Information", "Komponent"]);
 
-interface WardleyMapTabProps {
-  nodes: EANode[];
-  edges: EAEdge[];
-  filteredWardleyNodes: EANode[];
-  wardleyTypeFilter: string;
-  onChangeWardleyTypeFilter: (t: string) => void;
-  wardleySearch: string;
-  onChangeWardleySearch: (s: string) => void;
-  wardleyShowOnlyRisks: boolean;
-  onChangeWardleyShowOnlyRisks: (v: boolean) => void;
-  selectedWardleyNodeId: string | null;
-  draggingNodeId: string | null;
-  getNodePosition: (node: EANode) => { x: number; y: number };
-  onPointerDown: (nodeId: string, e: React.PointerEvent<HTMLButtonElement>) => void;
-  onPointerMove: (nodeId: string, e: React.PointerEvent<HTMLButtonElement>) => void;
-  onPointerUp: (nodeId: string, e: React.PointerEvent<HTMLButtonElement>) => void;
-  onCreateRelationForNode: (nodeId: string) => void;
-}
+export function WardleyMapTab() {
+  const { nodes, setNodes, edges, appendCopilotMessages, requestRelationFromNode } = useApmGraph();
 
-export function WardleyMapTab({
-  nodes,
-  edges,
-  filteredWardleyNodes,
-  wardleyTypeFilter,
-  onChangeWardleyTypeFilter,
-  wardleySearch,
-  onChangeWardleySearch,
-  wardleyShowOnlyRisks,
-  onChangeWardleyShowOnlyRisks,
-  selectedWardleyNodeId,
-  draggingNodeId,
-  getNodePosition,
-  onPointerDown,
-  onPointerMove,
-  onPointerUp,
-  onCreateRelationForNode
-}: WardleyMapTabProps) {
+  const [selectedWardleyNodeId, setSelectedWardleyNodeId] = useState<string | null>(null);
+  const [wardleyTypeFilter, setWardleyTypeFilter] = useState<string>("ALL");
+  const [wardleySearch, setWardleySearch] = useState<string>("");
+  const [wardleyShowOnlyRisks, setWardleyShowOnlyRisks] = useState<boolean>(false);
+  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  const [dragOverrides, setDragOverrides] = useState<Record<string, { x: number; y: number }>>({});
+
+  const filteredWardleyNodes = useMemo(() => {
+    return nodes
+      .filter(n => WARDLEY_ALLOWED_SET.has(n.type))
+      .filter(node => {
+        if (wardleyTypeFilter !== "ALL" && node.type !== wardleyTypeFilter) return false;
+        if (wardleySearch && !node.name.toLowerCase().includes(wardleySearch.toLowerCase())) return false;
+        if (wardleyShowOnlyRisks) {
+          const connectedEdges = edges.filter(e => e.sourceId === node.id || e.targetId === node.id);
+          const hasRisk = connectedEdges.some(edge => {
+            const src = nodes.find(n => n.id === edge.sourceId);
+            const tgt = nodes.find(n => n.id === edge.targetId);
+            if (!src || !tgt) return false;
+            const delta = Math.abs(Math.log10(src.tempo || 12) - Math.log10(tgt.tempo || 12));
+            return (edge.coupling || 0.25) * delta > 0.35;
+          });
+          if (!hasRisk) return false;
+        }
+        return true;
+      });
+  }, [nodes, edges, wardleyTypeFilter, wardleySearch, wardleyShowOnlyRisks]);
+
+  const getNodePosition = useCallback(
+    (node: EANode) => {
+      if (dragOverrides[node.id]) return dragOverrides[node.id];
+      const tempo = node.tempo || 12;
+      const xStage = tempo <= 3 ? "Genesis" : tempo <= 12 ? "Product" : "Commodity";
+      const sameBucket = filteredWardleyNodes.filter(n => {
+        const t = n.tempo || 12;
+        const xs = t <= 3 ? "Genesis" : t <= 12 ? "Product" : "Commodity";
+        return xs === xStage && n.type === node.type;
+      });
+      const indexInBucket = sameBucket.findIndex(n => n.id === node.id);
+      const baseX = xStage === "Product" ? 55 : xStage === "Commodity" ? 85 : 20;
+      const baseY =
+        node.type === "Applikation"
+          ? 40
+          : node.type === "Service" || node.type === "Information"
+            ? 62
+            : node.type === "Komponent"
+              ? 82
+              : 18;
+      return {
+        x: baseX + ((indexInBucket % 3) * 11 - 11),
+        y: baseY + (Math.floor(indexInBucket / 3) * 7 - 5)
+      };
+    },
+    [dragOverrides, filteredWardleyNodes]
+  );
+
+  const handlePointerDown = useCallback((nodeId: string, e: PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    setDraggingNodeId(nodeId);
+    setSelectedWardleyNodeId(nodeId);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }, []);
+
+  const handlePointerMove = useCallback(
+    (nodeId: string, e: PointerEvent<HTMLButtonElement>) => {
+      if (draggingNodeId !== nodeId) return;
+      const canvas = document.getElementById("wardley-canvas-container");
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const xPercent = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
+      const yPercent = Math.max(5, Math.min(95, ((e.clientY - rect.top) / rect.height) * 100));
+      setDragOverrides(prev => ({
+        ...prev,
+        [nodeId]: { x: Number(xPercent.toFixed(1)), y: Number(yPercent.toFixed(1)) }
+      }));
+    },
+    [draggingNodeId]
+  );
+
+  const handlePointerUp = useCallback(
+    (nodeId: string, e: PointerEvent<HTMLButtonElement>) => {
+      if (draggingNodeId !== nodeId) return;
+      setDraggingNodeId(null);
+      e.currentTarget.releasePointerCapture(e.pointerId);
+      const override = dragOverrides[nodeId];
+      if (!override) return;
+
+      const newTempo = override.x < 35 ? 1 : override.x >= 70 ? 60 : 12;
+      const originalNode = nodes.find(n => n.id === nodeId);
+      const originalType = originalNode?.type || "Applikation";
+      const newType: EAObjectType =
+        override.y < 30
+          ? "Formaga"
+          : override.y < 50
+            ? "Applikation"
+            : override.y < 75
+              ? originalType === "Information"
+                ? "Information"
+                : "Service"
+              : "Komponent";
+
+      setNodes(prev => prev.map(n => (n.id === nodeId ? { ...n, tempo: newTempo, type: newType } : n)));
+      if (originalNode) {
+        const token = localStorage.getItem("labb_token") || "";
+        fetch(getApiUrl("/api/graph/nodes"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ ...originalNode, tempo: newTempo, type: newType })
+        }).catch(err => console.error("Kunde inte spara nodens uppdaterade tempo till backend:", err));
+      }
+      setDragOverrides(prev => {
+        const copy = { ...prev };
+        delete copy[nodeId];
+        return copy;
+      });
+      appendCopilotMessages({
+        sender: "ai",
+        text: `Blixtsnabb arkitektur-migrering! Du drog "${originalNode?.name}" till ett nytt mognadsstadium (X: ${override.x}%, Y: ${override.y}%). Jag har uppdaterat dess tempo till ${newTempo} månader och dess objekttyp till ${newType}. Alla spänningslinjer har räknats om reaktivt!`
+      });
+    },
+    [appendCopilotMessages, draggingNodeId, dragOverrides, nodes, setNodes]
+  );
+
   return (
     <div className="space-y-4">
       <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex flex-wrap gap-4 items-center justify-between shadow-md">
@@ -47,7 +141,7 @@ export function WardleyMapTab({
           {WARDLEY_TYPES.map(typeKey => (
             <button
               key={typeKey}
-              onClick={() => onChangeWardleyTypeFilter(typeKey)}
+              onClick={() => setWardleyTypeFilter(typeKey)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 wardleyTypeFilter === typeKey
                   ? "bg-purple-600 text-white"
@@ -65,7 +159,7 @@ export function WardleyMapTab({
               type="checkbox"
               id="wardley-risk-toggle"
               checked={wardleyShowOnlyRisks}
-              onChange={e => onChangeWardleyShowOnlyRisks(e.target.checked)}
+              onChange={e => setWardleyShowOnlyRisks(e.target.checked)}
               className="w-4 h-4 rounded text-purple-600 bg-slate-900 border-slate-800"
             />
             <label htmlFor="wardley-risk-toggle" className="text-rose-400 font-bold select-none cursor-pointer">
@@ -79,7 +173,7 @@ export function WardleyMapTab({
               type="text"
               placeholder="Sök i diagrammet..."
               value={wardleySearch}
-              onChange={e => onChangeWardleySearch(e.target.value)}
+              onChange={e => setWardleySearch(e.target.value)}
               className="bg-transparent text-xs text-white placeholder-slate-500 outline-none w-40"
             />
           </div>
@@ -98,9 +192,9 @@ export function WardleyMapTab({
               return (
                 <button
                   key={node.id}
-                  onPointerDown={e => onPointerDown(node.id, e)}
-                  onPointerMove={e => onPointerMove(node.id, e)}
-                  onPointerUp={e => onPointerUp(node.id, e)}
+                  onPointerDown={e => handlePointerDown(node.id, e)}
+                  onPointerMove={e => handlePointerMove(node.id, e)}
+                  onPointerUp={e => handlePointerUp(node.id, e)}
                   style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
                   className={`absolute -translate-x-1/2 -translate-y-1/2 px-2 py-1 rounded-lg text-[9px] font-black shadow-lg transition-all select-none ${
                     isDragging
@@ -192,7 +286,7 @@ export function WardleyMapTab({
                 </div>
 
                 <button
-                  onClick={() => onCreateRelationForNode(node.id)}
+                  onClick={() => requestRelationFromNode(node.id)}
                   className="w-full py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded text-xs transition-colors"
                 >
                   Skapa relation för denna nod
