@@ -7,6 +7,7 @@
 - **Delad datamodell & DTO:er:** Använd typer och validerare från `@shared` (`../shared`). Duplicera inte metamodell-enums i `frontend/src/` och lägg aldrig till `| (string & {})`.
 - **Modulgränser:** Importera aldrig från `backend/`. Alla REST-anrop går via `getApiUrl` och `getAuthHeaders` i `src/apm-lens/apiClient.ts` (skapa inga lokala kopior).
 - **Tillstånd & Yjs:** I EA Studio ska noder/kanter saneras före Yjs-skrivning, rum isoleras per `${boardId}-${pageId}`, lokala transaktioner filtreras (`event.transaction.local`) och databasfel vid sparning visas tydligt för användaren (ingen tyst överslagning).
+- **Domänkontexter & modulstorlek:** Delad arbetsytetillstånd hålls per domän (`src/apm-lens/ApmGraphContext.tsx`, `src/ea-studio/EaStudioContext.tsx`) i stället för att skicka setters mellan komponenter; samtliga `.ts`- och `.tsx`-filer under `frontend/src/` ska hålla sig till max 800 rader (`scripts/check-component-size.cjs`).
 - **Neutralitet & säkerhet:** Inga organisationsdomäner eller verkliga personnamn i UI-strängar eller testdata (`example.org`); autentiserade `.xlsx`/`.ods`-nedladdningar sker via Blob + `apiClient.ts` utan sårbara tredjeparts-Excel-paket.
 
 ## Styrande ADR:er

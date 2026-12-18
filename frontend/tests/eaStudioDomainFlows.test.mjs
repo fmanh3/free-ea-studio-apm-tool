@@ -117,6 +117,7 @@ async function createEaStudioDomainHarness({ fetchHandler, wsHandler } = {}) {
     }
   }
 
+  const wsInstances = [];
   class MockWebSocket {
     static CONNECTING = 0;
     static OPEN = 1;
@@ -132,7 +133,9 @@ async function createEaStudioDomainHarness({ fetchHandler, wsHandler } = {}) {
       this.onclose = null;
       this.onerror = null;
       this.sent = [];
+      wsInstances.push(this);
       queueMicrotask(() => {
+        if (this.readyState === MockWebSocket.CLOSED) return;
         wsHandler?.onConnect?.(this);
       });
     }
@@ -244,9 +247,14 @@ async function createEaStudioDomainHarness({ fetchHandler, wsHandler } = {}) {
   };
 
   const cleanup = async () => {
+    for (const ws of wsInstances) {
+      if (ws.readyState !== MockWebSocket.CLOSED) {
+        ws.readyState = MockWebSocket.CLOSED;
+      }
+    }
     await act(async () => {
       root.unmount();
-      await flushUi(10);
+      await flushUi(120);
     });
     await win.close();
     for (const [key, desc] of savedGlobals.entries()) {
@@ -347,7 +355,7 @@ describe("EA Studio Domain Context Separation (#253)", () => {
             c.core.nodes.length === 2 &&
             c.storage.folders.length === 1 &&
             c.lenses.apmCatalog.some(i => i.id === "app-crm") &&
-            c.collab.collabStatus === "connected"
+            c.collab.collabStatus === "synced"
           );
         },
         "workspace catalog + Yjs live status"

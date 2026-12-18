@@ -1,87 +1,54 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { Edge, Node } from "reactflow";
 import { EaStudioEdgeInspector } from "./EaStudioEdgeInspector";
 import { PanelRightClose, Plus, Save } from "./eaStudioIconsAndStencils";
-import type { ApmCatalogItem, EaNodeData, FolderItem } from "./eaStudioTypes";
+import type { EaNodeData } from "./eaStudioTypes";
 import { ApmStatusBadge } from "./nodes/eaStudioNodePrimitives";
+import { useEaStudio } from "./useEaStudio";
 
 export interface EaStudioInspectorSidebarProps {
   isInspectorOpen: boolean;
   toggleInspector: () => void;
-  selectedEdgeId: string | null;
-  setSelectedEdgeId: Dispatch<SetStateAction<string | null>>;
-  selectedFolderId: string | null;
-  setSelectedFolderId: Dispatch<SetStateAction<string | null>>;
-  selectedNodeId: string | null;
-  setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
-  selectedNode: Node | undefined;
-  edges: Edge[];
-  folders: FolderItem[];
-  apmCatalog: ApmCatalogItem[];
-  newNodeLabel: string;
-  setNewNodeLabel: Dispatch<SetStateAction<string>>;
-  newNodeType: string;
-  newNodeDesc: string;
-  setNewNodeDesc: Dispatch<SetStateAction<string>>;
-  handleUpdateEdgeLabel: (text: string) => void;
-  handleUpdateEdgeRelationType: (relationType: string) => void;
-  handleUpdateEdgeIntegrationField: (field: string, value: string) => void;
-  handleUpdateEdgeRouting: (routing: "orthogonal" | "smooth" | "straight") => void;
-  handleClearEdgeWaypoints: () => void;
-  handleUpdateEdgeStyle: (styleType: "solid" | "dashed" | "thick") => void;
-  handleUpdateEdgeColor: (colorHex: string) => void;
-  handleUpdateEdgeDirection: (direction: "forward" | "reverse" | "both" | "none") => void;
-  handleDeleteSelectedEdge: () => void;
-  handleUpdateActiveFolderName: (name: string) => Promise<void>;
-  handleUpdateActiveFolderParent: (parentId: string | null) => Promise<void>;
-  handleDeleteActiveFolder: () => Promise<void>;
-  handleAddCustomNode: (e: React.FormEvent) => void;
-  handleLinkToApm: (apmId: string) => void;
-  handleUnlinkFromApm: () => void;
-  handleExpandFromApmGraph: (nodeId: string) => Promise<void>;
   setShowChildrenModal: Dispatch<SetStateAction<boolean>>;
-  handleUpdateActiveNodeData: (field: "label" | "description" | "color" | "tint" | "changeStatus", val: string) => void;
-  handleUpdateActiveNodeType: (type: string) => void;
 }
 
 export function EaStudioInspectorSidebar({
   isInspectorOpen,
   toggleInspector,
-  selectedEdgeId,
-  setSelectedEdgeId,
-  selectedFolderId,
-  setSelectedFolderId,
-  selectedNodeId,
-  setSelectedNodeId,
-  selectedNode,
-  edges,
-  folders,
-  apmCatalog,
-  newNodeLabel,
-  setNewNodeLabel,
-  newNodeType,
-  newNodeDesc,
-  setNewNodeDesc,
-  handleUpdateEdgeLabel,
-  handleUpdateEdgeRelationType,
-  handleUpdateEdgeIntegrationField,
-  handleUpdateEdgeRouting,
-  handleClearEdgeWaypoints,
-  handleUpdateEdgeStyle,
-  handleUpdateEdgeColor,
-  handleUpdateEdgeDirection,
-  handleDeleteSelectedEdge,
-  handleUpdateActiveFolderName,
-  handleUpdateActiveFolderParent,
-  handleDeleteActiveFolder,
-  handleAddCustomNode,
-  handleLinkToApm,
-  handleUnlinkFromApm,
-  handleExpandFromApmGraph,
-  setShowChildrenModal,
-  handleUpdateActiveNodeData,
-  handleUpdateActiveNodeType
+  setShowChildrenModal
 }: EaStudioInspectorSidebarProps) {
+  const { core, storage, lenses, editing } = useEaStudio();
+  const {
+    selectedEdgeId,
+    setSelectedEdgeId,
+    selectedFolderId,
+    setSelectedFolderId,
+    selectedNodeId,
+    setSelectedNodeId,
+    nodes,
+    edges,
+    newNodeLabel,
+    setNewNodeLabel,
+    newNodeType,
+    newNodeDesc,
+    setNewNodeDesc
+  } = core;
+  const { folders, handleUpdateActiveFolderName, handleUpdateActiveFolderParent, handleDeleteActiveFolder } = storage;
+  const { apmCatalog, handleLinkToApm, handleUnlinkFromApm, handleExpandFromApmGraph } = lenses;
+  const {
+    handleUpdateEdgeLabel,
+    handleUpdateEdgeRelationType,
+    handleUpdateEdgeIntegrationField,
+    handleUpdateEdgeRouting,
+    handleClearEdgeWaypoints,
+    handleUpdateEdgeStyle,
+    handleUpdateEdgeColor,
+    handleUpdateEdgeDirection,
+    handleDeleteSelectedEdge,
+    handleAddCustomNode,
+    handleUpdateActiveNodeData,
+    handleUpdateActiveNodeType
+  } = editing;
+  const selectedNode = selectedNodeId ? nodes.find(n => n.id === selectedNodeId) : undefined;
   const selectedEdge = selectedEdgeId ? edges.find(e => e.id === selectedEdgeId) : undefined;
   const selectedNodeData = selectedNode?.data as EaNodeData | undefined;
 

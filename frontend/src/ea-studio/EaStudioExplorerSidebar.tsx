@@ -1,89 +1,46 @@
-import type { Dispatch, SetStateAction } from "react";
-import type { WsCollabStatus } from "@shared";
+import { useState } from "react";
 import { PanelLeftClose, Plus, Save } from "./eaStudioIconsAndStencils";
-import type {
-  ApmCatalogItem,
-  BoardItem,
-  CheckpointRecord,
-  FolderItem,
-  PresenceUser
-} from "./eaStudioTypes";
+import { useEaStudio } from "./useEaStudio";
 
 export interface EaStudioExplorerSidebarProps {
   isLeftSidebarOpen: boolean;
   toggleLeftSidebar: () => void;
-  leftSidebarTab: "boards" | "apm";
-  setLeftSidebarTab: Dispatch<SetStateAction<"boards" | "apm">>;
-  sidebarSearch: string;
-  setSidebarSearch: Dispatch<SetStateAction<string>>;
-  elementSearch: string;
-  setElementSearch: Dispatch<SetStateAction<string>>;
-  handleTriggerSemanticSearch: () => void;
-  loadWorkspaceCatalog: (searchQuery?: string) => Promise<void>;
-  handleCreateNewFolder: () => Promise<void>;
-  handleCreateNewBoard: (folderId: string | null) => Promise<void>;
-  handleCreateSubFolder: (parentFolderId: string, parentFolderName: string) => Promise<void>;
-  folders: FolderItem[];
-  boards: BoardItem[];
-  activeBoardId: string | null;
-  selectedFolderId: string | null;
-  setSelectedFolderId: Dispatch<SetStateAction<string | null>>;
-  setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
-  setSelectedEdgeId: Dispatch<SetStateAction<string | null>>;
-  handleDragStart: (e: React.DragEvent, type: "board" | "folder", id: string) => void;
-  handleDropOnFolder: (e: React.DragEvent, targetFolderId: string) => Promise<void>;
-  handleDropOnRoot: (e: React.DragEvent) => Promise<void>;
-  handleLoadBoard: (boardId: string) => Promise<void>;
-  isApmLoading: boolean;
-  apmCatalog: ApmCatalogItem[];
-  handleAddApmReference: (apmItem: ApmCatalogItem) => void;
-  checkpoints: CheckpointRecord[];
-  handleSaveCheckpoint: () => void;
-  handleRestoreCheckpoint: (cp: CheckpointRecord) => void;
-  presenceUsers: PresenceUser[];
-  collabStatus: WsCollabStatus;
-  onRetryCollab: () => void;
-  followingClientId: number | null;
-  setFollowingClientId: Dispatch<SetStateAction<number | null>>;
 }
 
 export function EaStudioExplorerSidebar({
   isLeftSidebarOpen,
-  toggleLeftSidebar,
-  leftSidebarTab,
-  setLeftSidebarTab,
-  sidebarSearch,
-  setSidebarSearch,
-  elementSearch,
-  setElementSearch,
-  handleTriggerSemanticSearch,
-  loadWorkspaceCatalog,
-  handleCreateNewFolder,
-  handleCreateNewBoard,
-  handleCreateSubFolder,
-  folders,
-  boards,
-  activeBoardId,
-  selectedFolderId,
-  setSelectedFolderId,
-  setSelectedNodeId,
-  setSelectedEdgeId,
-  handleDragStart,
-  handleDropOnFolder,
-  handleDropOnRoot,
-  handleLoadBoard,
-  isApmLoading,
-  apmCatalog,
-  handleAddApmReference,
-  checkpoints,
-  handleSaveCheckpoint,
-  handleRestoreCheckpoint,
-  presenceUsers,
-  collabStatus,
-  onRetryCollab,
-  followingClientId,
-  setFollowingClientId
+  toggleLeftSidebar
 }: EaStudioExplorerSidebarProps) {
+  const [leftSidebarTab, setLeftSidebarTab] = useState<"boards" | "apm">("boards");
+  const [sidebarSearch, setSidebarSearch] = useState("");
+  const { core, collab, storage, lenses } = useEaStudio();
+  const { activeBoardId, selectedFolderId, setSelectedFolderId, setSelectedNodeId, setSelectedEdgeId } = core;
+  const {
+    elementSearch,
+    setElementSearch,
+    handleTriggerSemanticSearch,
+    loadWorkspaceCatalog,
+    handleCreateNewFolder,
+    handleCreateNewBoard,
+    handleCreateSubFolder,
+    folders,
+    boards,
+    handleDragStart,
+    handleDropOnFolder,
+    handleDropOnRoot,
+    handleLoadBoard,
+    checkpoints,
+    handleSaveCheckpoint,
+    handleRestoreCheckpoint
+  } = storage;
+  const { isApmLoading, apmCatalog, handleAddApmReference } = lenses;
+  const {
+    presenceUsers,
+    collabStatus,
+    handleRetryCollabConnection: onRetryCollab,
+    followingClientId,
+    setFollowingClientId
+  } = collab;
   // RECURSIVE FOLDER TREE RENDERER (Unlimited nesting depth!)
   const renderFolderTree = (parentId: string | null = null, depth: number = 0) => {
     const currentLevelFolders = folders.filter(f => {
