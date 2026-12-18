@@ -136,7 +136,7 @@ All persistens hanteras via sex tunna moduler ovanpå `pg` (`Pool | PoolClient`)
 6. **`sessionRepo` *(Modul 7 – `user_sessions`)*:**
    * Lagrar aktiva sessioner (`token_hash`, `user_email`, `user_name`, `auth_method`, `expires_at`, `revoked_at`) i PostgreSQL i stället för `ACTIVE_SESSIONS` i RAM ([ADR 0021](adr/0021-sessionshantering-i-postgresql.md)).
 
-> *Databasarkitektur:* Dessa sex SQL-moduler (`graphRepo`, `portfolioRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`, `sessionRepo`) utgör den enda persistenta lagringsmotorn; engångsmigreringen från Firestore till PostgreSQL sker med `backend/scripts/migrate-firestore-to-postgres.ts` (3-stegs export → transaktionell import → integritetskontroll).
+> *Databasarkitektur:* Dessa sex SQL-moduler (`graphRepo`, `portfolioRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`, `sessionRepo`) utgör systemets enda persistenta lagringsmotor över PostgreSQL (`DATABASE_URL`); engångsmigreringen från den tidigare Firestore-prototypen är slutförd och dess engångsskript pensionerade.
 
 ### 3.3 ACID-transaktioner och synlig felhantering (`503`)
 

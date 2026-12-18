@@ -102,19 +102,4 @@ export {
   createDefaultReplacementCandidates
 } from "./seed";
 
-export {
-  decodeFirestoreFields,
-  decodeFirestoreValue,
-  exportFirestoreToSnapshot,
-  importFirestoreSnapshotToPostgres,
-  verifyFirestoreMigration,
-  type ExportFirestoreOptions,
-  type FirestoreExportSnapshot,
-  type FirestoreRestDocument,
-  type FirestoreRestValue,
-  type ImportFirestoreOptions,
-  type ImportFirestoreResult,
-  type MigrationVerificationReport
-} from "./firestoreMigration";
-
 export type DbRepositories = ReturnType<typeof createRepositories>;

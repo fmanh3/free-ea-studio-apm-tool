@@ -305,7 +305,7 @@ export const workflowSpecs: CanvasSpec[] = [
     lanes: [
       { name: "Mänsklig Lead Architect", roleKind: "actor", x: 40, y: 40, width: 1700, height: 260 },
       { name: "AI-Arkitektagent (MCP / Gemini)", roleKind: "role", x: 40, y: 320, width: 1700, height: 260, tint: "purple" },
-      { name: "EA Studio Plattforms-Motor (Yjs / SignalR)", roleKind: "service", x: 40, y: 600, width: 1700, height: 260, tint: "blue" }
+      { name: "EA Studio Plattforms-Motor (Yjs / PostgreSQL)", roleKind: "service", x: 40, y: 600, width: 1700, height: 260, tint: "blue" }
     ],
     nodes: [
       // Human
@@ -322,7 +322,7 @@ export const workflowSpecs: CanvasSpec[] = [
       // Platform
       { key: "sys-mcp", kind: "interface", name: "API: /api/mcp", x: 880, y: 660 },
       { key: "sys-yjs", kind: "technology", name: "Yjs CRDT & Websocket", x: 1100, y: 660, color: "true" },
-      { key: "sys-graph", kind: "dataStore", name: "Neo4j / Firestore Sync", x: 1460, y: 660 }
+      { key: "sys-graph", kind: "dataStore", name: "PostgreSQL (JSONB & Graf)", x: 1460, y: 660 }
     ],
     edges: [
       { from: "h-1", to: "ai-1", kind: "precedes", routing: "orthogonal" },
