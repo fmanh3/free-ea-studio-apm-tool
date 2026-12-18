@@ -5,12 +5,30 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+const PROD_SRC_PREFIXES = ["backend/src/", "frontend/src/", "shared/src/"];
+const EXEMPT_LABEL = "skip-test-first";
+
 function isTestFilePath(relPath) {
   const normalized = String(relPath).replace(/\\/g, "/");
   return (
     /(?:^|\/)(?:__tests__|tests)\//.test(normalized) ||
     /\.(?:test|spec)\.(?:ts|tsx|js|mjs|cjs)$/.test(normalized)
   );
+}
+
+function isProductionSourcePath(relPath) {
+  const normalized = String(relPath).replace(/\\/g, "/").replace(/^\.\//, "");
+  if (isTestFilePath(normalized)) return false;
+  return PROD_SRC_PREFIXES.some(prefix => normalized.startsWith(prefix));
+}
+
+function listRangeChangedFiles(repoDir, baseSha, headSha) {
+  const raw = execFileSync(
+    "git",
+    ["-C", repoDir, "diff", "--name-only", "-z", `${baseSha}..${headSha}`],
+    { encoding: "utf8" }
+  );
+  return raw.split("\0").map(s => s.trim()).filter(Boolean);
 }
 
 function parseDiffStatus(repoDir, commitSha) {
@@ -111,8 +129,13 @@ function runRedCheckInWorktree(repoDir, baseSha, firstCommit, changes, customTes
 
 function checkTestFirstCommits({ repoDir, labels = [], baseSha = "", headSha = "", testCmd = "" }) {
   const normalizedLabels = labels.map(l => String(l).trim().toLowerCase());
-  if (!normalizedLabels.includes("enhancement")) {
-    return { ok: true, skipped: true, reason: "PR saknar etiketten 'enhancement' — två-commit-kontroll hoppas över." };
+  if (normalizedLabels.includes(EXEMPT_LABEL)) {
+    return {
+      ok: true,
+      skipped: true,
+      exempted: true,
+      reason: `Undantag beviljat via etiketten '${EXEMPT_LABEL}' — PR eskaleras till risk:high och kräver mänsklig CODEOWNERS-granskning.`
+    };
   }
 
   if (!baseSha || !headSha) {
@@ -120,6 +143,24 @@ function checkTestFirstCommits({ repoDir, labels = [], baseSha = "", headSha = "
   }
 
   const resolvedRepo = path.resolve(repoDir || process.cwd());
+  const rangeChangedFiles = listRangeChangedFiles(resolvedRepo, baseSha, headSha);
+  const touchedProdFiles = rangeChangedFiles.filter(isProductionSourcePath);
+  const hasEnhancementLabel = normalizedLabels.includes("enhancement");
+
+  if (touchedProdFiles.length === 0 && !hasEnhancementLabel) {
+    return {
+      ok: true,
+      skipped: true,
+      exempted: false,
+      reason: "Inga produktionsfiler under backend/src/, frontend/src/ eller shared/src/ ändrades — två-commit-kontroll hoppas över."
+    };
+  }
+
+  const triggerScope =
+    touchedProdFiles.length > 0
+      ? `ändrade produktionskod (${touchedProdFiles.slice(0, 3).join(", ")}${touchedProdFiles.length > 3 ? ` m.fl., totalt ${touchedProdFiles.length} st` : ""})`
+      : "etiketten 'enhancement'";
+
   const commitsRaw = execFileSync(
     "git",
     ["-C", resolvedRepo, "rev-list", "--reverse", "--no-merges", `${baseSha}..${headSha}`],
@@ -131,7 +172,7 @@ function checkTestFirstCommits({ repoDir, labels = [], baseSha = "", headSha = "
     return {
       ok: false,
       skipped: false,
-      reason: `PR med etiketten 'enhancement' måste ha minst 2 commits (först testcommit, sedan implementation), hittade ${commits.length}.`
+      reason: `PR som berör ${triggerScope} måste ha minst 2 commits (först röd testcommit, sedan implementation) eller uttrycklig '${EXEMPT_LABEL}'-etikett (risk:high), hittade ${commits.length}.`
     };
   }
 
@@ -159,14 +200,15 @@ function checkTestFirstCommits({ repoDir, labels = [], baseSha = "", headSha = "
     return {
       ok: false,
       skipped: false,
-      reason: `Första testcommiten (${firstCommit.slice(0, 12)}) passerade redan mot basgrenen (${baseSha.slice(0, 12)}) — tester för 'enhancement' ska vara röda före implementation (#218).`
+      reason: `Första testcommiten (${firstCommit.slice(0, 12)}) passerade redan mot basgrenen (${baseSha.slice(0, 12)}) — tester för ${triggerScope} ska vara röda före implementation (#218, #248).`
     };
   }
 
   return {
     ok: true,
     skipped: false,
-    reason: `Test-first verifierat (#218): commit ${firstCommit.slice(0, 12)} ändrade enbart tester (${changes.length} st) som var röda mot ${baseSha.slice(0, 12)} (${redCheck.suitesRun.join(", ")}).`
+    exempted: false,
+    reason: `Test-first verifierat (#218, #248): commit ${firstCommit.slice(0, 12)} ändrade enbart tester (${changes.length} st) som var röda mot ${baseSha.slice(0, 12)} (${redCheck.suitesRun.join(", ")}).`
   };
 }
 
@@ -213,4 +255,9 @@ if (require.main === module) {
   console.log(`[TEST-FIRST GATE] ${result.reason}`);
 }
 
-module.exports = { checkTestFirstCommits, isTestFilePath };
+module.exports = {
+  EXEMPT_LABEL,
+  checkTestFirstCommits,
+  isProductionSourcePath,
+  isTestFilePath
+};

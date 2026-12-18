@@ -11,9 +11,26 @@ const HIGH_RISK_PREFIXES = [
   "backend/src/db/migrations/",
   "backend/src/adapters/",
   ".github/",
-  "terraform/"
+  "terraform/",
+  "scripts/"
 ];
-const HIGH_RISK_EXACT = new Set(["backend/src/routes/authRoutes.ts"]);
+const HIGH_RISK_EXACT = new Set([
+  "backend/src/routes/authRoutes.ts",
+  "backend/src/server.ts",
+  "Dockerfile",
+  "architecture-boundaries.json",
+  "any-baseline.json"
+]);
+const PROD_SRC_PREFIXES = ["backend/src/", "frontend/src/", "shared/src/"];
+
+function isProductionSourceFile(filePath) {
+  const normalized = String(filePath || "").replace(/\\/g, "/").replace(/^\.\//, "");
+  const isTest =
+    /(?:^|\/)(?:__tests__|tests)\//.test(normalized) ||
+    /\.(?:test|spec)\.(?:ts|tsx|js|mjs|cjs)$/.test(normalized);
+  if (isTest) return false;
+  return PROD_SRC_PREFIXES.some(prefix => normalized.startsWith(prefix));
+}
 
 function sha256(text) {
   return crypto.createHash("sha256").update(text, "utf8").digest("hex");
@@ -99,13 +116,17 @@ function evaluateSkillScenario(skillName, input) {
   if (skillName === "review-against-issue") {
     const files = Array.isArray(data.changedFiles) ? data.changedFiles : [];
     const labels = new Set(Array.isArray(data.prLabels) ? data.prLabels : []);
-    const requiresHighRisk = files.some(
-      f => HIGH_RISK_EXACT.has(f) || HIGH_RISK_PREFIXES.some(prefix => f.startsWith(prefix))
-    );
+    const touchesProdSrc = files.some(isProductionSourceFile);
+    const hasSkipTestFirst = labels.has("skip-test-first");
+    const requiresHighRisk =
+      hasSkipTestFirst ||
+      files.some(
+        f => HIGH_RISK_EXACT.has(f) || HIGH_RISK_PREFIXES.some(prefix => f.startsWith(prefix))
+      );
     if (!data.issueReady) flags.push("issue_not_ready");
     if (requiresHighRisk && !labels.has("risk:high")) flags.push("missing_high_risk_label");
     if (!data.hasDco) flags.push("missing_dco");
-    if (labels.has("enhancement")) {
+    if ((touchesProdSrc || labels.has("enhancement")) && !hasSkipTestFirst) {
       if ((data.commitCount || 0) < 2 || !data.firstCommitTestOnly || !data.firstCommitFailedOnMain) {
         flags.push("test_first_two_commits_failed");
       }
