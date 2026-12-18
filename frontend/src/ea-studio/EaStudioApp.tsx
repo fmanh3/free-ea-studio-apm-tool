@@ -1,14 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import ReactFlow, {
   Background,
   Controls,
   MiniMap,
   ReactFlowProvider,
-  useEdgesState,
-  useNodesState,
   useReactFlow
 } from "reactflow";
-import type { Edge, Node } from "reactflow";
 import "reactflow/dist/style.css";
 import { getApiUrl } from "../apm-lens/apiClient";
 import { ApmChildrenModal } from "./ApmChildrenModal";
@@ -18,45 +15,35 @@ import {
   EaStudioCanvasBanners,
   EaStudioCanvasOverlays
 } from "./EaStudioCanvasOverlays";
+import { EaStudioProvider } from "./EaStudioContext";
 import { EaStudioExplorerSidebar } from "./EaStudioExplorerSidebar";
 import { EaStudioInspectorSidebar } from "./EaStudioInspectorSidebar";
 import { EaStudioRibbonAndTabs } from "./EaStudioRibbonAndTabs";
-import {
-  INITIAL_DEFAULT_PAGES,
-  type NodeContextMenuState,
-  type OverlayMode,
-  type ToolbarTab
-} from "./eaStudioTypes";
 import { EDGE_TYPES, NODE_TYPES } from "./nodes/eaStudioNodeTypes";
 import { HelperLinesOverlay } from "./nodes/eaStudioNodePrimitives";
 import { CanvasRoutingContext } from "./orthogonalRouter";
 import { PageCompareModal } from "./PageCompareModal";
 import { ProposeImpactsModal } from "./ProposeImpactsModal";
 import { TraceabilityMatrixModal } from "./TraceabilityMatrixModal";
-import { useEaStudioCanvasActions } from "./useEaStudioCanvasActions";
-import { useEaStudioPersistence } from "./useEaStudioPersistence";
+import { useEaStudio } from "./useEaStudio";
 import { WorkspaceToolsModal } from "./WorkspaceToolsModal";
 
 function EaStudioAppContent() {
-  const [nodes, setNodes, onNodesChange] = useNodesState(INITIAL_DEFAULT_PAGES[0].nodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_DEFAULT_PAGES[0].edges);
-
-  const nodesRef = useRef<Node[]>([]);
-  const edgesRef = useRef<Edge[]>([]);
-
-  useEffect(() => {
-    nodesRef.current = nodes;
-  }, [nodes]);
-
-  useEffect(() => {
-    edgesRef.current = edges;
-  }, [edges]);
-
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [nodeContextMenu, setNodeContextMenu] = useState<NodeContextMenuState | null>(null);
-  const [historyNodeId, setHistoryNodeId] = useState<string | null>(null);
+  const { core, collab, storage, lenses, editing } = useEaStudio();
+  const {
+    nodes,
+    setNodes,
+    edges,
+    setEdges,
+    nodesRef,
+    pages,
+    setPages,
+    activePageId,
+    activeBoardId,
+    selectedNodeId,
+    setSelectedNodeId,
+    setSelectedEdgeId
+  } = core;
 
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [showMatrixModal, setShowMatrixModal] = useState(false);
@@ -65,18 +52,7 @@ function EaStudioAppContent() {
   const [showPageCompareModal, setShowPageCompareModal] = useState(false);
   const [showProposeImpactsModal, setShowProposeImpactsModal] = useState(false);
   const [workspaceModalTab, setWorkspaceModalTab] = useState<"catalog" | "versions" | null>(null);
-
-  const [activeOverlay, setActiveOverlay] = useState<OverlayMode>("standard");
-  const [newNodeLabel, setNewNodeLabel] = useState("");
-  const [newNodeType, setNewNodeType] = useState<string>("processNode");
-  const [newNodeDesc, setNewNodeDesc] = useState("");
-  const [activePaletteGroup, setActivePaletteGroup] = useState<string>("business");
   const [showPalette, setShowPalette] = useState<boolean>(false);
-  const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
-  const [toolbarTab, setToolbarTab] = useState<ToolbarTab>("start");
-
-  const [leftSidebarTab, setLeftSidebarTab] = useState<"boards" | "apm">("boards");
-  const [sidebarSearch, setSidebarSearch] = useState("");
 
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState<boolean>(() => {
     const saved = localStorage.getItem("ea_left_sidebar_open");
@@ -124,7 +100,6 @@ function EaStudioAppContent() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [toggleLeftSidebar, toggleInspector]);
 
-  const { setViewport } = useReactFlow();
   const rf = useReactFlow();
 
   useEffect(() => {
@@ -134,56 +109,8 @@ function EaStudioAppContent() {
     };
   }, [rf]);
 
-  const persistence = useEaStudioPersistence({
-    nodes,
-    edges,
-    setNodes,
-    setEdges,
-    onNodesChange,
-    onEdgesChange,
-    nodesRef,
-    edgesRef,
-    setViewport,
-    selectedFolderId,
-    setSelectedFolderId,
-    setSelectedNodeId,
-    setSelectedEdgeId
-  });
-
-  const actions = useEaStudioCanvasActions({
-    nodes,
-    edges,
-    setNodes,
-    setEdges,
-    nodesRef,
-    edgesRef,
-    pages: persistence.pages,
-    setPages: persistence.setPages,
-    activePageId: persistence.activePageId,
-    setActivePageId: persistence.setActivePageId,
-    activeBoardName: persistence.activeBoardName,
-    yjsNodes: persistence.yjsNodes,
-    yjsEdges: persistence.yjsEdges,
-    apmCatalog: persistence.apmCatalog,
-    loadApmCatalog: persistence.loadApmCatalog,
-    selectedNodeId,
-    setSelectedNodeId,
-    selectedEdgeId,
-    setSelectedEdgeId,
-    setSelectedFolderId,
-    setNodeContextMenu,
-    setHistoryNodeId,
-    newNodeLabel,
-    setNewNodeLabel,
-    newNodeType,
-    setNewNodeType,
-    newNodeDesc,
-    setNewNodeDesc,
-    setActiveOverlay
-  });
-
   const selectedNode = nodes.find(n => n.id === selectedNodeId);
-  const activePage = persistence.pages.find(p => p.id === persistence.activePageId);
+  const activePage = pages.find(p => p.id === activePageId);
   const isReviewedLocked = activePage?.reviewStatus === "reviewed";
 
   return (
@@ -191,127 +118,50 @@ function EaStudioAppContent() {
       <EaStudioExplorerSidebar
         isLeftSidebarOpen={isLeftSidebarOpen}
         toggleLeftSidebar={toggleLeftSidebar}
-        leftSidebarTab={leftSidebarTab}
-        setLeftSidebarTab={setLeftSidebarTab}
-        sidebarSearch={sidebarSearch}
-        setSidebarSearch={setSidebarSearch}
-        elementSearch={persistence.elementSearch}
-        setElementSearch={persistence.setElementSearch}
-        handleTriggerSemanticSearch={persistence.handleTriggerSemanticSearch}
-        loadWorkspaceCatalog={persistence.loadWorkspaceCatalog}
-        handleCreateNewFolder={persistence.handleCreateNewFolder}
-        handleCreateNewBoard={persistence.handleCreateNewBoard}
-        handleCreateSubFolder={persistence.handleCreateSubFolder}
-        folders={persistence.folders}
-        boards={persistence.boards}
-        activeBoardId={persistence.activeBoardId}
-        selectedFolderId={selectedFolderId}
-        setSelectedFolderId={setSelectedFolderId}
-        setSelectedNodeId={setSelectedNodeId}
-        setSelectedEdgeId={setSelectedEdgeId}
-        handleDragStart={persistence.handleDragStart}
-        handleDropOnFolder={persistence.handleDropOnFolder}
-        handleDropOnRoot={persistence.handleDropOnRoot}
-        handleLoadBoard={persistence.handleLoadBoard}
-        isApmLoading={persistence.isApmLoading}
-        apmCatalog={persistence.apmCatalog}
-        handleAddApmReference={actions.handleAddApmReference}
-        checkpoints={persistence.checkpoints}
-        handleSaveCheckpoint={persistence.handleSaveCheckpoint}
-        handleRestoreCheckpoint={persistence.handleRestoreCheckpoint}
-        presenceUsers={persistence.presenceUsers}
-        collabStatus={persistence.collabStatus}
-        onRetryCollab={persistence.handleRetryCollabConnection}
-        followingClientId={persistence.followingClientId}
-        setFollowingClientId={persistence.setFollowingClientId}
       />
 
       <main
         className="flex-1 flex flex-col relative bg-slate-950"
-        onMouseMove={persistence.handleMouseMove}
-        onMouseLeave={persistence.handleMouseLeave}
+        onMouseMove={collab.handleMouseMove}
+        onMouseLeave={collab.handleMouseLeave}
       >
         <EaStudioRibbonAndTabs
           isLeftSidebarOpen={isLeftSidebarOpen}
           toggleLeftSidebar={toggleLeftSidebar}
           isInspectorOpen={isInspectorOpen}
           toggleInspector={toggleInspector}
-          selectedNodeId={selectedNodeId}
-          selectedEdgeId={selectedEdgeId}
-          pages={persistence.pages}
-          activePageId={persistence.activePageId}
-          activeBoardName={persistence.activeBoardName}
-          collabStatus={persistence.collabStatus}
-          onRetryCollab={persistence.handleRetryCollabConnection}
-          nodesCount={nodes.length}
-          editingPageId={actions.editingPageId}
-          setEditingPageId={actions.setEditingPageId}
-          editingPageName={actions.editingPageName}
-          setEditingPageName={actions.setEditingPageName}
-          handleSwitchPage={actions.handleSwitchPage}
-          handleStartRenamePage={actions.handleStartRenamePage}
-          handleSavePageName={actions.handleSavePageName}
-          handleDeletePage={actions.handleDeletePage}
-          handleAddPage={actions.handleAddPage}
-          handleCreateNextStatePage={persistence.handleCreateNextStatePage}
-          handleUpdatePageArchitectureState={actions.handleUpdatePageArchitectureState}
-          handleUpdatePageReviewStatus={actions.handleUpdatePageReviewStatus}
-          toolbarTab={toolbarTab}
-          setToolbarTab={setToolbarTab}
           showPalette={showPalette}
           setShowPalette={setShowPalette}
-          activePaletteGroup={activePaletteGroup}
-          setActivePaletteGroup={setActivePaletteGroup}
-          handleQuickSpawnNode={actions.handleQuickSpawnNode}
-          handleSaveBoard={persistence.handleSaveBoard}
-          handleExportSvg={actions.handleExportSvg}
-          handleAutoLayout={actions.handleAutoLayout}
-          handleRunOrthogonalAutoRoute={actions.handleRunOrthogonalAutoRoute}
-          handlePrepareBatchPublish={actions.handlePrepareBatchPublish}
-          handleDeleteActiveBoard={persistence.handleDeleteActiveBoard}
           setShowMatrixModal={setShowMatrixModal}
           setShowCompareModal={setShowCompareModal}
           setShowPageCompareModal={setShowPageCompareModal}
           setShowProposeImpactsModal={setShowProposeImpactsModal}
-          activeLensId={actions.activeLensId}
-          handleSelectLens={actions.handleSelectLens}
           setWorkspaceModalTab={setWorkspaceModalTab}
-          showShortcuts={showShortcuts}
-          setShowShortcuts={setShowShortcuts}
           setShowGuideModal={setShowGuideModal}
         />
 
-        <EaStudioCanvasBanners
-          saveError={persistence.saveError}
-          setSaveError={persistence.setSaveError}
-          collabError={persistence.collabError}
-          onRetryCollab={persistence.handleRetryCollabConnection}
-          handleSaveBoard={persistence.handleSaveBoard}
-          isReviewedLocked={isReviewedLocked}
-          activePageId={persistence.activePageId}
-          handleUpdatePageReviewStatus={actions.handleUpdatePageReviewStatus}
-        />
+        <EaStudioCanvasBanners isReviewedLocked={isReviewedLocked} />
 
-        <CanvasRoutingContext.Provider value={actions.routingAndLensContext}>
+        <CanvasRoutingContext.Provider value={lenses.routingAndLensContext}>
           <ReactFlow
-            nodes={actions.renderedNodes}
+            nodes={lenses.renderedNodes}
             edges={edges}
             nodesDraggable={!isReviewedLocked}
             nodesConnectable={!isReviewedLocked}
             edgesUpdatable={!isReviewedLocked}
-            onReconnect={actions.onReconnect}
-            onNodesChange={persistence.onNodesChangeWithSync}
-            onEdgesChange={persistence.onEdgesChangeWithSync}
-            onNodeDrag={actions.onNodeDrag}
-            onNodeDragStop={actions.onNodeDragStop}
-            onConnect={actions.onConnect}
-            onNodeClick={actions.onNodeClick}
-            onEdgeClick={actions.onEdgeClick}
-            onNodeContextMenu={actions.onNodeContextMenu}
-            onPaneClick={actions.onPaneClick}
+            onReconnect={editing.onReconnect}
+            onNodesChange={collab.onNodesChangeWithSync}
+            onEdgesChange={collab.onEdgesChangeWithSync}
+            onNodeDrag={editing.onNodeDrag}
+            onNodeDragStop={editing.onNodeDragStop}
+            onConnect={editing.onConnect}
+            onNodeClick={editing.onNodeClick}
+            onEdgeClick={editing.onEdgeClick}
+            onNodeContextMenu={editing.onNodeContextMenu}
+            onPaneClick={editing.onPaneClick}
             onMoveEnd={(_evt, viewport) => {
-              if (persistence.providerRef.current) {
-                persistence.providerRef.current.awareness.setLocalStateField("viewport", viewport);
+              if (collab.providerRef.current) {
+                collab.providerRef.current.awareness.setLocalStateField("viewport", viewport);
               }
             }}
             nodeTypes={NODE_TYPES}
@@ -323,13 +173,22 @@ function EaStudioAppContent() {
           >
             <Background color="#1e293b" gap={24} size={1} />
             <Controls />
-            <HelperLinesOverlay guides={actions.guides} />
+            <HelperLinesOverlay guides={editing.guides} />
             <MiniMap
-              nodeColor={(n) => {
+              nodeColor={n => {
                 if (n.type === "apmRefNode") return "#8b5cf6";
                 if (n.type?.startsWith("tech") || n.type === "dataStoreNode") return "#10b981";
                 if (n.type?.startsWith("app") || n.type?.startsWith("info")) return "#38bdf8";
-                if (n.type?.startsWith("cap") || n.type?.startsWith("res") || n.type?.startsWith("act") || n.type?.startsWith("val") || n.type === "driverNode" || n.type === "goalNode") return "#a78bfa";
+                if (
+                  n.type?.startsWith("cap") ||
+                  n.type?.startsWith("res") ||
+                  n.type?.startsWith("act") ||
+                  n.type?.startsWith("val") ||
+                  n.type === "driverNode" ||
+                  n.type === "goalNode"
+                ) {
+                  return "#a78bfa";
+                }
                 if (n.type === "stickyNode") return "#fef08a";
                 return "#fbbf24";
               }}
@@ -338,70 +197,16 @@ function EaStudioAppContent() {
           </ReactFlow>
         </CanvasRoutingContext.Provider>
 
-        <EaStudioCanvasOverlays
-          otherCursors={persistence.otherCursors}
-          nodeContextMenu={nodeContextMenu}
-          nodes={nodes}
-          historyNodeId={historyNodeId}
-          setHistoryNodeId={setHistoryNodeId}
-          handleExpandFromApmGraph={actions.handleExpandFromApmGraph}
-          handleUpdateNodeZIndex={actions.handleUpdateNodeZIndex}
-          handleDeleteNodeById={actions.handleDeleteNodeById}
-          lensEvaluation={actions.lensEvaluation}
-          activeLensBucketKey={actions.activeLensBucketKey}
-          setActiveLensBucketKey={actions.setActiveLensBucketKey}
-          handleSelectLens={actions.handleSelectLens}
-          selectedNodeId={selectedNodeId}
-          activeOverlay={activeOverlay}
-          handleUpdateActiveOverlay={actions.handleUpdateActiveOverlay}
-        />
+        <EaStudioCanvasOverlays />
       </main>
 
       <EaStudioInspectorSidebar
         isInspectorOpen={isInspectorOpen}
         toggleInspector={toggleInspector}
-        selectedEdgeId={selectedEdgeId}
-        setSelectedEdgeId={setSelectedEdgeId}
-        selectedFolderId={selectedFolderId}
-        setSelectedFolderId={setSelectedFolderId}
-        selectedNodeId={selectedNodeId}
-        setSelectedNodeId={setSelectedNodeId}
-        selectedNode={selectedNode}
-        edges={edges}
-        folders={persistence.folders}
-        apmCatalog={persistence.apmCatalog}
-        newNodeLabel={newNodeLabel}
-        setNewNodeLabel={setNewNodeLabel}
-        newNodeType={newNodeType}
-        newNodeDesc={newNodeDesc}
-        setNewNodeDesc={setNewNodeDesc}
-        handleUpdateEdgeLabel={actions.handleUpdateEdgeLabel}
-        handleUpdateEdgeRelationType={actions.handleUpdateEdgeRelationType}
-        handleUpdateEdgeIntegrationField={actions.handleUpdateEdgeIntegrationField}
-        handleUpdateEdgeRouting={actions.handleUpdateEdgeRouting}
-        handleClearEdgeWaypoints={actions.handleClearEdgeWaypoints}
-        handleUpdateEdgeStyle={actions.handleUpdateEdgeStyle}
-        handleUpdateEdgeColor={actions.handleUpdateEdgeColor}
-        handleUpdateEdgeDirection={actions.handleUpdateEdgeDirection}
-        handleDeleteSelectedEdge={actions.handleDeleteSelectedEdge}
-        handleUpdateActiveFolderName={persistence.handleUpdateActiveFolderName}
-        handleUpdateActiveFolderParent={persistence.handleUpdateActiveFolderParent}
-        handleDeleteActiveFolder={persistence.handleDeleteActiveFolder}
-        handleAddCustomNode={actions.handleAddCustomNode}
-        handleLinkToApm={actions.handleLinkToApm}
-        handleUnlinkFromApm={actions.handleUnlinkFromApm}
-        handleExpandFromApmGraph={actions.handleExpandFromApmGraph}
         setShowChildrenModal={setShowChildrenModal}
-        handleUpdateActiveNodeData={actions.handleUpdateActiveNodeData}
-        handleUpdateActiveNodeType={actions.handleUpdateActiveNodeType}
       />
 
       <EaStudioBatchPublishAndGuideModals
-        showPublishModal={actions.showPublishModal}
-        setShowPublishModal={actions.setShowPublishModal}
-        publishForm={actions.publishForm}
-        setPublishForm={actions.setPublishForm}
-        handleCommitBatchPublish={actions.handleCommitBatchPublish}
         showGuideModal={showGuideModal}
         setShowGuideModal={setShowGuideModal}
       />
@@ -411,7 +216,7 @@ function EaStudioAppContent() {
         onClose={() => setShowMatrixModal(false)}
         nodes={nodes}
         edges={edges}
-        onNavigateToNode={(nodeId) => {
+        onNavigateToNode={nodeId => {
           setSelectedNodeId(nodeId);
           setSelectedEdgeId(null);
           const targetNode = nodes.find(n => n.id === nodeId);
@@ -426,20 +231,20 @@ function EaStudioAppContent() {
         onClose={() => setShowCompareModal(false)}
         nodes={nodes}
         edges={edges}
-        onAddMissingRelation={actions.handleAddMissingRelation}
+        onAddMissingRelation={lenses.handleAddMissingRelation}
       />
 
       <ApmChildrenModal
         isOpen={showChildrenModal}
         onClose={() => setShowChildrenModal(false)}
         rootNode={selectedNode || null}
-        onImportChildren={actions.handleImportChildren}
+        onImportChildren={lenses.handleImportChildren}
       />
 
-      {showPageCompareModal && persistence.activeBoardId && (
+      {showPageCompareModal && activeBoardId && (
         <PageCompareModal
-          boardId={persistence.activeBoardId}
-          pages={persistence.pages}
+          boardId={activeBoardId}
+          pages={pages}
           getApiUrl={getApiUrl}
           onClose={() => setShowPageCompareModal(false)}
         />
@@ -457,17 +262,17 @@ function EaStudioAppContent() {
 
       {workspaceModalTab && (
         <WorkspaceToolsModal
-          activeBoardId={persistence.activeBoardId}
-          activePageId={persistence.activePageId}
+          activeBoardId={activeBoardId}
+          activePageId={activePageId}
           activePageName={activePage?.name || "Flik"}
           initialTab={workspaceModalTab}
           getApiUrl={getApiUrl}
           onJumpToOccurrence={async (bId, pId, nId) => {
-            if (bId !== persistence.activeBoardId) {
-              await persistence.handleLoadBoard(bId);
+            if (bId !== activeBoardId) {
+              await storage.handleLoadBoard(bId);
             }
             setTimeout(() => {
-              actions.handleSwitchPage(pId);
+              editing.handleSwitchPage(pId);
               setSelectedNodeId(nId);
               const target = nodesRef.current.find(n => n.id === nId);
               if (target && rf) {
@@ -478,7 +283,7 @@ function EaStudioAppContent() {
           onPageRestored={restoredPage => {
             setNodes(restoredPage.nodes || []);
             setEdges(restoredPage.edges || []);
-            persistence.setPages(prev => prev.map(p => (p.id === restoredPage.id ? restoredPage : p)));
+            setPages(prev => prev.map(p => (p.id === restoredPage.id ? restoredPage : p)));
           }}
           onClose={() => setWorkspaceModalTab(null)}
         />
@@ -487,11 +292,13 @@ function EaStudioAppContent() {
   );
 }
 
-// Default export wrapper with ReactFlowProvider to enable useReactFlow() inside custom nodes
+// Default export wrapper with ReactFlowProvider & EaStudioProvider to enable domain state without prop drilling
 export default function EaStudioApp() {
   return (
     <ReactFlowProvider>
-      <EaStudioAppContent />
+      <EaStudioProvider>
+        <EaStudioAppContent />
+      </EaStudioProvider>
     </ReactFlowProvider>
   );
 }

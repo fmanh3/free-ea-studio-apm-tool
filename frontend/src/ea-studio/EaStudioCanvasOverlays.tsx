@@ -1,37 +1,18 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { Node } from "reactflow";
 import { Check } from "./eaStudioIconsAndStencils";
-import type {
-  NodeContextMenuState,
-  OverlayMode,
-  PublishFormItem,
-  RemoteCursor,
-  ReviewStatus
-} from "./eaStudioTypes";
 import { LensLegendPanel } from "./LensLegendPanel";
-import type { LensEvaluationResult, LensId } from "./lensTypes";
+import { useEaStudio } from "./useEaStudio";
 
 export interface EaStudioCanvasBannersProps {
-  saveError: string | null;
-  setSaveError: Dispatch<SetStateAction<string | null>>;
-  collabError: string | null;
-  onRetryCollab: () => void;
-  handleSaveBoard: () => Promise<void>;
   isReviewedLocked: boolean;
-  activePageId: string;
-  handleUpdatePageReviewStatus: (pageId: string, reviewStatus: ReviewStatus) => void;
 }
 
-export function EaStudioCanvasBanners({
-  saveError,
-  setSaveError,
-  collabError,
-  onRetryCollab,
-  handleSaveBoard,
-  isReviewedLocked,
-  activePageId,
-  handleUpdatePageReviewStatus
-}: EaStudioCanvasBannersProps) {
+export function EaStudioCanvasBanners({ isReviewedLocked }: EaStudioCanvasBannersProps) {
+  const { core, collab, storage, editing } = useEaStudio();
+  const { activePageId } = core;
+  const { collabError, handleRetryCollabConnection: onRetryCollab } = collab;
+  const { saveError, setSaveError, handleSaveBoard } = storage;
+  const { handleUpdatePageReviewStatus } = editing;
   return (
     <>
       {collabError && (
@@ -94,41 +75,19 @@ export function EaStudioCanvasBanners({
   );
 }
 
-export interface EaStudioCanvasOverlaysProps {
-  otherCursors: RemoteCursor[];
-  nodeContextMenu: NodeContextMenuState | null;
-  nodes: Node[];
-  historyNodeId: string | null;
-  setHistoryNodeId: Dispatch<SetStateAction<string | null>>;
-  handleExpandFromApmGraph: (nodeId: string) => Promise<void>;
-  handleUpdateNodeZIndex: (nodeId: string, action: "front" | "back" | "forward" | "backward") => void;
-  handleDeleteNodeById: (nodeId: string) => void;
-  lensEvaluation: LensEvaluationResult | null;
-  activeLensBucketKey: string | null;
-  setActiveLensBucketKey: Dispatch<SetStateAction<string | null>>;
-  handleSelectLens: (lensId: LensId, paramId?: string, optId?: string) => Promise<void>;
-  selectedNodeId: string | null;
-  activeOverlay: OverlayMode;
-  handleUpdateActiveOverlay: (overlay: OverlayMode) => void;
-}
-
-export function EaStudioCanvasOverlays({
-  otherCursors,
-  nodeContextMenu,
-  nodes,
-  historyNodeId,
-  setHistoryNodeId,
-  handleExpandFromApmGraph,
-  handleUpdateNodeZIndex,
-  handleDeleteNodeById,
-  lensEvaluation,
-  activeLensBucketKey,
-  setActiveLensBucketKey,
-  handleSelectLens,
-  selectedNodeId,
-  activeOverlay,
-  handleUpdateActiveOverlay
-}: EaStudioCanvasOverlaysProps) {
+export function EaStudioCanvasOverlays() {
+  const { core, collab, lenses, editing } = useEaStudio();
+  const { otherCursors } = collab;
+  const { nodeContextMenu, nodes, historyNodeId, setHistoryNodeId, selectedNodeId, activeOverlay } = core;
+  const {
+    handleExpandFromApmGraph,
+    lensEvaluation,
+    activeLensBucketKey,
+    setActiveLensBucketKey,
+    handleSelectLens,
+    handleUpdateActiveOverlay
+  } = lenses;
+  const { handleUpdateNodeZIndex, handleDeleteNodeById } = editing;
   return (
     <>
       {/* Real-time Collaborative Cursors */}
@@ -347,24 +306,16 @@ export function EaStudioCanvasOverlays({
 }
 
 export interface EaStudioBatchPublishAndGuideModalsProps {
-  showPublishModal: boolean;
-  setShowPublishModal: Dispatch<SetStateAction<boolean>>;
-  publishForm: PublishFormItem[];
-  setPublishForm: Dispatch<SetStateAction<PublishFormItem[]>>;
-  handleCommitBatchPublish: () => Promise<void>;
   showGuideModal: boolean;
   setShowGuideModal: Dispatch<SetStateAction<boolean>>;
 }
 
 export function EaStudioBatchPublishAndGuideModals({
-  showPublishModal,
-  setShowPublishModal,
-  publishForm,
-  setPublishForm,
-  handleCommitBatchPublish,
   showGuideModal,
   setShowGuideModal
 }: EaStudioBatchPublishAndGuideModalsProps) {
+  const { lenses } = useEaStudio();
+  const { showPublishModal, setShowPublishModal, publishForm, setPublishForm, handleCommitBatchPublish } = lenses;
   return (
     <>
       {showPublishModal && (

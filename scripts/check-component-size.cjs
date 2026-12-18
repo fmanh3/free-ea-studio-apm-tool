@@ -3,7 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 
-function walkTsxFiles(dir, out = []) {
+function walkFrontendSourceFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".git") {
@@ -11,8 +11,8 @@ function walkTsxFiles(dir, out = []) {
     }
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      walkTsxFiles(full, out);
-    } else if (entry.name.endsWith(".tsx")) {
+      walkFrontendSourceFiles(full, out);
+    } else if ((entry.name.endsWith(".tsx") || entry.name.endsWith(".ts")) && !entry.name.endsWith(".d.ts")) {
       out.push(full);
     }
   }
@@ -22,7 +22,7 @@ function walkTsxFiles(dir, out = []) {
 function checkComponentSize({ rootDir, scanDir = "frontend/src", maxLines = 800 }) {
   const resolvedRoot = path.resolve(rootDir);
   const absScanDir = path.join(resolvedRoot, scanDir);
-  const files = walkTsxFiles(absScanDir);
+  const files = walkFrontendSourceFiles(absScanDir);
   const violations = [];
   let maxObserved = 0;
 
@@ -72,7 +72,7 @@ if (require.main === module) {
   }
 
   console.log(
-    `Component size check passed: ${result.checkedFiles} .tsx files verified (max ${result.maxObserved}/${result.maxLines} lines).`
+    `Component size check passed: ${result.checkedFiles} .ts/.tsx files verified (max ${result.maxObserved}/${result.maxLines} lines).`
   );
 }
 

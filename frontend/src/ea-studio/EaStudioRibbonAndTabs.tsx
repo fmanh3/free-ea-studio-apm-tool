@@ -1,5 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
-import type { WsCollabStatus } from "@shared";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { objectTypes, paletteGroups } from "./architectureModel";
 import {
   DownloadCloud,
@@ -11,56 +10,22 @@ import {
   StencilIcon,
   UploadCloud
 } from "./eaStudioIconsAndStencils";
-import type { ArchitectureState, ReviewStatus, ToolbarTab, ViewPage } from "./eaStudioTypes";
+import type { ArchitectureState, ReviewStatus, ToolbarTab } from "./eaStudioTypes";
 import { LENS_OPTIONS, type LensId } from "./lensTypes";
+import { useEaStudio } from "./useEaStudio";
 
 export interface EaStudioRibbonAndTabsProps {
   isLeftSidebarOpen: boolean;
   toggleLeftSidebar: () => void;
   isInspectorOpen: boolean;
   toggleInspector: () => void;
-  selectedNodeId: string | null;
-  selectedEdgeId: string | null;
-  pages: ViewPage[];
-  activePageId: string;
-  activeBoardName: string;
-  collabStatus: WsCollabStatus;
-  onRetryCollab: () => void;
-  nodesCount: number;
-  editingPageId: string | null;
-  setEditingPageId: Dispatch<SetStateAction<string | null>>;
-  editingPageName: string;
-  setEditingPageName: Dispatch<SetStateAction<string>>;
-  handleSwitchPage: (targetPageId: string) => void;
-  handleStartRenamePage: (pageId: string, currentName: string, e: React.MouseEvent) => void;
-  handleSavePageName: (pageId: string) => void;
-  handleDeletePage: (pageId: string, e: React.MouseEvent) => void;
-  handleAddPage: () => void;
-  handleCreateNextStatePage: () => Promise<void>;
-  handleUpdatePageArchitectureState: (pageId: string, architectureState: ArchitectureState) => void;
-  handleUpdatePageReviewStatus: (pageId: string, reviewStatus: ReviewStatus) => void;
-  toolbarTab: ToolbarTab;
-  setToolbarTab: Dispatch<SetStateAction<ToolbarTab>>;
   showPalette: boolean;
   setShowPalette: Dispatch<SetStateAction<boolean>>;
-  activePaletteGroup: string;
-  setActivePaletteGroup: Dispatch<SetStateAction<string>>;
-  handleQuickSpawnNode: (type: string, label: string, colorText: string) => void;
-  handleSaveBoard: () => Promise<void>;
-  handleExportSvg: () => void;
-  handleAutoLayout: (direction?: "TB" | "LR") => void;
-  handleRunOrthogonalAutoRoute: () => void;
-  handlePrepareBatchPublish: () => void;
-  handleDeleteActiveBoard: () => Promise<void>;
   setShowMatrixModal: Dispatch<SetStateAction<boolean>>;
   setShowCompareModal: Dispatch<SetStateAction<boolean>>;
   setShowPageCompareModal: Dispatch<SetStateAction<boolean>>;
   setShowProposeImpactsModal: Dispatch<SetStateAction<boolean>>;
-  activeLensId: LensId;
-  handleSelectLens: (lensId: LensId, paramId?: string, optId?: string) => Promise<void>;
   setWorkspaceModalTab: Dispatch<SetStateAction<"catalog" | "versions" | null>>;
-  showShortcuts: boolean;
-  setShowShortcuts: Dispatch<SetStateAction<boolean>>;
   setShowGuideModal: Dispatch<SetStateAction<boolean>>;
 }
 
@@ -69,50 +34,41 @@ export function EaStudioRibbonAndTabs({
   toggleLeftSidebar,
   isInspectorOpen,
   toggleInspector,
-  selectedNodeId,
-  selectedEdgeId,
-  pages,
-  activePageId,
-  activeBoardName,
-  collabStatus,
-  onRetryCollab,
-  nodesCount,
-  editingPageId,
-  setEditingPageId,
-  editingPageName,
-  setEditingPageName,
-  handleSwitchPage,
-  handleStartRenamePage,
-  handleSavePageName,
-  handleDeletePage,
-  handleAddPage,
-  handleCreateNextStatePage,
-  handleUpdatePageArchitectureState,
-  handleUpdatePageReviewStatus,
-  toolbarTab,
-  setToolbarTab,
   showPalette,
   setShowPalette,
-  activePaletteGroup,
-  setActivePaletteGroup,
-  handleQuickSpawnNode,
-  handleSaveBoard,
-  handleExportSvg,
-  handleAutoLayout,
-  handleRunOrthogonalAutoRoute,
-  handlePrepareBatchPublish,
-  handleDeleteActiveBoard,
   setShowMatrixModal,
   setShowCompareModal,
   setShowPageCompareModal,
   setShowProposeImpactsModal,
-  activeLensId,
-  handleSelectLens,
   setWorkspaceModalTab,
-  showShortcuts,
-  setShowShortcuts,
   setShowGuideModal
 }: EaStudioRibbonAndTabsProps) {
+  const [toolbarTab, setToolbarTab] = useState<ToolbarTab>("start");
+  const [activePaletteGroup, setActivePaletteGroup] = useState<string>("business");
+  const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+  const { core, collab, storage, lenses, editing } = useEaStudio();
+  const { selectedNodeId, selectedEdgeId, pages, activePageId, activeBoardName, nodes } = core;
+  const nodesCount = nodes.length;
+  const { collabStatus, handleRetryCollabConnection: onRetryCollab } = collab;
+  const { handleCreateNextStatePage, handleSaveBoard, handleDeleteActiveBoard } = storage;
+  const { activeLensId, handleSelectLens, handlePrepareBatchPublish } = lenses;
+  const {
+    editingPageId,
+    setEditingPageId,
+    editingPageName,
+    setEditingPageName,
+    handleSwitchPage,
+    handleStartRenamePage,
+    handleSavePageName,
+    handleDeletePage,
+    handleAddPage,
+    handleUpdatePageArchitectureState,
+    handleUpdatePageReviewStatus,
+    handleQuickSpawnNode,
+    handleExportSvg,
+    handleAutoLayout,
+    handleRunOrthogonalAutoRoute
+  } = editing;
   return (
     <>
       {/* ==================== 1. DOCUMENT TABS (Vyer / Canvas Pages) ==================== */}

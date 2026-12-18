@@ -68,7 +68,7 @@ describe("Explicit 'any' Ratchet Gate (#213)", () => {
     }
   });
 
-  it("enforces frontend .tsx component max-lines gate (#212)", async () => {
+  it("enforces frontend .tsx and .ts module max-lines gate (#212, #253)", async () => {
     const { stdout: okOut } = await execFileAsync(process.execPath, [SIZE_SCRIPT_PATH, "--root", REPO_ROOT]);
     assert.ok(okOut.includes("Component size check passed:"), `Unexpected output: ${okOut}`);
 
@@ -91,6 +91,48 @@ describe("Explicit 'any' Ratchet Gate (#213)", () => {
       assert.equal(failed, true, "Oversized .tsx component must fail component size gate");
     } finally {
       await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+
+    const tmpTsRoot = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-ts-size-gate-"));
+    try {
+      await fs.mkdir(path.join(tmpTsRoot, "frontend", "src", "ea-studio"), { recursive: true });
+      await fs.writeFile(
+        path.join(tmpTsRoot, "frontend", "src", "ea-studio", "OversizedHook.ts"),
+        Array.from({ length: 820 }, (_, i) => `// hook line ${i + 1}`).join("\n"),
+        "utf8"
+      );
+      let tsFailed = false;
+      try {
+        await execFileAsync(process.execPath, [SIZE_SCRIPT_PATH, "--root", tmpTsRoot, "--max-lines", "800"]);
+      } catch (err: unknown) {
+        tsFailed = true;
+        const stderr = (err as { stderr?: string }).stderr ?? "";
+        assert.ok(stderr.includes("[COMPONENT SIZE VIOLATION]"), `Expected .ts violation message in:\n${stderr}`);
+        assert.ok(stderr.includes("OversizedHook.ts"), `Expected filename in:\n${stderr}`);
+      }
+      assert.equal(tsFailed, true, "Oversized .ts hook must fail component size gate");
+    } finally {
+      await fs.rm(tmpTsRoot, { recursive: true, force: true });
+    }
+
+    const tmpDtsRoot = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-dts-size-gate-"));
+    try {
+      await fs.mkdir(path.join(tmpDtsRoot, "frontend", "src"), { recursive: true });
+      await fs.writeFile(
+        path.join(tmpDtsRoot, "frontend", "src", "types.d.ts"),
+        Array.from({ length: 820 }, (_, i) => `declare const _t${i}: number;`).join("\n"),
+        "utf8"
+      );
+      const { stdout: dtsOut } = await execFileAsync(process.execPath, [
+        SIZE_SCRIPT_PATH,
+        "--root",
+        tmpDtsRoot,
+        "--max-lines",
+        "800"
+      ]);
+      assert.ok(dtsOut.includes("Component size check passed:"), `Declaration .d.ts should be ignored: ${dtsOut}`);
+    } finally {
+      await fs.rm(tmpDtsRoot, { recursive: true, force: true });
     }
   });
 });
