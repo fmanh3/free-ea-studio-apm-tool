@@ -24,7 +24,8 @@ import type {
   LeverageRecommendationDto,
   QuestionStatusDto,
   QuestionSummaryDto,
-  VendorConcentrationWarningDto
+  VendorConcentrationWarningDto,
+  WsTicketResponseDto
 } from "./dto";
 
 const OBJECT_TYPE_SET: ReadonlySet<string> = new Set(EA_OBJECT_TYPES);
@@ -338,4 +339,26 @@ export function validateVendorConcentrationWarningDto(
   return errors.length > 0
     ? { valid: false, errors }
     : { valid: true, value: obj as unknown as VendorConcentrationWarningDto };
+}
+
+/**
+ * Körtidsvalidering av WsTicketResponseDto för POST /api/auth/ws-ticket (#240).
+ */
+export function validateWsTicketResponseDto(raw: unknown): ValidationResult<WsTicketResponseDto> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { valid: false, errors: ["WsTicketResponseDto måste vara ett objekt."] };
+  }
+  const obj = raw as Record<string, unknown>;
+  const errors: string[] = [];
+
+  if (typeof obj.ticket !== "string" || obj.ticket.trim().length < 16) {
+    errors.push("ticket måste vara en icke-tom kryptografisk biljettsträng.");
+  }
+  if (!isFiniteNumber(obj.expiresInMs) || obj.expiresInMs <= 0) {
+    errors.push("expiresInMs måste vara ett positivt tal.");
+  }
+
+  return errors.length > 0
+    ? { valid: false, errors }
+    : { valid: true, value: obj as unknown as WsTicketResponseDto };
 }

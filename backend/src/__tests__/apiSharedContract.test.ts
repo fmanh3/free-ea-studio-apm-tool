@@ -10,7 +10,8 @@ import {
   validateEANodePayload,
   validateFieldLeverageEntryDto,
   validateQuestionSummaryDto,
-  validateVendorConcentrationWarningDto
+  validateVendorConcentrationWarningDto,
+  validateWsTicketResponseDto
 } from "../../../shared";
 import { createAppBundle } from "../app";
 import {
@@ -51,12 +52,21 @@ async function runApiContractSuite(sqlDb: SqlDatabase): Promise<void> {
     );
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
-    // 1. /readyz matches shared METAMODEL_VERSION
+    // 1. /readyz matches shared METAMODEL_VERSION & POST /api/auth/ws-ticket matches WsTicketResponseDto
     const readyRes = await fetch(`${baseUrl}/readyz`);
     assert.equal(readyRes.status, 200);
     const readyBody = (await readyRes.json()) as { metamodelVersion: number; ready: boolean };
     assert.equal(readyBody.ready, true);
     assert.equal(readyBody.metamodelVersion, METAMODEL_VERSION);
+
+    const wsTicketRes = await fetch(`${baseUrl}/api/auth/ws-ticket`, { method: "POST", headers });
+    assert.equal(wsTicketRes.status, 200);
+    const wsTicketCheck = validateWsTicketResponseDto(await wsTicketRes.json());
+    assert.equal(
+      wsTicketCheck.valid,
+      true,
+      `POST /api/auth/ws-ticket returned invalid WsTicketResponseDto: ${wsTicketCheck.valid ? "" : wsTicketCheck.errors.join("; ")}`
+    );
 
     // 2. GET & POST /api/graph/nodes validate via shared validateEANodePayload
     const nodesRes = await fetch(`${baseUrl}/api/graph/nodes`, { headers });

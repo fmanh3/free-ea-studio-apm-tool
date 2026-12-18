@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 import { Server } from "http";
 import { WebSocketServer } from "ws";
+import { WS_CLOSE_SERVICE_UNAVAILABLE, WS_CLOSE_UNAUTHORIZED } from "../../shared";
 import { createAppBundle } from "./app";
 import { createPgDatabase, type SqlDatabase } from "./db/database";
 import { runPendingMigrations } from "./db/migrator";
@@ -120,13 +121,20 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
       if (pathname.startsWith("/ws/")) {
         const authHeader = request.headers.authorization;
         const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-        const queryToken = url.searchParams.get("token") || "";
+        const queryTicket = url.searchParams.get("ticket") || "";
         try {
-          const session = await bundle.verifySessionToken(queryToken || bearerToken);
+          const session = queryTicket
+            ? await bundle.consumeWsTicket(queryTicket)
+            : bearerToken
+              ? await bundle.verifySessionToken(bearerToken)
+              : null;
           if (!session) {
-            console.warn("[WS AUTH FAIL] Rejected unauthenticated or revoked WebSocket upgrade.");
-            socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
-            socket.destroy();
+            console.warn("[WS AUTH FAIL] Rejected unauthenticated, expired or revoked WebSocket upgrade.");
+            if (!socket.destroyed) {
+              wss.handleUpgrade(request, socket, head, (ws) => {
+                ws.close(WS_CLOSE_UNAUTHORIZED, "Unauthorized");
+              });
+            }
             return;
           }
           wss.handleUpgrade(request, socket, head, (ws) => {
@@ -137,10 +145,17 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
             err && typeof err === "object" && "statusCode" in err
               ? (err as { statusCode?: unknown }).statusCode
               : undefined;
-          const statusLine =
-            statusCode === 503 ? "HTTP/1.1 503 Service Unavailable" : "HTTP/1.1 500 Internal Server Error";
-          socket.write(`${statusLine}\r\n\r\n`);
-          socket.destroy();
+          const wsCloseCode = statusCode === 503 ? WS_CLOSE_SERVICE_UNAVAILABLE : 1011;
+          const reason = statusCode === 503 ? "Service Unavailable" : "Internal Server Error";
+          if (!socket.destroyed) {
+            try {
+              wss.handleUpgrade(request, socket, head, (ws) => {
+                ws.close(wsCloseCode, reason);
+              });
+            } catch {
+              socket.destroy();
+            }
+          }
         }
       } else {
         socket.destroy();

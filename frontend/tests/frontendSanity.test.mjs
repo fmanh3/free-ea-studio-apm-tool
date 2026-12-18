@@ -9,7 +9,11 @@ import {
   validateEAEdgePayload,
   validateEANodePayload,
   validateQuestionSummaryDto,
-  validateVendorConcentrationWarningDto
+  validateVendorConcentrationWarningDto,
+  validateWsTicketResponseDto,
+  startTicketedYjsConnection,
+  WS_CLOSE_UNAUTHORIZED,
+  WS_CLOSE_SERVICE_UNAVAILABLE
 } from "../../shared/dist/index.js";
 
 describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () => {
@@ -122,5 +126,98 @@ describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () 
       }).valid,
       true
     );
+    assert.equal(validateWsTicketResponseDto({ ticket: "abc1234567890abcdef", expiresInMs: 60_000 }).valid, true);
+    assert.equal(validateWsTicketResponseDto({ ticket: "short", expiresInMs: 60_000 }).valid, false);
+  });
+
+  it("drives startTicketedYjsConnection state machine across synced, reconnect, 4401 and 4503 (#241)", async () => {
+    function createFakeProvider() {
+      const listeners = new Map();
+      let connectCalls = 0;
+      const fake = {
+        params: {},
+        synced: false,
+        connectCalls: () => connectCalls,
+        connect() {
+          connectCalls += 1;
+        },
+        disconnect() {},
+        destroy() {},
+        on(ev, cb) {
+          const list = listeners.get(ev) || [];
+          list.push(cb);
+          listeners.set(ev, list);
+        },
+        emit(ev, arg) {
+          for (const cb of listeners.get(ev) || []) cb(arg);
+        }
+      };
+      return fake;
+    }
+
+    // 1. Missing session -> immediate unauthorized without attempting WS connect
+    const noTokenStatuses = [];
+    const pMissing = createFakeProvider();
+    const hMissing = startTicketedYjsConnection({
+      hasSessionToken: false,
+      fetchTicket: async () => {
+        throw new Error("Should not fetch ticket when token missing");
+      },
+      provider: pMissing,
+      onStatusChange: (status, err) => noTokenStatuses.push({ status, err })
+    });
+    assert.equal(pMissing.connectCalls(), 0);
+    assert.equal(noTokenStatuses[0].status, "unauthorized");
+    hMissing.destroy();
+
+    // 2. Normal -> synced -> transient close -> fresh ticket reconnect -> 503 close -> unavailable
+    let ticketSeq = 0;
+    const transitions = [];
+    const pLive = createFakeProvider();
+    const hLive = startTicketedYjsConnection({
+      hasSessionToken: true,
+      fetchTicket: async () => {
+        ticketSeq += 1;
+        return { ok: true, ticket: `ticket-seq-${ticketSeq}`, expiresInMs: 60_000 };
+      },
+      provider: pLive,
+      initialRetryDelayMs: 10,
+      maxRetryDelayMs: 20,
+      onStatusChange: status => transitions.push(status)
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(pLive.params.ticket, "ticket-seq-1");
+    pLive.emit("sync", true);
+    assert.equal(transitions.includes("synced"), true);
+
+    pLive.emit("connection-close", { code: 1001 });
+    assert.equal(transitions[transitions.length - 1], "disconnected");
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(pLive.params.ticket, "ticket-seq-2");
+
+    pLive.emit("connection-close", { code: WS_CLOSE_SERVICE_UNAVAILABLE });
+    assert.equal(transitions[transitions.length - 1], "unavailable");
+    hLive.destroy();
+
+    // 3. Double 4401 stops reconnecting and notifies unauthorized
+    let unauthorizedCalls = 0;
+    const p4401 = createFakeProvider();
+    const h4401 = startTicketedYjsConnection({
+      hasSessionToken: true,
+      fetchTicket: async () => ({ ok: true, ticket: "ticket-bad", expiresInMs: 60_000 }),
+      provider: p4401,
+      initialRetryDelayMs: 10,
+      onStatusChange: () => {},
+      onUnauthorized: () => {
+        unauthorizedCalls += 1;
+      }
+    });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    p4401.emit("connection-close", { code: WS_CLOSE_UNAUTHORIZED });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    p4401.emit("connection-close", { code: WS_CLOSE_UNAUTHORIZED });
+    assert.equal(unauthorizedCalls, 1);
+    h4401.destroy();
   });
 });

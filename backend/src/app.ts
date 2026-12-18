@@ -71,6 +71,7 @@ export interface CreateAppOptions {
 export interface AppBundle {
   app: express.Express;
   verifySessionToken: (token?: string | null) => Promise<UserSession | null>;
+  consumeWsTicket: (ticket?: string | null) => Promise<UserSession | null>;
   getActiveGraphData: () => Promise<{ nodes: EANode[]; edges: EAEdge[] }>;
   graphStoreAdapter: GraphStoreAdapter;
   closeResources: () => Promise<void>;
@@ -349,6 +350,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
   return {
     app,
     verifySessionToken: authBundle.verifySessionToken,
+    consumeWsTicket: authBundle.consumeWsTicket,
     getActiveGraphData,
     graphStoreAdapter,
     closeResources

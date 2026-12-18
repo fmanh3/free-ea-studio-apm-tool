@@ -63,3 +63,8 @@ export interface VendorConcentrationWarningDto {
 
 export type AssessmentValueDto = "Uppfyllt" | "Delvis" | "Ej uppfyllt" | "Okänt" | "Ej bedömt";
 export type EvidenceSourceClassDto = "Oberoende" | "Leverantörens" | "Egen";
+
+export interface WsTicketResponseDto {
+  ticket: string;
+  expiresInMs: number;
+}

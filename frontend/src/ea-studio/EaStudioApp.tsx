@@ -220,6 +220,8 @@ function EaStudioAppContent() {
         handleSaveCheckpoint={persistence.handleSaveCheckpoint}
         handleRestoreCheckpoint={persistence.handleRestoreCheckpoint}
         presenceUsers={persistence.presenceUsers}
+        collabStatus={persistence.collabStatus}
+        onRetryCollab={persistence.handleRetryCollabConnection}
         followingClientId={persistence.followingClientId}
         setFollowingClientId={persistence.setFollowingClientId}
       />
@@ -239,6 +241,8 @@ function EaStudioAppContent() {
           pages={persistence.pages}
           activePageId={persistence.activePageId}
           activeBoardName={persistence.activeBoardName}
+          collabStatus={persistence.collabStatus}
+          onRetryCollab={persistence.handleRetryCollabConnection}
           nodesCount={nodes.length}
           editingPageId={actions.editingPageId}
           setEditingPageId={actions.setEditingPageId}
@@ -280,6 +284,8 @@ function EaStudioAppContent() {
         <EaStudioCanvasBanners
           saveError={persistence.saveError}
           setSaveError={persistence.setSaveError}
+          collabError={persistence.collabError}
+          onRetryCollab={persistence.handleRetryCollabConnection}
           handleSaveBoard={persistence.handleSaveBoard}
           isReviewedLocked={isReviewedLocked}
           activePageId={persistence.activePageId}

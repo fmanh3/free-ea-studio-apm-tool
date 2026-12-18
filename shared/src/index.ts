@@ -58,7 +58,8 @@ export {
   validateFieldLeverageEntryDto,
   validateLeverageRecommendationDto,
   validateQuestionSummaryDto,
-  validateVendorConcentrationWarningDto
+  validateVendorConcentrationWarningDto,
+  validateWsTicketResponseDto
 } from "./validation";
 
 export type { ValidationResult } from "./validation";
@@ -70,7 +71,26 @@ export type {
   LeverageRecommendationDto,
   QuestionStatusDto,
   QuestionSummaryDto,
-  VendorConcentrationWarningDto
+  VendorConcentrationWarningDto,
+  WsTicketResponseDto
 } from "./dto";
+
+export {
+  WS_CLOSE_SERVICE_UNAVAILABLE,
+  WS_CLOSE_UNAUTHORIZED,
+  WS_TICKET_TTL_MS,
+  buildYjsRoomName,
+  fetchWsTicketFromApi,
+  normalizeWsBaseUrl,
+  startTicketedYjsConnection
+} from "./wsAuth";
+
+export type {
+  ManagedWsProviderLike,
+  StartTicketedYjsConnectionOptions,
+  TicketFetchOutcome,
+  TicketedYjsConnectionHandle,
+  WsCollabStatus
+} from "./wsAuth";
 
 export { generateDecoupledLandscape } from "./seedLandscape";

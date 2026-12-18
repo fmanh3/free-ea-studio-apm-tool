@@ -5,6 +5,14 @@ import { PGlite } from "@electric-sql/pglite";
 import WebSocket from "ws";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
+import {
+  buildYjsRoomName,
+  fetchWsTicketFromApi,
+  normalizeWsBaseUrl,
+  startTicketedYjsConnection,
+  type ManagedWsProviderLike,
+  type WsCollabStatus
+} from "../../../shared";
 import { startServer } from "../server";
 import { createRepositories, seedDatabase } from "../db";
 import { createPgliteDatabase, type SqlDatabase } from "../db/database";
@@ -63,9 +71,11 @@ async function waitForCondition(predicate: () => boolean, description: string, t
   assert.fail(`Timeout (${timeoutMs}ms) väntande på: ${description}`);
 }
 
-async function connectYjsTestClient(wsUrl: string): Promise<YjsTestClient> {
+async function connectYjsTestClient(wsUrl: string, bearerToken: string): Promise<YjsTestClient> {
   const doc = new Y.Doc();
-  const ws = new WebSocket(wsUrl);
+  const ws = new WebSocket(wsUrl, {
+    headers: { Authorization: `Bearer ${bearerToken}` }
+  });
   ws.binaryType = "arraybuffer";
 
   const updateHandler = (update: Uint8Array, origin: unknown) => {
@@ -176,11 +186,11 @@ describe("Epic 5 (#180): Multi-Instance Yjs Room Sync via PostgreSQL LISTEN/NOTI
       assert.equal(loginRes.status, 200);
       const { token } = (await loginRes.json()) as { token: string };
 
-      const roomUrlA = `${wsA}/ws/board-sync-page-1?token=${encodeURIComponent(token)}`;
-      const roomUrlB = `${wsB}/ws/board-sync-page-1?token=${encodeURIComponent(token)}`;
+      const roomUrlA = `${wsA}/ws/board-sync-page-1`;
+      const roomUrlB = `${wsB}/ws/board-sync-page-1`;
 
-      const client1 = await connectYjsTestClient(roomUrlA);
-      const client2 = await connectYjsTestClient(roomUrlB);
+      const client1 = await connectYjsTestClient(roomUrlA, token);
+      const client2 = await connectYjsTestClient(roomUrlB, token);
       clients.push(client1, client2);
 
       // 1. Liten realtidsuppdatering från Server A -> Server B
@@ -213,7 +223,7 @@ describe("Epic 5 (#180): Multi-Instance Yjs Room Sync via PostgreSQL LISTEN/NOTI
       );
 
       // 3. Senare klient ansluter till Server B och hydreras från yjs_room_updates
-      const client3 = await connectYjsTestClient(roomUrlB);
+      const client3 = await connectYjsTestClient(roomUrlB, token);
       clients.push(client3);
 
       await waitForCondition(
@@ -231,9 +241,7 @@ describe("Epic 5 (#180): Multi-Instance Yjs Room Sync via PostgreSQL LISTEN/NOTI
         pages: [{ id: "page-1", name: "Flik 1", nodes: [], edges: [] }]
       });
 
-      const mcpClientB = await connectYjsTestClient(
-        `${wsB}/ws/board-mcp-sync-page-1?token=${encodeURIComponent(token)}`
-      );
+      const mcpClientB = await connectYjsTestClient(`${wsB}/ws/board-mcp-sync-page-1`, token);
       clients.push(mcpClientB);
 
       const applyRes = await fetch(`${httpA}/api/mcp`, {
@@ -318,12 +326,8 @@ describe("Epic 5 (#180): Multi-Instance Yjs Room Sync via PostgreSQL LISTEN/NOTI
       assert.equal(loginRes.status, 200);
       const { token } = (await loginRes.json()) as { token: string };
 
-      const clientA = await connectYjsTestClient(
-        `ws://127.0.0.1:${portA}/ws/${roomSuffix}?token=${encodeURIComponent(token)}`
-      );
-      const clientB = await connectYjsTestClient(
-        `ws://127.0.0.1:${portB}/ws/${roomSuffix}?token=${encodeURIComponent(token)}`
-      );
+      const clientA = await connectYjsTestClient(`ws://127.0.0.1:${portA}/ws/${roomSuffix}`, token);
+      const clientB = await connectYjsTestClient(`ws://127.0.0.1:${portB}/ws/${roomSuffix}`, token);
       clients.push(clientA, clientB);
 
       clientA.doc.getMap("nodes").set("pg-n1", { id: "pg-n1", name: "Postgres Live Node" });
@@ -374,10 +378,12 @@ describe("Epic 5 (#180): Multi-Instance Yjs Room Sync via PostgreSQL LISTEN/NOTI
     const portA = (serverA.server.address() as AddressInfo).port;
     const portB = (serverB.server.address() as AddressInfo).port;
 
-    let providerA: WebsocketProvider | null = null;
-    let providerB: WebsocketProvider | null = null;
+    let handleA: ReturnType<typeof startTicketedYjsConnection> | null = null;
+    let handleB: ReturnType<typeof startTicketedYjsConnection> | null = null;
+    let handleNoToken: ReturnType<typeof startTicketedYjsConnection> | null = null;
     const docA = new Y.Doc();
     const docB = new Y.Doc();
+    const docNoToken = new Y.Doc();
 
     try {
       const loginRes = await fetch(`http://127.0.0.1:${portA}/api/auth/login`, {
@@ -388,50 +394,132 @@ describe("Epic 5 (#180): Multi-Instance Yjs Room Sync via PostgreSQL LISTEN/NOTI
       assert.equal(loginRes.status, 200);
       const { token } = (await loginRes.json()) as { token: string };
 
-      const roomKey = `yjs-v3-room-${Date.now()}`;
-      providerA = new WebsocketProvider(
-        `ws://127.0.0.1:${portA}/ws`,
-        roomKey,
+      const roomName = buildYjsRoomName(`yjs-v3-${Date.now()}`, "page-1");
+      let statusA: WsCollabStatus = "connecting";
+      let statusB: WsCollabStatus = "connecting";
+
+      const providerA = new WebsocketProvider(
+        normalizeWsBaseUrl(`ws://127.0.0.1:${portA}/ws/`),
+        roomName,
         docA,
         {
-          params: { token },
+          connect: false,
+          shouldReconnect: () => false,
           disableBc: true,
           WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket
         }
       );
-      await waitForCondition(() => providerA?.synced === true, "y-websocket v3 providerA synkad med server A");
+      handleA = startTicketedYjsConnection({
+        hasSessionToken: true,
+        fetchTicket: () =>
+          fetchWsTicketFromApi({
+            apiTicketUrl: `http://127.0.0.1:${portA}/api/auth/ws-ticket`,
+            sessionToken: token
+          }),
+        provider: providerA as unknown as ManagedWsProviderLike,
+        initialRetryDelayMs: 30,
+        maxRetryDelayMs: 100,
+        onStatusChange: status => {
+          statusA = status;
+        }
+      });
+      await waitForCondition(() => statusA === "synced" && providerA.synced, "frontend-identisk providerA synkad med engångsbiljett");
       providerA.awareness.setLocalStateField("user", { name: "Arkitekt Alpha" });
 
-      providerB = new WebsocketProvider(
-        `ws://127.0.0.1:${portB}/ws`,
-        roomKey,
+      const providerB = new WebsocketProvider(
+        normalizeWsBaseUrl(`ws://127.0.0.1:${portB}/ws/`),
+        roomName,
         docB,
         {
-          params: { token },
+          connect: false,
+          shouldReconnect: () => false,
           disableBc: true,
           WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket
         }
       );
-      await waitForCondition(() => providerB?.synced === true, "y-websocket v3 providerB synkad med server B");
+      handleB = startTicketedYjsConnection({
+        hasSessionToken: true,
+        fetchTicket: () =>
+          fetchWsTicketFromApi({
+            apiTicketUrl: `http://127.0.0.1:${portB}/api/auth/ws-ticket`,
+            sessionToken: token
+          }),
+        provider: providerB as unknown as ManagedWsProviderLike,
+        initialRetryDelayMs: 30,
+        maxRetryDelayMs: 100,
+        onStatusChange: status => {
+          statusB = status;
+        }
+      });
+      await waitForCondition(() => statusB === "synced" && providerB.synced, "frontend-identisk providerB synkad med engångsbiljett");
 
-      docA.getMap("nodes").set("v3-n1", { id: "v3-n1", label: "Synced via y-websocket v3" });
+      docA.getMap("nodes").set("v3-n1", { id: "v3-n1", label: "Synced via WS ticket" });
       await waitForCondition(
-        () => (docB.getMap("nodes").get("v3-n1") as { label?: string } | undefined)?.label === "Synced via y-websocket v3",
-        "y-websocket v3 CRDT-uppdatering når providerB"
+        () => (docB.getMap("nodes").get("v3-n1") as { label?: string } | undefined)?.label === "Synced via WS ticket",
+        "biljettbaserad CRDT-uppdatering når providerB"
       );
 
-      // Verify MESSAGE_QUERY_AWARENESS response on providerA's room
+      // Verify MESSAGE_QUERY_AWARENESS + awareness state
       await waitForCondition(() => {
-        const names = Array.from(providerA!.awareness.getStates().values()).map(
+        const names = Array.from(providerA.awareness.getStates().values()).map(
           st => (st as { user?: { name?: string } }).user?.name
         );
         return names.includes("Arkitekt Alpha");
       }, "y-websocket v3 lokal awareness registrerad");
+
+      // Simulate Cloud Run 300s timeout (close 1001) on Server A -> automatic fresh single-use ticket reconnect
+      for (const clientWs of serverA.wss.clients) {
+        clientWs.close(1001, "Simulated Cloud Run 300s rotation");
+      }
+      await waitForCondition(
+        () => statusA !== "synced",
+        "providerA rapporterar temporärt avbrott efter server-1001"
+      );
+      await waitForCondition(
+        () => statusA === "synced" && providerA.synced,
+        "providerA hämtar ny engångsbiljett och återgår till synced efter 1001"
+      );
+
+      docA.getMap("nodes").set("v3-n2", { id: "v3-n2", label: "Post-reconnect synced" });
+      await waitForCondition(
+        () => (docB.getMap("nodes").get("v3-n2") as { label?: string } | undefined)?.label === "Post-reconnect synced",
+        "ny edit synkas efter automatisk biljettförnyelse"
+      );
+
+      // Exact reproduction of original bug (no sessionToken) -> immediate unauthorized status, zero room data
+      let noTokenStatus: WsCollabStatus = "connecting";
+      const providerNoToken = new WebsocketProvider(
+        normalizeWsBaseUrl(`ws://127.0.0.1:${portA}/ws/`),
+        roomName,
+        docNoToken,
+        {
+          connect: false,
+          shouldReconnect: () => false,
+          disableBc: true,
+          WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket
+        }
+      );
+      handleNoToken = startTicketedYjsConnection({
+        hasSessionToken: false,
+        fetchTicket: () =>
+          fetchWsTicketFromApi({
+            apiTicketUrl: `http://127.0.0.1:${portA}/api/auth/ws-ticket`,
+            sessionToken: ""
+          }),
+        provider: providerNoToken as unknown as ManagedWsProviderLike,
+        onStatusChange: status => {
+          noTokenStatus = status;
+        }
+      });
+      assert.equal(noTokenStatus, "unauthorized");
+      assert.equal(docNoToken.getMap("nodes").size, 0);
     } finally {
-      providerA?.destroy();
-      providerB?.destroy();
+      handleA?.destroy();
+      handleB?.destroy();
+      handleNoToken?.destroy();
       docA.destroy();
       docB.destroy();
+      docNoToken.destroy();
       await new Promise(resolve => setTimeout(resolve, 100));
       await serverA.shutdown("TEST");
       await serverB.shutdown("TEST");

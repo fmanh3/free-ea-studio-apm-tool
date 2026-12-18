@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import type { WsCollabStatus } from "@shared";
 import { PanelLeftClose, Plus, Save } from "./eaStudioIconsAndStencils";
 import type {
   ApmCatalogItem,
@@ -40,6 +41,8 @@ export interface EaStudioExplorerSidebarProps {
   handleSaveCheckpoint: () => void;
   handleRestoreCheckpoint: (cp: CheckpointRecord) => void;
   presenceUsers: PresenceUser[];
+  collabStatus: WsCollabStatus;
+  onRetryCollab: () => void;
   followingClientId: number | null;
   setFollowingClientId: Dispatch<SetStateAction<number | null>>;
 }
@@ -76,6 +79,8 @@ export function EaStudioExplorerSidebar({
   handleSaveCheckpoint,
   handleRestoreCheckpoint,
   presenceUsers,
+  collabStatus,
+  onRetryCollab,
   followingClientId,
   setFollowingClientId
 }: EaStudioExplorerSidebarProps) {
@@ -382,8 +387,49 @@ export function EaStudioExplorerSidebar({
       <div className="p-4 border-t border-slate-800 bg-slate-950/80">
         <div className="flex justify-between items-center text-[10px] uppercase font-bold text-slate-500 mb-2">
           <span>Deltagare online (Yjs)</span>
-          <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
+          <span className="flex items-center gap-1.5">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                collabStatus === "synced"
+                  ? "bg-emerald-500 animate-pulse"
+                  : collabStatus === "connecting" || collabStatus === "disconnected"
+                    ? "bg-amber-400 animate-pulse"
+                    : "bg-rose-500"
+              }`}
+            />
+            <span
+              className={`text-[9px] ${
+                collabStatus === "synced"
+                  ? "text-emerald-400"
+                  : collabStatus === "connecting" || collabStatus === "disconnected"
+                    ? "text-amber-300"
+                    : "text-rose-400"
+              }`}
+            >
+              {collabStatus === "synced"
+                ? "Live"
+                : collabStatus === "connecting"
+                  ? "Ansluter…"
+                  : collabStatus === "disconnected"
+                    ? "Frånkopplad"
+                    : collabStatus === "unavailable"
+                      ? "503 Avbrott"
+                      : "Nekad (4401)"}
+            </span>
+          </span>
         </div>
+        {collabStatus !== "synced" && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded border border-amber-500/30 bg-amber-950/30 px-2 py-1 text-[9px] text-amber-200">
+            <span>Ej synkad mot rummet</span>
+            <button
+              type="button"
+              onClick={onRetryCollab}
+              className="font-bold underline hover:text-white cursor-pointer"
+            >
+              Återanslut
+            </button>
+          </div>
+        )}
         <div className="flex gap-2 flex-wrap">
           {presenceUsers.length === 0 ? (
             <span className="text-[9px] text-slate-500 italic">Ingen ansluten</span>

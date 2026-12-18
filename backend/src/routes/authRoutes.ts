@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { WS_TICKET_TTL_MS } from "../../../shared";
 import type { LlmProviderMode } from "../adapters/llmProvider";
 import {
   OidcVerificationError,
@@ -44,6 +45,7 @@ export interface AuthBundle {
   protectedRouter: Router;
   authMiddleware: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   verifySessionToken: (token?: string | null) => Promise<UserSession | null>;
+  consumeWsTicket: (ticket?: string | null) => Promise<UserSession | null>;
 }
 
 /**
@@ -98,6 +100,11 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     const verified = verifySignedSessionToken(token, SESSION_SECRET);
     if (!verified) return null;
     return options.getRepos().session.verifyActiveSession(token);
+  }
+
+  async function consumeWsTicket(ticket?: string | null): Promise<UserSession | null> {
+    if (!ticket) return null;
+    return options.getRepos().session.consumeWsTicket(ticket);
   }
 
   async function isAuthorizedMcp(req: Request): Promise<boolean> {
@@ -336,6 +343,23 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
   const protectedRouter = Router();
   protectedRouter.use(createApiRateLimiter());
 
+  protectedRouter.post("/api/auth/ws-ticket", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (!token) {
+        return res.status(401).json({ success: false, error: "Autentiseringstoken saknas." });
+      }
+      const issued = await options.getRepos().session.issueWsTicket(token, WS_TICKET_TTL_MS);
+      if (!issued) {
+        return res.status(401).json({ success: false, error: "Ogiltig eller återkallad session." });
+      }
+      res.json(issued);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/auth/ws-ticket");
+    }
+  });
+
   protectedRouter.post("/api/auth/logout", async (req, res) => {
     try {
       const authHeader = req.headers.authorization;
@@ -354,6 +378,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     publicRouter,
     protectedRouter,
     authMiddleware,
-    verifySessionToken
+    verifySessionToken,
+    consumeWsTicket
   };
 }
