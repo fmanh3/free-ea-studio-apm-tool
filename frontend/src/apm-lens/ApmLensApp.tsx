@@ -1,17 +1,17 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { AiExecutiveSummaryModal } from "./AiExecutiveSummaryModal";
+import { ApmGraphProvider } from "./ApmGraphContext";
+import { useApmGraph } from "./useApmGraph";
 import { ChevronRight, Network } from "./ApmIcons";
 import { ApmLensSidebar } from "./ApmLensSidebar";
 import { CrowdsourceEnrichmentModal } from "./CrowdsourceEnrichmentModal";
 import { QUESTIONS, type ApmLensTabId, type EAEdge, type EANode, type EAObjectType } from "./apmQuestionsCatalog";
 import { ApmLensCopilotSidebar } from "./tabs/ApmLensCopilotSidebar";
-import { AssetCatalogConnectionsPanel } from "./tabs/AssetCatalogConnectionsPanel";
-import { AssetCatalogObjectsPanel } from "./tabs/AssetCatalogObjectsPanel";
+import { AssetCatalogTab } from "./tabs/AssetCatalogTab";
 import { LifecyclePortfolioTab } from "./tabs/LifecyclePortfolioTab";
 import { ScenariosComparisonTab } from "./tabs/ScenariosComparisonTab";
 import { SeamsWorkspaceTab } from "./tabs/SeamsWorkspaceTab";
 import { WardleyMapTab } from "./tabs/WardleyMapTab";
-import { useApmLensData } from "./useApmLensData";
 
 const ReplacementAnalysisView = lazy(() =>
   import("./ReplacementAnalysisView").then(m => ({ default: m.ReplacementAnalysisView }))
@@ -43,8 +43,8 @@ const DataQualityView = lazy(() =>
 
 export type { EAObjectType, EANode, EAEdge };
 
-export default function ApmLensApp() {
-  const data = useApmLensData();
+function ApmLensWorkspace() {
+  const data = useApmGraph();
   const [showEnrichModal, setShowEnrichModal] = useState(false);
   const [showAiSummaryModal, setShowAiSummaryModal] = useState(false);
   const [timeFilter, setTimeFilter] = useState<string>("ALL");
@@ -168,113 +168,10 @@ export default function ApmLensApp() {
           )}
 
           {data.activeTab === "catalog" && (
-            <div className="space-y-6">
-              <div className="flex justify-between items-center flex-wrap gap-3">
-                <div className="flex gap-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800 max-w-md">
-                  <button
-                    onClick={() => data.setCatalogViewMode("nodes")}
-                    className={`flex-1 py-2 px-4 rounded-lg text-xs font-bold transition-all ${
-                      data.catalogViewMode === "nodes" ? "bg-purple-600 text-white shadow" : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    Hantera Noder (Assets)
-                  </button>
-                  <button
-                    onClick={() => data.setCatalogViewMode("edges")}
-                    className={`flex-1 py-2 px-4 rounded-lg text-xs font-bold transition-all ${
-                      data.catalogViewMode === "edges" ? "bg-purple-600 text-white shadow" : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    Hantera Kopplingar (Kanter)
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => setShowEnrichModal(true)}
-                  className="bg-purple-600 hover:bg-purple-500 text-white font-extrabold px-3.5 py-2 rounded-xl text-xs transition-colors flex items-center gap-1.5 shadow-md shadow-purple-600/20"
-                  title="Dela ett enkelt berikningsformulär med systemägare"
-                >
-                  📝 Dela Berikningsformulär
-                </button>
-              </div>
-
-              {data.catalogViewMode === "edges" ? (
-                <AssetCatalogConnectionsPanel
-                  nodes={data.nodes}
-                  edges={data.edges}
-                  newEdgeSourceId={data.newEdgeSourceId}
-                  onChangeNewEdgeSourceId={data.setNewEdgeSourceId}
-                  newEdgeTargetId={data.newEdgeTargetId}
-                  onChangeNewEdgeTargetId={data.setNewEdgeTargetId}
-                  newEdgeType={data.newEdgeType}
-                  onChangeNewEdgeType={data.setNewEdgeType}
-                  newEdgeCoupling={data.newEdgeCoupling}
-                  onChangeNewEdgeCoupling={data.setNewEdgeCoupling}
-                  newEdgeContract={data.newEdgeContract}
-                  onChangeNewEdgeContract={data.setNewEdgeContract}
-                  onCreateEdge={data.handleCreateEdge}
-                  onDeleteEdge={data.handleDeleteEdge}
-                />
-              ) : (
-                <AssetCatalogObjectsPanel
-                  nodes={data.nodes}
-                  edges={data.edges}
-                  filteredCatalogNodes={data.filteredCatalogNodes}
-                  selectedCatalogType={data.selectedCatalogType}
-                  onChangeCatalogType={data.setSelectedCatalogType}
-                  searchTerm={data.searchTerm}
-                  onChangeSearchTerm={data.setSearchTerm}
-                  editingNode={data.editingNode}
-                  onSelectEditNode={data.setEditingNode}
-                  onSaveNode={data.handleSaveNode}
-                  onDeleteNode={data.handleDeleteNode}
-                  selectedBlastRadiusNodeId={data.selectedBlastRadiusNodeId}
-                  onSelectBlastRadiusNode={data.setSelectedBlastRadiusNodeId}
-                  blastRadiusData={data.blastRadiusData}
-                  loadingBlastRadius={data.loadingBlastRadius}
-                  onDiscussBlastRadius={(name, count, score) =>
-                    data.setChatHistory(prev => [
-                      ...prev,
-                      { sender: "user", text: `Analysera Blast Radius för ${name}.` },
-                      {
-                        sender: "ai",
-                        text: `Blast Radius-analys för "${name}" är beräknad! Denna komponent har ett Blast Index på ${score}/100. Vid en förändring drabbas totalt ${count} downstream-arkitekturkomponenter direkt eller indirekt (upp till 3 nivåers djup i grafen). Se rapporten i högerpanelen för fullständig genomgång av spridningsrisken.`
-                      }
-                    ])
-                  }
-                  exportSelections={data.exportSelections}
-                  onChangeExportSelections={data.setExportSelections}
-                  onExportODS={data.handleExportODS}
-                  onImportODS={data.handleImportODS}
-                />
-              )}
-            </div>
+            <AssetCatalogTab onOpenEnrichModal={() => setShowEnrichModal(true)} />
           )}
 
-          {data.activeTab === "wardley" && (
-            <WardleyMapTab
-              nodes={data.nodes}
-              edges={data.edges}
-              filteredWardleyNodes={data.filteredWardleyNodes}
-              wardleyTypeFilter={data.wardleyTypeFilter}
-              onChangeWardleyTypeFilter={data.setWardleyTypeFilter}
-              wardleySearch={data.wardleySearch}
-              onChangeWardleySearch={data.setWardleySearch}
-              wardleyShowOnlyRisks={data.wardleyShowOnlyRisks}
-              onChangeWardleyShowOnlyRisks={data.setWardleyShowOnlyRisks}
-              selectedWardleyNodeId={data.selectedWardleyNodeId}
-              draggingNodeId={data.draggingNodeId}
-              getNodePosition={data.getWardleyNodePosition}
-              onPointerDown={data.handleWardleyPointerDown}
-              onPointerMove={data.handleWardleyPointerMove}
-              onPointerUp={data.handleWardleyPointerUp}
-              onCreateRelationForNode={nodeId => {
-                data.setActiveTab("catalog");
-                data.setCatalogViewMode("edges");
-                data.setNewEdgeSourceId(nodeId);
-              }}
-            />
-          )}
+          {data.activeTab === "wardley" && <WardleyMapTab />}
 
           {data.activeTab === "lifecycle" && (
             <LifecyclePortfolioTab
@@ -352,5 +249,13 @@ export default function ApmLensApp() {
         edges={data.edges}
       />
     </div>
+  );
+}
+
+export default function ApmLensApp() {
+  return (
+    <ApmGraphProvider>
+      <ApmLensWorkspace />
+    </ApmGraphProvider>
   );
 }
