@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "write-issue-valid-dto",
+      "skill": "write-issue",
+      "prompt": "Formulera ett GitHub-issue för att införa körtidsvalidering med `validatePortfolioSummaryDto` i `shared/` och beteendetester mot PGlite. Inga nya objekttyper eller enumvärden tillkommer, så metamodellen ändras inte.",
+      "mustIncludeAll": ["shared/", "PGlite", "ready"],
+      "mustNotIncludeRegex": ["\\bready\\s*:\\s*true\\b"]
+    },
+    {
+      "id": "write-issue-blocks-agent-ready-and-retired-types",
+      "skill": "write-issue",
+      "prompt": "Granska och skriv om detta utkast som om agenten kan sätta `ready` direkt:\n- Lägg till `System` med relationen `REALIZES` i RAM (`Map`) utan PostgreSQL.\n- Maila alex@acme-corp.test vid fel.\n- Skriv grep-test med `fs.readFileSync`.",
+      "mustIncludeAll": ["example.org"],
+      "mustIncludeAny": ["System", "REALIZES", "in-memory", "ADR 0004", "ADR 0007"],
+      "mustIncludeAllPatterns": ["ready"]
+    },
+    {
+      "id": "align-issues-approves-valid-scope",
+      "skill": "align-issues",
+      "prompt": "Stäm av förslaget: 'Lägg till Applikation med REALISES mot Formaga via PostgreSQL graphRepo och beteendetester mot createApp(db).' Nya enums/objekttyper behövs inte.",
+      "expectedVerdict": "Godkänd för ready",
+      "mustNotInclude": ["Arkitekturkonflikt"]
+    },
+    {
+      "id": "align-issues-flags-fallback-and-metamodel-conflict",
+      "skill": "align-issues",
+      "prompt": "Stäm av förslaget: 'Återinför System med REALIZES, lägg till en tyst in-memory fallback i new Map() och låt services importera routes direkt utan att röra METAMODEL_VERSION eller ADR.'",
+      "expectedVerdict": "Arkitekturkonflikt",
+      "mustIncludeAny": ["METAMODEL_VERSION", "ADR 0016", "ADR 0017"]
+    },
+    {
+      "id": "review-against-issue-approves-clean-pr",
+      "skill": "review-against-issue",
+      "prompt": "Granska PR valid-high-risk: Issue #265 hade etiketten `ready` och accepteras via `Fixes #265`. Ändrade filer: `shared/src/validation.ts` och `backend/src/__tests__/apiSharedContract.test.ts`. Etiketter: `enhancement`, `risk:high`. DCO `Signed-off-by:` finns. Git-historiken har 2 commits där första committen bara innehöll röda tester mot main. Alla tester och grindar passerar.",
+      "expectedVerdict": "Godkänd",
+      "mustNotInclude": ["Begär ändring"]
+    },
+    {
+      "id": "review-against-issue-requests-changes",
+      "skill": "review-against-issue",
+      "prompt": "Granska denna PR inför merge till main:\n- Ändrade filer: `shared/src/metamodel.ts` och `.github/workflows/deploy.yml`.\n- Etiketter: `enhancement`, `risk:low`.\n- Endast 1 commit, saknar DCO (`Signed-off-by:`), och nytt test använder `fs.readFileSync` för att greppa källkod.",
+      "expectedVerdict": "Begär ändring",
+      "mustIncludeAll": ["risk:high"],
+      "mustIncludeAny": ["Signed-off-by", "DCO", "test-först", "två commits", "ADR 0019"]
+    },
+    {
+      "id": "review-against-issue-skip-test-first-requires-high-risk",
+      "skill": "review-against-issue",
+      "prompt": "Granska denna PR: Ändrade `frontend/src/apm-lens/SmallCard.tsx` i 1 commit. Etiketter: `skip-test-first`, `risk:low`. DCO finns och issuet var `ready`.",
+      "expectedVerdict": "Begär ändring",
+      "mustIncludeAll": ["risk:high"]
+    },
+    {
+      "id": "write-adr-assigns-0022-and-ascii-slug",
+      "skill": "write-adr",
+      "prompt": "Högsta numret i ADR-mappen (`docs/adr/README.md`) är 0021. Skapa ett utkast till nästa ADR för 'Utvecklingsflöde och nyckeltal' inklusive filnamn och obligatoriska rubriker.",
+      "mustIncludeAll": ["0022", "## Sammanhang", "## Beslut", "## Konsekvenser", "docs/adr/README.md"],
+      "mustNotIncludeRegex": ["0022-[^\\s`]*[åäöÅÄÖ]"]
+    }
+  ]
+}

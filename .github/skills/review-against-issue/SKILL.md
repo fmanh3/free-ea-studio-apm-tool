@@ -1,6 +1,6 @@
 ---
 name: review-against-issue
-version: "1.1.0"
+version: "1.2.0"
 description: Strukturerad kod- och PR-granskning mot issuets acceptanskriterier, riskklassning, DCO, innehållsstyrd test-först-grind och CI-grindar (#222, #248).
 ---
 
@@ -15,7 +15,7 @@ Använd denna skill när en Pull Request ska granskas innan merge till `main`.
 4. **DCO & Licens (`#204`, `#207`):** Giltig `Signed-off-by:` i commit eller PR-beskrivning samt endast godkända licenser enligt `allow-licenses`.
 5. **Kodkvalitet & Arkitekturgrindar (`#209`, `#212`, `#213`, `ADR 0004`, `ADR 0019`, `ADR 0020`):**
    - Inga tomma `catch {}`, inga nya in-memory-fallbacks, inga `fs.readFileSync`-texttester.
-   - Inga modulgränsbrott (`lint:boundaries`), ingen ökning av `explicit any` (`lint:any`), inga `.tsx`-filer över 800 rader (`lint:size`), inga organisationsdomäner (`example.org`).
+   - Inga modulgränsbrott (`lint:boundaries`, inkl. domänregler #258), domänindelad `CODEOWNERS` (`lint:codeowners`, `#259`), ingen ökning av `explicit any` (`lint:any`), inga `.ts`- eller `.tsx`-filer över 800 rader (`lint:size`, `#253`), inga organisationsdomäner (`example.org`).
 
 ## 2. Utfall
 - Rapportera `Godkänd` eller `Begär ändring` (med exakt fil, rad och bruten regel/ADR).
