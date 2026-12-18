@@ -14,6 +14,8 @@ import type { LensEvaluationResult, LensId } from "./lensTypes";
 export interface EaStudioCanvasBannersProps {
   saveError: string | null;
   setSaveError: Dispatch<SetStateAction<string | null>>;
+  collabError: string | null;
+  onRetryCollab: () => void;
   handleSaveBoard: () => Promise<void>;
   isReviewedLocked: boolean;
   activePageId: string;
@@ -23,6 +25,8 @@ export interface EaStudioCanvasBannersProps {
 export function EaStudioCanvasBanners({
   saveError,
   setSaveError,
+  collabError,
+  onRetryCollab,
   handleSaveBoard,
   isReviewedLocked,
   activePageId,
@@ -30,6 +34,22 @@ export function EaStudioCanvasBanners({
 }: EaStudioCanvasBannersProps) {
   return (
     <>
+      {collabError && (
+        <div
+          role="alert"
+          className="bg-amber-950/90 border-b border-amber-500/50 px-4 py-2 text-xs text-amber-100 flex items-center justify-between gap-3 z-20"
+        >
+          <span className="font-semibold">🔌 {collabError}</span>
+          <button
+            type="button"
+            onClick={onRetryCollab}
+            className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-[10px] uppercase tracking-wider shrink-0 cursor-pointer"
+          >
+            Återanslut Yjs
+          </button>
+        </div>
+      )}
+
       {saveError && (
         <div
           role="alert"

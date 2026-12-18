@@ -139,15 +139,30 @@ describe("Epic 4 Del 1 (#174): Stateless Services, Session Revocation & ACID Tra
       });
       assert.equal(graphOk.status, 200);
 
-      // 3. Authenticated WS upgrade succeeds -> opens and closes cleanly
+      // 3. Authenticated single-use WS ticket upgrade succeeds -> opens and closes cleanly
+      const wsTicketRes = await fetch(`${baseUrl}/api/auth/ws-ticket`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      assert.equal(wsTicketRes.status, 200);
+      const { ticket: wsTicket1 } = (await wsTicketRes.json()) as { ticket: string };
+
       await new Promise<void>((resolve, reject) => {
-        const ws = new WebSocket(`${wsBase}/ws/board-1-page-1?token=${encodeURIComponent(token)}`);
+        const ws = new WebSocket(`${wsBase}/ws/board-1-page-1?ticket=${encodeURIComponent(wsTicket1)}`);
         ws.on("open", () => {
           ws.once("close", () => resolve());
           ws.close();
         });
         ws.on("error", reject);
       });
+
+      // Prepare second ticket BEFORE logout to prove logout also revokes outstanding WS tickets
+      const wsTicketRes2 = await fetch(`${baseUrl}/api/auth/ws-ticket`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      assert.equal(wsTicketRes2.status, 200);
+      const { ticket: wsTicket2 } = (await wsTicketRes2.json()) as { ticket: string };
 
       // 4. Logout -> 200
       const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
@@ -162,21 +177,20 @@ describe("Epic 4 Del 1 (#174): Stateless Services, Session Revocation & ACID Tra
       });
       assert.equal(graphRevoked.status, 401);
 
-      // 6. Same token revoked -> HTTP 401 rejection on WS upgrade
-      const wsStatus = await new Promise<number>(resolve => {
-        const ws = new WebSocket(`${wsBase}/ws/board-1-page-1?token=${encodeURIComponent(token)}`);
-        ws.on("unexpected-response", (_req, res) => {
-          resolve(res.statusCode ?? 0);
+      // 6. Revoked token / ticket after logout -> deterministic WS close 4401
+      const wsCloseCode = await new Promise<number>(resolve => {
+        const ws = new WebSocket(`${wsBase}/ws/board-1-page-1?ticket=${encodeURIComponent(wsTicket2)}`);
+        ws.on("close", (code: number) => {
+          resolve(code);
         });
-        ws.on("open", () => {
-          ws.close();
-          resolve(101);
+        ws.on("unexpected-response", (_req, res) => {
+          resolve(-(res.statusCode ?? 0));
         });
         ws.on("error", () => {
-          // Handled via unexpected-response above when status != 101
+          // Handled via close / unexpected-response
         });
       });
-      assert.equal(wsStatus, 401);
+      assert.equal(wsCloseCode, 4401);
     } finally {
       delete process.env.APP_SHARED_PASSWORD;
       delete process.env.SESSION_SECRET;

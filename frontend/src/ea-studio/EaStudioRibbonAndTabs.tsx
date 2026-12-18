@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import type { WsCollabStatus } from "@shared";
 import { objectTypes, paletteGroups } from "./architectureModel";
 import {
   DownloadCloud,
@@ -23,6 +24,8 @@ export interface EaStudioRibbonAndTabsProps {
   pages: ViewPage[];
   activePageId: string;
   activeBoardName: string;
+  collabStatus: WsCollabStatus;
+  onRetryCollab: () => void;
   nodesCount: number;
   editingPageId: string | null;
   setEditingPageId: Dispatch<SetStateAction<string | null>>;
@@ -71,6 +74,8 @@ export function EaStudioRibbonAndTabs({
   pages,
   activePageId,
   activeBoardName,
+  collabStatus,
+  onRetryCollab,
   nodesCount,
   editingPageId,
   setEditingPageId,
@@ -228,6 +233,44 @@ export function EaStudioRibbonAndTabs({
               <option value="reviewed">🔒 Fastställd (Låst)</option>
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={collabStatus === "synced" ? undefined : onRetryCollab}
+            title={
+              collabStatus === "synced"
+                ? "Realtidssynk (Yjs) är ansluten och synkroniserad"
+                : "Klicka för att återansluta realtidssynk (Yjs)"
+            }
+            className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-bold transition-colors ${
+              collabStatus === "synced"
+                ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300 cursor-default"
+                : collabStatus === "connecting" || collabStatus === "disconnected"
+                  ? "bg-amber-950/30 border-amber-500/40 text-amber-300 hover:bg-amber-900/40 cursor-pointer"
+                  : "bg-rose-950/40 border-rose-500/40 text-rose-300 hover:bg-rose-900/40 cursor-pointer"
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                collabStatus === "synced"
+                  ? "bg-emerald-400"
+                  : collabStatus === "connecting" || collabStatus === "disconnected"
+                    ? "bg-amber-400 animate-pulse"
+                    : "bg-rose-400"
+              }`}
+            />
+            <span>
+              {collabStatus === "synced"
+                ? "Yjs Live"
+                : collabStatus === "connecting"
+                  ? "Yjs Ansluter…"
+                  : collabStatus === "disconnected"
+                    ? "Yjs Frånkopplad"
+                    : collabStatus === "unavailable"
+                      ? "Yjs 503"
+                      : "Yjs 4401"}
+            </span>
+          </button>
 
           <span className="text-[10px] font-extrabold font-mono text-purple-400 bg-purple-950/20 px-2 py-1 rounded-lg border border-purple-500/25 select-text truncate max-w-[240px]">
             {activeBoardName}

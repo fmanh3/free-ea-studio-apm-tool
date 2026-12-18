@@ -3,6 +3,14 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { Edge, EdgeChange, Node, NodeChange } from "reactflow";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
+import {
+  buildYjsRoomName,
+  fetchWsTicketFromApi,
+  normalizeWsBaseUrl,
+  startTicketedYjsConnection,
+  type ManagedWsProviderLike,
+  type WsCollabStatus
+} from "@shared";
 import { getApiUrl, notifyIfUnauthorized } from "../apm-lens/apiClient";
 import {
   DEFAULT_APM_CATALOG,
@@ -93,7 +101,14 @@ export function useEaStudioPersistence({
   const [yjsEdges, setYjsEdges] = useState<Y.Map<unknown> | null>(null);
   const [presenceUsers, setPresenceUsers] = useState<PresenceUser[]>([]);
   const [otherCursors, setOtherCursors] = useState<RemoteCursor[]>([]);
+  const [collabStatus, setCollabStatus] = useState<WsCollabStatus>("connecting");
+  const [collabError, setCollabError] = useState<string | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
+  const retryCollabRef = useRef<(() => void) | null>(null);
+
+  const handleRetryCollabConnection = useCallback(() => {
+    retryCollabRef.current?.();
+  }, []);
 
   const [followingClientId, setFollowingClientId] = useState<number | null>(null);
   const followingClientRef = useRef<number | null>(null);
@@ -211,11 +226,31 @@ export function useEaStudioPersistence({
     if (!activeBoardId || !activePageId) return;
 
     const ydoc = new Y.Doc();
-    const wsUrl = getWsUrl();
-
-    const roomName = `${activeBoardId}-${activePageId}`;
-    const provider = new WebsocketProvider(wsUrl, roomName, ydoc);
+    const wsBaseUrl = normalizeWsBaseUrl(getWsUrl());
+    const roomName = buildYjsRoomName(activeBoardId, activePageId);
+    const provider = new WebsocketProvider(wsBaseUrl, roomName, ydoc, {
+      connect: false,
+      shouldReconnect: () => false
+    });
     providerRef.current = provider;
+
+    const handleCollabManager = startTicketedYjsConnection({
+      hasSessionToken: Boolean(localStorage.getItem("labb_token")),
+      fetchTicket: () =>
+        fetchWsTicketFromApi({
+          apiTicketUrl: getApiUrl("/api/auth/ws-ticket"),
+          sessionToken: localStorage.getItem("labb_token")
+        }),
+      provider: provider as unknown as ManagedWsProviderLike,
+      onStatusChange: (nextStatus, nextError) => {
+        setCollabStatus(nextStatus);
+        setCollabError(nextError);
+      },
+      onUnauthorized: () => {
+        notifyIfUnauthorized(new Response(null, { status: 401 }));
+      }
+    });
+    retryCollabRef.current = handleCollabManager.retryNow;
 
     const ynodes = ydoc.getMap<unknown>("nodes");
     const yedges = ydoc.getMap<unknown>("edges");
@@ -382,7 +417,8 @@ export function useEaStudioPersistence({
     return () => {
       activeYjsRef.nodes = null;
       activeYjsRef.edges = null;
-      provider.destroy();
+      retryCollabRef.current = null;
+      handleCollabManager.destroy();
       ydoc.destroy();
       providerRef.current = null;
       setOtherCursors([]);
@@ -894,6 +930,9 @@ export function useEaStudioPersistence({
     yjsEdges,
     presenceUsers,
     otherCursors,
+    collabStatus,
+    collabError,
+    handleRetryCollabConnection,
     providerRef,
     followingClientId,
     setFollowingClientId,
