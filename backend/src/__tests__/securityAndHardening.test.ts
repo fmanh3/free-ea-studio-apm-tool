@@ -6,14 +6,16 @@ import os from "node:os";
 import path from "node:path";
 import dotenv from "dotenv";
 import { PGlite } from "@electric-sql/pglite";
-import { createAppBundle } from "../app";
+import { createAppBundle, type CreateAppOptions } from "../app";
 import { createPgliteDatabase, runPendingMigrations, seedDatabase } from "../db";
 import {
+  assertSeedAllowedForEnvironment,
   buildStandardSecurityHeaders,
   createFixedWindowRateLimiter,
   createSignedSessionToken,
   isAllowedCorsOrigin,
   isSafeUpdatableNodeField,
+  resolveInstanceMetadata,
   resolveSessionSecret,
   resolveSharedPassword,
   timingSafeSecretEquals,
@@ -496,5 +498,105 @@ test("disables static MCP_API_KEY on /api/mcp in production, issues short-lived 
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await sqlDb.close();
+  }
+});
+
+test("resolveInstanceMetadata, /api/config + /readyz, and seedDatabase guard enforce multi-instance environment identity (#269, ADR 0023)", async () => {
+  // 1. Metadata normalization & safe fallback when NODE_ENV=production omits APP_ENV
+  assert.deepEqual(
+    resolveInstanceMetadata({ nodeEnv: "production" }),
+    { appEnv: "development", instanceId: "dev", releaseSha: null }
+  );
+  assert.deepEqual(
+    resolveInstanceMetadata({
+      nodeEnv: "production",
+      appEnv: "production",
+      instanceId: "Kund Nord / Prod!",
+      releaseSha: "885244bcdef12345"
+    }),
+    { appEnv: "production", instanceId: "kund-nord-prod", releaseSha: "885244bcdef12345" }
+  );
+
+  assert.throws(
+    () => assertSeedAllowedForEnvironment({ appEnv: "production" }),
+    /APP_ENV=production/
+  );
+  assert.doesNotThrow(() =>
+    assertSeedAllowedForEnvironment({ appEnv: "production", allowProductionSeed: true })
+  );
+
+  // 2. Runtime HTTP /api/config & /readyz with explicit production instance identity
+  const prodSqlDb = createPgliteDatabase(new PGlite());
+  await runPendingMigrations(prodSqlDb);
+  await assert.rejects(
+    () => seedDatabase(prodSqlDb, { appEnv: "production" } as never),
+    /APP_ENV=production/
+  );
+  await seedDatabase(prodSqlDb, { appEnv: "production", allowProductionSeed: true } as never);
+
+  const prodBundle = createAppBundle({
+    nodeEnv: "production",
+    appEnv: "production",
+    instanceId: "prod-eu",
+    releaseSha: "a1b2c3d4e5f67890",
+    sessionSecret: "0123456789abcdef0123456789abcdef0123456789abcdef",
+    sharedPassword: null,
+    sqlDb: prodSqlDb,
+    requireDatabase: true
+  } as CreateAppOptions);
+  const prodServer = await new Promise<ReturnType<typeof prodBundle.app.listen>>(resolve => {
+    const s = prodBundle.app.listen(0, () => resolve(s));
+  });
+
+  // 3. Default cloud container without APP_ENV exposes development + dev safely
+  const devSqlDb = createPgliteDatabase(new PGlite());
+  await runPendingMigrations(devSqlDb);
+  const devBundle = createAppBundle({
+    nodeEnv: "production",
+    sessionSecret: "0123456789abcdef0123456789abcdef0123456789abcdef",
+    sharedPassword: null,
+    sqlDb: devSqlDb,
+    requireDatabase: true
+  });
+  const devServer = await new Promise<ReturnType<typeof devBundle.app.listen>>(resolve => {
+    const s = devBundle.app.listen(0, () => resolve(s));
+  });
+
+  try {
+    const prodBase = `http://127.0.0.1:${(prodServer.address() as AddressInfo).port}`;
+    const prodConfig = (await (await fetch(`${prodBase}/api/config`)).json()) as {
+      appEnv?: string;
+      instanceId?: string;
+      releaseSha?: string | null;
+    };
+    assert.equal(prodConfig.appEnv, "production");
+    assert.equal(prodConfig.instanceId, "prod-eu");
+    assert.equal(prodConfig.releaseSha, "a1b2c3d4e5f67890");
+
+    const prodReady = (await (await fetch(`${prodBase}/readyz`)).json()) as {
+      ready: boolean;
+      appEnv?: string;
+      instanceId?: string;
+      releaseSha?: string | null;
+    };
+    assert.equal(prodReady.ready, true);
+    assert.equal(prodReady.appEnv, "production");
+    assert.equal(prodReady.instanceId, "prod-eu");
+    assert.equal(prodReady.releaseSha, "a1b2c3d4e5f67890");
+
+    const devBase = `http://127.0.0.1:${(devServer.address() as AddressInfo).port}`;
+    const devConfig = (await (await fetch(`${devBase}/api/config`)).json()) as {
+      appEnv?: string;
+      instanceId?: string;
+      releaseSha?: string | null;
+    };
+    assert.equal(devConfig.appEnv, "development");
+    assert.equal(devConfig.instanceId, "dev");
+    assert.equal(devConfig.releaseSha, null);
+  } finally {
+    await new Promise<void>(resolve => prodServer.close(() => resolve()));
+    await prodSqlDb.close();
+    await new Promise<void>(resolve => devServer.close(() => resolve()));
+    await devSqlDb.close();
   }
 });

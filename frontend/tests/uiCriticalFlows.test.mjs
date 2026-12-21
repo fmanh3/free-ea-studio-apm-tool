@@ -406,7 +406,12 @@ function createApiRouter(overrides = {}) {
     }
 
     if (method === "GET" && parsedUrl.pathname === "/api/config") {
-      return jsonResponse({ oidcClientId: null });
+      return jsonResponse({
+        oidcClientId: null,
+        appEnv: "development",
+        instanceId: "dev",
+        releaseSha: "885244bcdef12345"
+      });
     }
     if (method === "GET" && parsedUrl.pathname === "/api/scenarios") {
       return jsonResponse([]);
@@ -475,6 +480,10 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
     try {
       await ui.renderApp();
       assert.ok(ui.container.textContent.includes("EA Workspace"));
+      await ui.wait(
+        () => ui.container.textContent.includes("DEV · dev"),
+        "environment/instance badge on LoginScreen (#269)"
+      );
 
       const pwInput = ui.container.querySelector('input[type="password"]');
       const form = ui.container.querySelector("form");
@@ -492,6 +501,12 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
       await ui.wait(() => ui.container.textContent.includes("Test Arkitekt"), "authenticated user display");
       assert.equal(ui.win.localStorage.getItem("labb_token"), "session-jwt-valid");
       assert.ok(ui.findButtonByText("EA Studio (Process & Arkitektur)"));
+      const envBadge = await ui.wait(
+        () => ui.container.querySelector('[data-testid="instance-env-badge"]'),
+        "instance environment badge in workspace top bar (#269)"
+      );
+      assert.ok(envBadge.textContent.includes("DEV · dev"), `Expected DEV · dev badge, got ${envBadge.textContent}`);
+      assert.ok(ui.container.textContent.includes("885244b"), "Expected short releaseSha in workspace bar");
 
       // Mint short-lived scoped MCP token from workspace top bar (#266)
       const mcpTokenBtn = ui.findButtonByText("MCP-token (1h)");
@@ -694,6 +709,41 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
       assert.equal(ui.win.localStorage.getItem("labb_token"), null);
     } finally {
       serverDoc.destroy();
+      await ui.cleanup();
+    }
+  });
+
+  it("renders production customer instance badge and short release SHA from /api/config (#269)", async () => {
+    const api = createApiRouter({
+      onRequest: async ({ method, pathname }) => {
+        if (method === "GET" && pathname === "/api/config") {
+          return jsonResponse({
+            oidcClientId: null,
+            appEnv: "production",
+            instanceId: "kund-nord",
+            releaseSha: "fedcba9876543210"
+          });
+        }
+        return null;
+      }
+    });
+
+    const ui = await createUiHarness({ fetchHandler: api.handler });
+    try {
+      ui.win.localStorage.setItem("labb_token", "session-token-prod");
+      ui.win.localStorage.setItem("labb_user", JSON.stringify({ name: "Prod Arkitekt", email: "prod@example.org" }));
+
+      await ui.renderApp();
+      const prodBadge = await ui.wait(
+        () => ui.container.querySelector('[data-testid="instance-env-badge"]'),
+        "production instance badge"
+      );
+      assert.ok(
+        prodBadge.textContent.includes("PROD · kund-nord"),
+        `Expected PROD · kund-nord badge, got ${prodBadge.textContent}`
+      );
+      assert.ok(ui.container.textContent.includes("fedcba9"), "Expected short production SHA in top bar");
+    } finally {
       await ui.cleanup();
     }
   });
