@@ -42,7 +42,7 @@ async function apiJson<T>(
 
 async function mcpCall<T>(
   baseUrl: string,
-  mcpKey: string,
+  mcpBearerToken: string,
   method: string,
   params?: Record<string, unknown>
 ): Promise<{ status: number; result?: T; rawText?: string; error?: { code: number; message: string } }> {
@@ -50,7 +50,7 @@ async function mcpCall<T>(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-mcp-api-key": mcpKey
+      Authorization: `Bearer ${mcpBearerToken}`
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: `${method}-${Date.now()}`, method, params })
   });
@@ -590,17 +590,36 @@ async function runFullHttpAndMcpBehavioralSuite(sqlDb: SqlDatabase): Promise<voi
     const mcpInfo = await fetch(`${baseUrl}/api/mcp`);
     assert.equal(mcpInfo.status, 200);
 
-    const initMcp = await mcpCall<{ serverInfo: { name: string } }>(baseUrl, mcpApiKey, "initialize");
+    // Static MCP_API_KEY is disabled on /api/mcp in production (ADR 0022); mint short-lived scoped MCP token instead
+    const staticKeyRejected = await fetch(`${baseUrl}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-mcp-api-key": mcpApiKey },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "static-key-prod", method: "initialize" })
+    });
+    assert.equal(staticKeyRejected.status, 401);
+
+    const mcpTokenMint = await apiJson<{ token: string; scope: string }>(
+      baseUrl,
+      "POST",
+      "/api/auth/mcp-token",
+      token,
+      { ttlMinutes: 60 }
+    );
+    assert.equal(mcpTokenMint.status, 200);
+    assert.equal(mcpTokenMint.data.scope, "mcp");
+    const prodMcpToken = mcpTokenMint.data.token;
+
+    const initMcp = await mcpCall<{ serverInfo: { name: string } }>(baseUrl, prodMcpToken, "initialize");
     assert.equal(initMcp.status, 200);
     assert.equal(initMcp.result?.serverInfo.name, "free-ea-studio-mcp");
 
-    const toolsMcp = await mcpCall<{ tools: unknown[] }>(baseUrl, mcpApiKey, "tools/list");
+    const toolsMcp = await mcpCall<{ tools: unknown[] }>(baseUrl, prodMcpToken, "tools/list");
     assert.equal(toolsMcp.status, 200);
     assert.ok((toolsMcp.result?.tools?.length ?? 0) >= 52);
 
     const applyRes = await mcpCall<{ changeId: string; boardId: string; pageId: string }>(
       baseUrl,
-      mcpApiKey,
+      prodMcpToken,
       "tools/call",
       {
         name: "apply_spec",
@@ -653,19 +672,19 @@ async function runFullHttpAndMcpBehavioralSuite(sqlDb: SqlDatabase): Promise<voi
     ];
 
     for (const tc of mcpToolCalls) {
-      const res = await mcpCall(baseUrl, mcpApiKey, "tools/call", tc);
+      const res = await mcpCall(baseUrl, prodMcpToken, "tools/call", tc);
       assert.equal(res.status, 200, `MCP tool '${tc.name}' failed: ${res.error?.message}`);
       assert.equal(res.error, undefined, `MCP tool '${tc.name}' returned error: ${res.error?.message}`);
     }
 
-    const undoRes = await mcpCall<{ success: boolean }>(baseUrl, mcpApiKey, "tools/call", {
+    const undoRes = await mcpCall<{ success: boolean }>(baseUrl, prodMcpToken, "tools/call", {
       name: "undo",
       arguments: { changeId: applyRes.result!.changeId }
     });
     assert.equal(undoRes.status, 200);
     assert.equal(undoRes.result?.success, true);
 
-    const unknownToolRes = await mcpCall(baseUrl, mcpApiKey, "tools/call", {
+    const unknownToolRes = await mcpCall(baseUrl, prodMcpToken, "tools/call", {
       name: "non_existent_tool_xyz",
       arguments: {}
     });
