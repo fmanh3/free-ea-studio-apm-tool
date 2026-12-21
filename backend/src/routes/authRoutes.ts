@@ -15,6 +15,7 @@ import {
   createFixedWindowRateLimiter,
   createSignedSessionToken,
   isValidMcpApiKeyHeader,
+  resolveMcpTokenTtlMs,
   resolveSessionSecret,
   resolveSharedPassword,
   timingSafeSecretEquals,
@@ -85,6 +86,11 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       .filter(Boolean)
   ).map(d => d.trim().toLowerCase());
   const MCP_API_KEY = options.mcpApiKey !== undefined ? options.mcpApiKey : process.env.MCP_API_KEY || "";
+  if (nodeEnv === "production" && MCP_API_KEY) {
+    console.warn(
+      "[AUTH MCP] Static MCP_API_KEY is ignored for /api/mcp in production (ADR 0022); issue short-lived tokens via POST /api/auth/mcp-token."
+    );
+  }
   const GOOGLE_CLIENT_ID =
     options.googleClientId !== undefined ? options.googleClientId : process.env.GOOGLE_CLIENT_ID || "";
   const oidcVerifier =
@@ -100,7 +106,9 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     if (!token) return null;
     const verified = verifySignedSessionToken(token, SESSION_SECRET);
     if (!verified) return null;
-    return createSessionRepo(options.requireDb()).verifyActiveSession(token);
+    const active = await createSessionRepo(options.requireDb()).verifyActiveSession(token);
+    if (!active) return null;
+    return verified.scope ? { ...active, scope: verified.scope } : active;
   }
 
   async function consumeWsTicket(ticket?: string | null): Promise<UserSession | null> {
@@ -111,17 +119,23 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
   async function isAuthorizedMcp(req: Request): Promise<boolean> {
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const headerApiKey =
+      typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"].trim() : "";
 
+    // Statisk MCP_API_KEY är avstängd i publik produktion (ADR 0022 Alternativ B); tillåts endast lokalt/test
     if (
+      nodeEnv !== "production" &&
       isValidMcpApiKeyHeader({
         authorizationHeader: authHeader,
-        mcpApiKeyHeader: typeof req.headers["x-mcp-api-key"] === "string" ? req.headers["x-mcp-api-key"] : undefined,
+        mcpApiKeyHeader: headerApiKey || undefined,
         configuredMcpApiKey: MCP_API_KEY
       })
     ) {
       return true;
     }
-    return Boolean(await verifySessionToken(bearerToken));
+
+    const candidateBearerToken = bearerToken;
+    return Boolean(await verifySessionToken(candidateBearerToken));
   }
 
   const publicRouter = Router();
@@ -297,15 +311,33 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
 
     try {
       if (req.path.startsWith("/api/mcp")) {
+        const clientIp = req.ip || "unknown";
         if (await isAuthorizedMcp(req)) {
+          authRateLimiter.reset(`mcp:${clientIp}`);
           next();
+          return;
+        }
+        const rateCheck = authRateLimiter.consume(`mcp:${clientIp}`);
+        if (!rateCheck.allowed) {
+          res.setHeader("Retry-After", String(rateCheck.retryAfterSeconds));
+          res.status(429).json({
+            jsonrpc: "2.0",
+            id: (req.body as { id?: unknown } | undefined)?.id ?? null,
+            error: {
+              code: -32001,
+              message: "För många misslyckade autentiseringsförsök mot MCP. Vänta en stund och försök igen."
+            }
+          });
           return;
         }
         console.warn("[AUTH FAIL MCP] Unauthorized MCP request.");
         res.status(401).json({
           jsonrpc: "2.0",
           id: (req.body as { id?: unknown } | undefined)?.id ?? null,
-          error: { code: -32001, message: "Oauktoriserad MCP-åtkomst. Ange giltig Bearer-token eller x-mcp-api-key." }
+          error: {
+            code: -32001,
+            message: "Oauktoriserad MCP-åtkomst. Ange giltig kortlivad MCP-token (POST /api/auth/mcp-token) eller aktiv sessionstoken."
+          }
         });
         return;
       }
@@ -330,6 +362,13 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       }
 
       if (session) {
+        if (session.scope === "mcp" && !(req.path === "/api/auth/logout" && req.method === "POST")) {
+          res.status(403).json({
+            success: false,
+            error: "Kortlivad MCP-token har endast åtkomst till /api/mcp och får inte anropa mänskliga API- eller beslutsendpoints (ADR 0009, ADR 0022)."
+          });
+          return;
+        }
         (req as AuthenticatedRequest).user = session;
         next();
       } else {
@@ -343,6 +382,51 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
 
   const protectedRouter = Router();
   protectedRouter.use(createApiRateLimiter());
+
+  protectedRouter.post("/api/auth/mcp-token", async (req, res) => {
+    try {
+      const currentUser = (req as AuthenticatedRequest).user;
+      if (!currentUser || currentUser.scope === "mcp") {
+        return res.status(403).json({
+          success: false,
+          error: "Endast en fullvärdig användarsession kan utfärda en kortlivad MCP-token (ADR 0022)."
+        });
+      }
+
+      const body = (req.body || {}) as { ttlMinutes?: unknown };
+      const ttlMs = resolveMcpTokenTtlMs(body.ttlMinutes);
+      if (ttlMs === null) {
+        return res.status(400).json({
+          success: false,
+          error: "ttlMinutes måste vara ett tal mellan 5 och 120 minuter."
+        });
+      }
+
+      const mcpSession: UserSession = {
+        name: currentUser.name,
+        email: currentUser.email,
+        authMethod: currentUser.authMethod,
+        scope: "mcp",
+        picture: currentUser.picture
+      };
+      const mcpToken = createSignedSessionToken(mcpSession, SESSION_SECRET, ttlMs);
+      await createSessionRepo(options.requireDb()).createSession(
+        mcpToken,
+        mcpSession,
+        new Date(Date.now() + ttlMs).toISOString()
+      );
+
+      res.json({
+        success: true,
+        token: mcpToken,
+        scope: "mcp",
+        expiresInSeconds: Math.round(ttlMs / 1000),
+        endpoint: "/api/mcp"
+      });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/auth/mcp-token");
+    }
+  });
 
   protectedRouter.post("/api/auth/ws-ticket", async (req, res) => {
     try {

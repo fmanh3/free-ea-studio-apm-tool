@@ -177,6 +177,8 @@ resource "google_cloud_run_service" "free_apm_app" {
           failure_threshold     = 3
         }
 
+        # Note (ADR 0022): Static MCP_API_KEY is intentionally omitted in public Cloud Run
+        # production; authenticated users mint short-lived scoped tokens via POST /api/auth/mcp-token.
         env {
           name  = "NODE_ENV"
           value = "production"

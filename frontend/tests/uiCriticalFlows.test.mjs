@@ -431,6 +431,15 @@ function createApiRouter(overrides = {}) {
     if (method === "POST" && parsedUrl.pathname === "/api/auth/logout") {
       return jsonResponse({ success: true });
     }
+    if (method === "POST" && parsedUrl.pathname === "/api/auth/mcp-token") {
+      return jsonResponse({
+        success: true,
+        token: "mcp-short-token-60m",
+        scope: "mcp",
+        expiresInSeconds: 3600,
+        endpoint: "/api/mcp"
+      });
+    }
     if (method === "POST" && parsedUrl.pathname === "/api/auth/ws-ticket") {
       return jsonResponse({ ticket: "ticket-ui-test-123456", expiresInMs: 60000 });
     }
@@ -483,6 +492,17 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
       await ui.wait(() => ui.container.textContent.includes("Test Arkitekt"), "authenticated user display");
       assert.equal(ui.win.localStorage.getItem("labb_token"), "session-jwt-valid");
       assert.ok(ui.findButtonByText("EA Studio (Process & Arkitektur)"));
+
+      // Mint short-lived scoped MCP token from workspace top bar (#266)
+      const mcpTokenBtn = ui.findButtonByText("MCP-token (1h)");
+      assert.ok(mcpTokenBtn, "MCP-token (1h) button should be rendered");
+      await ui.click(mcpTokenBtn);
+      await ui.wait(() => ui.container.textContent.includes("MCP-token kopierad"), "short-lived MCP token status");
+      assert.equal(
+        api.requests.some(r => r.method === "POST" && r.path === "/api/auth/mcp-token"),
+        true,
+        "Expected POST /api/auth/mcp-token request"
+      );
 
       // Logout -> invokes /api/auth/logout, clears storage, returns to LoginScreen
       const logoutBtn = ui.findButtonByText("Logga ut");

@@ -104,9 +104,32 @@ test("isSafeUpdatableNodeField prevents prototype pollution and identity overwri
 });
 
 test("CORS origin validation and security headers enforce production least privilege", () => {
-  const headers = buildStandardSecurityHeaders();
+  const headers = buildStandardSecurityHeaders({ nodeEnv: "production" });
   assert.equal(headers["X-Content-Type-Options"], "nosniff");
   assert.equal(headers["X-Frame-Options"], "SAMEORIGIN");
+  const prodCsp = headers["Content-Security-Policy"] || "";
+  assert.ok(prodCsp.includes("default-src 'self'"), `Expected default-src 'self' in prod CSP: ${prodCsp}`);
+  assert.ok(
+    prodCsp.includes("script-src 'self' https://accounts.google.com"),
+    `Expected strict script-src in prod CSP: ${prodCsp}`
+  );
+  const scriptSrcDirective = prodCsp
+    .split(";")
+    .map(part => part.trim())
+    .find(part => part.startsWith("script-src "));
+  assert.ok(scriptSrcDirective, "Expected script-src directive in CSP");
+  assert.equal(scriptSrcDirective.includes("'unsafe-inline'"), false, "script-src must not allow unsafe-inline");
+  assert.equal(scriptSrcDirective.includes("'unsafe-eval'"), false, "script-src must not allow unsafe-eval");
+  assert.ok(prodCsp.includes("frame-ancestors 'self'"), `Expected frame-ancestors 'self' in CSP: ${prodCsp}`);
+  assert.ok(prodCsp.includes("object-src 'none'"), `Expected object-src 'none' in CSP: ${prodCsp}`);
+  assert.ok(
+    prodCsp.includes("connect-src 'self' wss: https://accounts.google.com"),
+    `Expected production connect-src without plain ws:// or localhost in CSP: ${prodCsp}`
+  );
+
+  const devCsp = buildStandardSecurityHeaders({ nodeEnv: "development" })["Content-Security-Policy"] || "";
+  assert.ok(devCsp.includes("ws:"), `Expected ws: in development CSP: ${devCsp}`);
+  assert.ok(devCsp.includes("http://localhost:*"), `Expected localhost in development CSP: ${devCsp}`);
 
   // Same-origin / server-to-server (no Origin header)
   assert.equal(isAllowedCorsOrigin({ origin: undefined, nodeEnv: "production" }), true);
@@ -222,6 +245,10 @@ test("createAppBundle enforces security headers, CORS blocking, /livez + /readyz
     assert.equal(liveRes.headers.get("x-content-type-options"), "nosniff");
     assert.equal(liveRes.headers.get("x-frame-options"), "SAMEORIGIN");
     assert.equal(liveRes.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+    assert.ok(
+      (liveRes.headers.get("content-security-policy") || "").includes("script-src 'self' https://accounts.google.com"),
+      "Expected HTTP responses to enforce Content-Security-Policy"
+    );
     assert.equal(liveRes.headers.get("access-control-allow-origin"), null);
 
     // Same-host Origin matching Host is allowed
@@ -339,5 +366,135 @@ test("Express 5 serveStatic wildcard routes and dotenv v18 quiet mode run cleanl
       process.env.FREE_APM_DOTENV_QUIET_TEST = prevVal;
     }
     await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("disables static MCP_API_KEY on /api/mcp in production, issues short-lived scoped /api/auth/mcp-token, blocks MCP tokens from human routes, and rate-limits failed /api/mcp auth (#266)", async () => {
+  const sqlDb = createPgliteDatabase(new PGlite());
+  await runPendingMigrations(sqlDb);
+  await seedDatabase(sqlDb);
+
+  const staticKey = "prod-static-mcp-key-should-not-work-on-mcp";
+  const bundle = createAppBundle({
+    sqlDb,
+    requireDatabase: true,
+    nodeEnv: "production",
+    mcpApiKey: staticKey,
+    sharedPassword: "prod-login-pass",
+    sessionSecret: "prod-mcp-token-secret-0123456789abcdef"
+  });
+
+  const server = await new Promise<import("http").Server>(resolve => {
+    const s = bundle.app.listen(0, () => resolve(s));
+  });
+
+  try {
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    // 1. Static MCP_API_KEY must be rejected (401) on /api/mcp in production (ADR 0022 Alt B)
+    const staticBearerRes = await fetch(`${baseUrl}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${staticKey}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+    });
+    assert.equal(staticBearerRes.status, 401);
+
+    const staticHeaderRes = await fetch(`${baseUrl}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-mcp-api-key": staticKey },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })
+    });
+    assert.equal(staticHeaderRes.status, 401);
+
+    // 2. Authenticate human session and mint short-lived scoped MCP token
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "prod-login-pass" })
+    });
+    assert.equal(loginRes.status, 200);
+    const { token: humanToken } = (await loginRes.json()) as { token: string };
+
+    const invalidTtlRes = await fetch(`${baseUrl}/api/auth/mcp-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${humanToken}` },
+      body: JSON.stringify({ ttlMinutes: 999 })
+    });
+    assert.equal(invalidTtlRes.status, 400);
+
+    const mintRes = await fetch(`${baseUrl}/api/auth/mcp-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${humanToken}` },
+      body: JSON.stringify({ ttlMinutes: 30 })
+    });
+    assert.equal(mintRes.status, 200);
+    const minted = (await mintRes.json()) as {
+      success: boolean;
+      token: string;
+      scope: string;
+      expiresInSeconds: number;
+    };
+    assert.equal(minted.success, true);
+    assert.equal(minted.scope, "mcp");
+    assert.equal(minted.expiresInSeconds, 1800);
+    assert.ok(minted.token);
+
+    // 3. Scoped MCP token works on /api/mcp
+    const mcpOkRes = await fetch(`${baseUrl}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${minted.token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" })
+    });
+    assert.equal(mcpOkRes.status, 200);
+
+    // 4. Scoped MCP token is blocked (403) from all human REST, governance & token endpoints
+    for (const [method, endpoint, body] of [
+      ["GET", "/api/proposals", undefined],
+      ["POST", "/api/proposals/prop-1/decide", JSON.stringify({ decision: "accepted" })],
+      ["POST", "/api/auth/ws-ticket", undefined],
+      ["POST", "/api/auth/mcp-token", JSON.stringify({ ttlMinutes: 15 })]
+    ] as const) {
+      const denied = await fetch(`${baseUrl}${endpoint}`, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${minted.token}`
+        },
+        body
+      });
+      assert.equal(denied.status, 403, `Expected 403 for scoped MCP token on ${method} ${endpoint}, got ${denied.status}`);
+    }
+
+    // 5. Revoking MCP token via POST /api/auth/logout immediately blocks /api/mcp
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${minted.token}` }
+    });
+    assert.equal(logoutRes.status, 200);
+
+    const revokedMcpRes = await fetch(`${baseUrl}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${minted.token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list" })
+    });
+    assert.equal(revokedMcpRes.status, 401);
+
+    // 6. Repeated invalid /api/mcp attempts trigger 429 + Retry-After brute-force throttling
+    let lastStatus = 0;
+    let retryAfter: string | null = null;
+    for (let i = 0; i < 16; i += 1) {
+      const attempt = await fetch(`${baseUrl}/api/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer invalid-mcp-token" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 100 + i, method: "tools/list" })
+      });
+      lastStatus = attempt.status;
+      retryAfter = attempt.headers.get("retry-after");
+    }
+    assert.equal(lastStatus, 429);
+    assert.ok(retryAfter);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await sqlDb.close();
   }
 });
