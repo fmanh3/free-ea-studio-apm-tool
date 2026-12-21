@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from "react";
-import { AUTH_EXPIRED_EVENT, getApiUrl } from "./apm-lens/apiClient";
+import { AUTH_EXPIRED_EVENT, getApiUrl, notifyIfUnauthorized } from "./apm-lens/apiClient";
 import { WorkspaceErrorBoundary } from "./WorkspaceErrorBoundary";
 
 const ApmLensApp = lazy(() => import("./apm-lens/ApmLensApp"));
@@ -217,6 +217,7 @@ export default function App() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem("labb_token"));
   const [user, setUser] = useState<UserProfile | null>(readStoredUserProfile);
   const [currentApp, setCurrentApp] = useState<"apm" | "studio">("apm");
+  const [mcpTokenStatus, setMcpTokenStatus] = useState<string | null>(null);
 
   const handleLoginSuccess = useCallback((newToken: string, newUser: UserProfile) => {
     localStorage.setItem("labb_token", newToken);
@@ -239,7 +240,37 @@ export default function App() {
     localStorage.removeItem("labb_user");
     setToken(null);
     setUser(null);
+    setMcpTokenStatus(null);
   }, []);
+
+  const handleIssueMcpToken = useCallback(async () => {
+    if (!token) return;
+    setMcpTokenStatus("Skapar MCP-token...");
+    try {
+      const res = await fetch(getApiUrl("/api/auth/mcp-token"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ ttlMinutes: 60 })
+      });
+      if (notifyIfUnauthorized(res)) return;
+      const data = (await res.json()) as { success?: boolean; token?: string; error?: string };
+      if (!res.ok || !data.token) {
+        setMcpTokenStatus(data.error || "Kunde inte skapa MCP-token");
+        return;
+      }
+      try {
+        await navigator.clipboard?.writeText?.(data.token);
+      } catch {
+        // Ignore clipboard errors in headless or restricted contexts
+      }
+      setMcpTokenStatus("MCP-token kopierad (60m)");
+    } catch {
+      setMcpTokenStatus("Nätverksfel vid MCP-token");
+    }
+  }, [token]);
 
   useEffect(() => {
     const onAuthExpired = () => {
@@ -278,6 +309,21 @@ export default function App() {
               )}
               <span>{user.name}</span>
             </div>
+          )}
+
+          <span className="text-slate-700 select-none">|</span>
+
+          <button
+            type="button"
+            onClick={() => void handleIssueMcpToken()}
+            className="text-[10px] text-slate-400 hover:text-purple-300 font-bold uppercase transition-colors"
+            title="Skapa och kopiera en kortlivad (60 min) återkallningsbar MCP-token (ADR 0022)"
+          >
+            MCP-token (1h)
+          </button>
+
+          {mcpTokenStatus && (
+            <span className="text-[10px] text-emerald-400 font-mono font-bold">{mcpTokenStatus}</span>
           )}
 
           <span className="text-slate-700 select-none">|</span>

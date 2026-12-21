@@ -96,7 +96,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
 
-  const standardSecurityHeaders = buildStandardSecurityHeaders();
+  const standardSecurityHeaders = buildStandardSecurityHeaders({ nodeEnv });
   app.use((_req, res, next) => {
     for (const [headerName, headerValue] of Object.entries(standardSecurityHeaders)) {
       res.setHeader(headerName, headerValue);

@@ -37,7 +37,7 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 
 ---
 
-## Beslutsregister (`0001`–`0021`)
+## Beslutsregister (`0001`–`0022`)
 
 | ADR | Titel | Status | Berör främst |
 |---|---|---|---|
@@ -62,3 +62,4 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 | [0019](0019-beteendetester-och-databastester.md) | Tester verifierar beteende mot riktig PostgreSQL, inte källkodstext | Accepterat | Alla moduler |
 | [0020](0020-leverantorsneutral-kodbas-och-exempeldata.md) | Leverantörsneutral kodbas och exempeldata (`example.org`) | Accepterat | Modul 1, 7 |
 | [0021](0021-sessionshantering-i-postgresql.md) | Sessionshantering i PostgreSQL i stället för RAM (`user_sessions`) | Accepterat | Modul 3, 7 |
+| [0022](0022-csp-och-kortlivade-mcp-tokens.md) | Strikt Content-Security-Policy och kortlivade MCP-tokens i produktion | Accepterat | Modul 6, 7 |

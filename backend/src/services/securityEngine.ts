@@ -2,13 +2,37 @@ import crypto from "crypto";
 import { rateLimit } from "express-rate-limit";
 
 export type SessionAuthMethod = "oidc" | "dev_password";
+export type SessionScope = "full" | "mcp";
 
 export interface UserSession {
   name: string;
   email: string;
   authMethod?: SessionAuthMethod;
+  scope?: SessionScope;
   picture?: string;
   exp?: number;
+}
+
+export const DEFAULT_MCP_TOKEN_TTL_MINUTES = 60;
+export const MIN_MCP_TOKEN_TTL_MINUTES = 5;
+export const MAX_MCP_TOKEN_TTL_MINUTES = 120;
+
+/**
+ * Validerar och omvandlar önskad livslängd (5–120 minuter, standard 60) för kortlivade MCP-tokens.
+ */
+export function resolveMcpTokenTtlMs(rawMinutes?: unknown): number | null {
+  if (rawMinutes === undefined) {
+    return DEFAULT_MCP_TOKEN_TTL_MINUTES * 60_000;
+  }
+  if (
+    typeof rawMinutes !== "number" ||
+    !Number.isFinite(rawMinutes) ||
+    rawMinutes < MIN_MCP_TOKEN_TTL_MINUTES ||
+    rawMinutes > MAX_MCP_TOKEN_TTL_MINUTES
+  ) {
+    return null;
+  }
+  return Math.round(rawMinutes) * 60_000;
 }
 
 export interface GovernanceDecisionAuthResult {
@@ -47,11 +71,11 @@ export function authorizeHumanGovernanceDecision(params: {
   isMcpKeyAuth?: boolean;
   nodeEnv?: string;
 }): GovernanceDecisionAuthResult | GovernanceDecisionDeniedResult {
-  if (params.isMcpKeyAuth) {
+  if (params.isMcpKeyAuth || params.user?.scope === "mcp") {
     return {
       allowed: false,
       statusCode: 403,
-      error: "Agenter och maskinnycklar (MCP_API_KEY) får inte fatta beslut i granskningskön eller utfärda kvalitetssigill (ADR 0009)."
+      error: "Agenter och maskinnycklar (MCP_API_KEY / scope=mcp) får inte fatta beslut i granskningskön eller utfärda kvalitetssigill (ADR 0009, ADR 0022)."
     };
   }
   if (!params.user || !params.user.email || !params.user.name) {
@@ -167,6 +191,7 @@ export function createSignedSessionToken(
     name: session.name,
     email: session.email,
     authMethod: session.authMethod,
+    ...(session.scope ? { scope: session.scope } : {}),
     picture: session.picture,
     exp: Date.now() + ttlMs
   };
@@ -198,6 +223,9 @@ export function verifySignedSessionToken(
     if (!parsed || typeof parsed.email !== "string" || typeof parsed.name !== "string") {
       return null;
     }
+    if (parsed.scope !== undefined && parsed.scope !== "full" && parsed.scope !== "mcp") {
+      return null;
+    }
     if (typeof parsed.exp === "number" && parsed.exp <= Date.now()) {
       return null;
     }
@@ -217,8 +245,34 @@ export function isSafeUpdatableNodeField(fieldName: string): boolean {
   return /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(fieldName);
 }
 
-export function buildStandardSecurityHeaders(): Record<string, string> {
+/**
+ * Bygger en strikt Content-Security-Policy utan `'unsafe-inline'` eller `'unsafe-eval'` i `script-src`
+ * (ADR 0022), med stöd för Google Identity Services och Yjs WebSockets.
+ */
+export function buildContentSecurityPolicy(options?: { nodeEnv?: string }): string {
+  const isProd = options?.nodeEnv === "production";
+  const connectSources = isProd
+    ? "'self' wss: https://accounts.google.com"
+    : "'self' ws: wss: http://localhost:* http://127.0.0.1:* https://accounts.google.com";
+
+  return [
+    "default-src 'self'",
+    "script-src 'self' https://accounts.google.com",
+    "style-src 'self' 'unsafe-inline' https://accounts.google.com",
+    "img-src 'self' data: blob: https://*.googleusercontent.com",
+    `connect-src ${connectSources}`,
+    "font-src 'self' data:",
+    "frame-src https://accounts.google.com",
+    "frame-ancestors 'self'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'"
+  ].join("; ");
+}
+
+export function buildStandardSecurityHeaders(options?: { nodeEnv?: string }): Record<string, string> {
   return {
+    "Content-Security-Policy": buildContentSecurityPolicy(options),
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "SAMEORIGIN",
     "Referrer-Policy": "strict-origin-when-cross-origin",
