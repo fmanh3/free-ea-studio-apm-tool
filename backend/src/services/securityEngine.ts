@@ -419,6 +419,27 @@ const DEFAULT_INSTANCE_BY_ENV: Record<AppEnvironment, string> = {
   production: "prod"
 };
 
+function normalizeInstanceSlug(rawValue?: string | null): string {
+  const raw = String(rawValue ?? "").trim().slice(0, 128).toLowerCase();
+  let out = "";
+  let prevHyphen = false;
+  for (let i = 0; i < raw.length && out.length < 48; i += 1) {
+    const code = raw.charCodeAt(i);
+    const isAlphaNum = (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+    if (isAlphaNum) {
+      out += raw[i];
+      prevHyphen = false;
+    } else if (out.length > 0 && !prevHyphen) {
+      out += "-";
+      prevHyphen = true;
+    }
+  }
+  if (out.endsWith("-")) {
+    out = out.slice(0, -1);
+  }
+  return out;
+}
+
 /**
  * Normaliserar logisk applikationsmiljö (APP_ENV), instans-ID (INSTANCE_ID) och
  * versions-SHA (APP_RELEASE_SHA) separat från NODE_ENV (ADR 0023).
@@ -445,19 +466,14 @@ export function resolveInstanceMetadata(input?: {
     appEnv = rawNodeEnv === "production" ? "development" : "local";
   }
 
-  const normalizedInstance = (input?.instanceId ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48)
-    .replace(/-+$/g, "");
-
+  const normalizedInstance = normalizeInstanceSlug(input?.instanceId);
   const instanceId = normalizedInstance || DEFAULT_INSTANCE_BY_ENV[appEnv];
 
-  const rawSha = (input?.releaseSha ?? "").trim();
-  const releaseSha = rawSha && /^[A-Za-z0-9._-]{1,64}$/.test(rawSha) ? rawSha : null;
+  const rawSha = String(input?.releaseSha ?? "").trim();
+  const releaseSha =
+    rawSha.length >= 1 && rawSha.length <= 64 && /^[A-Za-z0-9._-]+$/.test(rawSha)
+      ? rawSha
+      : null;
 
   return { appEnv, instanceId, releaseSha };
 }
