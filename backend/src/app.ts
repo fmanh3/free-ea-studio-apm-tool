@@ -44,6 +44,9 @@ import type { CanvasEdgeRecord, CanvasNodeRecord, DomainRouteContext } from "./r
 
 export interface CreateAppOptions {
   nodeEnv?: string;
+  appEnv?: string;
+  instanceId?: string;
+  releaseSha?: string;
   sessionSecret?: string;
   sharedPassword?: string | null;
   allowedDomains?: string[];
@@ -260,6 +263,9 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
 
   const authBundle = createAuthBundle({
     nodeEnv,
+    appEnv: options.appEnv,
+    instanceId: options.instanceId,
+    releaseSha: options.releaseSha,
     sessionSecret: options.sessionSecret,
     sharedPassword: options.sharedPassword,
     allowedDomains: options.allowedDomains,

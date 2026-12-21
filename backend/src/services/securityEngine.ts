@@ -403,3 +403,80 @@ export function createFixedWindowRateLimiter(options?: {
     }
   };
 }
+
+export type AppEnvironment = "local" | "development" | "staging" | "production";
+
+export interface InstanceMetadata {
+  appEnv: AppEnvironment;
+  instanceId: string;
+  releaseSha: string | null;
+}
+
+const DEFAULT_INSTANCE_BY_ENV: Record<AppEnvironment, string> = {
+  local: "local",
+  development: "dev",
+  staging: "staging",
+  production: "prod"
+};
+
+/**
+ * Normaliserar logisk applikationsmiljö (APP_ENV), instans-ID (INSTANCE_ID) och
+ * versions-SHA (APP_RELEASE_SHA) separat från NODE_ENV (ADR 0023).
+ */
+export function resolveInstanceMetadata(input?: {
+  appEnv?: string | null;
+  instanceId?: string | null;
+  releaseSha?: string | null;
+  nodeEnv?: string | null;
+}): InstanceMetadata {
+  const rawAppEnv = (input?.appEnv ?? "").trim().toLowerCase();
+  const rawNodeEnv = (input?.nodeEnv ?? "").trim().toLowerCase();
+
+  let appEnv: AppEnvironment;
+  if (rawAppEnv === "production" || rawAppEnv === "prod") {
+    appEnv = "production";
+  } else if (rawAppEnv === "staging" || rawAppEnv === "stage") {
+    appEnv = "staging";
+  } else if (rawAppEnv === "development" || rawAppEnv === "dev") {
+    appEnv = "development";
+  } else if (rawAppEnv === "local") {
+    appEnv = "local";
+  } else {
+    appEnv = rawNodeEnv === "production" ? "development" : "local";
+  }
+
+  const normalizedInstance = (input?.instanceId ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+
+  const instanceId = normalizedInstance || DEFAULT_INSTANCE_BY_ENV[appEnv];
+
+  const rawSha = (input?.releaseSha ?? "").trim();
+  const releaseSha = rawSha && /^[A-Za-z0-9._-]{1,64}$/.test(rawSha) ? rawSha : null;
+
+  return { appEnv, instanceId, releaseSha };
+}
+
+/**
+ * Skyddar skarpa instanser mot oavsiktlig körning av db:seed (ADR 0023).
+ */
+export function assertSeedAllowedForEnvironment(options?: {
+  appEnv?: string | null;
+  allowProductionSeed?: boolean | string | null;
+}): void {
+  const { appEnv } = resolveInstanceMetadata({ appEnv: options?.appEnv });
+  const explicitOverride =
+    options?.allowProductionSeed === true ||
+    String(options?.allowProductionSeed ?? "").trim().toLowerCase() === "true";
+
+  if (appEnv === "production" && !explicitOverride) {
+    throw new Error(
+      "db:seed är spärrad när APP_ENV=production för att skydda skarp instansdata (ADR 0023). Sätt ALLOW_PRODUCTION_SEED=true endast vid avsiktlig engångsinitiering."
+    );
+  }
+}

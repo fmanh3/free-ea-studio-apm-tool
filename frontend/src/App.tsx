@@ -11,6 +11,57 @@ interface UserProfile {
   picture?: string;
 }
 
+type AppEnvironment = "local" | "development" | "staging" | "production";
+
+interface AppRuntimeConfig {
+  oidcClientId?: string | null;
+  googleClientId?: string | null;
+  appEnv?: AppEnvironment;
+  instanceId?: string;
+  releaseSha?: string | null;
+}
+
+function formatEnvironmentBadge(config: AppRuntimeConfig | null): {
+  label: string;
+  badgeClass: string;
+  shortSha: string | null;
+  title: string;
+} {
+  const appEnv: AppEnvironment = config?.appEnv ?? "local";
+  const prefixByEnv: Record<AppEnvironment, string> = {
+    production: "PROD",
+    staging: "STAGE",
+    development: "DEV",
+    local: "LOCAL"
+  };
+  const fallbackInstanceByEnv: Record<AppEnvironment, string> = {
+    production: "prod",
+    staging: "staging",
+    development: "dev",
+    local: "local"
+  };
+  const classByEnv: Record<AppEnvironment, string> = {
+    production: "text-emerald-300 border-emerald-700/60 bg-emerald-950/60",
+    staging: "text-amber-300 border-amber-700/60 bg-amber-950/50",
+    development: "text-amber-300 border-amber-700/60 bg-amber-950/50",
+    local: "text-purple-300 border-slate-800 bg-slate-950"
+  };
+
+  const instanceId = config?.instanceId || fallbackInstanceByEnv[appEnv];
+  const shortSha = config?.releaseSha ? config.releaseSha.slice(0, 7) : null;
+  const label = `${prefixByEnv[appEnv]} · ${instanceId}`;
+  const title = shortSha
+    ? `Miljö: ${appEnv} | Instans: ${instanceId} | Release: ${config?.releaseSha}`
+    : `Miljö: ${appEnv} | Instans: ${instanceId}`;
+
+  return {
+    label,
+    badgeClass: classByEnv[appEnv],
+    shortSha,
+    title
+  };
+}
+
 function readStoredUserProfile(): UserProfile | null {
   try {
     const saved = localStorage.getItem("labb_user");
@@ -26,11 +77,18 @@ function readStoredUserProfile(): UserProfile | null {
   }
 }
 
-function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user: UserProfile) => void }) {
+function LoginScreen({
+  onLoginSuccess,
+  runtimeConfig
+}: {
+  onLoginSuccess: (token: string, user: UserProfile) => void;
+  runtimeConfig: AppRuntimeConfig | null;
+}) {
   const [password, setPassword] = useState("");
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const googleClientId = runtimeConfig?.oidcClientId || runtimeConfig?.googleClientId || null;
+  const envBadge = formatEnvironmentBadge(runtimeConfig);
 
   const handleGoogleLogin = useCallback(
     async (idToken: string) => {
@@ -59,64 +117,56 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
     [onLoginSuccess]
   );
 
-  // Fetch config and initialize Google button dynamically with proper unmount cleanup
+  // Initialize Google button dynamically once runtimeConfig provides an OIDC client ID
   useEffect(() => {
+    if (!googleClientId) return;
     let cancelled = false;
     let intervalId: ReturnType<typeof setInterval> | null = null;
 
-    fetch(getApiUrl("/api/config"))
-      .then((res) => res.json())
-      .then((config) => {
-        const oidcClientId = config?.oidcClientId || config?.googleClientId;
-        if (cancelled || !oidcClientId) return;
-        setGoogleClientId(oidcClientId);
-
-        intervalId = setInterval(() => {
-          if (cancelled) {
-            if (intervalId) clearInterval(intervalId);
-            return;
-          }
-          const google = (
-            window as unknown as {
-              google?: {
-                accounts?: {
-                  id?: {
-                    initialize: (cfg: {
-                      client_id: string;
-                      callback: (res: { credential: string }) => void;
-                    }) => void;
-                    renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
-                  };
-                };
+    intervalId = setInterval(() => {
+      if (cancelled) {
+        if (intervalId) clearInterval(intervalId);
+        return;
+      }
+      const google = (
+        window as unknown as {
+          google?: {
+            accounts?: {
+              id?: {
+                initialize: (cfg: {
+                  client_id: string;
+                  callback: (res: { credential: string }) => void;
+                }) => void;
+                renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
               };
-            }
-          ).google;
-          const buttonElement = document.getElementById("google-signin-button");
+            };
+          };
+        }
+      ).google;
+      const buttonElement = document.getElementById("google-signin-button");
 
-          if (google?.accounts?.id && buttonElement) {
-            if (intervalId) {
-              clearInterval(intervalId);
-              intervalId = null;
-            }
+      if (google?.accounts?.id && buttonElement) {
+        if (intervalId) {
+          clearInterval(intervalId);
+          intervalId = null;
+        }
 
-            google.accounts.id.initialize({
-              client_id: oidcClientId,
-              callback: (response: { credential: string }) => {
-                void handleGoogleLogin(response.credential);
-              }
-            });
-
-            google.accounts.id.renderButton(buttonElement, {
-              theme: "filled_blue",
-              size: "large",
-              shape: "rectangular",
-              text: "signin_with",
-              width: 256
-            });
+        google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: (response: { credential: string }) => {
+            void handleGoogleLogin(response.credential);
           }
-        }, 150);
-      })
-      .catch((err) => console.error("Kunde inte läsa in API-konfiguration:", err));
+        });
+
+        google.accounts.id.renderButton(buttonElement, {
+          theme: "filled_blue",
+          size: "large",
+          shape: "rectangular",
+          text: "signin_with",
+          width: 256
+        });
+      }
+    }, 150);
 
     return () => {
       cancelled = true;
@@ -124,7 +174,7 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
         clearInterval(intervalId);
       }
     };
-  }, [handleGoogleLogin]);
+  }, [googleClientId, handleGoogleLogin]);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,7 +215,16 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (token: string, user:
         </div>
 
         <h2 className="text-xl font-extrabold text-white tracking-tight">EA Workspace</h2>
-        <p className="text-xs text-slate-500 mt-1 mb-6 text-center leading-relaxed select-none">
+        {runtimeConfig && (
+          <span
+            data-testid="login-instance-env-badge"
+            title={envBadge.title}
+            className={`mt-2 text-[10px] px-2.5 py-0.5 rounded font-mono border font-bold ${envBadge.badgeClass}`}
+          >
+            {envBadge.label}
+          </span>
+        )}
+        <p className="text-xs text-slate-500 mt-2 mb-6 text-center leading-relaxed select-none">
           Vänligen logga in för att samarbeta och rita processer live.
         </p>
 
@@ -218,6 +277,22 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(readStoredUserProfile);
   const [currentApp, setCurrentApp] = useState<"apm" | "studio">("apm");
   const [mcpTokenStatus, setMcpTokenStatus] = useState<string | null>(null);
+  const [runtimeConfig, setRuntimeConfig] = useState<AppRuntimeConfig | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(getApiUrl("/api/config"))
+      .then((res) => res.json())
+      .then((config: AppRuntimeConfig) => {
+        if (!cancelled) {
+          setRuntimeConfig(config);
+        }
+      })
+      .catch((err) => console.error("Kunde inte läsa in API-konfiguration:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleLoginSuccess = useCallback((newToken: string, newUser: UserProfile) => {
     localStorage.setItem("labb_token", newToken);
@@ -280,8 +355,10 @@ export default function App() {
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onAuthExpired);
   }, [handleLogout]);
 
+  const envBadge = formatEnvironmentBadge(runtimeConfig);
+
   if (!token) {
-    return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+    return <LoginScreen onLoginSuccess={handleLoginSuccess} runtimeConfig={runtimeConfig} />;
   }
 
   return (
@@ -291,8 +368,12 @@ export default function App() {
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5 text-slate-400 select-none">
             <span className="font-bold text-slate-300">free-apm-workspace:</span>
-            <span className="text-[10px] bg-slate-950 px-2 py-0.5 rounded font-mono border border-slate-800 text-purple-400 font-bold">
-              MULTIPLE_DOMAINS
+            <span
+              data-testid="instance-env-badge"
+              title={envBadge.title}
+              className={`text-[10px] px-2 py-0.5 rounded font-mono border font-bold ${envBadge.badgeClass}`}
+            >
+              {envBadge.label}
             </span>
           </div>
 
@@ -339,8 +420,8 @@ export default function App() {
 
           <span className="text-slate-700 select-none">|</span>
 
-          <span className="text-[10px] text-purple-400 font-mono font-bold" title="EA Studio & APM Lens v2.0">
-            v2.0 &bull; Hardened
+          <span className="text-[10px] text-purple-400 font-mono font-bold" title={envBadge.title}>
+            v2.0 &bull; {envBadge.shortSha || "Hardened"}
           </span>
         </div>
 
