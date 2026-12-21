@@ -1,0 +1,14 @@
+# Exempel på konfiguration för en separat kundinstans (Single-Tenant Multi-Instance, ADR 0023)
+# Initiera Terraform med eget state-prefix per kundinstans:
+#   terraform init -reconfigure -backend-config="prefix=free-apm-tool/kund-nord"
+gcp_project_id  = "example-customer-prod"
+gcp_region      = "europe-west1"
+instance_id     = "kund-nord"
+app_env         = "production"
+min_instances   = "1"
+max_instances   = "4"
+allowed_domains = "example.org"
+
+# Rekommenderat för kundproduktion (Fas 2): peka ut Secret Manager secret_id per instans
+# database_url_secret_id = "free-apm-kund-nord-database-url"
+# session_secret_id      = "free-apm-kund-nord-session-secret"

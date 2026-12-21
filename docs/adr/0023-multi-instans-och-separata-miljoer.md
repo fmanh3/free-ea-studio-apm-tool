@@ -43,7 +43,7 @@ Varje miljö (`dev`, `prod`) och varje kundorganisation körs som en **helt isol
 
 ### 3. "Build Once, Promote by Immutable SHA/Digest"
 - Mergar till `main` bygger, scannar (`Trivy`, `CodeQL`, `verify-and-test`) och rullar automatiskt ut en immutabel containeravbild (`:<sha>`) till **`dev`** (`APP_ENV=development`).
-- Promotion till **`prod`** eller kundinstanser (`APP_ENV=production`) bygger **aldrig** ny kod, utan återanvänder exakt samma redan verifierade SHA-avbild efter uttryckligt mänskligt godkännande i GitHub Environments.
+- Promotion till **`prod`** eller kundinstanser (`APP_ENV=production`) bygger **aldrig** ny kod, utan återanvänder exakt samma redan verifierade SHA-avbild efter uttryckligt mänskligt godkännande i GitHub Environments (se [OPERATIONS_MULTI_INSTANCE.md](../OPERATIONS_MULTI_INSTANCE.md) och `scripts/promote-instance.cjs`).
 
 ### 4. Dataskydd, `db:seed`-spärr och smärtfri databasflytt
 - `seedDatabase` och `npm --prefix backend run db:seed` ska **ovillkorligt avvisa** körning när `APP_ENV=production`, såvida inte `ALLOW_PRODUCTION_SEED=true` uttryckligen anges.
