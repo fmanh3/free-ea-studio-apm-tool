@@ -15,6 +15,7 @@ import {
   createFixedWindowRateLimiter,
   createSignedSessionToken,
   isValidMcpApiKeyHeader,
+  resolveInstanceMetadata,
   resolveMcpTokenTtlMs,
   resolveSessionSecret,
   resolveSharedPassword,
@@ -27,6 +28,9 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface AuthBundleOptions {
   nodeEnv?: string;
+  appEnv?: string;
+  instanceId?: string;
+  releaseSha?: string;
   sessionSecret?: string;
   sharedPassword?: string | null;
   allowedDomains?: string[];
@@ -55,6 +59,12 @@ export interface AuthBundle {
  */
 export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
   const nodeEnv = options.nodeEnv ?? process.env.NODE_ENV;
+  const instanceMetadata = resolveInstanceMetadata({
+    appEnv: options.appEnv ?? process.env.APP_ENV,
+    instanceId: options.instanceId ?? process.env.INSTANCE_ID,
+    releaseSha: options.releaseSha ?? process.env.APP_RELEASE_SHA,
+    nodeEnv
+  });
   const { password: APP_SHARED_PASSWORD, isGeneratedDevPassword } =
     options.sharedPassword === null
       ? { password: null, isGeneratedDevPassword: false }
@@ -149,7 +159,12 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     const report = await checkDatabaseReadiness(options.sqlDb, {
       migrationsDir: options.migrationsDir
     });
-    res.status(report.ready ? 200 : 503).json(report);
+    res.status(report.ready ? 200 : 503).json({
+      ...report,
+      appEnv: instanceMetadata.appEnv,
+      instanceId: instanceMetadata.instanceId,
+      releaseSha: instanceMetadata.releaseSha
+    });
   });
 
   publicRouter.get("/healthz", async (_req, res) => {
@@ -165,7 +180,10 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       googleClientId: GOOGLE_CLIENT_ID,
       oidcIssuer: oidcVerifier.issuer,
       oidcClientId: oidcVerifier.audience || GOOGLE_CLIENT_ID,
-      llmProvider: options.llmProviderMode ?? "disabled"
+      llmProvider: options.llmProviderMode ?? "disabled",
+      appEnv: instanceMetadata.appEnv,
+      instanceId: instanceMetadata.instanceId,
+      releaseSha: instanceMetadata.releaseSha
     });
   });
 

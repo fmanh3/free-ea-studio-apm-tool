@@ -1,6 +1,6 @@
 # AGENTS.md — Riktlinjer för AI-agenter och utvecklare i `free-apm-tool`
 
-Detta dokument (tillsammans med modulvisa `AGENTS.md` i `backend/`, `frontend/` och `shared/`) är den **enda normerande källan** för all kodutveckling och alla agentverktyg (Copilot, Cursor, Antigravity, Claude Code, Codex m.fl.) i detta arkiv. Pekarfiler (`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) får enbart hänvisa hit, och att införa egna verktygsspecifika regelkataloger (t.ex. `.cursor/rules`, `.agents/rules`) kräver ett föregående arkitekturbeslut (ADR). Läs alltid [docs/PRINCIPLES.md](docs/PRINCIPLES.md) och [docs/adr/README.md](docs/adr/README.md) (`0001`–`0022`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
+Detta dokument (tillsammans med modulvisa `AGENTS.md` i `backend/`, `frontend/` och `shared/`) är den **enda normerande källan** för all kodutveckling och alla agentverktyg (Copilot, Cursor, Antigravity, Claude Code, Codex m.fl.) i detta arkiv. Pekarfiler (`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) får enbart hänvisa hit, och att införa egna verktygsspecifika regelkataloger (t.ex. `.cursor/rules`, `.agents/rules`) kräver ett föregående arkitekturbeslut (ADR). Läs alltid [docs/PRINCIPLES.md](docs/PRINCIPLES.md) och [docs/adr/README.md](docs/adr/README.md) (`0001`–`0023`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
 
 ---
 

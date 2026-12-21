@@ -97,6 +97,7 @@ export function createRepositories(db: SqlDatabase) {
 
 export {
   seedDatabase,
+  type SeedDatabaseOptions,
   createDefaultScenarios,
   createDefaultObsolescenceRecords,
   createDefaultReplacementCandidates

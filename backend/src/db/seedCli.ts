@@ -1,8 +1,13 @@
 import dotenv from "dotenv";
+import { assertSeedAllowedForEnvironment } from "../services/securityEngine";
 import { createPgDatabase, runPendingMigrations, seedDatabase } from "./index";
 
 async function main(): Promise<void> {
   dotenv.config({ quiet: true });
+  assertSeedAllowedForEnvironment({
+    appEnv: process.env.APP_ENV,
+    allowProductionSeed: process.env.ALLOW_PRODUCTION_SEED
+  });
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
     throw new Error("DATABASE_URL saknas. Ange DATABASE_URL i miljön innan db:seed körs.");

@@ -93,6 +93,9 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
 
   const bundle = createAppBundle({
     nodeEnv: process.env.NODE_ENV,
+    appEnv: process.env.APP_ENV,
+    instanceId: process.env.INSTANCE_ID,
+    releaseSha: process.env.APP_RELEASE_SHA,
     pushPageUpdate: (boardId, pageId, nodes, edges) =>
       roomManager.applyPageSnapshot(`${boardId}-${pageId}`, nodes, edges),
     sqlDb,

@@ -403,3 +403,96 @@ export function createFixedWindowRateLimiter(options?: {
     }
   };
 }
+
+export type AppEnvironment = "local" | "development" | "staging" | "production";
+
+export interface InstanceMetadata {
+  appEnv: AppEnvironment;
+  instanceId: string;
+  releaseSha: string | null;
+}
+
+const DEFAULT_INSTANCE_BY_ENV: Record<AppEnvironment, string> = {
+  local: "local",
+  development: "dev",
+  staging: "staging",
+  production: "prod"
+};
+
+function normalizeInstanceSlug(rawValue?: string | null): string {
+  const raw = String(rawValue ?? "").trim().slice(0, 128).toLowerCase();
+  let out = "";
+  let prevHyphen = false;
+  for (let i = 0; i < raw.length && out.length < 48; i += 1) {
+    const code = raw.charCodeAt(i);
+    const isAlphaNum = (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+    if (isAlphaNum) {
+      out += raw[i];
+      prevHyphen = false;
+    } else if (out.length > 0 && !prevHyphen) {
+      out += "-";
+      prevHyphen = true;
+    }
+  }
+  if (out.endsWith("-")) {
+    out = out.slice(0, -1);
+  }
+  return out;
+}
+
+/**
+ * Normaliserar logisk applikationsmiljö (APP_ENV), instans-ID (INSTANCE_ID) och
+ * versions-SHA (APP_RELEASE_SHA) separat från NODE_ENV (ADR 0023).
+ */
+export function resolveInstanceMetadata(input?: {
+  appEnv?: string | null;
+  instanceId?: string | null;
+  releaseSha?: string | null;
+  nodeEnv?: string | null;
+}): InstanceMetadata {
+  const rawAppEnv = (input?.appEnv ?? "").trim().toLowerCase();
+  const rawNodeEnv = (input?.nodeEnv ?? "").trim().toLowerCase();
+
+  let appEnv: AppEnvironment;
+  if (rawAppEnv === "production" || rawAppEnv === "prod") {
+    appEnv = "production";
+  } else if (rawAppEnv === "staging" || rawAppEnv === "stage") {
+    appEnv = "staging";
+  } else if (rawAppEnv === "development" || rawAppEnv === "dev") {
+    appEnv = "development";
+  } else if (rawAppEnv === "local") {
+    appEnv = "local";
+  } else {
+    appEnv = rawNodeEnv === "production" ? "development" : "local";
+  }
+
+  const normalizedInstance = normalizeInstanceSlug(input?.instanceId);
+  const instanceId = normalizedInstance || DEFAULT_INSTANCE_BY_ENV[appEnv];
+
+  const rawSha = String(input?.releaseSha ?? "").trim();
+  const releaseSha =
+    rawSha.length >= 1 && rawSha.length <= 64 && /^[A-Za-z0-9._-]+$/.test(rawSha)
+      ? rawSha
+      : null;
+
+  return { appEnv, instanceId, releaseSha };
+}
+
+/**
+ * Skyddar skarpa instanser mot oavsiktlig körning av db:seed (ADR 0023).
+ */
+export function assertSeedAllowedForEnvironment(options?: {
+  appEnv?: string | null;
+  allowProductionSeed?: boolean | string | null;
+}): void {
+  const { appEnv } = resolveInstanceMetadata({ appEnv: options?.appEnv });
+  const explicitOverride =
+    options?.allowProductionSeed === true ||
+    String(options?.allowProductionSeed ?? "").trim().toLowerCase() === "true";
+
+  if (appEnv === "production" && !explicitOverride) {
+    throw new Error(
+      "db:seed är spärrad när APP_ENV=production för att skydda skarp instansdata (ADR 0023). Sätt ALLOW_PRODUCTION_SEED=true endast vid avsiktlig engångsinitiering."
+    );
+  }
+}

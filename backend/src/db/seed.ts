@@ -14,6 +14,12 @@ import { createDefaultProcurements } from "../services/procurementEngine";
 import { createDefaultAssessments } from "../services/assessmentEngine";
 import { SpecBuilder } from "../mcp/specBuilder";
 import { workflowSpecs } from "../workflows";
+import { assertSeedAllowedForEnvironment } from "../services/securityEngine";
+
+export interface SeedDatabaseOptions {
+  appEnv?: string | null;
+  allowProductionSeed?: boolean | string | null;
+}
 
 export function createDefaultScenarios(): ScenarioRecord[] {
   return [
@@ -285,9 +291,13 @@ async function isTableEmpty(db: SqlDatabase, tableName: string): Promise<boolean
 
 /**
  * Idempotently seeds every PostgreSQL domain table when empty.
- * Never overwrites existing records in populated tables.
+ * Never overwrites existing records in populated tables and refuses APP_ENV=production unless explicitly overridden (ADR 0023).
  */
-export async function seedDatabase(db: SqlDatabase): Promise<void> {
+export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions = {}): Promise<void> {
+  assertSeedAllowedForEnvironment({
+    appEnv: options.appEnv ?? process.env.APP_ENV,
+    allowProductionSeed: options.allowProductionSeed ?? process.env.ALLOW_PRODUCTION_SEED
+  });
   await db.withTransaction(async tx => {
     const txDb = bindTransactionAsDatabase(tx, db.dialect);
     const graphRepo = createGraphRepo(txDb);
