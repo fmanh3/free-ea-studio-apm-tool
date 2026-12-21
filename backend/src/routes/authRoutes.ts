@@ -134,8 +134,8 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       return true;
     }
 
-    const candidateToken = bearerToken || headerApiKey;
-    return Boolean(await verifySessionToken(candidateToken));
+    const candidateBearerToken = bearerToken;
+    return Boolean(await verifySessionToken(candidateBearerToken));
   }
 
   const publicRouter = Router();
