@@ -103,4 +103,21 @@ export {
   createDefaultReplacementCandidates
 } from "./seed";
 
+export {
+  SNAPSHOT_EXCLUDED_TABLES,
+  SNAPSHOT_FORMAT,
+  SNAPSHOT_TABLE_SPECS,
+  SnapshotIntegrityError,
+  computeSnapshotPayloadSha256,
+  decodeSnapshotBuffer,
+  encodeSnapshotGzip,
+  exportPortableSnapshot,
+  restorePortableSnapshot,
+  type ExportPortableSnapshotOptions,
+  type PortableSnapshotEnvelope,
+  type PortableSnapshotManifest,
+  type RestorePortableSnapshotOptions,
+  type RestorePortableSnapshotResult
+} from "./portableSnapshot";
+
 export type DbRepositories = ReturnType<typeof createRepositories>;

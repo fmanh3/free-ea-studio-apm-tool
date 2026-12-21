@@ -112,8 +112,10 @@
 /backend/src/db/index.ts @fmanh3
 /backend/src/db/migrator.ts @fmanh3
 /backend/src/db/migrations/ @fmanh3
+/backend/src/db/portableSnapshot.ts @fmanh3
 /backend/src/db/seed.ts @fmanh3
 /backend/src/db/seedCli.ts @fmanh3
+/backend/src/db/snapshotCli.ts @fmanh3
 /backend/src/db/repos/sessionRepo.ts @fmanh3
 /backend/src/adapters/oidcJwksVerifier.ts @fmanh3
 /backend/src/services/securityEngine.ts @fmanh3
