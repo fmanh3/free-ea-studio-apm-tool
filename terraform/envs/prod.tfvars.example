@@ -1,0 +1,13 @@
+# Exempel på konfiguration för isolerad produktionsinstans (ADR 0023)
+# Initiera Terraform med isolerad state-prefix:
+#   terraform init -reconfigure -backend-config="prefix=free-apm-tool/prod"
+# Hemligheter (DATABASE_URL, SESSION_SECRET) injiceras via GitHub Environment Secrets
+# eller valfritt via GCP Secret Manager (*_secret_id). APP_SHARED_PASSWORD lämnas tomt
+# i produktion så att inloggning enbart sker via OIDC/Google SSO.
+gcp_project_id  = "joakim-hansson-lab"
+gcp_region      = "europe-west1"
+instance_id     = "prod"
+app_env         = "production"
+min_instances   = "0"
+max_instances   = "2"
+allowed_domains = "example.org"

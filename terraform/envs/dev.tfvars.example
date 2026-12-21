@@ -1,0 +1,10 @@
+# Exempel på konfiguration för kontinuerlig dev-instans (ADR 0023)
+# Initiera Terraform med:
+#   terraform init -backend-config="prefix=free-apm-tool"
+gcp_project_id  = "joakim-hansson-lab"
+gcp_region      = "europe-west1"
+instance_id     = "dev"
+app_env         = "development"
+min_instances   = "0"
+max_instances   = "1"
+allowed_domains = "example.org"
