@@ -196,7 +196,6 @@ async function executePromotion(options = {}) {
   const terraformDir = path.resolve(
     options.terraformDir || path.resolve(__dirname, "..", "terraform")
   );
-  const backupDir = path.resolve(options.backupDir || os.tmpdir());
   const dbMod = loadBackendDbModule();
 
   const directDbUrl =
@@ -228,9 +227,14 @@ async function executePromotion(options = {}) {
       const gzBuffer = dbMod.encodeSnapshotGzip(snapshot);
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       const fileName = `backup-${validated.instanceId}-${validated.imageSha.slice(0, 7)}-${stamp}.json.gz`;
-      fs.mkdirSync(backupDir, { recursive: true });
-      backupFilePath = path.join(backupDir, fileName);
-      fs.writeFileSync(backupFilePath, gzBuffer);
+      const targetBackupDir = options.backupDir
+        ? path.resolve(options.backupDir)
+        : fs.mkdtempSync(path.join(os.tmpdir(), "free-apm-backup-"));
+      if (options.backupDir) {
+        fs.mkdirSync(targetBackupDir, { recursive: true, mode: 0o700 });
+      }
+      backupFilePath = path.join(targetBackupDir, fileName);
+      fs.writeFileSync(backupFilePath, gzBuffer, { flag: "wx", mode: 0o600 });
       backupCreated = true;
 
       if (validated.backupGcsUri) {
