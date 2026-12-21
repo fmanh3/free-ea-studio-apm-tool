@@ -77,9 +77,11 @@ Vid all vidareutveckling gäller följande arkitekturregler:
 
 ### Snabbstart
 ```bash
-# 1. Installera beroenden
-npm --prefix backend install
-npm --prefix frontend install
+# 1. Installera beroenden (Node 20, exakt enligt package-lock.json)
+#    Använd `ci`: `npm --prefix <katalog> install` utan paketnamn fungerar inte på Windows
+#    (npm tolkar det som en global installation av repo-roten och saknar package.json).
+npm --prefix backend ci
+npm --prefix frontend ci
 
 # 2. Kör automatiserad testsvit + lint + typkontroll
 npm --prefix backend test
