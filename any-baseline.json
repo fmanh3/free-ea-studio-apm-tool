@@ -5,6 +5,7 @@
     "shared/src": 0,
     "backend/src": 0,
     "backend/scripts": 0,
-    "frontend/src": 97
+    "frontend/src": 97,
+    "fleet-control/src": 0
   }
 }

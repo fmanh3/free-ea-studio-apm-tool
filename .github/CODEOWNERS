@@ -103,6 +103,7 @@
 # Modul 7: Plattform, säkerhet & CI/CD (sessionRepo, auth, migreringar & skal)
 /.github/ @fmanh3
 /terraform/ @fmanh3
+/fleet-control/ @fmanh3
 /scripts/ @fmanh3
 /docs/adr/ @fmanh3
 /Dockerfile @fmanh3
