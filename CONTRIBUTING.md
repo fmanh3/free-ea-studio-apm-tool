@@ -11,7 +11,7 @@ I enlighet med **Apache-2.0 §5 (*Submission of Contributions*)** och **Develope
 
 ### Förutsättningar
 - **Node.js `20.x` LTS** och npm
-- **Docker + Docker Compose** (för lokal `postgres:17-alpine`)
+- **PostgreSQL 17**: Docker + Docker Compose (`postgres:17-alpine`) eller egen installation med samma värden som `docker-compose.yml`
 - **Terraform `>= 1.5`** (valfritt lokalt för `terraform fmt -check` / `validate`)
 - **GitHub CLI (`gh`)** för issues, PR och GitHub Project `#1`
 
@@ -24,16 +24,22 @@ npm --prefix frontend ci
 # 2. Bygg shared/ och backend (shared/ byggs automatiskt via backend-referens, eller kör npm --prefix shared run build)
 npm --prefix backend run build
 
-# 3. Starta lokal PostgreSQL 17 i Docker och konfigurera backend/.env
-docker compose up -d postgres
-cp backend/.env.example backend/.env
+# 3. Starta lokal PostgreSQL 17 (Docker eller egen installation) och konfigurera backend/.env
+docker compose up -d postgres          # eller egen PostgreSQL 17 (användare/lösenord/databas: apm/apm/free_apm)
+cp backend/.env.example backend/.env   # Windows: copy backend\.env.example backend\.env
 # Anpassa vid behov DATABASE_URL=postgres://apm:apm@localhost:5432/free_apm
 
 # 4. Kör idempotent baslinje-seed och automatiserade tester
 npm --prefix backend run db:seed
 npm --prefix backend test
 npm --prefix frontend test
+
+# 5. Starta appen lokalt
+npm --prefix backend start             # API på http://localhost:8080 (läser NODE_ENV m.m. från backend/.env)
+npm --prefix frontend run dev          # i en andra terminal: appen på http://localhost:5173
 ```
+Lokalt körs appen via Vite på http://localhost:5173. Backend serverar den byggda frontenden på :8080 bara när `NODE_ENV=production` (som i Docker-imagen). Logga in med `APP_SHARED_PASSWORD` från `backend/.env`.
+
 *Tips:* `npm --prefix backend test` kör automatiskt mot PGlite lokalt (samt mot riktig PostgreSQL när `DATABASE_URL` är satt). Använd alltid explicit `git add <fil...>` i stället för `git add .` så att lokala exportfiler under `output/` eller `.env*` aldrig följer med i commits.
 
 ### GitHub-behörighet (`gh`) & Kanban-tavla (Project `#1`)
