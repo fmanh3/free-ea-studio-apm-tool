@@ -822,6 +822,42 @@ export function createFleetEngine(deps: FleetEngineDeps) {
       return { cleanedInstanceIds, failed };
     },
 
+    async deleteEphemeralInstance(instanceId: string, actorEmail: string): Promise<FleetInstanceRecord> {
+      const existing = await deps.repo.getInstance(instanceId);
+      if (!existing) {
+        throw new FleetValidationError(`Instans '${instanceId}' hittades inte.`);
+      }
+      if (existing.kind !== "ephemeral") {
+        throw new FleetValidationError(
+          "Endast throwaway-miljöer (ephem-*) får raderas direkt utan arkivering; använd offboardCustomerInstance för cust-*."
+        );
+      }
+      if (existing.status === "expired_cleaned") {
+        throw new FleetValidationError(`Instans '${instanceId}' är redan städad.`);
+      }
+
+      await deps.computeProvisioner.deleteService(instanceId);
+      await deps.secretStore.deleteInstanceSecrets(instanceId);
+      await deps.dbProvisioner.deprovisionDatabase(instanceId, existing.dbProviderMeta);
+
+      const doneIso = nowFn().toISOString();
+      const updated = await deps.repo.upsertInstance({
+        ...existing,
+        status: "expired_cleaned",
+        serviceUrl: null,
+        dbProviderMeta: {},
+        nowIso: doneIso
+      });
+      await deps.repo.appendAuditEvent({
+        instanceId,
+        eventType: "EPHEMERAL_DELETED",
+        actorEmail,
+        details: { previousStatus: existing.status, expiresAt: existing.expiresAt },
+        nowIso: doneIso
+      });
+      return updated;
+    },
+
     getInstance: (instanceId: string) => deps.repo.getInstance(instanceId),
     listInstances: () => deps.repo.listInstances(),
     listReleaseChannels: () => deps.repo.listReleaseChannels(),
