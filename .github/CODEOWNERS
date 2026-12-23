@@ -118,6 +118,7 @@
 /backend/src/db/snapshotCli.ts @fmanh3
 /backend/src/db/repos/sessionRepo.ts @fmanh3
 /backend/src/adapters/oidcJwksVerifier.ts @fmanh3
+/backend/src/adapters/brokerTicketVerifier.ts @fmanh3
 /backend/src/services/securityEngine.ts @fmanh3
 /backend/src/routes/authRoutes.ts @fmanh3
 /backend/src/routes/routeContext.ts @fmanh3

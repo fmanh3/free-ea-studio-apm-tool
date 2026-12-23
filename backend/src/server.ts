@@ -96,6 +96,9 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
     appEnv: process.env.APP_ENV,
     instanceId: process.env.INSTANCE_ID,
     releaseSha: process.env.APP_RELEASE_SHA,
+    authBrokerUrl: process.env.AUTH_BROKER_URL,
+    authBrokerPublicKey: process.env.AUTH_BROKER_PUBLIC_KEY,
+    authBrokerIssuer: process.env.AUTH_BROKER_ISSUER,
     pushPageUpdate: (boardId, pageId, nodes, edges) =>
       roomManager.applyPageSnapshot(`${boardId}-${pageId}`, nodes, edges),
     sqlDb,

@@ -10,7 +10,7 @@ import {
 import { checkDatabaseReadiness } from "./migrator";
 
 export const SNAPSHOT_FORMAT = "free-apm-portable-snapshot-v1" as const;
-export const SNAPSHOT_EXCLUDED_TABLES = ["user_sessions", "ws_tickets"] as const;
+export const SNAPSHOT_EXCLUDED_TABLES = ["user_sessions", "ws_tickets", "broker_ticket_nonces"] as const;
 const MAX_DECOMPRESSED_SNAPSHOT_BYTES = 100 * 1024 * 1024;
 
 type ColumnKind = "scalar" | "jsonb" | "timestamptz" | "bytea";
