@@ -5,7 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const PROD_SRC_PREFIXES = ["backend/src/", "frontend/src/", "shared/src/"];
+const PROD_SRC_PREFIXES = ["backend/src/", "frontend/src/", "shared/src/", "fleet-control/src/"];
 const EXEMPT_LABEL = "skip-test-first";
 
 function isTestFilePath(relPath) {
@@ -85,6 +85,7 @@ function runRedCheckInWorktree(repoDir, baseSha, firstCommit, changes, customTes
 
     symlinkIfExists(path.join(repoDir, "backend", "node_modules"), path.join(worktreeDir, "backend", "node_modules"));
     symlinkIfExists(path.join(repoDir, "frontend", "node_modules"), path.join(worktreeDir, "frontend", "node_modules"));
+    symlinkIfExists(path.join(repoDir, "fleet-control", "node_modules"), path.join(worktreeDir, "fleet-control", "node_modules"));
 
     if (customTestCmd) {
       const res = spawnSync("sh", ["-c", customTestCmd], { cwd: worktreeDir, encoding: "utf8" });
@@ -95,12 +96,16 @@ function runRedCheckInWorktree(repoDir, baseSha, firstCommit, changes, customTes
       c => c.filePath.startsWith("backend/") || c.filePath.startsWith("shared/")
     );
     const touchedFrontend = changes.some(c => c.filePath.startsWith("frontend/"));
+    const touchedFleetControl = changes.some(c => c.filePath.startsWith("fleet-control/"));
     const commands = [];
-    if (touchedBackend || !touchedFrontend) {
+    if (touchedBackend || (!touchedFrontend && !touchedFleetControl)) {
       commands.push(["npm", ["--prefix", "backend", "test"]]);
     }
     if (touchedFrontend) {
       commands.push(["npm", ["--prefix", "frontend", "test"]]);
+    }
+    if (touchedFleetControl) {
+      commands.push(["npm", ["--prefix", "fleet-control", "test"]]);
     }
 
     let anyFailed = false;
@@ -152,7 +157,7 @@ function checkTestFirstCommits({ repoDir, labels = [], baseSha = "", headSha = "
       ok: true,
       skipped: true,
       exempted: false,
-      reason: "Inga produktionsfiler under backend/src/, frontend/src/ eller shared/src/ ändrades — två-commit-kontroll hoppas över."
+      reason: "Inga produktionsfiler under backend/src/, frontend/src/, shared/src/ eller fleet-control/src/ ändrades — två-commit-kontroll hoppas över."
     };
   }
 

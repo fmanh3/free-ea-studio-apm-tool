@@ -68,6 +68,18 @@ export interface InstanceSecretRefs {
   sharedPasswordSecretId?: string;
 }
 
+export function getInstanceSecretIds(
+  instanceId: string,
+  includeSharedPassword = false
+): InstanceSecretRefs {
+  return {
+    databaseUrlSecretId: `apm-inst-${instanceId}-db-url`,
+    databaseUrlUnpooledSecretId: `apm-inst-${instanceId}-db-url-unpooled`,
+    sessionSecretId: `apm-inst-${instanceId}-session-secret`,
+    ...(includeSharedPassword ? { sharedPasswordSecretId: `apm-inst-${instanceId}-shared-pw` } : {})
+  };
+}
+
 export interface SecretStorePort {
   ensureInstanceSecrets(input: {
     instanceId: string;

@@ -1,18 +1,18 @@
 import crypto from "crypto";
-import { getInstanceSecretIds } from "../adapters/gcpSecretManagerAdapter";
 import type { FleetRepo } from "../db/fleetRepo";
-import type {
-  ArchiveStoragePort,
-  ComputeProvisionerPort,
-  DatabaseProvisionerPort,
-  FleetAuditEventRecord,
-  FleetInstanceRecord,
-  InstanceAppEnv,
-  InstanceKind,
-  ReleaseChannel,
-  SecretStorePort,
-  SeedMode,
-  TargetInstanceDbOperatorPort
+import {
+  getInstanceSecretIds,
+  type ArchiveStoragePort,
+  type ComputeProvisionerPort,
+  type DatabaseProvisionerPort,
+  type FleetAuditEventRecord,
+  type FleetInstanceRecord,
+  type InstanceAppEnv,
+  type InstanceKind,
+  type ReleaseChannel,
+  type SecretStorePort,
+  type SeedMode,
+  type TargetInstanceDbOperatorPort
 } from "../ports/fleetPorts";
 
 export const RESERVED_INSTANCE_IDS = new Set(["dev", "prod", "control"]);

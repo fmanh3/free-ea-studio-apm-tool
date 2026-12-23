@@ -1,22 +1,12 @@
-import type { InstanceSecretRefs, SecretStorePort } from "../ports/fleetPorts";
+import { getInstanceSecretIds, type InstanceSecretRefs, type SecretStorePort } from "../ports/fleetPorts";
 import type { GcpTokenProvider } from "./gcpAccessToken";
+
+export { getInstanceSecretIds };
 
 export interface GcpSecretManagerAdapterOptions {
   projectId: string;
   fetchImpl?: typeof fetch;
   tokenProvider: GcpTokenProvider;
-}
-
-export function getInstanceSecretIds(
-  instanceId: string,
-  includeSharedPassword = false
-): InstanceSecretRefs {
-  return {
-    databaseUrlSecretId: `apm-inst-${instanceId}-db-url`,
-    databaseUrlUnpooledSecretId: `apm-inst-${instanceId}-db-url-unpooled`,
-    sessionSecretId: `apm-inst-${instanceId}-session-secret`,
-    ...(includeSharedPassword ? { sharedPasswordSecretId: `apm-inst-${instanceId}-shared-pw` } : {})
-  };
 }
 
 export function createGcpSecretManagerAdapter(

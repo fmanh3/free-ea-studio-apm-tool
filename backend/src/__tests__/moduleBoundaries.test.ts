@@ -119,4 +119,49 @@ describe("Epic: Modulgränser (#209) — CI AST Module Boundary Gate", () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("enforces hexagonal boundaries for fleet-control/src and forbids core <-> fleet-control cross-imports (#283)", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-fleet-boundaries-"));
+    try {
+      const files: Record<string, string> = {
+        "fleet-control/src/ports/badPort.ts": `import express from "express";\nexport { express };\n`,
+        "fleet-control/src/db/badDb.ts": `import { createFleetEngine } from "../services/fleetEngine";\nexport { createFleetEngine };\n`,
+        "fleet-control/src/adapters/badAdapter.ts": `import { createPgDatabase } from "../db/database";\nimport { createFleetEngine } from "../services/fleetEngine";\nexport { createPgDatabase, createFleetEngine };\n`,
+        "fleet-control/src/services/badEngine.ts": `import { Pool } from "pg";\nimport { createNeonProjectAdapter } from "../adapters/neonProjectAdapter";\nexport { Pool, createNeonProjectAdapter };\n`,
+        "fleet-control/src/routes/badRoute.ts": `import { Pool } from "pg";\nimport "../server";\nexport { Pool };\n`,
+        "fleet-control/src/services/badCoreImport.ts": `import { calculatePolymorphicSeams } from "../../../backend/src/services/seamsEngine";\nexport { calculatePolymorphicSeams };\n`,
+        "backend/src/services/badFleetImport.ts": `import { createFleetEngine } from "../../../fleet-control/src/services/fleetEngine";\nexport { createFleetEngine };\n`,
+        "fleet-control/src/services/okEngine.ts": `import type { FleetRepo } from "../db/fleetRepo";\nexport type { FleetRepo };\n`
+      };
+
+      for (const [relPath, content] of Object.entries(files)) {
+        const full = path.join(tmpRoot, relPath);
+        await fs.mkdir(path.dirname(full), { recursive: true });
+        await fs.writeFile(full, content, "utf8");
+      }
+
+      const res = await runBoundaryCheck(tmpRoot);
+      assert.notEqual(res.code, 0, "Synthetic fleet-control boundary violations must fail the gate");
+
+      const expectedRules = [
+        "fleet-ports-pure",
+        "fleet-db-isolated",
+        "fleet-adapters-isolated",
+        "fleet-services-no-transport-or-adapters",
+        "fleet-routes-no-raw-pg-or-entrypoints",
+        "fleet-no-core-src-coupling",
+        "backend-services-no-transport-or-adapters"
+      ];
+      for (const ruleId of expectedRules) {
+        assert.ok(res.stderr.includes(`[${ruleId}]`), `Expected violation for [${ruleId}] in:\n${res.stderr}`);
+      }
+      assert.equal(
+        res.stderr.includes("okEngine.ts"),
+        false,
+        "Type-only import from fleet-control/src/services/ to db/ must remain allowed"
+      );
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

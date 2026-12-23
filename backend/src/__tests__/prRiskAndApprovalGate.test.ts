@@ -63,6 +63,23 @@ describe("PR Risk, Diff-Size & Human Approval Gate (#244)", () => {
     assert.equal(res.statusContext, "Risk & Human Approval Gate");
     assert.equal(res.statusState, "failure");
     assert.deepEqual(res.approvedBy, []);
+
+    const fleetHighRiskPaths = [
+      "fleet-control/Dockerfile",
+      "fleet-control/src/routes/controlRoutes.ts",
+      "fleet-control/src/adapters/neonProjectAdapter.ts",
+      "fleet-control/src/db/migrations/0001_fleet_init.sql"
+    ];
+    for (const filename of fleetHighRiskPaths) {
+      const fleetRes = await runGateFixture({
+        prAuthor: "fmanh3-agent",
+        headSha: "sha-101",
+        files: [{ filename, additions: 5, deletions: 1 }],
+        currentLabels: [],
+        reviews: []
+      });
+      assert.equal(fleetRes.targetRisk, "risk:high", `Expected '${filename}' to classify as risk:high`);
+    }
   });
 
   it("treats >400 non-lockfile lines or >12 files as risk:high, while large package-lock.json stays risk:low", async () => {

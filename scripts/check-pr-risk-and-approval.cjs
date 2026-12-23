@@ -13,6 +13,8 @@ const HIGH_RISK_PREFIXES = [
   "shared/",
   "backend/src/db/migrations/",
   "backend/src/adapters/",
+  "fleet-control/src/db/migrations/",
+  "fleet-control/src/adapters/",
   ".github/",
   "terraform/",
   "scripts/"
@@ -21,7 +23,10 @@ const HIGH_RISK_PREFIXES = [
 const HIGH_RISK_EXACT = new Set([
   "backend/src/routes/authRoutes.ts",
   "backend/src/server.ts",
+  "fleet-control/src/routes/controlRoutes.ts",
+  "fleet-control/src/server.ts",
   "Dockerfile",
+  "fleet-control/Dockerfile",
   "architecture-boundaries.json",
   "any-baseline.json"
 ]);

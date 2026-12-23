@@ -1,13 +1,13 @@
 # AGENTS.md — Riktlinjer för AI-agenter och utvecklare i `free-apm-tool`
 
-Detta dokument (tillsammans med modulvisa `AGENTS.md` i `backend/`, `frontend/` och `shared/`) är den **enda normerande källan** för all kodutveckling och alla agentverktyg (Copilot, Cursor, Antigravity, Claude Code, Codex m.fl.) i detta arkiv. Pekarfiler (`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) får enbart hänvisa hit, och att införa egna verktygsspecifika regelkataloger (t.ex. `.cursor/rules`, `.agents/rules`) kräver ett föregående arkitekturbeslut (ADR). Läs alltid [docs/PRINCIPLES.md](docs/PRINCIPLES.md) och [docs/adr/README.md](docs/adr/README.md) (`0001`–`0023`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
+Detta dokument (tillsammans med modulvisa `AGENTS.md` i `backend/`, `frontend/` och `shared/`) är den **enda normerande källan** för all kodutveckling och alla agentverktyg (Copilot, Cursor, Antigravity, Claude Code, Codex m.fl.) i detta arkiv. Pekarfiler (`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) får enbart hänvisa hit, och att införa egna verktygsspecifika regelkataloger (t.ex. `.cursor/rules`, `.agents/rules`) kräver ett föregående arkitekturbeslut (ADR). Läs alltid [docs/PRINCIPLES.md](docs/PRINCIPLES.md) och [docs/adr/README.md](docs/adr/README.md) (`0001`–`0024`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
 
 ---
 
 ## 0. Arbetsflöde och grindar för agenter
 
 1. **Granskad scope (`ready`):** Agenter får **enbart** påbörja implementation av GitHub-issues som har etiketten **`ready`** (granskade av människa avseende mål, moduler och ADR-påverkan).
-2. **Test först i två commits (`*/src/` & `enhancement`):** Varje PR som ändrar produktionskod under `backend/src/`, `frontend/src/` eller `shared/src/` (eller har etiketten `enhancement`) ska börja med en första commit som enbart ändrar/lägger till tester och faller mot `main`, följt av implementationscommit(s) som gör sviten grön (#218, #248). Undantag medges enbart via den uttryckliga etiketten `skip-test-first` (som automatiskt eskalerar PR:en till `risk:high`).
+2. **Test först i två commits (`*/src/` & `enhancement`):** Varje PR som ändrar produktionskod under `backend/src/`, `frontend/src/`, `shared/src/` eller `fleet-control/src/` (eller har etiketten `enhancement`) ska börja med en första commit som enbart ändrar/lägger till tester och faller mot `main`, följt av implementationscommit(s) som gör sviten grön (#218, #248, #283). Undantag medges enbart via den uttryckliga etiketten `skip-test-first` (som automatiskt eskalerar PR:en till `risk:high`).
 3. **DCO (`Signed-off-by`):** Varje bidrag ska intygas enligt Developer Certificate of Origin via `git commit -s` eller raden `Signed-off-by: Namn <epost>` i PR-beskrivningen (#207).
 4. **Risk och mänsklig granskning:** Känsliga ändringar i `shared/`, migreringar, auth, `adapters/`, `.github/`, `terraform/`, `scripts/`, diffar `> 400` rader / `> 12` filer eller etiketten `skip-test-first` ska granskas av människa (`Risk & Human Approval Gate`). Agenter får enbart höja riskklassning, aldrig sänka `risk:high`.
 
@@ -60,5 +60,7 @@ npm --prefix backend run lint:boundaries
 npm --prefix backend run lint:codeowners
 npm --prefix backend test
 npm --prefix frontend test
+npm --prefix fleet-control test
 terraform -chdir=terraform fmt -check
+terraform -chdir=terraform/fleet-control fmt -check
 ```

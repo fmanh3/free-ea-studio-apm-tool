@@ -38,6 +38,7 @@ describe("Explicit 'any' Ratchet Gate (#213)", () => {
     const res = await runRatchet(REPO_ROOT, CONFIG_PATH);
     assert.equal(res.code, 0, `Expected any ratchet to pass, got stderr:\n${res.stderr}`);
     assert.ok(res.stdout.includes("Any ratchet passed:"), `Unexpected stdout: ${res.stdout}`);
+    assert.ok(res.stdout.includes('"fleet-control/src":0'), `Expected fleet-control/src in ratchet output: ${res.stdout}`);
   });
 
   it("fails when explicit 'any' count exceeds package or total cap", async () => {

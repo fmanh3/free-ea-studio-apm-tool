@@ -1,20 +1,20 @@
 {
   "version": 1,
-  "scanRoots": ["shared/src", "backend/src", "frontend/src"],
-  "ignorePrefixes": ["backend/src/__tests__/", "backend/src/export_svgs.ts"],
+  "scanRoots": ["shared/src", "backend/src", "frontend/src", "fleet-control/src"],
+  "ignorePrefixes": ["backend/src/__tests__/", "backend/src/export_svgs.ts", "fleet-control/src/__tests__/"],
   "rules": [
     {
       "id": "shared-no-outer-deps",
       "description": "shared/ är den stängda metamodellen och får aldrig importera backend/, frontend/ eller HTTP/DB/UI-ramverk (ADR 0002, 0017).",
       "fromPrefixes": ["shared/src/"],
-      "forbidTargetPrefixes": ["backend/", "frontend/"],
+      "forbidTargetPrefixes": ["backend/", "frontend/", "fleet-control/"],
       "forbidPackages": ["express", "pg", "react", "react-dom", "ws", "yjs"]
     },
     {
       "id": "frontend-no-backend-imports",
       "description": "frontend/ får endast kommunicera med backend via REST/WS och dela typer via @shared (ADR 0002).",
       "fromPrefixes": ["frontend/src/"],
-      "forbidTargetPrefixes": ["backend/"],
+      "forbidTargetPrefixes": ["backend/", "fleet-control/"],
       "forbidPackages": ["express", "pg"]
     },
     {
@@ -36,7 +36,8 @@
         "backend/src/app",
         "backend/src/server",
         "backend/src/index",
-        "frontend/"
+        "frontend/",
+        "fleet-control/"
       ]
     },
     {
@@ -51,7 +52,8 @@
         "backend/src/app",
         "backend/src/server",
         "backend/src/index",
-        "frontend/"
+        "frontend/",
+        "fleet-control/"
       ],
       "forbidValueTargetPrefixes": ["backend/src/services/"]
     },
@@ -67,7 +69,8 @@
         "backend/src/app",
         "backend/src/server",
         "backend/src/index",
-        "frontend/"
+        "frontend/",
+        "fleet-control/"
       ]
     },
     {
@@ -78,7 +81,8 @@
         "backend/src/app",
         "backend/src/server",
         "backend/src/index",
-        "frontend/"
+        "frontend/",
+        "fleet-control/"
       ],
       "forbidSiblingRouteModules": true,
       "forbidPackages": ["pg", "pg-pool"]
@@ -93,7 +97,8 @@
         "backend/src/app",
         "backend/src/server",
         "backend/src/index",
-        "frontend/"
+        "frontend/",
+        "fleet-control/"
       ],
       "forbidPackages": ["pg", "pg-pool"]
     },
@@ -232,7 +237,82 @@
         "backend/src/db/repos/transformationRepo",
         "backend/src/db/repos/workspaceRepo"
       ],
-      "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
+      "forbidExactTargets": ["backend/src", "backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
+    },
+    {
+      "id": "fleet-no-core-src-coupling",
+      "description": "fleet-control/src/ är ett fristående kontrollplan och får inte importera källkodsmoduler under backend/, frontend/ eller shared/ (ADR 0024).",
+      "fromPrefixes": ["fleet-control/src/"],
+      "forbidTargetPrefixes": ["backend/", "frontend/", "shared/"],
+      "forbidPackages": ["react", "react-dom", "yjs", "ws"]
+    },
+    {
+      "id": "fleet-ports-pure",
+      "description": "fleet-control/src/ports/ får bara bero på sig självt och aldrig på HTTP- eller databasramverk.",
+      "fromPrefixes": ["fleet-control/src/ports/"],
+      "allowInternalPrefixes": ["fleet-control/src/ports/"],
+      "forbidPackages": ["express", "pg", "pg-pool"]
+    },
+    {
+      "id": "fleet-db-isolated",
+      "description": "fleet-control/src/db/ får inte importera adaptrar, tjänster, routes eller startpunkter.",
+      "fromPrefixes": ["fleet-control/src/db/"],
+      "forbidTargetPrefixes": [
+        "fleet-control/src/adapters/",
+        "fleet-control/src/services/",
+        "fleet-control/src/routes/",
+        "fleet-control/src/app",
+        "fleet-control/src/server",
+        "fleet-control/src/cli",
+        "fleet-control/src/runtimeFactory",
+        "fleet-control/src/index"
+      ],
+      "forbidPackages": ["express"]
+    },
+    {
+      "id": "fleet-adapters-isolated",
+      "description": "fleet-control/src/adapters/ ska vara isolerade från tjänster, routes och startpunkter samt bara typimportera från db/.",
+      "fromPrefixes": ["fleet-control/src/adapters/"],
+      "forbidTargetPrefixes": [
+        "fleet-control/src/services/",
+        "fleet-control/src/routes/",
+        "fleet-control/src/app",
+        "fleet-control/src/server",
+        "fleet-control/src/cli",
+        "fleet-control/src/runtimeFactory",
+        "fleet-control/src/index"
+      ],
+      "forbidValueTargetPrefixes": ["fleet-control/src/db/"],
+      "forbidPackages": ["express", "pg", "pg-pool"]
+    },
+    {
+      "id": "fleet-services-no-transport-or-adapters",
+      "description": "fleet-control/src/services/ får bara prata med portar och typimportera db/ — aldrig adaptrar, routes eller pg.",
+      "fromPrefixes": ["fleet-control/src/services/"],
+      "forbidTargetPrefixes": [
+        "fleet-control/src/adapters/",
+        "fleet-control/src/routes/",
+        "fleet-control/src/app",
+        "fleet-control/src/server",
+        "fleet-control/src/cli",
+        "fleet-control/src/runtimeFactory",
+        "fleet-control/src/index"
+      ],
+      "forbidValueTargetPrefixes": ["fleet-control/src/db/"],
+      "forbidPackages": ["express", "pg", "pg-pool"]
+    },
+    {
+      "id": "fleet-routes-no-raw-pg-or-entrypoints",
+      "description": "fleet-control/src/routes/ får inte importera pg direkt eller app/server/cli.",
+      "fromPrefixes": ["fleet-control/src/routes/"],
+      "forbidTargetPrefixes": [
+        "fleet-control/src/app",
+        "fleet-control/src/server",
+        "fleet-control/src/cli",
+        "fleet-control/src/runtimeFactory",
+        "fleet-control/src/index"
+      ],
+      "forbidPackages": ["pg", "pg-pool"]
     }
   ]
 }
