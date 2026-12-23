@@ -1,0 +1,23 @@
+{
+  "name": "free-apm-fleet-control",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "description": "Fleet Control Plane, Ephemeral TTL Reaper and Single-Tenant Provisioner for free-apm-tool",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -b && npm run copy-migrations",
+    "copy-migrations": "node -e \"const fs=require('fs'),path=require('path');const src='src/db/migrations',dst='dist/db/migrations';fs.mkdirSync(dst,{recursive:true});for(const f of fs.readdirSync(src)){if(f.endsWith('.sql'))fs.copyFileSync(path.join(src,f),path.join(dst,f));}\"",
+    "test": "npm run build && node --test dist/__tests__/*.test.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/node": "^20.11.24",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.19.4",
+    "typescript": "~7.0.2"
+  }
+}
