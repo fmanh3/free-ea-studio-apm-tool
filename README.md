@@ -91,9 +91,14 @@ npm --prefix frontend test
 npm --prefix frontend run build
 npm --prefix backend run build
 
-# 4. Konfigurera DATABASE_URL i backend/.env (t.ex. via docker compose up -d postgres) och starta lokalt på http://localhost:8080
-cd backend && NODE_ENV=development npm start
+# 4. Databas, konfiguration, seed och start (PostgreSQL 17: Docker eller egen installation enligt docker-compose.yml)
+docker compose up -d postgres          # eller egen PostgreSQL 17 (användare/lösenord/databas: apm/apm/free_apm)
+cp backend/.env.example backend/.env   # Windows: copy backend\.env.example backend\.env
+npm --prefix backend run db:seed
+npm --prefix backend start             # API på http://localhost:8080 (läser NODE_ENV m.m. från backend/.env)
+npm --prefix frontend run dev          # i en andra terminal: appen på http://localhost:5173
 ```
+Lokalt körs appen via Vite på http://localhost:5173. Backend serverar den byggda frontenden på :8080 bara när `NODE_ENV=production` (som i Docker-imagen). Logga in med `APP_SHARED_PASSWORD` från `backend/.env`.
 
 ### Automatiserad Testsvit & GitHub Actions-pipeline (`.github/workflows/deploy.yml`)
 * **Backend (`npm --prefix backend test`):** Kompilerar med `tsc` och exekverar domän-, API- och databastestsviter med Node 20 (`node --test`) över ontologi, skjuvningssömmar, livscykel/sigill, produktområden, Entra/manifest-ingest, Zon 4 upphandling/P23/P24/XLSX, frågeregister/hävstång, PostgreSQL-persistens (PGlite lokalt / `postgres:17` i CI), felhantering samt MCP/A*-routing ([ADR 0019](docs/adr/0019-beteendetester-och-databastester.md)).
