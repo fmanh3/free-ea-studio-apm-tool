@@ -64,14 +64,18 @@ jobs:
           cache-dependency-path: |
             backend/package-lock.json
             frontend/package-lock.json
+            fleet-control/package-lock.json
 
-      - name: Install Deterministic Dependencies (Backend & Frontend)
+      - name: Install Deterministic Dependencies (Backend, Frontend & Fleet Control)
         run: |
           npm --prefix backend ci --no-audit
           npm --prefix frontend ci --no-audit
+          npm --prefix fleet-control ci --no-audit
 
-      - name: Backend Static Code Quality Gate (oxlint)
-        run: ./frontend/node_modules/.bin/oxlint -D no-empty -W typescript/no-explicit-any --deny-warnings ./backend/src ./backend/scripts
+      - name: Backend & Fleet Control Static Code Quality Gate (oxlint)
+        run: |
+          ./frontend/node_modules/.bin/oxlint -D no-empty -W typescript/no-explicit-any --deny-warnings ./backend/src ./backend/scripts
+          ./frontend/node_modules/.bin/oxlint -D no-empty -W typescript/no-explicit-any --deny-warnings ./fleet-control/src ./fleet-control/public
 
       - name: Explicit Any Ratchet Gate (#213)
         run: node ./scripts/check-any-ratchet.cjs
@@ -82,7 +86,7 @@ jobs:
       - name: Development Skills Lock & Eval Gate (#222)
         run: node ./scripts/verify-dev-skills.cjs
 
-      - name: Architecture Module Boundary Gate (#209)
+      - name: Architecture Module Boundary Gate (#209, #283)
         run: node ./scripts/check-module-boundaries.cjs
 
       - name: Verify Explicit Database Seed CLI (db:seed)
@@ -92,7 +96,7 @@ jobs:
           npm --prefix backend run db:seed
           npm --prefix backend run db:seed
 
-      - name: Test-First Two-Commits Gate (#218)
+      - name: Test-First Two-Commits Gate (#218, #283)
         if: github.event_name == 'pull_request'
         env:
           PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
@@ -114,6 +118,9 @@ jobs:
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
 
+      - name: Fleet Control Plane Build & Automated Tests (#283)
+        run: npm --prefix fleet-control test
+
       - name: Frontend Lint, Strict Typecheck, Tests & Production Bundle
         working-directory: ./frontend
         run: |
@@ -125,12 +132,14 @@ jobs:
         with:
           terraform_version: 1.6.0
 
-      - name: Validate Terraform Format & Schema
-        working-directory: ./terraform
+      - name: Validate Terraform Format & Schema (Core + Fleet Control)
         run: |
-          terraform fmt -check -diff
-          terraform init -backend=false
-          terraform validate
+          terraform -chdir=terraform fmt -check -diff
+          terraform -chdir=terraform init -backend=false
+          terraform -chdir=terraform validate
+          terraform -chdir=terraform/fleet-control fmt -check -diff
+          terraform -chdir=terraform/fleet-control init -backend=false
+          terraform -chdir=terraform/fleet-control validate
 
   security-gate:
     name: DevSecOps Security Gate (SCA, Secrets, IaC, Container & Workflow Audit)
@@ -155,6 +164,7 @@ jobs:
         run: |
           npm --prefix backend audit --omit=dev --audit-level=high
           npm --prefix frontend audit --omit=dev --audit-level=high
+          npm --prefix fleet-control audit --omit=dev --audit-level=high
 
       - name: Secret Scanning (Gitleaks MIT Open Source)
         env:
@@ -167,10 +177,15 @@ jobs:
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           /tmp/gitleaks git --no-banner --redact --verbose .
 
-      - name: Lint Dockerfile (Hadolint)
+      - name: Lint Core Dockerfile (Hadolint)
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: Dockerfile
+
+      - name: Lint Fleet Control Dockerfile (Hadolint)
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: fleet-control/Dockerfile
 
       - name: Scan IaC & Config for Misconfigurations (Trivy Config)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -183,7 +198,7 @@ jobs:
       - name: Set up Docker Buildx for Security Scan
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build Local Candidate Container Image
+      - name: Build Local Core Container Image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -192,10 +207,31 @@ jobs:
           push: false
           tags: free-apm-app:scan
 
-      - name: Scan Container Image for Vulnerabilities & Secrets (Trivy Image)
+      - name: Scan Core Container Image for Vulnerabilities & Secrets (Trivy Image)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: 'free-apm-app:scan'
+          scan-type: 'image'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Build Local Fleet Control Container Image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./fleet-control/Dockerfile
+          load: true
+          push: false
+          tags: free-apm-control:scan
+
+      - name: Scan Fleet Control Container Image for Vulnerabilities & Secrets (Trivy Image)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: 'free-apm-control:scan'
           scan-type: 'image'
           format: 'table'
           exit-code: '1'

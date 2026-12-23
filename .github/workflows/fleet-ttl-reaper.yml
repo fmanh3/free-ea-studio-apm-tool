@@ -1,0 +1,36 @@
+name: Fleet Ephemeral TTL Reaper
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  reap-expired:
+    name: Clean Expired Ephemeral Throwaway Environments
+    runs-on: ubuntu-latest
+    environment: fleet-control
+    concurrency:
+      group: fleet-ttl-reaper
+      cancel-in-progress: false
+    permissions: {}
+
+    steps:
+      - name: Trigger Internal TTL Reaper Endpoint
+        env:
+          FLEET_CONTROL_URL: ${{ secrets.AUTH_BROKER_URL }}
+          REAPER_BEARER_TOKEN: ${{ secrets.REAPER_BEARER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FLEET_CONTROL_URL}" ] || [ -z "${REAPER_BEARER_TOKEN}" ]; then
+            echo "::error::AUTH_BROKER_URL and REAPER_BEARER_TOKEN secrets must be configured in Environment 'fleet-control'."
+            exit 1
+          fi
+          RESPONSE="$(curl -fsS -X POST "${FLEET_CONTROL_URL%/}/api/internal/reap-expired" -H "Authorization: Bearer ${REAPER_BEARER_TOKEN}" -H "Content-Type: application/json" -d '{}')"
+          echo "TTL Reaper response: ${RESPONSE}"
+          {
+            echo "### Fleet Ephemeral TTL Reaper"
+            echo "- Result: ${RESPONSE}"
+          } >> "${GITHUB_STEP_SUMMARY}"

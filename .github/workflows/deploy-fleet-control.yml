@@ -1,0 +1,164 @@
+name: Deploy Fleet Control Plane
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_sha:
+        description: '40-char commit SHA to build and deploy (leave empty for current HEAD)'
+        required: false
+        default: ''
+        type: string
+      default_app_release_sha:
+        description: 'Default free-apm-app SHA prefilled in the admin UI'
+        required: false
+        default: ''
+        type: string
+      fleet_db_driver:
+        description: 'Database provisioner driver for fleet instances'
+        required: true
+        default: 'neon-project'
+        type: choice
+        options:
+          - neon-project
+          - postgres-logical-db
+
+permissions: {}
+
+jobs:
+  deploy-control:
+    name: Build, Scan & Deploy free-apm-control
+    runs-on: ubuntu-latest
+    environment: fleet-control
+    concurrency:
+      group: gcp-fleet-control-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.image_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Resolve Target Commit SHA
+        id: meta
+        env:
+          INPUT_SHA: ${{ inputs.image_sha }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          TARGET_SHA="${INPUT_SHA:-$DEFAULT_SHA}"
+          echo "target_sha=${TARGET_SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: fleet-control/package-lock.json
+
+      - name: Run Fleet Control Test Suite
+        run: |
+          npm --prefix fleet-control ci --no-audit
+          npm --prefix fleet-control test
+
+      - name: Google Auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: 'projects/625737625145/locations/global/workloadIdentityPools/github-pool/providers/github-provider'
+          service_account: 'github-actions-deployer@joakim-hansson-lab.iam.gserviceaccount.com'
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Ensure Required GCP APIs Enabled
+        run: |
+          gcloud services enable run.googleapis.com secretmanager.googleapis.com --project=joakim-hansson-lab --quiet || echo "::warning::Kunde inte aktivera API automatiskt (kontrollera att secretmanager.googleapis.com är aktiverat i joakim-hansson-lab)."
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Configure Docker Authentication
+        run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
+
+      - name: Build Local Fleet Control Container Image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./fleet-control/Dockerfile
+          load: true
+          push: false
+          tags: |
+            europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-control:${{ steps.meta.outputs.target_sha }}
+            europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-control:latest
+
+      - name: Pre-Push Container Security Gate (Trivy Image)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: 'europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-control:${{ steps.meta.outputs.target_sha }}'
+          scan-type: 'image'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          scanners: 'vuln,secret'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Push Verified Fleet Control Container Image
+        env:
+          IMAGE_REPO: europe-west1-docker.pkg.dev/joakim-hansson-lab/cloud-run-source-deploy/free-apm-control
+          IMAGE_TAG: ${{ steps.meta.outputs.target_sha }}
+        run: |
+          docker push "${IMAGE_REPO}:${IMAGE_TAG}"
+          docker push "${IMAGE_REPO}:latest"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.6.0
+
+      - name: Terraform Init, Apply & Readiness Verification
+        working-directory: ./terraform/fleet-control
+        env:
+          TF_VAR_image_tag: ${{ steps.meta.outputs.target_sha }}
+          TF_VAR_fleet_db_driver: ${{ inputs.fleet_db_driver }}
+          DEFAULT_APP_SHA_INPUT: ${{ inputs.default_app_release_sha }}
+          HEAD_SHA_FALLBACK: ${{ github.sha }}
+          TF_VAR_control_database_url: ${{ secrets.CONTROL_DATABASE_URL }}
+          TF_VAR_auth_broker_private_key: ${{ secrets.AUTH_BROKER_PRIVATE_KEY }}
+          TF_VAR_auth_broker_public_key: ${{ secrets.AUTH_BROKER_PUBLIC_KEY }}
+          TF_VAR_reaper_bearer_token: ${{ secrets.REAPER_BEARER_TOKEN }}
+          TF_VAR_neon_api_key: ${{ secrets.NEON_API_KEY }}
+          NEON_ORG_ID_SECRET: ${{ secrets.NEON_ORG_ID }}
+          TF_VAR_control_admin_emails: ${{ secrets.CONTROL_ADMIN_EMAILS }}
+          AUTH_BROKER_URL_SECRET: ${{ secrets.AUTH_BROKER_URL }}
+          GOOGLE_CLIENT_ID_SECRET: ${{ secrets.GOOGLE_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          export TF_VAR_fleet_default_release_sha="${DEFAULT_APP_SHA_INPUT:-$HEAD_SHA_FALLBACK}"
+          if [ -n "${NEON_ORG_ID_SECRET}" ]; then
+            export TF_VAR_neon_org_id="${NEON_ORG_ID_SECRET}"
+          fi
+          if [ -n "${AUTH_BROKER_URL_SECRET}" ]; then
+            export TF_VAR_auth_broker_url="${AUTH_BROKER_URL_SECRET}"
+          fi
+          if [ -n "${GOOGLE_CLIENT_ID_SECRET}" ]; then
+            export TF_VAR_google_client_id="${GOOGLE_CLIENT_ID_SECRET}"
+          fi
+          terraform init
+          terraform apply -auto-approve
+          SERVICE_URL="$(terraform output -raw control_service_url)"
+          if [ -z "${AUTH_BROKER_URL_SECRET}" ] && [ -n "${SERVICE_URL}" ]; then
+            export TF_VAR_auth_broker_url="${SERVICE_URL}"
+            terraform apply -auto-approve
+            SERVICE_URL="$(terraform output -raw control_service_url)"
+          fi
+          echo "Deployed free-apm-control at ${SERVICE_URL}"
+          {
+            echo "### Fleet Control Plane Deployment"
+            echo "- Service URL: ${SERVICE_URL}"
+            echo "- Image Tag: ${TF_VAR_image_tag}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          curl -fsS "${SERVICE_URL%/}/readyz"
