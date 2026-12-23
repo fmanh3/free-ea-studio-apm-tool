@@ -85,13 +85,13 @@ async function waitFor(predicate, label, timeoutMs = 4000, runAct = null) {
   throw new Error(`Timed out waiting for: ${label}`);
 }
 
-async function createUiHarness({ fetchHandler, wsHandler } = {}) {
+async function createUiHarness({ url = "http://localhost:8080/", fetchHandler, wsHandler } = {}) {
   const savedGlobals = new Map();
   for (const key of GLOBAL_DOM_KEYS) {
     savedGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   }
 
-  const win = new Window({ url: "http://localhost:8080/" });
+  const win = new Window({ url });
   const alerts = [];
 
   if (!win.HTMLElement.prototype.getBoundingClientRectOriginal) {
@@ -743,6 +743,85 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
         `Expected PROD · kund-nord badge, got ${prodBadge.textContent}`
       );
       assert.ok(ui.container.textContent.includes("fedcba9"), "Expected short production SHA in top bar");
+    } finally {
+      await ui.cleanup();
+    }
+  });
+
+  it("renders central SSO broker link and hides password form when passwordLoginEnabled=false (#280)", async () => {
+    const api = createApiRouter({
+      onRequest: async ({ method, pathname }) => {
+        if (method === "GET" && pathname === "/api/config") {
+          return jsonResponse({
+            oidcClientId: null,
+            appEnv: "production",
+            instanceId: "cust-nord",
+            releaseSha: "1234567abcdef012",
+            passwordLoginEnabled: false,
+            authBrokerUrl: "https://control.example.org"
+          });
+        }
+        return null;
+      }
+    });
+
+    const ui = await createUiHarness({ fetchHandler: api.handler });
+    try {
+      await ui.renderApp();
+      const brokerLink = await ui.wait(
+        () => ui.container.querySelector('[data-testid="broker-sso-login-link"]'),
+        "central SSO broker link"
+      );
+      const href = brokerLink.getAttribute("href") || "";
+      assert.equal(
+        href,
+        "https://control.example.org/auth/broker/start?instance=cust-nord&return_origin=http%3A%2F%2Flocalhost%3A8080"
+      );
+      assert.equal(ui.container.textContent.includes("Lås upp med lösenord"), false);
+      assert.equal(ui.container.querySelector('input[type="password"]'), null);
+    } finally {
+      await ui.cleanup();
+    }
+  });
+
+  it("exchanges #broker_ticket URL hash via /api/auth/broker-exchange, strips hash, and opens workspace (#280)", async () => {
+    const api = createApiRouter({
+      onRequest: async ({ method, pathname, body }) => {
+        if (method === "GET" && pathname === "/api/config") {
+          return jsonResponse({
+            oidcClientId: null,
+            appEnv: "staging",
+            instanceId: "ephem-demo",
+            releaseSha: "1234567abcdef012",
+            passwordLoginEnabled: true,
+            authBrokerUrl: "https://control.example.org"
+          });
+        }
+        if (method === "POST" && pathname === "/api/auth/broker-exchange") {
+          assert.equal(body?.ticket, "sample-ed25519-jws");
+          return jsonResponse({
+            success: true,
+            token: "broker-session-token-1",
+            user: { name: "Broker Arkitekt", email: "broker@example.org", authMethod: "oidc" }
+          });
+        }
+        return null;
+      }
+    });
+
+    const ui = await createUiHarness({
+      url: "http://localhost:8080/#broker_ticket=sample-ed25519-jws",
+      fetchHandler: api.handler
+    });
+    try {
+      await ui.renderApp();
+      const badge = await ui.wait(
+        () => ui.container.querySelector('[data-testid="instance-env-badge"]'),
+        "authenticated workspace after broker exchange"
+      );
+      assert.ok(badge.textContent.includes("STAGE · ephem-demo"));
+      assert.equal(ui.win.localStorage.getItem("labb_token"), "broker-session-token-1");
+      assert.equal(ui.win.location.hash, "");
     } finally {
       await ui.cleanup();
     }
