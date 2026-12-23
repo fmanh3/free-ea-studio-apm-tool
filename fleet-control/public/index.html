@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="sv">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Free EA Studio — Fleet Control Plane</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div class="title-row">
+          <h1>Fleet Control Plane</h1>
+          <span class="badge">free-apm-control</span>
+          <span id="driver-badge" class="badge hidden"></span>
+        </div>
+        <div id="user-bar" class="actions-row hidden">
+          <span id="user-label" class="muted"></span>
+          <button id="refresh-btn" type="button">Uppdatera</button>
+          <button id="reap-now-btn" type="button">Kör TTL-städning nu</button>
+          <button id="logout-btn" type="button">Logga ut</button>
+        </div>
+      </header>
+
+      <div id="status-banner" class="notice hidden"></div>
+
+      <section id="login-view" class="card center-card">
+        <h2>Administratörsinloggning</h2>
+        <p class="muted">
+          Åtkomst kräver Google SSO med ett konto listat i <span class="mono">CONTROL_ADMIN_EMAILS</span>.
+        </p>
+        <div id="google-signin-button"></div>
+        <p id="login-hint" class="muted"></p>
+      </section>
+
+      <main id="admin-view" class="hidden">
+        <div class="grid-2">
+          <section class="card">
+            <h2>Skapa ny miljö (ephem-* eller cust-*)</h2>
+            <form id="create-form">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="kind-select">Typ av instans</label>
+                  <select id="kind-select" name="kind">
+                    <option value="ephemeral">Throwaway-testmiljö (ephem-*)</option>
+                    <option value="customer">Kundinstans (cust-*)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="instance-id-input">Instans-ID (1–18 tecken)</label>
+                  <input id="instance-id-input" name="instanceId" required placeholder="ephem-demo" />
+                </div>
+                <div class="field">
+                  <label for="display-name-input">Visningsnamn</label>
+                  <input id="display-name-input" name="displayName" required placeholder="Demo Test" />
+                </div>
+                <div class="field">
+                  <label for="domains-input">Tillåtna SSO-domäner</label>
+                  <input id="domains-input" name="allowedDomains" required placeholder="example.org" />
+                </div>
+                <div class="field">
+                  <label for="release-sha-input">Release SHA (40 hex)</label>
+                  <input id="release-sha-input" name="releaseSha" required placeholder="40-teckens git commit SHA" />
+                </div>
+                <div class="field">
+                  <label for="channel-select">Utrullningskanal</label>
+                  <select id="channel-select" name="releaseChannel">
+                    <option value="pinned">pinned (låst)</option>
+                    <option value="canary">canary</option>
+                    <option value="stable">stable</option>
+                  </select>
+                </div>
+                <div id="ttl-field" class="field">
+                  <label for="ttl-input">TTL i timmar (0.25–168)</label>
+                  <input id="ttl-input" name="ttlHours" type="number" step="0.25" min="0.25" max="168" value="8" />
+                </div>
+                <div class="field">
+                  <label for="seed-select">Startdata</label>
+                  <select id="seed-select" name="seedMode">
+                    <option value="empty">Tom databas</option>
+                    <option id="sample-seed-option" value="sample-landscape">Exempellandskap (db:seed)</option>
+                    <option value="archive-snapshot">Ladda upp .json.gz-snapshot</option>
+                  </select>
+                </div>
+                <div id="snapshot-field" class="field hidden">
+                  <label for="snapshot-file">Snapshot-fil (.json.gz)</label>
+                  <input id="snapshot-file" type="file" accept=".gz,.json.gz" />
+                </div>
+              </div>
+              <label id="test-pw-row" class="checkbox-row">
+                <input id="test-pw-checkbox" type="checkbox" />
+                <span>Generera engångs-testlösenord (endast ephem-*)</span>
+              </label>
+              <div class="actions-row">
+                <button id="create-submit-btn" type="submit" class="primary">Provisionera miljö</button>
+              </div>
+            </form>
+            <div id="generated-pw-box" class="notice notice-ok hidden"></div>
+          </section>
+
+          <section class="card">
+            <h2>Vågutrullning av applikationskärnan</h2>
+            <form id="rollout-form">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="rollout-channel">Målkanal</label>
+                  <select id="rollout-channel" name="channel">
+                    <option value="canary">canary</option>
+                    <option value="stable">stable</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="rollout-sha">Ny Release SHA (40 hex)</label>
+                  <input id="rollout-sha" name="targetSha" required placeholder="40-teckens SHA" />
+                </div>
+                <div class="field">
+                  <label for="rollout-batch">Batchstorlek</label>
+                  <input id="rollout-batch" name="batchSize" type="number" min="1" max="20" value="5" />
+                </div>
+              </div>
+              <div class="actions-row">
+                <button id="rollout-submit-btn" type="submit" class="primary">Starta vågutrullning</button>
+              </div>
+            </form>
+            <div id="channels-summary" class="muted" style="margin-top: 14px"></div>
+          </section>
+        </div>
+
+        <section class="card">
+          <h2>Instanser (Throwaway &amp; Kunder)</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Instans &amp; Bricka</th>
+                <th>Status &amp; URL</th>
+                <th>Kanal &amp; SHA</th>
+                <th>TTL / Arkivkvitto</th>
+                <th>Åtgärder</th>
+              </tr>
+            </thead>
+            <tbody id="instances-tbody"></tbody>
+          </table>
+        </section>
+
+        <section class="card">
+          <h2>Senaste händelser &amp; avvecklingskvitton</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Tidpunkt</th>
+                <th>Instans</th>
+                <th>Händelse</th>
+                <th>Aktör</th>
+                <th>Detaljer</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody"></tbody>
+          </table>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

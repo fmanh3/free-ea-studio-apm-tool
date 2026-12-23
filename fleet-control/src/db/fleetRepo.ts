@@ -48,6 +48,35 @@ interface RawChannelRow extends Record<string, unknown> {
   updated_at: unknown;
 }
 
+export interface FleetAdminSessionRecord {
+  email: string;
+  name: string;
+  picture?: string;
+  expiresAt: string;
+}
+
+/**
+ * Derives a non-reversible HKDF-SHA256 lookup digest for admin bearer session tokens.
+ */
+export function deriveAdminSessionHash(rawToken: string): string {
+  const derived = crypto.hkdfSync(
+    "sha256",
+    Buffer.from(rawToken, "utf8"),
+    Buffer.from("free-apm-control-admin-session-v1", "utf8"),
+    Buffer.from("admin-session-lookup", "utf8"),
+    32
+  );
+  return Buffer.from(derived).toString("hex");
+}
+
+interface RawAdminSessionRow extends Record<string, unknown> {
+  token_hash: string;
+  email: string;
+  name: string;
+  picture: string | null;
+  expires_at: unknown;
+}
+
 function mapInstanceRow(row: RawInstanceRow): FleetInstanceRecord {
   return {
     instanceId: row.instance_id,
@@ -254,6 +283,65 @@ export function createFleetRepo(db: SqlDatabase) {
         details: parseJsonColumn<Record<string, unknown>>(r.details, {}),
         createdAt: toIsoTimestamp(r.created_at)
       }));
+    },
+
+    async createAdminSession(input: {
+      rawToken: string;
+      email: string;
+      name: string;
+      picture?: string;
+      expiresAtIso: string;
+      nowIso: string;
+    }): Promise<FleetAdminSessionRecord> {
+      const tokenHash = deriveAdminSessionHash(input.rawToken);
+      await db.query("DELETE FROM fleet_admin_sessions WHERE expires_at <= $1::timestamptz", [
+        input.nowIso
+      ]);
+      const res = await db.query<RawAdminSessionRow>(
+        `INSERT INTO fleet_admin_sessions (token_hash, email, name, picture, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz)
+         ON CONFLICT (token_hash) DO UPDATE SET
+           email = EXCLUDED.email,
+           name = EXCLUDED.name,
+           picture = EXCLUDED.picture,
+           expires_at = EXCLUDED.expires_at
+         RETURNING *`,
+        [tokenHash, input.email, input.name, input.picture ?? null, input.expiresAtIso, input.nowIso]
+      );
+      return {
+        email: res.rows[0].email,
+        name: res.rows[0].name,
+        ...(res.rows[0].picture ? { picture: res.rows[0].picture } : {}),
+        expiresAt: toIsoTimestamp(res.rows[0].expires_at)
+      };
+    },
+
+    async verifyAdminSession(rawToken: string | undefined | null, nowIso: string): Promise<FleetAdminSessionRecord | null> {
+      if (typeof rawToken !== "string" || !rawToken.trim()) {
+        return null;
+      }
+      const tokenHash = deriveAdminSessionHash(rawToken);
+      const res = await db.query<RawAdminSessionRow>(
+        `SELECT * FROM fleet_admin_sessions
+         WHERE token_hash = $1 AND expires_at > $2::timestamptz`,
+        [tokenHash, nowIso]
+      );
+      if (!res.rows[0]) return null;
+      return {
+        email: res.rows[0].email,
+        name: res.rows[0].name,
+        ...(res.rows[0].picture ? { picture: res.rows[0].picture } : {}),
+        expiresAt: toIsoTimestamp(res.rows[0].expires_at)
+      };
+    },
+
+    async revokeAdminSession(rawToken: string): Promise<boolean> {
+      const tokenHash = deriveAdminSessionHash(rawToken);
+      const res = await db.query(
+        "DELETE FROM fleet_admin_sessions WHERE token_hash = $1",
+        [tokenHash]
+      );
+      return (res.rowCount ?? 0) > 0;
     }
   };
 }

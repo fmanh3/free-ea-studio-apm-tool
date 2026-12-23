@@ -5,16 +5,24 @@
   "description": "Fleet Control Plane, Ephemeral TTL Reaper and Single-Tenant Provisioner for free-apm-tool",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc -b && npm run copy-migrations",
-    "copy-migrations": "node -e \"const fs=require('fs'),path=require('path');const src='src/db/migrations',dst='dist/db/migrations';fs.mkdirSync(dst,{recursive:true});for(const f of fs.readdirSync(src)){if(f.endsWith('.sql'))fs.copyFileSync(path.join(src,f),path.join(dst,f));}\"",
-    "test": "npm run build && node --test dist/__tests__/*.test.js"
+    "build": "tsc -b && npm run copy-assets",
+    "copy-assets": "node -e \"const fs=require('fs'),path=require('path');const srcMig='src/db/migrations',dstMig='dist/db/migrations';fs.mkdirSync(dstMig,{recursive:true});for(const f of fs.readdirSync(srcMig)){if(f.endsWith('.sql'))fs.copyFileSync(path.join(srcMig,f),path.join(dstMig,f));}const srcPub='public',dstPub='dist/public';if(fs.existsSync(srcPub)){fs.mkdirSync(dstPub,{recursive:true});for(const f of fs.readdirSync(srcPub)){const p=path.join(srcPub,f);if(fs.statSync(p).isFile())fs.copyFileSync(p,path.join(dstPub,f));}}\"",
+    "test": "npm run build && node --test dist/__tests__/",
+    "start": "node dist/server.js",
+    "dev": "tsx watch src/server.ts",
+    "fleet": "tsx src/cli.ts"
   },
   "dependencies": {
+    "cors": "^2.8.5",
     "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.6",
     "@types/node": "^20.11.24",
     "@types/pg": "^8.23.1",
     "tsx": "^4.19.4",

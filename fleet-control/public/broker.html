@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="sv">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Central SSO-inloggning — Free EA Studio</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="/broker.js" defer></script>
+  </head>
+  <body>
+    <div class="container">
+      <section class="card center-card">
+        <div class="title-row" style="justify-content: center; margin-bottom: 10px">
+          <h1>Central SSO-inloggning</h1>
+        </div>
+        <span id="broker-instance-badge" class="badge">Verifierar målinstans...</span>
+        <p id="broker-target-desc" class="muted" style="margin-top: 12px">
+          Förbereder säker Ed25519-biljett till vald Free EA Studio-instans.
+        </p>
+        <div id="broker-google-button"></div>
+        <div id="broker-status" class="notice hidden"></div>
+      </section>
+    </div>
+  </body>
+</html>

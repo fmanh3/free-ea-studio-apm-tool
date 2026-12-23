@@ -87,3 +87,72 @@ export async function runPendingMigrations(
     return { appliedVersions, skippedVersions };
   });
 }
+
+export interface FleetDatabaseReadinessReport {
+  ready: boolean;
+  databaseConnected: boolean;
+  appliedVersions: string[];
+  pendingVersions: string[];
+  error?: string;
+}
+
+export async function checkFleetDatabaseReadiness(
+  db: SqlDatabase | null | undefined,
+  options: { migrationsDir?: string } = {}
+): Promise<FleetDatabaseReadinessReport> {
+  if (!db) {
+    return {
+      ready: false,
+      databaseConnected: false,
+      appliedVersions: [],
+      pendingVersions: [],
+      error: "Databasanslutning saknas (DATABASE_URL är inte konfigurerad)."
+    };
+  }
+
+  const migrationsDir = options.migrationsDir ?? DEFAULT_MIGRATIONS_DIR;
+  let diskVersions: string[] = [];
+  try {
+    const entries = await fs.readdir(migrationsDir);
+    diskVersions = entries
+      .filter(entry => MIGRATION_FILE_PATTERN.test(entry))
+      .sort((a, b) => a.localeCompare(b, "en"))
+      .map(f => f.slice(0, -4));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ready: false,
+      databaseConnected: false,
+      appliedVersions: [],
+      pendingVersions: [],
+      error: `Kunde inte läsa migreringskatalog: ${msg}`
+    };
+  }
+
+  try {
+    await db.query("SELECT 1 AS ok");
+    const appliedRes = await db.query<{ version: string }>(
+      "SELECT version FROM fleet_schema_migrations ORDER BY version ASC"
+    );
+    const appliedVersions = appliedRes.rows.map(r => r.version);
+    const appliedSet = new Set(appliedVersions);
+    const pendingVersions = diskVersions.filter(v => !appliedSet.has(v));
+    const ready = pendingVersions.length === 0;
+    return {
+      ready,
+      databaseConnected: true,
+      appliedVersions,
+      pendingVersions,
+      ...(ready ? {} : { error: `Väntande SQL-migreringar: ${pendingVersions.join(", ")}` })
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ready: false,
+      databaseConnected: false,
+      appliedVersions: [],
+      pendingVersions: diskVersions,
+      error: msg
+    };
+  }
+}
