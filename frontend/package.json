@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint -D no-empty -W typescript/no-explicit-any",
-    "test": "oxlint -D no-empty -W typescript/no-explicit-any && tsc -b && tsc -p ../shared/tsconfig.json && node --test tests/*.test.mjs",
+    "test": "oxlint -D no-empty -W typescript/no-explicit-any && tsc -b && tsc -p ../shared/tsconfig.json && node --test tests/",
     "preview": "vite preview"
   },
   "dependencies": {
