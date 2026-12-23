@@ -6,6 +6,10 @@ import {
   createOidcJwksVerifier,
   type OidcTokenVerifier
 } from "../adapters/oidcJwksVerifier";
+import {
+  BrokerVerificationError,
+  verifyBrokerAssertion
+} from "../adapters/brokerTicketVerifier";
 import type { SqlDatabase } from "../db/database";
 import { checkDatabaseReadiness } from "../db/migrator";
 import { createSessionRepo } from "../db/repos/sessionRepo";
@@ -40,6 +44,9 @@ export interface AuthBundleOptions {
   oidcAudience?: string;
   oidcJwksUri?: string;
   oidcVerifier?: OidcTokenVerifier;
+  authBrokerUrl?: string;
+  authBrokerPublicKey?: string;
+  authBrokerIssuer?: string;
   llmProviderMode?: LlmProviderMode;
   sqlDb?: SqlDatabase;
   migrationsDir?: string;
@@ -110,6 +117,36 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       audience: options.oidcAudience ?? GOOGLE_CLIENT_ID,
       jwksUri: options.oidcJwksUri
     });
+
+  const rawBrokerUrl = (
+    options.authBrokerUrl !== undefined ? options.authBrokerUrl : process.env.AUTH_BROKER_URL || ""
+  ).trim();
+  const AUTH_BROKER_PUBLIC_KEY = (
+    options.authBrokerPublicKey !== undefined
+      ? options.authBrokerPublicKey
+      : process.env.AUTH_BROKER_PUBLIC_KEY || ""
+  ).trim();
+  const AUTH_BROKER_ISSUER = (
+    options.authBrokerIssuer !== undefined
+      ? options.authBrokerIssuer
+      : process.env.AUTH_BROKER_ISSUER || ""
+  ).trim();
+
+  let effectiveAuthBrokerUrl: string | null = null;
+  if (rawBrokerUrl && AUTH_BROKER_PUBLIC_KEY) {
+    try {
+      const parsedBroker = new URL(rawBrokerUrl);
+      if (parsedBroker.protocol === "https:" || parsedBroker.protocol === "http:") {
+        let normalized = parsedBroker.toString();
+        while (normalized.endsWith("/")) {
+          normalized = normalized.slice(0, -1);
+        }
+        effectiveAuthBrokerUrl = normalized;
+      }
+    } catch {
+      console.warn("[AUTH BROKER] Ignoring invalid AUTH_BROKER_URL.");
+    }
+  }
   const authRateLimiter = createFixedWindowRateLimiter({ windowMs: 60_000, maxAttempts: 15 });
 
   async function verifySessionToken(token?: string | null): Promise<UserSession | null> {
@@ -181,6 +218,8 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       oidcIssuer: oidcVerifier.issuer,
       oidcClientId: oidcVerifier.audience || GOOGLE_CLIENT_ID,
       llmProvider: options.llmProviderMode ?? "disabled",
+      passwordLoginEnabled: Boolean(APP_SHARED_PASSWORD),
+      authBrokerUrl: effectiveAuthBrokerUrl,
       appEnv: instanceMetadata.appEnv,
       instanceId: instanceMetadata.instanceId,
       releaseSha: instanceMetadata.releaseSha
@@ -311,6 +350,99 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     void handleOidcTokenLogin(req, res, "POST /api/auth/google");
   });
 
+  publicRouter.post("/api/auth/broker-exchange", async (req, res) => {
+    const clientIp = req.ip || "unknown";
+    const rateCheck = authRateLimiter.consume(`broker:${clientIp}`);
+    if (!rateCheck.allowed) {
+      res.setHeader("Retry-After", String(rateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        error: "För många SSO-försök. Vänta en stund och försök igen."
+      });
+    }
+
+    if (!AUTH_BROKER_PUBLIC_KEY) {
+      return res.status(503).json({
+        success: false,
+        error: "Central SSO-broker är inte konfigurerad för denna instans."
+      });
+    }
+
+    const body = (req.body || {}) as { ticket?: unknown; brokerTicket?: unknown };
+    const rawTicket =
+      typeof body.ticket === "string" && body.ticket.trim()
+        ? body.ticket.trim()
+        : typeof body.brokerTicket === "string" && body.brokerTicket.trim()
+        ? body.brokerTicket.trim()
+        : "";
+    if (!rawTicket) {
+      return res.status(400).json({ success: false, error: "SSO-biljett saknas." });
+    }
+
+    try {
+      const claims = verifyBrokerAssertion(rawTicket, {
+        publicKey: AUTH_BROKER_PUBLIC_KEY,
+        expectedAudience: instanceMetadata.instanceId,
+        expectedIssuer: AUTH_BROKER_ISSUER || undefined
+      });
+
+      const email = claims.email;
+      const domain = email.substring(email.lastIndexOf("@") + 1).toLowerCase();
+      const isDomainAllowed = ALLOWED_DOMAINS.some(d => domain === d);
+      if (!isDomainAllowed) {
+        return res.status(403).json({
+          success: false,
+          error: `Inloggning misslyckades. Endast e-postadresser som tillhör följande domäner tillåts: ${ALLOWED_DOMAINS.join(", ")}`
+        });
+      }
+
+      const sessionRepo = createSessionRepo(options.requireDb());
+      const consumed = await sessionRepo.consumeBrokerNonce(
+        claims.jti,
+        new Date(claims.exp * 1000).toISOString()
+      );
+      if (!consumed) {
+        return res.status(401).json({
+          success: false,
+          error: "SSO-biljetten har redan förbrukats eller är ogiltig."
+        });
+      }
+
+      const userSession: UserSession = {
+        name: claims.name || "Namnlös användare",
+        email,
+        authMethod: "oidc",
+        picture: claims.picture
+      };
+      const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
+      await sessionRepo.createSession(
+        sessionToken,
+        userSession,
+        new Date(Date.now() + SESSION_TTL_MS).toISOString()
+      );
+
+      authRateLimiter.reset(`broker:${clientIp}`);
+      const safeEmail = email.replace(/[\r\n]/g, " ");
+      const safeName = userSession.name.replace(/[\r\n]/g, " ");
+      console.log("[AUTH BROKER] Successful SSO exchange:", {
+        email: safeEmail,
+        name: safeName,
+        instanceId: instanceMetadata.instanceId
+      });
+
+      return res.json({
+        success: true,
+        token: sessionToken,
+        user: userSession
+      });
+    } catch (err: unknown) {
+      if (err instanceof BrokerVerificationError) {
+        return res.status(err.statusCode).json({ success: false, error: err.message });
+      }
+      sendRouteError(res, err, "POST /api/auth/broker-exchange");
+    }
+  });
+
   const authMiddleware = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (
       req.path === "/healthz" ||
@@ -319,6 +451,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       req.path === "/api/auth/login" ||
       req.path === "/api/auth/oidc" ||
       req.path === "/api/auth/google" ||
+      req.path === "/api/auth/broker-exchange" ||
       req.path === "/api/config" ||
       (req.path === "/api/mcp" && req.method === "GET") ||
       !req.path.startsWith("/api/")

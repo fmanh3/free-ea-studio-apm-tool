@@ -16,9 +16,32 @@ type AppEnvironment = "local" | "development" | "staging" | "production";
 interface AppRuntimeConfig {
   oidcClientId?: string | null;
   googleClientId?: string | null;
+  passwordLoginEnabled?: boolean;
+  authBrokerUrl?: string | null;
   appEnv?: AppEnvironment;
   instanceId?: string;
   releaseSha?: string | null;
+}
+
+function buildBrokerStartHref(
+  authBrokerUrl: string | null | undefined,
+  instanceId: string | undefined
+): string | null {
+  if (!authBrokerUrl || !instanceId) return null;
+  try {
+    const parsed = new URL(authBrokerUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    const startUrl = new URL("/auth/broker/start", parsed.origin);
+    startUrl.searchParams.set("instance", instanceId);
+    if (typeof window !== "undefined" && window.location?.origin) {
+      startUrl.searchParams.set("return_origin", window.location.origin);
+    }
+    return startUrl.toString();
+  } catch {
+    return null;
+  }
 }
 
 function formatEnvironmentBadge(config: AppRuntimeConfig | null): {
@@ -79,15 +102,19 @@ function readStoredUserProfile(): UserProfile | null {
 
 function LoginScreen({
   onLoginSuccess,
-  runtimeConfig
+  runtimeConfig,
+  initialError
 }: {
   onLoginSuccess: (token: string, user: UserProfile) => void;
   runtimeConfig: AppRuntimeConfig | null;
+  initialError?: string | null;
 }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const googleClientId = runtimeConfig?.oidcClientId || runtimeConfig?.googleClientId || null;
+  const brokerStartHref = buildBrokerStartHref(runtimeConfig?.authBrokerUrl, runtimeConfig?.instanceId);
+  const passwordLoginEnabled = runtimeConfig?.passwordLoginEnabled !== false;
   const envBadge = formatEnvironmentBadge(runtimeConfig);
 
   const handleGoogleLogin = useCallback(
@@ -117,9 +144,9 @@ function LoginScreen({
     [onLoginSuccess]
   );
 
-  // Initialize Google button dynamically once runtimeConfig provides an OIDC client ID
+  // Initialize Google button dynamically once runtimeConfig provides a direct OIDC client ID (and no central broker)
   useEffect(() => {
-    if (!googleClientId) return;
+    if (!googleClientId || brokerStartHref) return;
     let cancelled = false;
     let intervalId: ReturnType<typeof setInterval> | null = null;
 
@@ -174,7 +201,7 @@ function LoginScreen({
         clearInterval(intervalId);
       }
     };
-  }, [googleClientId, handleGoogleLogin]);
+  }, [googleClientId, brokerStartHref, handleGoogleLogin]);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,45 +255,82 @@ function LoginScreen({
           Vänligen logga in för att samarbeta och rita processer live.
         </p>
 
-        {/* GOOGLE SSO LOGIN BUTTON (Visible only if googleClientId is configured in GCP) */}
-        {googleClientId && (
-          <div className="w-full flex flex-col items-center mb-6">
-            <div id="google-signin-button" className="min-h-[40px] flex items-center justify-center"></div>
-            <div className="flex items-center w-full my-4 select-none">
-              <div className="flex-1 border-t border-slate-800/80"></div>
-              <span className="px-3 text-[10px] text-slate-600 font-bold uppercase tracking-widest">
-                eller logga in med lösenord
-              </span>
-              <div className="flex-1 border-t border-slate-800/80"></div>
-            </div>
+        {/* CENTRAL SSO BROKER BUTTON (Used by fleet ephemeral and customer instances, ADR 0024) */}
+        {brokerStartHref && (
+          <div className="w-full flex flex-col items-center mb-4">
+            <a
+              data-testid="broker-sso-login-link"
+              href={brokerStartHref}
+              className="w-full text-center bg-sky-600 hover:bg-sky-500 text-white font-extrabold py-2.5 px-4 rounded-lg text-xs tracking-wider uppercase transition-colors shadow-lg shadow-sky-600/20"
+            >
+              Logga in med SSO
+            </a>
+            {passwordLoginEnabled && (
+              <div className="flex items-center w-full my-4 select-none">
+                <div className="flex-1 border-t border-slate-800/80"></div>
+                <span className="px-3 text-[10px] text-slate-600 font-bold uppercase tracking-widest">
+                  eller logga in med lösenord
+                </span>
+                <div className="flex-1 border-t border-slate-800/80"></div>
+              </div>
+            )}
           </div>
         )}
 
-        <form onSubmit={handlePasswordSubmit} className="w-full space-y-4">
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1.5 tracking-wider select-none">
-              Team-lösenord
-            </label>
-            <input
-              type="password"
-              required
-              placeholder="Skriv lösenord..."
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-purple-500 text-center text-sm"
-            />
+        {/* DIRECT GOOGLE SSO LOGIN BUTTON (Visible on canonical instances without central broker) */}
+        {!brokerStartHref && googleClientId && (
+          <div className="w-full flex flex-col items-center mb-6">
+            <div id="google-signin-button" className="min-h-[40px] flex items-center justify-center"></div>
+            {passwordLoginEnabled && (
+              <div className="flex items-center w-full my-4 select-none">
+                <div className="flex-1 border-t border-slate-800/80"></div>
+                <span className="px-3 text-[10px] text-slate-600 font-bold uppercase tracking-widest">
+                  eller logga in med lösenord
+                </span>
+                <div className="flex-1 border-t border-slate-800/80"></div>
+              </div>
+            )}
           </div>
+        )}
 
-          {error && <div className="text-xs text-rose-400 font-medium text-center leading-relaxed">{error}</div>}
+        {(error || initialError) && (
+          <div className="text-xs text-rose-400 font-medium text-center leading-relaxed mb-3">
+            {error || initialError}
+          </div>
+        )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-purple-600 hover:bg-purple-500 disabled:bg-purple-800 text-white font-extrabold py-2.5 rounded-lg text-xs tracking-wider uppercase transition-colors"
-          >
-            {loading ? "Validerar..." : "Lås upp med lösenord"}
-          </button>
-        </form>
+        {passwordLoginEnabled ? (
+          <form onSubmit={handlePasswordSubmit} className="w-full space-y-4">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1.5 tracking-wider select-none">
+                Team-lösenord
+              </label>
+              <input
+                type="password"
+                required
+                placeholder="Skriv lösenord..."
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-purple-500 text-center text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-purple-600 hover:bg-purple-500 disabled:bg-purple-800 text-white font-extrabold py-2.5 rounded-lg text-xs tracking-wider uppercase transition-colors"
+            >
+              {loading ? "Validerar..." : "Lås upp med lösenord"}
+            </button>
+          </form>
+        ) : (
+          !brokerStartHref &&
+          !googleClientId && (
+            <div className="text-xs text-amber-300 text-center leading-relaxed">
+              Ingen inloggningsmetod är aktiverad för denna instans.
+            </div>
+          )
+        )}
       </div>
     </div>
   );
@@ -278,6 +342,7 @@ export default function App() {
   const [currentApp, setCurrentApp] = useState<"apm" | "studio">("apm");
   const [mcpTokenStatus, setMcpTokenStatus] = useState<string | null>(null);
   const [runtimeConfig, setRuntimeConfig] = useState<AppRuntimeConfig | null>(null);
+  const [brokerError, setBrokerError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -299,7 +364,51 @@ export default function App() {
     localStorage.setItem("labb_user", JSON.stringify(newUser));
     setToken(newToken);
     setUser(newUser);
+    setBrokerError(null);
   }, []);
+
+  useEffect(() => {
+    if (token || typeof window === "undefined") return;
+    const rawHash = window.location.hash || "";
+    if (!rawHash.includes("broker_ticket=")) return;
+
+    const params = new URLSearchParams(rawHash.startsWith("#") ? rawHash.slice(1) : rawHash);
+    const ticket = params.get("broker_ticket")?.trim();
+    if (!ticket) return;
+
+    // Rensa engångsbiljetten från webbläsarens adressfält omedelbart
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+
+    let cancelled = false;
+    fetch(getApiUrl("/api/auth/broker-exchange"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket })
+    })
+      .then(async (res) => {
+        const data = (await res.json()) as {
+          success?: boolean;
+          token?: string;
+          user?: UserProfile;
+          error?: string;
+        };
+        if (cancelled) return;
+        if (res.ok && data.success && data.token && data.user) {
+          handleLoginSuccess(data.token, data.user);
+        } else {
+          setBrokerError(data.error || "SSO-biljettväxling misslyckades.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBrokerError("Nätverksfel vid växling av SSO-biljett.");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, handleLoginSuccess]);
 
   const handleLogout = useCallback(() => {
     const currentToken = localStorage.getItem("labb_token");
@@ -358,7 +467,13 @@ export default function App() {
   const envBadge = formatEnvironmentBadge(runtimeConfig);
 
   if (!token) {
-    return <LoginScreen onLoginSuccess={handleLoginSuccess} runtimeConfig={runtimeConfig} />;
+    return (
+      <LoginScreen
+        onLoginSuccess={handleLoginSuccess}
+        runtimeConfig={runtimeConfig}
+        initialError={brokerError}
+      />
+    );
   }
 
   return (

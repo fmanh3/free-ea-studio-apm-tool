@@ -57,6 +57,9 @@ export interface CreateAppOptions {
   oidcAudience?: string;
   oidcJwksUri?: string;
   oidcVerifier?: OidcTokenVerifier;
+  authBrokerUrl?: string;
+  authBrokerPublicKey?: string;
+  authBrokerIssuer?: string;
   llmProvider?: LlmProvider;
   llmProviderMode?: LlmProviderMode;
   openAiBaseUrl?: string;
@@ -275,6 +278,9 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     oidcAudience: options.oidcAudience,
     oidcJwksUri: options.oidcJwksUri,
     oidcVerifier: options.oidcVerifier,
+    authBrokerUrl: options.authBrokerUrl,
+    authBrokerPublicKey: options.authBrokerPublicKey,
+    authBrokerIssuer: options.authBrokerIssuer,
     llmProviderMode: llmProvider.mode,
     sqlDb,
     migrationsDir: options.migrationsDir,

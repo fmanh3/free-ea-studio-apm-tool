@@ -32,6 +32,20 @@ export function deriveWsTicketHash(rawTicket: string): string {
   return Buffer.from(derived).toString("hex");
 }
 
+/**
+ * Derives a non-reversible lookup digest for single-use SSO broker nonces (jti).
+ */
+export function deriveBrokerNonceHash(rawJti: string): string {
+  const derived = crypto.hkdfSync(
+    "sha256",
+    Buffer.from(rawJti, "utf8"),
+    Buffer.from("free-apm-broker-nonce-v1", "utf8"),
+    Buffer.from("broker-nonce-lookup-id", "utf8"),
+    32
+  );
+  return Buffer.from(derived).toString("hex");
+}
+
 interface RawSessionRow extends Record<string, unknown> {
   token_hash: string;
   email: string;
@@ -124,11 +138,32 @@ export function createSessionRepo(db: SqlDatabase) {
     async purgeExpiredSessions(now: Date = new Date()): Promise<number> {
       const iso = now.toISOString();
       await db.query("DELETE FROM ws_tickets WHERE expires_at <= $1::timestamptz", [iso]);
+      await db.query("DELETE FROM broker_ticket_nonces WHERE expires_at <= $1::timestamptz", [iso]);
       const result = await db.query(
         "DELETE FROM user_sessions WHERE expires_at <= $1::timestamptz OR revoked_at IS NOT NULL",
         [iso]
       );
       return result.rowCount ?? 0;
+    },
+
+    async consumeBrokerNonce(
+      rawJti: string,
+      expiresAt: Date | string,
+      now: Date = new Date()
+    ): Promise<boolean> {
+      if (!rawJti) return false;
+      const nowIso = now.toISOString();
+      const expiresIso = expiresAt instanceof Date ? expiresAt.toISOString() : expiresAt;
+      const jtiHash = deriveBrokerNonceHash(rawJti);
+      await db.query("DELETE FROM broker_ticket_nonces WHERE expires_at <= $1::timestamptz", [nowIso]);
+      const inserted = await db.query(
+        `INSERT INTO broker_ticket_nonces (jti_hash, expires_at, consumed_at)
+         VALUES ($1, $2::timestamptz, $3::timestamptz)
+         ON CONFLICT (jti_hash) DO NOTHING
+         RETURNING jti_hash`,
+        [jtiHash, expiresIso, nowIso]
+      );
+      return (inserted.rowCount ?? 0) > 0;
     },
 
     async issueWsTicket(
