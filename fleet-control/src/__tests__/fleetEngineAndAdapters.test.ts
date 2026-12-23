@@ -585,8 +585,8 @@ describe("Del 2 (#281): Fleet Control Engine, Lifecycle & Adapters", () => {
       }
     });
     const neonDb = await neonAdapter.provisionDatabase("ephem-test");
-    assert.ok(neonDb.pooledUrl.includes("-pooler."));
-    assert.equal(neonDb.unpooledUrl.includes("-pooler."), false);
+    assert.ok(new URL(neonDb.pooledUrl).hostname.includes("-pooler."));
+    assert.equal(new URL(neonDb.unpooledUrl).hostname.includes("-pooler."), false);
     assert.equal(neonDb.providerMeta.neonProjectId, "neon-proj-123");
     await neonAdapter.deprovisionDatabase("ephem-test", neonDb.providerMeta);
     assert.equal(neonCalls[1]?.method, "DELETE");
@@ -606,7 +606,9 @@ describe("Del 2 (#281): Fleet Control Engine, Lifecycle & Adapters", () => {
       executor: mockAdminExecutor
     });
     const logicalDb = await logicalAdapter.provisionDatabase("cust-nord");
-    assert.ok(logicalDb.pooledUrl.includes("db.example.org:5432/apm_inst_cust_nord_"));
+    const parsedLogical = new URL(logicalDb.pooledUrl);
+    assert.equal(parsedLogical.host, "db.example.org:5432");
+    assert.ok(parsedLogical.pathname.startsWith("/apm_inst_cust_nord_"));
     assert.ok(executedSql.some(sql => sql.includes("CREATE ROLE")));
     assert.ok(executedSql.some(sql => sql.includes("CREATE DATABASE")));
     assert.ok(executedSql.some(sql => sql.includes("REVOKE ALL ON DATABASE")));
@@ -637,10 +639,11 @@ describe("Del 2 (#281): Fleet Control Engine, Lifecycle & Adapters", () => {
     let gcsStoredPayload: Buffer | null = null;
     const mockFetch: typeof fetch = async (url, init) => {
       const urlStr = String(url);
+      const parsedUrl = new URL(urlStr);
       const method = String(init?.method || "GET").toUpperCase();
       gcpRequests.push({ method, url: urlStr });
-      if (urlStr.includes("secretmanager.googleapis.com")) {
-        if (method === "GET" && urlStr.includes(":access")) {
+      if (parsedUrl.hostname === "secretmanager.googleapis.com") {
+        if (method === "GET" && parsedUrl.pathname.endsWith(":access")) {
           return new Response(
             JSON.stringify({ payload: { data: Buffer.from("secret-val", "utf8").toString("base64") } }),
             { status: 200, headers: { "Content-Type": "application/json" } }
@@ -648,12 +651,15 @@ describe("Del 2 (#281): Fleet Control Engine, Lifecycle & Adapters", () => {
         }
         return new Response(JSON.stringify({ name: "ok" }), { status: 200 });
       }
-      if (urlStr.includes("run.googleapis.com")) {
-        if (urlStr.includes("/operations/")) {
+      if (parsedUrl.hostname === "run.googleapis.com") {
+        if (parsedUrl.pathname.includes("/operations/")) {
           return new Response(
             JSON.stringify({ done: true, response: { uri: "https://free-apm-cust-nord.run.app" } }),
             { status: 200 }
           );
+        }
+        if (parsedUrl.pathname.endsWith(":setIamPolicy")) {
+          return new Response(JSON.stringify({ bindings: [] }), { status: 200 });
         }
         if (method === "POST" || method === "PATCH") {
           return new Response(
@@ -661,12 +667,9 @@ describe("Del 2 (#281): Fleet Control Engine, Lifecycle & Adapters", () => {
             { status: 200 }
           );
         }
-        if (urlStr.includes(":setIamPolicy")) {
-          return new Response(JSON.stringify({ bindings: [] }), { status: 200 });
-        }
         return new Response(JSON.stringify({ uri: "https://free-apm-cust-nord.run.app" }), { status: 200 });
       }
-      if (urlStr.includes("storage.googleapis.com")) {
+      if (parsedUrl.hostname === "storage.googleapis.com") {
         if (method === "POST") {
           gcsStoredPayload = Buffer.from(init?.body as Uint8Array);
           return new Response(JSON.stringify({ name: "customer-archives/cust-nord/a.json.gz" }), { status: 200 });

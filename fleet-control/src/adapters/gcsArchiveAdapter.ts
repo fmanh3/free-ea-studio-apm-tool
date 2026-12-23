@@ -14,7 +14,11 @@ export function createGcsArchiveAdapter(options: GcsArchiveAdapterOptions): Arch
 
   return {
     async uploadArchive(objectPath: string, gzBuffer: Buffer): Promise<UploadedArchiveInfo> {
-      const cleanPath = objectPath.replace(/^\/+/, "");
+      let start = 0;
+      while (start < objectPath.length && objectPath.charCodeAt(start) === 47) {
+        start += 1;
+      }
+      const cleanPath = objectPath.slice(start);
       const token = await options.tokenProvider();
       const sha256 = crypto.createHash("sha256").update(gzBuffer).digest("hex");
 

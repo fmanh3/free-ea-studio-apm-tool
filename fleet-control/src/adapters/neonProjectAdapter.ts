@@ -17,12 +17,35 @@ interface NeonCreateProjectResponse {
   }>;
 }
 
+function trimEndSlashes(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return raw.slice(0, end);
+}
+
+function derivePooledNeonUri(directUri: string): string {
+  if (!directUri) return "";
+  try {
+    const parsed = new URL(directUri);
+    const dotIdx = parsed.hostname.indexOf(".");
+    if (dotIdx > 0) {
+      parsed.hostname = `${parsed.hostname.slice(0, dotIdx)}-pooler${parsed.hostname.slice(dotIdx)}`;
+      return parsed.toString();
+    }
+  } catch {
+    // Return empty when directUri is not a valid URL
+  }
+  return "";
+}
+
 export function createNeonProjectAdapter(options: NeonProjectAdapterOptions): DatabaseProvisionerPort {
   const apiKey = options.apiKey.trim();
   const orgId = options.orgId?.trim();
   const regionId = options.regionId?.trim() || "aws-eu-central-1";
   const pgVersion = options.pgVersion ?? 18;
-  const apiBaseUrl = (options.apiBaseUrl || "https://console.neon.tech/api/v2").replace(/\/+$/, "");
+  const apiBaseUrl = trimEndSlashes(options.apiBaseUrl || "https://console.neon.tech/api/v2");
   const fetchFn = options.fetchImpl ?? fetch;
 
   return {
@@ -70,7 +93,7 @@ export function createNeonProjectAdapter(options: NeonProjectAdapterOptions): Da
       const pooledUri =
         uris.find(u => u.connection_uri && String(u.connection_parameters?.host || u.connection_uri).includes("-pooler"))
           ?.connection_uri ||
-        (directUri ? directUri.replace(/\.([^./@?]+)\//, "-pooler.$1/") : "");
+        derivePooledNeonUri(directUri);
 
       if (!neonProjectId || !pooledUri || !directUri) {
         throw new Error("Neon API returnerade ofullständiga projekt- eller anslutningsuppgifter.");

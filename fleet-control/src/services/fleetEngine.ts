@@ -65,6 +65,22 @@ function sha256Hex(buf: Buffer): string {
   return crypto.createHash("sha256").update(buf).digest("hex");
 }
 
+function trimChar(raw: string, ch: string): string {
+  const code = ch.charCodeAt(0);
+  let start = 0;
+  let end = raw.length;
+  while (start < end && raw.charCodeAt(start) === code) start += 1;
+  while (end > start && raw.charCodeAt(end - 1) === code) end -= 1;
+  return raw.slice(start, end);
+}
+
+function trimEndChar(raw: string, ch: string): string {
+  const code = ch.charCodeAt(0);
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === code) end -= 1;
+  return raw.slice(0, end);
+}
+
 export interface FleetEngineConfig {
   imageRepo: string;
   runtimeServiceAccountEmail: string;
@@ -131,12 +147,12 @@ export interface ReapExpiredResult {
 export function createFleetEngine(deps: FleetEngineDeps) {
   const fetchFn = deps.fetchImpl ?? fetch;
   const nowFn = deps.now ?? (() => new Date());
-  const archivePrefix = (deps.config.archiveBucketPrefix || "customer-archives").replace(/^\/+|\/+$/g, "");
+  const archivePrefix = trimChar(deps.config.archiveBucketPrefix || "customer-archives", "/");
   const readinessMaxAttempts = deps.config.readinessMaxAttempts ?? 12;
   const readinessDelayMs = deps.config.readinessDelayMs ?? 2_000;
 
   function buildImageUri(sha: string): string {
-    return `${deps.config.imageRepo.replace(/:+$/, "")}:${sha}`;
+    return `${trimEndChar(deps.config.imageRepo, ":")}:${sha}`;
   }
 
   function validateProvisionInput(input: ProvisionInstanceInput): {
@@ -223,7 +239,7 @@ export function createFleetEngine(deps: FleetEngineDeps) {
     let lastReason = "Ingen kontakt med /readyz";
     for (let attempt = 1; attempt <= readinessMaxAttempts; attempt += 1) {
       try {
-        const res = await fetchFn(`${serviceUrl.replace(/\/+$/, "")}/readyz`);
+        const res = await fetchFn(`${trimEndChar(serviceUrl, "/")}/readyz`);
         if (res.ok) {
           const body = (await res.json()) as { ready?: boolean; releaseSha?: string };
           if (body.ready === true && body.releaseSha === expectedSha) {
