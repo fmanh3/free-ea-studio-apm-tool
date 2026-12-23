@@ -43,6 +43,12 @@ function sha256(text) {
   return crypto.createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+// Läser SKILL.md med LF-radslut oavsett utcheckning (Windows core.autocrlf ger CRLF),
+// så att hash, frontmatter och markörer blir desamma på alla plattformar (#287).
+function readSkillText(absPath) {
+  return fs.readFileSync(absPath, "utf8").replace(/\r\n/g, "\n");
+}
+
 function parseFrontmatter(markdown) {
   const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return null;
@@ -71,7 +77,7 @@ function buildSkillsLock(rootDir) {
   const lock = { version: 1, skills: {} };
   for (const skillName of listSkillDirectories(skillsRoot)) {
     const absPath = path.join(skillsRoot, skillName, "SKILL.md");
-    const content = fs.readFileSync(absPath, "utf8");
+    const content = readSkillText(absPath);
     const meta = parseFrontmatter(content) || {};
     lock.skills[skillName] = {
       path: `.github/skills/${skillName}/SKILL.md`,
@@ -198,7 +204,7 @@ function verifyDevSkills({ rootDir }) {
 
   for (const skillName of foundSkills) {
     const absSkill = path.join(skillsRoot, skillName, "SKILL.md");
-    const content = fs.readFileSync(absSkill, "utf8");
+    const content = readSkillText(absSkill);
     const meta = parseFrontmatter(content);
     if (!meta || meta.name !== skillName || !meta.description || !SEMVER_RE.test(meta.version || "")) {
       errors.push(
