@@ -61,6 +61,40 @@ describe("Utvecklingsflödesskills (#222) och Agentnyckeltal (#223)", () => {
     }
   });
 
+  it("accepts CRLF checkouts of SKILL.md and writes line-ending independent lock hashes (#287)", async () => {
+    type SkillsLock = { skills: Record<string, { sha256: string }> };
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-skills-crlf-"));
+    try {
+      const skillsDst = path.join(tmpRoot, ".github", "skills");
+      await fs.cp(path.join(REPO_ROOT, ".github", "skills"), skillsDst, { recursive: true });
+
+      const skillDirs = (await fs.readdir(skillsDst, { withFileTypes: true })).filter(ent => ent.isDirectory());
+      let converted = 0;
+      for (const dir of skillDirs) {
+        const skillFile = path.join(skillsDst, dir.name, "SKILL.md");
+        const text = await fs.readFile(skillFile, "utf8").catch(() => null);
+        if (text === null) continue;
+        await fs.writeFile(skillFile, text.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n"), "utf8");
+        converted++;
+      }
+      assert.equal(converted, 7, "Expected to convert all 7 SKILL.md files to CRLF");
+
+      const { stdout } = await execFileAsync(process.execPath, [SKILLS_SCRIPT, "--root", tmpRoot]);
+      assert.ok(stdout.includes("7 skills lock-verified"), `CRLF checkout must pass the lock gate: ${stdout}`);
+
+      await execFileAsync(process.execPath, [SKILLS_SCRIPT, "--root", tmpRoot, "--write-lock"]);
+      const repoLock = JSON.parse(
+        await fs.readFile(path.join(REPO_ROOT, ".github", "skills", "skills-lock.json"), "utf8")
+      ) as SkillsLock;
+      const crlfLock = JSON.parse(await fs.readFile(path.join(skillsDst, "skills-lock.json"), "utf8")) as SkillsLock;
+      for (const [name, entry] of Object.entries(repoLock.skills)) {
+        assert.equal(crlfLock.skills[name]?.sha256, entry.sha256, `--write-lock on CRLF must keep sha256 for '${name}'`);
+      }
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
   it("evaluates real SKILL.md system instructions through LlmProvider and fails closed when disabled (#262)", async () => {
     const disabledReport = await runSkillLlmEvaluations({
       rootDir: REPO_ROOT,
