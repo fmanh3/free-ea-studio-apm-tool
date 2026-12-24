@@ -244,10 +244,10 @@ resource "google_service_account_iam_member" "control_act_as_runtime_sa" {
   member             = "serviceAccount:${google_service_account.control_sa.email}"
 }
 
-resource "google_storage_bucket_iam_member" "control_archive_bucket_admin" {
-  bucket = var.archive_bucket_name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.control_sa.email}"
+resource "google_project_iam_member" "control_archive_bucket_admin" {
+  project = var.gcp_project_id
+  role    = "roles/storage.objectAdmin"
+  member  = "serviceAccount:${google_service_account.control_sa.email}"
 }
 
 resource "google_secret_manager_secret_iam_member" "control_secret_accessor" {
@@ -267,7 +267,7 @@ resource "google_cloud_run_service" "free_apm_control" {
     google_project_iam_member.control_run_admin,
     google_project_iam_member.control_secretmanager_admin,
     google_service_account_iam_member.control_act_as_runtime_sa,
-    google_storage_bucket_iam_member.control_archive_bucket_admin,
+    google_project_iam_member.control_archive_bucket_admin,
     google_secret_manager_secret_iam_member.control_secret_accessor
   ]
 
