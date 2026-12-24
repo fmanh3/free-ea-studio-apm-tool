@@ -36,10 +36,11 @@ export interface FleetControlAppBundle {
   engine: FleetEngine | null;
 }
 
-function resolveDefaultPublicDir(): string {
+export function resolveDefaultPublicDir(baseDir: string = __dirname): string {
   const candidates = [
-    path.resolve(__dirname, "../public"),
-    path.resolve(__dirname, "../../public")
+    path.resolve(baseDir, "public"),
+    path.resolve(baseDir, "../public"),
+    path.resolve(baseDir, "../../public")
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(path.join(candidate, "index.html"))) {
