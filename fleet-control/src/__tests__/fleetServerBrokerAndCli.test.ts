@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "crypto";
+import fs from "fs";
+import os from "os";
 import path from "path";
 import zlib from "zlib";
 import type { AddressInfo } from "node:net";
@@ -800,6 +802,36 @@ describe("Del 3 (#282): Admin-webbapp, Ed25519 SSO-broker, TTL-reaper endpoint &
       assert.equal(invalidCli.exitCode, 1);
     } finally {
       await sqlDb.close();
+    }
+  });
+
+  it("ensures standalone pretest builds backend/dist/db and resolves dist/public inside container layout", async () => {
+    const pkgPath = path.resolve(__dirname, "../../package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    const pretestScript = pkg.scripts?.pretest;
+    assert.equal(typeof pretestScript, "string", "fleet-control/package.json måste definiera scripts.pretest");
+    assert.ok(pretestScript?.includes("backend"), "pretest måste kontrollera och bygga ../backend");
+    assert.ok(pretestScript?.includes("dist"), "pretest måste kontrollera backend/dist/db/index.js");
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fleet-public-dir-"));
+    try {
+      const distDir = path.join(tmpDir, "work", "dist");
+      const distPublicDir = path.join(distDir, "public");
+      fs.mkdirSync(distPublicDir, { recursive: true });
+      fs.writeFileSync(path.join(distPublicDir, "index.html"), "<html></html>", "utf8");
+
+      const appMod = (await import("../app")) as Record<string, unknown>;
+      assert.equal(
+        typeof appMod.resolveDefaultPublicDir,
+        "function",
+        "resolveDefaultPublicDir måste exporteras för containerverifiering"
+      );
+      const resolveFn = appMod.resolveDefaultPublicDir as (baseDir?: string) => string;
+      assert.equal(resolveFn(distDir), distPublicDir);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

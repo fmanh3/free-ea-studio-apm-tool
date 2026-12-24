@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc -b && npm run copy-assets",
     "copy-assets": "node -e \"const fs=require('fs'),path=require('path');const srcMig='src/db/migrations',dstMig='dist/db/migrations';fs.mkdirSync(dstMig,{recursive:true});for(const f of fs.readdirSync(srcMig)){if(f.endsWith('.sql'))fs.copyFileSync(path.join(srcMig,f),path.join(dstMig,f));}const srcPub='public',dstPub='dist/public';if(fs.existsSync(srcPub)){fs.mkdirSync(dstPub,{recursive:true});for(const f of fs.readdirSync(srcPub)){const p=path.join(srcPub,f);if(fs.statSync(p).isFile())fs.copyFileSync(p,path.join(dstPub,f));}}\"",
+    "pretest": "node -e \"const fs=require('fs'),cp=require('child_process'),path=require('path'),b=path.resolve(process.cwd(),'..','backend');if(!fs.existsSync(path.join(b,'dist','db','index.js'))){if(!fs.existsSync(path.join(b,'node_modules')))cp.execSync('npm ci --no-audit',{cwd:b,stdio:'inherit'});cp.execSync('npm run build',{cwd:b,stdio:'inherit'});}\"",
     "test": "npm run build && node --test dist/__tests__/",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
