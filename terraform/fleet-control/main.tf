@@ -220,6 +220,12 @@ resource "google_project_iam_member" "runtime_vertex_ai_user" {
   member  = "serviceAccount:${google_service_account.instance_runtime_sa.email}"
 }
 
+resource "google_project_iam_member" "runtime_artifactregistry_reader" {
+  project = var.gcp_project_id
+  role    = "roles/artifactregistry.reader"
+  member  = "serviceAccount:${google_service_account.instance_runtime_sa.email}"
+}
+
 # 2. Dedicated Least-Privilege Service Account for free-apm-control
 resource "google_service_account" "control_sa" {
   account_id   = "free-apm-control-sa"
@@ -229,6 +235,12 @@ resource "google_service_account" "control_sa" {
 resource "google_project_iam_member" "control_run_admin" {
   project = var.gcp_project_id
   role    = "roles/run.admin"
+  member  = "serviceAccount:${google_service_account.control_sa.email}"
+}
+
+resource "google_project_iam_member" "control_artifactregistry_reader" {
+  project = var.gcp_project_id
+  role    = "roles/artifactregistry.reader"
   member  = "serviceAccount:${google_service_account.control_sa.email}"
 }
 
@@ -265,6 +277,7 @@ resource "google_cloud_run_service" "free_apm_control" {
   autogenerate_revision_name = true
   depends_on = [
     google_project_iam_member.control_run_admin,
+    google_project_iam_member.control_artifactregistry_reader,
     google_project_iam_member.control_secretmanager_admin,
     google_service_account_iam_member.control_act_as_runtime_sa,
     google_project_iam_member.control_archive_bucket_admin,
