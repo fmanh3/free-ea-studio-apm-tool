@@ -1,7 +1,19 @@
-import { EAObjectType, EANode, EAEdge } from "../types/coreTypes";
+import {
+  type DataQualityReportDto,
+  type EAEdge,
+  type EANode,
+  type EAObjectType,
+  type FieldLeverageEntryDto,
+  type PriorityActionClassDto,
+  type PriorityActionDto,
+  type TechnicalRelationReviewDto
+} from "../types/coreTypes";
 import {
   computeTrustProfileByObjectType,
+  DEFAULT_KNOWN_QUALITY_EXCEPTIONS,
   detectPlaceholderOwners,
+  evaluateComponentBreakdownHygiene,
+  evaluateKnownQualityExceptions,
   FieldCoverageDto,
   listObjectContractTemplates,
   measureFieldCoverage,
@@ -678,8 +690,42 @@ export function getQuestionDetailById(id: string, nodes: EANode[], edges: EAEdge
   };
 }
 
-export function buildDataQualityAndLeverageReport(nodes: EANode[], edges: EAEdge[]) {
-  // Collect all unique fields from contracts + question dependencies
+const PRIORITY_CLASS_ORDER: Record<PriorityActionClassDto, number> = {
+  Kontraktsbrott: 0,
+  UtsvultenVy: 1,
+  PartielltBeslutsunderlag: 2,
+  Tillit: 3,
+  Intetsägande: 4
+};
+
+const PRIORITY_CLASS_LABELS: Record<PriorityActionClassDto, string> = {
+  Kontraktsbrott: "Kontraktsbrott (MUST)",
+  UtsvultenVy: "Utsvulten vy (0 % täckning)",
+  PartielltBeslutsunderlag: "Partiellt beslutsunderlag (< 50 %)",
+  Tillit: "Tillitsbrist (Proveniens)",
+  Intetsägande: "Intetsägande fält (1 unikt värde)"
+};
+
+function resolvePriorityActionClass(entry: FieldCoverageDto): PriorityActionClassDto | null {
+  if (entry.category === "Kontraktsbrott") return "Kontraktsbrott";
+  if (entry.category === "Beslutsunderlag") {
+    return entry.filledValid === 0 ? "UtsvultenVy" : "PartielltBeslutsunderlag";
+  }
+  if (entry.category === "Tillit") return "Tillit";
+  if (entry.category === "Intetsägande") return "Intetsägande";
+  return null;
+}
+
+export interface BuildDataQualityOptions {
+  relationReviews?: readonly TechnicalRelationReviewDto[];
+  refDate?: Date;
+}
+
+export function buildDataQualityAndLeverageReport(
+  nodes: EANode[],
+  edges: EAEdge[],
+  options: BuildDataQualityOptions = {}
+): DataQualityReportDto {
   const fieldPairs = new Map<string, { objectType: EAObjectType; fieldName: string }>();
 
   for (const spec of Object.values(OBJECT_TYPE_CONTRACTS)) {
@@ -696,14 +742,21 @@ export function buildDataQualityAndLeverageReport(nodes: EANode[], edges: EAEdge
     }
   }
 
-  const allMeasurements = Array.from(fieldPairs.values()).map(pair => {
+  const allMeasurements: FieldLeverageEntryDto[] = Array.from(fieldPairs.values()).map(pair => {
     const depQuestions = questionsDependingOnField(pair.objectType, pair.fieldName);
     const evaluatedDeps = depQuestions.map(q => evaluateSingleQuestion(q, nodes, edges));
     const blockedOrWeakQuestions = evaluatedDeps
       .filter(q => q.status === "Blockerad" || q.status === "Delvis")
       .map(q => ({ id: q.id, text: q.text, status: q.status }));
 
-    const m = measureFieldCoverage(nodes, edges, pair.objectType, pair.fieldName, depQuestions.length > 0);
+    const m = measureFieldCoverage(
+      nodes,
+      edges,
+      pair.objectType,
+      pair.fieldName,
+      depQuestions.length > 0,
+      DEFAULT_KNOWN_QUALITY_EXCEPTIONS
+    );
     return {
       ...m,
       totalDependentQuestionsCount: depQuestions.length,
@@ -712,9 +765,13 @@ export function buildDataQualityAndLeverageReport(nodes: EANode[], edges: EAEdge
     };
   });
 
-  // Action list ranked by Question Leverage first, then MUST contract violations, then fewest objects needed!
-  const leverageActionList = allMeasurements
-    .filter(m => m.unlockedQuestionsCount > 0 || m.category === "Kontraktsbrott" || m.placeholderCount > 0)
+  // Bakåtkompatibel hävstångsordning (exkl. Kända undantag)
+  const leverageActionList: FieldLeverageEntryDto[] = allMeasurements
+    .filter(
+      m =>
+        m.category !== "Kända undantag" &&
+        (m.unlockedQuestionsCount > 0 || m.category === "Kontraktsbrott" || m.placeholderCount > 0)
+    )
     .sort((a, b) => {
       if (b.unlockedQuestionsCount !== a.unlockedQuestionsCount) {
         return b.unlockedQuestionsCount - a.unlockedQuestionsCount;
@@ -725,14 +782,85 @@ export function buildDataQualityAndLeverageReport(nodes: EANode[], edges: EAEdge
       return a.objectsNeededFor50Pct - b.objectsNeededFor50Pct;
     });
 
+  const unsortedPriorityActions: Array<PriorityActionDto & { _clsOrder: number }> = [];
+  for (const m of allMeasurements) {
+    const coverageEntry = m as FieldCoverageDto & FieldLeverageEntryDto;
+    const priorityClass = resolvePriorityActionClass(coverageEntry);
+    if (!priorityClass) continue;
+    const explorerCondition = priorityClass === "Intetsägande" ? "equals" : "empty";
+    const baseQuery = `?type=${encodeURIComponent(m.objectType)}&field=${encodeURIComponent(m.fieldName)}&condition=${explorerCondition}`;
+    const explorerUrlQuery =
+      explorerCondition === "equals" && m.dominantValue
+        ? `${baseQuery}&value=${encodeURIComponent(m.dominantValue)}`
+        : baseQuery;
+
+    unsortedPriorityActions.push({
+      ...coverageEntry,
+      unknownCount: coverageEntry.unknownCount ?? 0,
+      distinctValuesCount: coverageEntry.distinctValuesCount ?? 0,
+      category: coverageEntry.category,
+      rank: 0,
+      priorityClass,
+      priorityClassLabel: PRIORITY_CLASS_LABELS[priorityClass],
+      explorerCondition,
+      explorerUrlQuery,
+      _clsOrder: PRIORITY_CLASS_ORDER[priorityClass]
+    });
+  }
+
+  unsortedPriorityActions.sort((a, b) => {
+    if (a._clsOrder !== b._clsOrder) return a._clsOrder - b._clsOrder;
+    if (b.unlockedQuestionsCount !== a.unlockedQuestionsCount) {
+      return b.unlockedQuestionsCount - a.unlockedQuestionsCount;
+    }
+    if (b.totalDependentQuestionsCount !== a.totalDependentQuestionsCount) {
+      return b.totalDependentQuestionsCount - a.totalDependentQuestionsCount;
+    }
+    if (b.missingCount !== a.missingCount) {
+      return b.missingCount - a.missingCount;
+    }
+    return `${a.objectType}.${a.fieldName}`.localeCompare(`${b.objectType}.${b.fieldName}`, "sv");
+  });
+
+  const priorityActions: PriorityActionDto[] = unsortedPriorityActions.map((item, idx) => {
+    const { _clsOrder: _ignored, ...rest } = item;
+    return {
+      ...rest,
+      rank: idx + 1
+    };
+  });
+
+  const knownExceptions = evaluateKnownQualityExceptions(
+    allMeasurements.map(m => ({
+      ...m,
+      unknownCount: m.unknownCount ?? 0,
+      distinctValuesCount: m.distinctValuesCount ?? 0,
+      category: m.category as FieldCoverageDto["category"]
+    })),
+    DEFAULT_KNOWN_QUALITY_EXCEPTIONS
+  );
+
+  const componentHygiene = evaluateComponentBreakdownHygiene(
+    nodes,
+    edges,
+    options.relationReviews ?? []
+  );
+
   return {
     generatedAt: new Date().toISOString(),
     thresholdPct: TACKNINGSGRANS_BESVARAS,
+    totalObjectsCount: nodes.filter(n => !n.isCandidate).length,
     contractViolationsCount: allMeasurements.filter(m => m.category === "Kontraktsbrott").length,
     decisionGapsCount: allMeasurements.filter(m => m.category === "Beslutsunderlag").length,
+    trustGapsCount: allMeasurements.filter(m => m.category === "Tillit").length,
+    meaninglessFieldsCount: allMeasurements.filter(m => m.category === "Intetsägande").length,
+    knownExceptionsCount: knownExceptions.length,
     highLeverageFieldsCount: leverageActionList.filter(m => m.unlockedQuestionsCount > 0).length,
     placeholderAnomalies: detectPlaceholderOwners(nodes),
-    trustProfile: computeTrustProfileByObjectType(nodes),
+    componentHygiene,
+    trustProfile: computeTrustProfileByObjectType(nodes, options.refDate),
+    knownExceptions,
+    priorityActions,
     leverageActionList,
     allFieldMeasurements: allMeasurements,
     templatesCount: listObjectContractTemplates().length

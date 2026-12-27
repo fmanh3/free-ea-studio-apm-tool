@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
 import { createApiRateLimiter } from "../services/securityEngine";
+import { createGraphRepo } from "../db/repos/graphRepo";
 import {
   buildEntraSsoOverview,
   ingestEntraApplications,
@@ -155,8 +156,12 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
 
   router.get("/api/data-quality", async (_req, res) => {
     try {
-      const { nodes, edges } = await ctx.getActiveGraphData();
-      res.json(buildDataQualityAndLeverageReport(nodes, edges));
+      const db = ctx.requireDb();
+      const [{ nodes, edges }, relationReviews] = await Promise.all([
+        ctx.getActiveGraphData(),
+        createGraphRepo(db).listRelationReviews()
+      ]);
+      res.json(buildDataQualityAndLeverageReport(nodes, edges, { relationReviews }));
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }

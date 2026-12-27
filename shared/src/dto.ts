@@ -33,6 +33,21 @@ export interface LeverageRecommendationDto {
   missingObjectNames: string[];
 }
 
+export type DataQualityCategoryDto =
+  | "Kontraktsbrott"
+  | "Beslutsunderlag"
+  | "Tillit"
+  | "Intetsägande"
+  | "Kända undantag"
+  | "Ok";
+
+export type PriorityActionClassDto =
+  | "Kontraktsbrott"
+  | "UtsvultenVy"
+  | "PartielltBeslutsunderlag"
+  | "Tillit"
+  | "Intetsägande";
+
 export interface FieldLeverageEntryDto {
   objectType: EAObjectType;
   fieldName: string;
@@ -40,16 +55,98 @@ export interface FieldLeverageEntryDto {
   isMust: boolean;
   totalEligible: number;
   filledValid: number;
+  unknownCount?: number;
   missingCount: number;
   placeholderCount: number;
+  distinctValuesCount?: number;
+  dominantValue?: string;
   coveragePct: number;
   objectsNeededFor50Pct: number;
-  category: string;
+  category: DataQualityCategoryDto | string;
   missingObjectIds: string[];
   missingObjectNames: string[];
   totalDependentQuestionsCount: number;
   unlockedQuestionsCount: number;
   unlockedQuestions: Array<{ id: string; text: string; status: QuestionStatusDto }>;
+}
+
+export interface PriorityActionDto extends FieldLeverageEntryDto {
+  unknownCount: number;
+  distinctValuesCount: number;
+  category: DataQualityCategoryDto;
+  rank: number;
+  priorityClass: PriorityActionClassDto;
+  priorityClassLabel: string;
+  explorerCondition: ExplorerFieldCondition;
+  explorerUrlQuery: string;
+}
+
+export interface TrustProfileDto {
+  objectType: EAObjectType;
+  displayName: string;
+  total: number;
+  missingSourceOfTruth: number;
+  missingSourceRef: number;
+  missingLastVerifiedAt: number;
+  staleVerificationCount: number;
+  lowConfidenceCount: number;
+  missingConfidenceCount: number;
+  inferredCount: number;
+  placeholderOwnerCount: number;
+  noOwnerCount: number;
+  withoutOwner: number;
+  placeholderOwner: number;
+  unconfirmed: number;
+  staleConfirmation: number;
+}
+
+export interface KnownQualityExceptionDto {
+  id: string;
+  objectType: EAObjectType;
+  fieldName: string;
+  label: string;
+  reason: string;
+  scopeDescription: string;
+  acceptedBy: string;
+  acceptedAt: string;
+  affectedCount: number;
+  totalEligible: number;
+}
+
+export interface PlaceholderOwnerAnomalyDto {
+  objectId: string;
+  objectName: string;
+  objectType: EAObjectType;
+  fieldName: string;
+  rawValue: string;
+  reason: string;
+}
+
+export interface ComponentBreakdownHygieneDto {
+  totalTechnicalApps: number;
+  exemptSaasOrReviewedCount: number;
+  missingBreakdownIds: string[];
+  missingBreakdownNames: string[];
+}
+
+export interface DataQualityReportDto {
+  generatedAt: string;
+  thresholdPct: number;
+  totalObjectsCount: number;
+  contractViolationsCount: number;
+  decisionGapsCount: number;
+  trustGapsCount: number;
+  meaninglessFieldsCount: number;
+  knownExceptionsCount: number;
+  highLeverageFieldsCount: number;
+  placeholderAnomalies: PlaceholderOwnerAnomalyDto[];
+  componentHygiene: ComponentBreakdownHygieneDto;
+  trustProfile: TrustProfileDto[];
+  knownExceptions: KnownQualityExceptionDto[];
+  priorityActions: PriorityActionDto[];
+  leverageActionList: FieldLeverageEntryDto[];
+  allFieldMeasurements: FieldLeverageEntryDto[];
+  templatesCount: number;
 }
 
 export interface VendorConcentrationWarningDto {
