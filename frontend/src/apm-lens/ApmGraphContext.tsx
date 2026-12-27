@@ -10,7 +10,7 @@ import {
   type EANode,
   type ScenarioRecord
 } from "./apmQuestionsCatalog";
-import { ApmGraphContext, type ApmGraphContextValue } from "./useApmGraph";
+import { ApmGraphContext, type ApmGraphContextValue, type ExplorerDeepLinkFilter, type ExplorerNavigationRequest } from "./useApmGraph";
 
 const { nodes: SEEDED_NODES, edges: SEEDED_EDGES } = generateDecoupledLandscape();
 
@@ -26,6 +26,15 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
   const [activeTab, setActiveTab] = useState<ApmLensTabId>(() => {
     if (initialUrlParams?.get("question")) return "data_quality";
     if (initialUrlParams?.has("matrixPreset")) return "matrices";
+    if (
+      initialUrlParams?.get("tab") === "explorer" ||
+      initialUrlParams?.has("type") ||
+      initialUrlParams?.has("q") ||
+      initialUrlParams?.has("field") ||
+      initialUrlParams?.has("condition")
+    ) {
+      return "explorer";
+    }
     return "seams";
   });
   const [selectedQuestion, setSelectedQuestion] = useState<string>("SÖM-01");
@@ -43,6 +52,17 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
   const [shearFilter, setShearFilter] = useState<"all" | "critical" | "stable">("all");
   const [seamCategoryFilter, setSeamCategoryFilter] = useState<string>("ALL");
   const [pendingRelationSourceId, setPendingRelationSourceId] = useState<string | null>(null);
+  const [explorerNavigationRequest, setExplorerNavigationRequest] = useState<ExplorerNavigationRequest | null>(null);
+
+  const openInExplorer = useCallback((filter?: ExplorerDeepLinkFilter) => {
+    if (filter) {
+      setExplorerNavigationRequest(prev => ({
+        nonce: (prev?.nonce ?? 0) + 1,
+        filter
+      }));
+    }
+    setActiveTab("explorer");
+  }, []);
 
   const appendCopilotMessages = useCallback((...messages: CopilotMessage[]) => {
     setChatHistory(prev => [...prev, ...messages]);
@@ -310,7 +330,9 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
       handleApplySeamMove,
       pendingRelationSourceId,
       requestRelationFromNode,
-      consumePendingRelationSource
+      consumePendingRelationSource,
+      explorerNavigationRequest,
+      openInExplorer
     }),
     [
       activeTab,
@@ -336,7 +358,9 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
       handleApplySeamMove,
       pendingRelationSourceId,
       requestRelationFromNode,
-      consumePendingRelationSource
+      consumePendingRelationSource,
+      explorerNavigationRequest,
+      openInExplorer
     ]
   );
 

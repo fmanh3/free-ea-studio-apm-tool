@@ -40,6 +40,9 @@ const ProductDomainView = lazy(() =>
 const DataQualityView = lazy(() =>
   import("./DataQualityView").then(m => ({ default: m.DataQualityView }))
 );
+const ObjectExplorerView = lazy(() =>
+  import("./explorer/ObjectExplorerView").then(m => ({ default: m.ObjectExplorerView }))
+);
 
 export type { EAObjectType, EANode, EAEdge };
 
@@ -205,6 +208,7 @@ function ApmLensWorkspace() {
               <div className="p-10 text-center text-slate-400 text-xs font-mono">Laddar arkitekturvy...</div>
             }
           >
+            {data.activeTab === "explorer" && <ObjectExplorerView />}
             {data.activeTab === "replacement" && <ReplacementAnalysisView />}
             {data.activeTab === "classification" && <DataClassificationView nodes={data.nodes} edges={data.edges} />}
             {data.activeTab === "review_queue" && <ReviewQueueView onProposalAccepted={data.loadGraphData} />}

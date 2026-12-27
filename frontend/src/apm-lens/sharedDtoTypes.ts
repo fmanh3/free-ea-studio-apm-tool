@@ -4,9 +4,24 @@
  */
 export type {
   AssessmentValueDto,
+  BulkSetFieldRequestDto,
+  BulkSetFieldResponseDto,
   EvidenceSourceClassDto,
+  ExplorerFieldCondition,
+  ExplorerListItemDto,
+  ExplorerSearchResponseDto,
   LeverageRecommendationDto,
+  ObjectDetailAttributeDto,
+  ObjectDetailResponseDto,
+  ObjectDetailSectionDto,
+  ObjectRelationGroupDto,
+  ObjectRelationTargetDto,
   QuestionStatusDto,
   QuestionSummaryDto,
+  TechnicalPortfolioCapabilityRefDto,
+  TechnicalPortfolioItemDto,
+  TechnicalPortfolioRefDto,
+  TechnicalPortfolioResponseDto,
+  TechnicalRelationReviewStatusDto,
   VendorConcentrationWarningDto
 } from "@shared";

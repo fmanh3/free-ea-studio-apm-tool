@@ -6,6 +6,7 @@ import {
   GitBranch,
   Layers,
   MapIcon,
+  Search,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -34,6 +35,19 @@ export function ApmLensSidebar({ activeTab, onSelectTab }: ApmLensSidebarProps) 
         <GitBranch className="w-4 h-4 text-purple-400" />
         <span className="flex-1 text-left font-bold text-purple-300">Sömmar & Skjuvning</span>
         <span className="bg-purple-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Söm</span>
+      </button>
+
+      <button
+        onClick={() => onSelectTab("explorer")}
+        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+          activeTab === "explorer"
+            ? "bg-cyan-600/20 text-cyan-300 border border-cyan-500/30 shadow-sm"
+            : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+        }`}
+      >
+        <Search className="w-4 h-4 text-cyan-400" />
+        <span className="flex-1 text-left font-bold text-cyan-300">Objekt-Explorer</span>
+        <span className="bg-cyan-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Sök</span>
       </button>
 
       <button
