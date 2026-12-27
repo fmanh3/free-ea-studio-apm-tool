@@ -48,6 +48,25 @@ describe("Entra ID/SSO Ingest (#119) and Manifest/Cloud Version Scanner (#120)",
     assert.equal(live.dryRun, false);
     const app5 = graph.nodes.find(n => n.id === "app-5")!;
     assert.equal(app5.ssoStatus, "VerifiedEntraSso");
+
+    // #314: Unmatched Entra proposal must NOT invent silent defaults; sets Discovery provenance & uses example.org
+    assert.equal(live.proposalBatch.proposals.length, 1);
+    const proposedApp = live.proposalBatch.proposals[0].nodePayload!;
+    assert.equal(proposedApp.architectureState, undefined);
+    assert.equal(proposedApp.portfolioAction, undefined);
+    assert.equal(proposedApp.criticality, undefined);
+    assert.equal(proposedApp.sourceOfTruth, "Discovery");
+    assert.equal(proposedApp.evidenceLevel, "Observed");
+    assert.equal(
+      SAMPLE_ENTRA_APP_DUMP.every(e => !String(e.publisherDomain || "").includes("corp.se")),
+      true
+    );
+    assert.equal(
+      Object.values(SAMPLE_MANIFEST_PRESETS).every(p =>
+        p.artifacts.every(a => !String(a.sourceRef || "").includes("corp-org"))
+      ),
+      true
+    );
   });
 
   it("parses package.json, .csproj, pom.xml, Dockerfile and cloud runtime and breaks seal on EOL", async () => {
