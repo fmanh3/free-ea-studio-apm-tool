@@ -326,7 +326,7 @@ export function buildCrossMatrix(
     id: r.id,
     name: r.name,
     type: r.type,
-    subtitle: r.type === "Formaga" ? `L${r.level || 1}` : r.action || r.teamType || r.organisationType,
+    subtitle: r.type === "Formaga" ? `L${r.level || 1}` : r.portfolioAction || r.teamType || r.organisationType,
     hasGap: !linkedRowIds.has(r.id)
   }));
 

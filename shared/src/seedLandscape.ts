@@ -1,15 +1,28 @@
 import type {
+  ApplicationRole,
+  ApplicationType,
   ArchitectureState,
   AvailabilityLevel,
+  ComponentType,
   ConfidentialityLevel,
   CriticalityLevel,
+  DeliveryModel,
+  DeployModel,
   EAEdge,
   EANode,
   IntegrityLevel,
+  LifecycleState,
+  OperationalState,
   OrganisationType,
   SecurityClassification,
+  ServiceKind,
+  ServiceTier,
   ServiceType,
-  TimeAction
+  SloClass,
+  TechnicalControl,
+  TechnicalVisibility,
+  TimeAction,
+  WorkState
 } from "./metamodel";
 
 export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[] } {
@@ -34,10 +47,9 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       description: `Agilt team (${t.type}) med leverans- och förvaltningsansvar inom ${t.dept.toLowerCase()}.`,
       teamType: t.type,
       slackChannel: t.slack,
-      wikiUrl: `https://wiki.internal.org/teams/${t.id}`,
+      wikiUrl: `https://wiki.example.org/teams/${t.id}`,
       costCenter: t.cc,
       department: t.dept,
-      deliveryModel: "Inhouse",
       leadPersonId: "person-1",
       externalIds: { jiraTeam: `JIRA-${t.id.toUpperCase()}`, entraGroup: `grp-entra-${t.id}` }
     });
@@ -172,19 +184,34 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     }
   });
 
-  // 5. Delade Komponenter & Styrda Byggstenar (Zon 2 - Beslut 1A: endast delade >=2 konsumenter eller styrda ramverk, bär τ)
-  const components = [
-    { id: "comp-0", name: "PostgreSQL Aurora Kluster", type: "Database_RDBMS", ver: "16.2", slug: "postgresql", eol: "2028-11-09", tempo: 12, radar: "Adopt", host: "AWS RDS eu-north-1", team: "team-6", consumers: 3 },
-    { id: "comp-1", name: "Kafka Event Broker", type: "MessageBroker", ver: "3.6.0", slug: "apache-kafka", eol: "2026-10-15", tempo: 12, radar: "Adopt", host: "Confluent Cloud AWS", team: "team-6", consumers: 3 },
-    { id: "comp-2", name: "Corporate Auth OIDC SDK", type: "SharedLibrary", ver: "2.1.0", slug: "nodejs", eol: "2027-04-30", tempo: 6, radar: "Adopt", host: "GitHub Package Registry", team: "team-5", consumers: 2 },
-    { id: "comp-3", name: "IBM DB2 z/OS Mainframe Engine", type: "Database_RDBMS", ver: "12.0", slug: "ibm-db2", eol: "2025-09-30", tempo: 60, radar: "Hold", host: "OnPrem Hall A", team: "team-3", consumers: 2 }
+  // 5. Logiska Komponenter & Styrda Byggstenar (Zon 2 - ADR 0006 rev. & ADR 0025, bär τ)
+  const components: Array<{
+    id: string;
+    name: string;
+    type: ComponentType;
+    ver: string;
+    slug: string;
+    eol: string;
+    tempo: number;
+    radar: string;
+    archState: ArchitectureState;
+    portAction: TimeAction;
+    opState: OperationalState;
+    lcState: LifecycleState;
+    team: string;
+    consumers: number;
+  }> = [
+    { id: "comp-0", name: "PostgreSQL Relationsdatabas", type: "PlatformService", ver: "16.2", slug: "postgresql", eol: "2028-11-09", tempo: 12, radar: "Adopt", archState: "AsIs", portAction: "Invest", opState: "Active", lcState: "Live", team: "team-6", consumers: 3 },
+    { id: "comp-1", name: "Kafka Event Broker", type: "PlatformService", ver: "3.6.0", slug: "apache-kafka", eol: "2026-10-15", tempo: 12, radar: "Adopt", archState: "AsIs", portAction: "Invest", opState: "Active", lcState: "Live", team: "team-6", consumers: 3 },
+    { id: "comp-2", name: "Corporate Auth OIDC SDK", type: "FrameworkLibrary", ver: "2.1.0", slug: "nodejs", eol: "2027-04-30", tempo: 6, radar: "Adopt", archState: "AsIs", portAction: "Invest", opState: "Active", lcState: "Live", team: "team-5", consumers: 2 },
+    { id: "comp-3", name: "Mainframe DB2 Engine", type: "PlatformService", ver: "12.0", slug: "ibm-db2", eol: "2025-09-30", tempo: 60, radar: "Hold", archState: "AsIs", portAction: "Eliminate", opState: "Active", lcState: "Sunset", team: "team-3", consumers: 2 }
   ];
   components.forEach(c => {
     seedNodes.push({
       id: c.id,
       type: "Komponent",
       name: c.name,
-      description: `Delad plattformskomponent / styrt ramverk (${c.consumers} konsumenter): ${c.name}.`,
+      description: `Logisk styrningsbyggsten (${c.consumers} konsumenter): ${c.name}.`,
       componentType: c.type,
       version: c.ver,
       eolProductSlug: c.slug,
@@ -192,11 +219,18 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       trackLifecycle: true,
       tempo: c.tempo,
       criticality: c.radar === "Hold" ? "Critical" : "High",
+      architectureState: c.archState,
+      portfolioAction: c.portAction,
+      operationalState: c.opState,
+      lifecycleState: c.lcState,
+      workState: c.portAction === "Eliminate" ? "Planned" : "NoChange",
+      environmentScope: ["prod"],
+      sourceOfTruth: "APM",
+      evidenceLevel: "Declared",
+      confidence: 90,
       techRadarStatus: c.radar,
-      hostingEnvironment: c.host,
-      vendorOrSource: c.name.includes("Corporate") ? "InHouse_Internal" : c.name.includes("IBM") ? "Commercial" : "OpenSource",
-      licenseType: c.name.includes("IBM") ? "Commercial" : "Apache-2.0",
-      purl: `pkg:generic/${c.slug}@${c.ver}`,
+      vendorOrSource: c.name.includes("Corporate") ? "InHouse_Internal" : c.name.includes("Mainframe") ? "Commercial" : "OpenSource",
+      licenseType: c.name.includes("Mainframe") ? "Commercial" : "Apache-2.0",
       sharedConsumerCount: c.consumers,
       intentionallyCrossDomain: c.id !== "comp-3",
       domainId: c.id === "comp-3" ? "dom-3" : undefined,
@@ -234,7 +268,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     seedEdges.push({ id: `edge-${cp.id}-sup`, sourceId: cp.id, targetId: cp.vendor, type: "SUPPLIED_BY" });
   });
 
-  // 7. Applikationer (Zon 2 - Beslut 1A: platt korg utan System, bär TIME, SLO, τ och direkt REALISES -> Förmåga)
+  // 7. Applikationer (Zon 2 - Beslut 1A & ADR 0025: 5 LCM-axlar, molnneutrala skalor, τ och REALISES -> Förmåga)
   const applikationer: Array<{
     id: string;
     name: string;
@@ -243,53 +277,62 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     cap: string;
     debt: CriticalityLevel;
     crit: CriticalityLevel;
-    state: ArchitectureState;
-    action: TimeAction;
+    archState: ArchitectureState;
+    portAction: TimeAction;
+    opState: OperationalState;
+    lcState: LifecycleState;
+    wkState: WorkState;
     slo: string;
-    model: string;
+    appType: ApplicationType;
+    appRole: ApplicationRole;
+    model: DeliveryModel;
+    deploy: DeployModel;
+    ctrl: TechnicalControl;
+    vis: TechnicalVisibility;
     team: string;
     accessTeam: string | undefined;
     entraIds: string[];
     sso: "VerifiedEntraSso" | "RegisteredNoSso" | "Unlinked";
     credExp: string | undefined;
-    lang: string;
-    fw: string;
     comp: string;
     compK: number;
     prod: string;
     tco: number;
   }> = [
-    { id: "app-0", name: "Customer Web Portal", tempo: 1, dom: "dom-0", cap: "cap-10", debt: "Low", crit: "High", state: "AsIs", action: "Invest", slo: "99.95%", model: "PaaS_Cloud", team: "team-0", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000101"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 210 * 86400 * 1000).toISOString().slice(0, 10), lang: "TypeScript", fw: "React 19 / Next.js", comp: "comp-0", compK: 0.25, prod: "prod-2", tco: 950000 },
-    { id: "app-1", name: "Mobile Client App", tempo: 1, dom: "dom-0", cap: "cap-0", debt: "Low", crit: "High", state: "AsIs", action: "Invest", slo: "99.9%", model: "PaaS_Cloud", team: "team-0", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000102"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 140 * 86400 * 1000).toISOString().slice(0, 10), lang: "Kotlin/Swift", fw: "React Native", comp: "comp-0", compK: 0.20, prod: "prod-2", tco: 780000 },
-    { id: "app-2", name: "Payment Broker Gateway", tempo: 3, dom: "dom-1a", cap: "cap-21", debt: "Medium", crit: "Critical", state: "AsIs", action: "Invest", slo: "99.99%", model: "PaaS_Cloud", team: "team-1", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000201"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 190 * 86400 * 1000).toISOString().slice(0, 10), lang: "Java 21", fw: "Spring Boot 3", comp: "comp-1", compK: 0.25, prod: "prod-2", tco: 1420000 },
-    { id: "app-3", name: "SAP Invoice Scheduler", tempo: 24, dom: "dom-1", cap: "cap-12", debt: "High", crit: "Critical", state: "Transition", action: "Migrate", slo: "99.95%", model: "Hybrid", team: "team-3", accessTeam: "team-3", entraIds: ["00000000-1111-4000-a000-000000000301", "00000000-1111-4000-a000-000000000302"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 24 * 86400 * 1000).toISOString().slice(0, 10), lang: "ABAP", fw: "SAP NetWeaver", comp: "comp-3", compK: 0.55, prod: "prod-1", tco: 2100000 },
-    { id: "app-4", name: "Mainframe Billing Engine", tempo: 60, dom: "dom-3", cap: "cap-3", debt: "Critical", crit: "Critical", state: "AsIs", action: "Eliminate", slo: "99.99%", model: "OnPremise", team: "team-3", accessTeam: "team-3", entraIds: ["00000000-1111-4000-a000-000000000401"], sso: "RegisteredNoSso", credExp: undefined, lang: "COBOL", fw: "CICS/zOS", comp: "comp-3", compK: 0.70, prod: "prod-1", tco: 3400000 },
-    { id: "app-5", name: "Logistics API Router", tempo: 6, dom: "dom-2", cap: "cap-2", debt: "Low", crit: "High", state: "AsIs", action: "Tolerate", slo: "99.9%", model: "PaaS_Cloud", team: "team-2", accessTeam: undefined, entraIds: [], sso: "Unlinked", credExp: undefined, lang: "Go", fw: "Gin", comp: "comp-1", compK: 0.20, prod: "prod-2", tco: 640000 },
-    { id: "app-6", name: "Okta OIDC Identity Hub", tempo: 6, dom: "dom-4", cap: "cap-20", debt: "Low", crit: "Critical", state: "AsIs", action: "Invest", slo: "99.99%", model: "SaaS", team: "team-5", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000601"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 310 * 86400 * 1000).toISOString().slice(0, 10), lang: "TypeScript", fw: "Node.js 22", comp: "comp-2", compK: 0.20, prod: "prod-3", tco: 580000 },
-    { id: "app-7", name: "CloudPay Target Ledger", tempo: 2, dom: "dom-3", cap: "cap-21", debt: "Low", crit: "Critical", state: "Target", action: "Invest", slo: "99.99%", model: "PaaS_Cloud", team: "team-1", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000701"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 260 * 86400 * 1000).toISOString().slice(0, 10), lang: "Kotlin", fw: "Ktor / EventSourced", comp: "comp-0", compK: 0.15, prod: "prod-2", tco: 790000 }
+    { id: "app-0", name: "Customer Web Portal", tempo: 1, dom: "dom-0", cap: "cap-10", debt: "Low", crit: "High", archState: "AsIs", portAction: "Invest", opState: "Active", lcState: "Live", wkState: "NoChange", slo: "99.95%", appType: "Frontend", appRole: "Business", model: "CustomBuilt", deploy: "ContainerApp", ctrl: "Full", vis: "Full", team: "team-0", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000101"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 210 * 86400 * 1000).toISOString().slice(0, 10), comp: "comp-0", compK: 0.25, prod: "prod-2", tco: 950000 },
+    { id: "app-1", name: "Mobile Client App", tempo: 1, dom: "dom-0", cap: "cap-0", debt: "Low", crit: "High", archState: "AsIs", portAction: "Invest", opState: "Active", lcState: "Live", wkState: "NoChange", slo: "99.9%", appType: "Frontend", appRole: "Business", model: "CustomBuilt", deploy: "ContainerApp", ctrl: "Full", vis: "Full", team: "team-0", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000102"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 140 * 86400 * 1000).toISOString().slice(0, 10), comp: "comp-0", compK: 0.20, prod: "prod-2", tco: 780000 },
+    { id: "app-2", name: "Payment Broker Gateway", tempo: 3, dom: "dom-1a", cap: "cap-21", debt: "Medium", crit: "Critical", archState: "AsIs", portAction: "Invest", opState: "Active", lcState: "Live", wkState: "NoChange", slo: "99.99%", appType: "API", appRole: "Integration", model: "PaaSBased", deploy: "ContainerApp", ctrl: "Full", vis: "Full", team: "team-1", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000201"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 190 * 86400 * 1000).toISOString().slice(0, 10), comp: "comp-1", compK: 0.25, prod: "prod-2", tco: 1420000 },
+    { id: "app-3", name: "SAP Invoice Scheduler", tempo: 24, dom: "dom-1", cap: "cap-12", debt: "High", crit: "Critical", archState: "Transition", portAction: "Migrate", opState: "Active", lcState: "Sunset", wkState: "InProgress", slo: "99.95%", appType: "Batch", appRole: "Business", model: "PurchasedOnPrem", deploy: "VM", ctrl: "Shared", vis: "Limited", team: "team-3", accessTeam: "team-3", entraIds: ["00000000-1111-4000-a000-000000000301", "00000000-1111-4000-a000-000000000302"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 24 * 86400 * 1000).toISOString().slice(0, 10), comp: "comp-3", compK: 0.55, prod: "prod-1", tco: 2100000 },
+    { id: "app-4", name: "Mainframe Billing Engine", tempo: 60, dom: "dom-3", cap: "cap-3", debt: "Critical", crit: "Critical", archState: "AsIs", portAction: "Eliminate", opState: "Active", lcState: "Sunset", wkState: "Planned", slo: "99.99%", appType: "Batch", appRole: "Business", model: "PurchasedOnPrem", deploy: "Mainframe", ctrl: "Full", vis: "Limited", team: "team-3", accessTeam: "team-3", entraIds: ["00000000-1111-4000-a000-000000000401"], sso: "RegisteredNoSso", credExp: undefined, comp: "comp-3", compK: 0.70, prod: "prod-1", tco: 3400000 },
+    { id: "app-5", name: "Logistics API Router", tempo: 6, dom: "dom-2", cap: "cap-2", debt: "Low", crit: "High", archState: "AsIs", portAction: "Tolerate", opState: "Active", lcState: "Live", wkState: "NoChange", slo: "99.9%", appType: "API", appRole: "Integration", model: "PaaSBased", deploy: "ContainerApp", ctrl: "Full", vis: "Full", team: "team-2", accessTeam: undefined, entraIds: [], sso: "Unlinked", credExp: undefined, comp: "comp-1", compK: 0.20, prod: "prod-2", tco: 640000 },
+    { id: "app-6", name: "Okta OIDC Identity Hub", tempo: 6, dom: "dom-4", cap: "cap-20", debt: "Low", crit: "Critical", archState: "AsIs", portAction: "Invest", opState: "Active", lcState: "Live", wkState: "NoChange", slo: "99.99%", appType: "API", appRole: "Security", model: "SaaS", deploy: "SaaS", ctrl: "ConfigurationOrIntegration", vis: "DeclaredOnly", team: "team-5", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000601"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 310 * 86400 * 1000).toISOString().slice(0, 10), comp: "comp-2", compK: 0.20, prod: "prod-3", tco: 580000 },
+    { id: "app-7", name: "CloudPay Target Ledger", tempo: 2, dom: "dom-3", cap: "cap-21", debt: "Low", crit: "Critical", archState: "Target", portAction: "Invest", opState: "Inactive", lcState: "Planned", wkState: "InProgress", slo: "99.99%", appType: "Worker", appRole: "Business", model: "CustomBuilt", deploy: "ContainerApp", ctrl: "Full", vis: "Full", team: "team-1", accessTeam: "team-5", entraIds: ["00000000-1111-4000-a000-000000000701"], sso: "VerifiedEntraSso", credExp: new Date(Date.now() + 260 * 86400 * 1000).toISOString().slice(0, 10), comp: "comp-0", compK: 0.15, prod: "prod-2", tco: 790000 }
   ];
   applikationer.forEach(app => {
     seedNodes.push({
       id: app.id,
       type: "Applikation",
       name: app.name,
-      description: `Självständigt driftsatt applikation i domän ${app.dom} (${app.fw}).`,
+      description: `Självständigt driftsatt applikation i domän ${app.dom}.`,
       tempo: app.tempo,
       criticality: app.crit,
       techDebt: app.debt,
-      state: app.state,
-      action: app.action,
+      architectureState: app.archState,
+      portfolioAction: app.portAction,
+      operationalState: app.opState,
+      lifecycleState: app.lcState,
+      workState: app.wkState,
+      environmentScope: ["dev", "stage", "prod"],
+      applicationType: app.appType,
+      applicationRole: app.appRole,
       deliveryModel: app.model,
-      hostingLocation: app.lang === "COBOL" ? "OnPrem Mainframe Hall A" : "AWS eu-north-1",
+      deployModel: app.deploy,
+      technicalControl: app.ctrl,
+      technicalVisibility: app.vis,
+      semanticClassificationStatus: "Classified",
       targetAvailabilitySlo: app.slo,
       annualTcoSek: app.tco,
       domainId: app.dom,
-      primaryLanguage: app.lang,
-      runtimeFramework: app.fw,
-      runtimeEnvironment: app.lang === "COBOL" ? "Mainframe z/OS" : "Kubernetes (EKS)",
-      gitRepoUrl: `https://github.com/corp-org/${app.name.toLowerCase().replace(/\s+/g, "-")}`,
-      defaultBranch: "main",
-      deploymentFrequency: app.tempo <= 2 ? "Weekly" : app.tempo <= 6 ? "Sprint" : "Annual",
       ownerTeamId: app.team,
       accessOwnerTeamId: app.accessTeam,
       entraAppIds: app.entraIds,
@@ -298,6 +341,12 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       developedByTeamId: app.team,
       operatedByTeamId: "team-6",
       securedByTeamId: "team-5",
+      externalKey: `cmdb:ci:${app.id}`,
+      sourceOfTruth: "APM",
+      sourceRef: `https://cmdb.example.org/ci/${app.id}`,
+      lastVerifiedAt: new Date(Date.now() - 14 * 86400 * 1000).toISOString(),
+      evidenceLevel: "Declared",
+      confidence: 92,
       confirmedAt: new Date(Date.now() - 14 * 86400 * 1000).toISOString(),
       confirmedBy: "Kim Exempel"
     });
@@ -328,11 +377,14 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     kontrakt: "SemVer OIDC SDK v2.x"
   });
 
-  // 8. Services / Tjänstekontrakt (Zon 2 - Beslut 1A: glidlager med kontrakt, SLO och eget versionstempo τ)
+  // 8. Services / Tjänstekontrakt (Zon 2 - Beslut 1A & ADR 0025)
   const services: Array<{
     id: string;
     name: string;
     svcType: ServiceType;
+    kind: ServiceKind;
+    tier: ServiceTier;
+    sloClass: SloClass;
     tempo: number;
     slo: string;
     contract: string;
@@ -341,10 +393,10 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     cap: string;
     team: string;
   }> = [
-    { id: "srv-0", name: "Customer Profile REST API v2", svcType: "REST_API", tempo: 6, slo: "99.95%", contract: "openapi://customer-profile/v2", provider: "app-0", consumers: [{ app: "app-1", k: 0.20 }, { app: "app-2", k: 0.25 }], cap: "cap-0", team: "team-0" },
-    { id: "srv-1", name: "Payment Clearing gRPC Contract", svcType: "gRPC", tempo: 12, slo: "99.99%", contract: "proto://payments.clearing.v1", provider: "app-2", consumers: [{ app: "app-0", k: 0.20 }], cap: "cap-21", team: "team-1" },
-    { id: "srv-2", name: "Invoice Dispatch SOAP Service", svcType: "SOAP", tempo: 24, slo: "99.9%", contract: "wsdl://sap-invoice-dispatch/v1", provider: "app-3", consumers: [{ app: "app-0", k: 0.55 }], cap: "cap-12", team: "team-3" },
-    { id: "srv-3", name: "Billing Ledger Batch Queue", svcType: "BatchQueue", tempo: 36, slo: "99.9%", contract: "mq://zos.billing.ledger.fixedwidth", provider: "app-4", consumers: [{ app: "app-2", k: 0.50 }], cap: "cap-3", team: "team-3" }
+    { id: "srv-0", name: "Customer Profile REST API v2", svcType: "REST_API", kind: "ApplicationService", tier: "Tier1", sloClass: "Gold", tempo: 6, slo: "99.95%", contract: "openapi://customer-profile/v2", provider: "app-0", consumers: [{ app: "app-1", k: 0.20 }, { app: "app-2", k: 0.25 }], cap: "cap-0", team: "team-0" },
+    { id: "srv-1", name: "Payment Clearing gRPC Contract", svcType: "gRPC", kind: "BusinessService", tier: "Tier1", sloClass: "Gold", tempo: 12, slo: "99.99%", contract: "proto://payments.clearing.v1", provider: "app-2", consumers: [{ app: "app-0", k: 0.20 }], cap: "cap-21", team: "team-1" },
+    { id: "srv-2", name: "Invoice Dispatch SOAP Service", svcType: "SOAP", kind: "ApplicationService", tier: "Tier2", sloClass: "Silver", tempo: 24, slo: "99.9%", contract: "wsdl://sap-invoice-dispatch/v1", provider: "app-3", consumers: [{ app: "app-0", k: 0.55 }], cap: "cap-12", team: "team-3" },
+    { id: "srv-3", name: "Billing Ledger Batch Queue", svcType: "BatchQueue", kind: "TechnicalService", tier: "Tier2", sloClass: "Silver", tempo: 36, slo: "99.9%", contract: "mq://zos.billing.ledger.fixedwidth", provider: "app-4", consumers: [{ app: "app-2", k: 0.50 }], cap: "cap-3", team: "team-3" }
   ];
   services.forEach(s => {
     seedNodes.push({
@@ -353,11 +405,24 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       name: s.name,
       description: `Exponerat tjänstekontrakt / glidlager (${s.svcType}) med SLO ${s.slo}.`,
       serviceType: s.svcType,
+      serviceKind: s.kind,
+      serviceTier: s.tier,
+      sloClass: s.sloClass,
+      owningApplicationId: s.provider,
       tempo: s.tempo,
       targetAvailabilitySlo: s.slo,
       contractRef: s.contract,
       exposedByAppId: s.provider,
       criticality: s.slo === "99.99%" ? "Critical" : "High",
+      architectureState: "AsIs",
+      portfolioAction: "Invest",
+      operationalState: "Active",
+      lifecycleState: "Live",
+      workState: "NoChange",
+      environmentScope: ["prod"],
+      sourceOfTruth: "APM",
+      evidenceLevel: "Declared",
+      confidence: 88,
       ownerTeamId: s.team
     });
     seedEdges.push({
@@ -477,7 +542,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     seedEdges.push({ id: `edge-${p.id}-team`, sourceId: p.id, targetId: p.team, type: "MEMBER_OF" });
   });
 
-  // 11. Integrationsnoder (Zon 2 - tekniska flöden inkl. viaComponents & extern myndighetskoppling)
+  // 11. Integrationsnoder (Zon 2 - tekniska flöden inkl. viaComponents & extern myndighetskoppling; säkerhetsklassning härleds via TRANSPORTS -> Information)
   const integrationNodes: Array<{
     id: string;
     name: string;
@@ -485,7 +550,6 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     protocol: string;
     app: string;
     target: string;
-    sec: SecurityClassification;
     tempo: number;
     team: string;
     k: number;
@@ -493,9 +557,9 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     via: string[];
     impl: string;
   }> = [
-    { id: "integ-0", name: "Payment Gateway REST API Flow", pattern: "Sync_REST_API", protocol: "HTTPS/JSON", app: "app-2", target: "app-0", sec: "Restricted", tempo: 3, team: "team-1", k: 0.35, info: "info-1", via: [], impl: "BackendService" },
-    { id: "integ-1", name: "Billing Events Kafka Stream", pattern: "Async_EventStream", protocol: "Kafka/Avro", app: "app-4", target: "app-2", sec: "Confidential", tempo: 24, team: "team-1", k: 0.20, info: "info-1", via: ["comp-1"], impl: "EventConsumer" },
-    { id: "integ-2", name: "Skatteverket Momsdeklaration Export", pattern: "Batch_SFTP", protocol: "SFTP/XML", app: "app-3", target: "vendor-4", sec: "Restricted", tempo: 12, team: "team-3", k: 0.30, info: "info-2", via: ["comp-1"], impl: "ScheduledJob" }
+    { id: "integ-0", name: "Payment Gateway REST API Flow", pattern: "Sync_REST_API", protocol: "HTTPS/JSON", app: "app-2", target: "app-0", tempo: 3, team: "team-1", k: 0.35, info: "info-1", via: [], impl: "BackendService" },
+    { id: "integ-1", name: "Billing Events Kafka Stream", pattern: "Async_EventStream", protocol: "Kafka/Avro", app: "app-4", target: "app-2", tempo: 24, team: "team-1", k: 0.20, info: "info-1", via: ["comp-1"], impl: "EventConsumer" },
+    { id: "integ-2", name: "Skatteverket Momsdeklaration Export", pattern: "Batch_SFTP", protocol: "SFTP/XML", app: "app-3", target: "vendor-4", tempo: 12, team: "team-3", k: 0.30, info: "info-2", via: ["comp-1"], impl: "ScheduledJob" }
   ];
   integrationNodes.forEach(integ => {
     seedNodes.push({
@@ -506,7 +570,6 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       protocol: integ.protocol,
       integrationPattern: integ.pattern,
       integrationType: integ.pattern,
-      security: integ.sec,
       tempo: integ.tempo,
       couplingFactor: integ.k,
       networkExposure: integ.target.startsWith("vendor-") ? "External_Partner" : "Internal_Private",

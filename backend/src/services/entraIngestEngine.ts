@@ -308,8 +308,7 @@ export async function ingestEntraApplications(
         const prod = prodEdge ? productById.get(prodEdge.targetId) : undefined;
         const vend = prod?.vendorId ? vendorById.get(prod.vendorId) : undefined;
         const vendorDomainMatch =
-          (vend && domLower.includes(vend.name.toLowerCase().split(" ")[0])) ||
-          (c.gitRepoUrl && c.gitRepoUrl.toLowerCase().includes(domLower));
+          Boolean(vend && domLower.includes(vend.name.toLowerCase().split(" ")[0]));
         return Boolean(vendorDomainMatch && dispNorm && normalizeDisplayName(c.name).includes(dispNorm));
       });
       if (hit) matchMethod = "domain_and_product";
@@ -414,9 +413,9 @@ export async function ingestEntraApplications(
           type: "Applikation",
           name: cleanTitle,
           description: `Upptäckt via Entra ID-ingest (${raw.publisherDomain || "extern/intern tjänst"}).`,
-          deliveryModel: raw.publisherDomain && !raw.publisherDomain.endsWith(".corp.se") ? "SaaS" : "PaaS_Cloud",
-          state: "AsIs",
-          action: "Tolerate",
+          deliveryModel: raw.publisherDomain && !raw.publisherDomain.endsWith(".example.org") ? "SaaS" : "PaaSBased",
+          architectureState: "AsIs",
+          portfolioAction: "Tolerate",
           criticality: "Medium",
           entraAppIds: [appId],
           ssoStatus,

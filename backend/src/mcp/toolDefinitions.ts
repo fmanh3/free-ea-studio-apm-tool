@@ -219,7 +219,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       type: "object",
       properties: {
         objectId: { type: "string", description: "Målobjektets ID i APM-grafen (t.ex. app-0)" },
-        fieldName: { type: "string", description: "Fältnamn att föreslå ändring för (t.ex. description, tempo, criticality, slaAvailability, security, state, action)" },
+        fieldName: { type: "string", description: "Fältnamn att föreslå ändring för (t.ex. description, tempo, criticality, slaAvailability, architectureState, portfolioAction)" },
         proposedValue: { type: "string", description: "Föreslaget nytt värde" },
         source: { type: "string", description: "Källa eller referens (t.ex. repo, Confluence eller arkitekturanalys)" },
         rationale: { type: "string", description: "Motivering till varför ändringen föreslås" },

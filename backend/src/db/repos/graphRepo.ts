@@ -3,6 +3,7 @@ import {
   type EANode,
   type EAObjectType,
   type GraphStoreAdapter,
+  type TechnicalRelationReviewDto,
   resolveEdgeContract,
   resolveEdgeMove,
   validateEAEdgePayload,
@@ -41,6 +42,34 @@ export interface BlastRadiusResult {
   maxHops: number;
   impactedNodes: Array<{ node: EANode; hopDistance: number }>;
   traversedEdgeIds: string[];
+}
+
+export interface UpsertTechnicalRelationReviewInput {
+  objectId: string;
+  objectType: TechnicalRelationReviewDto["objectType"];
+  fingerprint: string;
+  reviewedBy: string;
+  note?: string | null;
+}
+
+interface RawRelationReviewRow extends Record<string, unknown> {
+  object_id: string;
+  object_type: TechnicalRelationReviewDto["objectType"];
+  fingerprint: string;
+  reviewed_by: string;
+  reviewed_at: unknown;
+  note: string | null;
+}
+
+function hydrateRelationReviewRow(row: RawRelationReviewRow): TechnicalRelationReviewDto {
+  return {
+    objectId: row.object_id,
+    objectType: row.object_type,
+    fingerprint: row.fingerprint,
+    reviewedBy: row.reviewed_by,
+    reviewedAt: toIsoTimestamp(row.reviewed_at),
+    note: row.note ?? null
+  };
 }
 
 const CORE_NODE_KEYS = new Set(["id", "type", "name", "description"]);
@@ -402,6 +431,46 @@ export function createGraphRepo(db: SqlDatabase) {
         nodes: nodeRows.map((record) => record.node),
         edges: edgeRows.map((record) => record.edge)
       };
+    },
+
+    async listRelationReviews(): Promise<TechnicalRelationReviewDto[]> {
+      const result = await db.query<RawRelationReviewRow>(
+        `SELECT object_id, object_type, fingerprint, reviewed_by, reviewed_at, note
+         FROM technical_relation_reviews
+         ORDER BY object_id ASC`
+      );
+      return result.rows.map(hydrateRelationReviewRow);
+    },
+
+    async getRelationReview(objectId: string): Promise<TechnicalRelationReviewDto | null> {
+      const result = await db.query<RawRelationReviewRow>(
+        `SELECT object_id, object_type, fingerprint, reviewed_by, reviewed_at, note
+         FROM technical_relation_reviews
+         WHERE object_id = $1`,
+        [objectId]
+      );
+      return result.rows[0] ? hydrateRelationReviewRow(result.rows[0]) : null;
+    },
+
+    async upsertRelationReview(input: UpsertTechnicalRelationReviewInput): Promise<TechnicalRelationReviewDto> {
+      const result = await db.query<RawRelationReviewRow>(
+        `INSERT INTO technical_relation_reviews (object_id, object_type, fingerprint, reviewed_by, reviewed_at, note)
+         VALUES ($1, $2, $3, $4, NOW(), $5)
+         ON CONFLICT (object_id) DO UPDATE SET
+           object_type = EXCLUDED.object_type,
+           fingerprint = EXCLUDED.fingerprint,
+           reviewed_by = EXCLUDED.reviewed_by,
+           reviewed_at = NOW(),
+           note = EXCLUDED.note
+         RETURNING object_id, object_type, fingerprint, reviewed_by, reviewed_at, note`,
+        [input.objectId, input.objectType, input.fingerprint, input.reviewedBy, input.note ?? null]
+      );
+      return hydrateRelationReviewRow(result.rows[0]);
+    },
+
+    async deleteRelationReview(objectId: string): Promise<boolean> {
+      const result = await db.query("DELETE FROM technical_relation_reviews WHERE object_id = $1", [objectId]);
+      return (result.rowCount ?? 0) > 0;
     },
 
     /**

@@ -95,7 +95,7 @@ export const QUESTION_CATALOG: QuestionCatalogEntry[] = [
       description: "Livscykel- och TIME-portföljvyn grupperar applikationer efter Invest/Tolerate/Migrate/Eliminate.",
       apiEndpoint: "/api/graph/nodes?type=Applikation"
     },
-    dependency: { objectType: "Applikation", fieldName: "action" }
+    dependency: { objectType: "Applikation", fieldName: "portfolioAction" }
   },
   {
     id: "A1-13",
@@ -203,7 +203,7 @@ export const QUESTION_CATALOG: QuestionCatalogEntry[] = [
       apiEndpoint: "/api/horizon/alerts"
     },
     // Andra fältet med hög hävstång på säkerhetsfrågorna!
-    dependency: { objectType: "Applikation", fieldName: "sbomArtifactUrl" }
+    dependency: { objectType: "Applikation", fieldName: "technicalControl" }
   },
   {
     id: "A2-11B",
@@ -214,10 +214,10 @@ export const QUESTION_CATALOG: QuestionCatalogEntry[] = [
       kind: "Vy",
       targetTab: "stewardship",
       subTab: "horizon",
-      description: "Kräver att sbomArtifactUrl är registrerad på applikationerna.",
+      description: "Kräver att technicalControl och CMDB-referens är registrerad på applikationerna.",
       apiEndpoint: "/api/horizon/alerts"
     },
-    dependency: { objectType: "Applikation", fieldName: "sbomArtifactUrl" }
+    dependency: { objectType: "Applikation", fieldName: "technicalControl" }
   },
   {
     id: "A8-04",

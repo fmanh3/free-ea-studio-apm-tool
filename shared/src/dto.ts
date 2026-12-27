@@ -64,6 +64,15 @@ export interface VendorConcentrationWarningDto {
 export type AssessmentValueDto = "Uppfyllt" | "Delvis" | "Ej uppfyllt" | "Okänt" | "Ej bedömt";
 export type EvidenceSourceClassDto = "Oberoende" | "Leverantörens" | "Egen";
 
+export interface TechnicalRelationReviewDto {
+  objectId: string;
+  objectType: "Applikation" | "Service" | "Komponent";
+  fingerprint: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  note: string | null;
+}
+
 export interface WsTicketResponseDto {
   ticket: string;
   expiresInMs: number;

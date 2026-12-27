@@ -25,19 +25,19 @@ const BOARD_COLUMNS: Array<{
     state: "AsIs",
     label: "As-Is (Befintligt Bestånd)",
     dotClass: "bg-blue-500 animate-pulse",
-    matchNode: n => (n.state || "AsIs") === "AsIs"
+    matchNode: n => (n.architectureState || "AsIs") === "AsIs"
   },
   {
     state: "Transition",
     label: "Transition (Övergångsfas)",
     dotClass: "bg-amber-500 animate-pulse",
-    matchNode: n => n.state === "Transition"
+    matchNode: n => n.architectureState === "Transition"
   },
   {
     state: "Target",
     label: "Target (Målarkitektur)",
     dotClass: "bg-emerald-500 animate-pulse",
-    matchNode: n => n.state === "Target"
+    matchNode: n => n.architectureState === "Target"
   }
 ];
 
@@ -185,7 +185,7 @@ export function LifecyclePortfolioTab({
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {BOARD_COLUMNS.map(col => {
                 const items = nodes.filter(
-                  n => (n.type === "Applikation" || n.type === "Komponent") && col.matchNode(n) && (timeFilter === "ALL" || n.action === timeFilter)
+                  n => (n.type === "Applikation" || n.type === "Komponent") && col.matchNode(n) && (timeFilter === "ALL" || n.portfolioAction === timeFilter)
                 );
                 return (
                   <div key={col.state} className="bg-slate-950/40 rounded-xl border border-slate-800/80 p-4 space-y-4">
@@ -207,12 +207,12 @@ export function LifecyclePortfolioTab({
                               <span className="text-[9px] text-slate-500 font-mono uppercase tracking-wider">{n.type}</span>
                             </div>
                             <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider border ${
-                              n.action === "Eliminate" ? "bg-rose-500/10 text-rose-400 border-rose-500/20" :
-                              n.action === "Migrate" ? "bg-amber-500/10 text-amber-400 border-amber-500/20" :
-                              n.action === "Invest" ? "bg-purple-500/10 text-purple-400 border-purple-500/20" :
+                              n.portfolioAction === "Eliminate" ? "bg-rose-500/10 text-rose-400 border-rose-500/20" :
+                              n.portfolioAction === "Migrate" ? "bg-amber-500/10 text-amber-400 border-amber-500/20" :
+                              n.portfolioAction === "Invest" ? "bg-purple-500/10 text-purple-400 border-purple-500/20" :
                               "bg-slate-500/10 text-slate-400 border-slate-500/20"
                             }`}>
-                              {n.action || "Tolerate"}
+                              {n.portfolioAction || "Tolerate"}
                             </span>
                           </div>
                           <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2">{n.description}</p>
@@ -312,10 +312,10 @@ export function LifecyclePortfolioTab({
 
               <div className="space-y-2 max-h-[450px] overflow-y-auto pr-1">
                 {nodes
-                  .filter(n => (n.type === "Applikation" || n.type === "Komponent") && (timeFilter === "ALL" || n.action === timeFilter))
+                  .filter(n => (n.type === "Applikation" || n.type === "Komponent") && (timeFilter === "ALL" || n.portfolioAction === timeFilter))
                   .map(n => {
-                    const action = n.action || "Tolerate";
-                    const state = n.state || "AsIs";
+                    const action = n.portfolioAction || "Tolerate";
+                    const state = n.architectureState || "AsIs";
 
                     let barStyle = "";
                     let phaseLabel = "";
@@ -408,7 +408,7 @@ export function LifecyclePortfolioTab({
                       </div>
                     );
                   })}
-                {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && (timeFilter === "ALL" || n.action === timeFilter)).length === 0 && (
+                {nodes.filter(n => (n.type === "Applikation" || n.type === "Komponent") && (timeFilter === "ALL" || n.portfolioAction === timeFilter)).length === 0 && (
                   <div className="text-center py-12 text-slate-600 text-[11px] italic">Inga tillgångar matchar filtret.</div>
                 )}
               </div>

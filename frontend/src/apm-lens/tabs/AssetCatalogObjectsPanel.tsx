@@ -116,7 +116,7 @@ export function AssetCatalogObjectsPanel({
                   <td className="py-3 px-3 text-slate-400 line-clamp-1 max-w-[200px]">{node.description}</td>
                   <td className="py-3 px-3 font-mono text-[10px]">
                     {node.type === "Produktomrade" && `Tagg: ${node.cloudDomainTag || "-"} | Kostnadsställe: ${node.costCenter || "-"}`}
-                    {node.type === "Applikation" && `${node.primaryLanguage || "App"} | \u03C4 = ${node.tempo || 1}m | SLO: ${node.targetAvailabilitySlo || "99.9%"} | ${node.action || "Tolerate"}`}
+                    {node.type === "Applikation" && `${node.applicationType || node.deliveryModel || "App"} | \u03C4 = ${node.tempo || 1}m | SLO: ${node.targetAvailabilitySlo || "99.9%"} | ${node.portfolioAction || "Ej bedömt"}`}
                     {node.type === "Formaga" && (() => {
                       const cov = computeClientCapabilityRealisers(node.id, nodes, edges);
                       return `L${node.level || 1} | Krit: ${node.criticality || "Medium"} (${((node.downtimeImpactPerHourSek || 0) / 1000).toFixed(0)} kSEK/h) | Direkt: ${cov.direct.length}, Ärvd: ${cov.inherited.length}`;

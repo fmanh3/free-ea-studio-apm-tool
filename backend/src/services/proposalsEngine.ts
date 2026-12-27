@@ -82,7 +82,7 @@ export function createDefaultFieldProposals(): FieldProposalRecord[] {
       targetId: "app-4",
       targetEntity: "Mainframe Billing Engine",
       targetType: "Applikation",
-      field: "action",
+      field: "portfolioAction",
       currentValue: "Migrate",
       proposedValue: "Eliminate",
       source: "Scenario ADR & TCO-kalkyl",

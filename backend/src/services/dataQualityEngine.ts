@@ -147,15 +147,15 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       { fieldName: "name", label: "Namn", isMust: true, description: "Applikationsnamn" },
       { fieldName: "ownerTeamId", label: "Ägande team", isMust: true, description: "Förvaltande team (ej platshållare)" },
       { fieldName: "domainId", label: "Produktområde", isMust: true, description: "Tillhörande produktområde" },
-      { fieldName: "action", label: "TIME-åtgärd", isMust: true, description: "Invest | Tolerate | Migrate | Eliminate" },
-      { fieldName: "state", label: "Arkitekturläge", isMust: true, description: "AsIs | Transition | Target" },
+      { fieldName: "portfolioAction", label: "TIME-åtgärd", isMust: true, description: "Invest | Tolerate | Migrate | Eliminate" },
+      { fieldName: "architectureState", label: "Arkitekturläge", isMust: true, description: "AsIs | Transition | Target" },
       { fieldName: "criticality", label: "Kritikalitet", isMust: true, description: "Low | Medium | High | Critical" },
       { fieldName: "tempo", label: "Förändringstempo τ (mån)", isMust: true, description: "Styr skjuvningsberäkning" },
       { fieldName: "techDebt", label: "Teknisk skuld", isMust: false, description: "Low | Medium | High | Critical" },
       { fieldName: "annualTcoSek", label: "Årlig TCO (SEK)", isMust: false, description: "Drifts- och förvaltningskostnad" },
       { fieldName: "entraAppIds", label: "Entra App Registrations", isMust: false, description: "Lista av gemena Entra appId för SSO" },
       { fieldName: "accessOwnerTeamId", label: "Åtkomstägare", isMust: false, description: "Team som styr behörighet/policyer" },
-      { fieldName: "sbomArtifactUrl", label: "SBOM-artefaktlänk", isMust: false, description: "CycloneDX/SPDX SBOM för sårbarhetsspårning" }
+      { fieldName: "technicalControl", label: "Teknisk kontroll", isMust: false, description: "Full | Shared | ConfigurationOrIntegration | None" }
     ],
     examplePayload: {
       id: "app-payment-gateway",
@@ -165,16 +165,23 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       ownerTeamId: "team-1",
       accessOwnerTeamId: "team-5",
       domainId: "dom-1",
-      state: "AsIs",
-      action: "Invest",
+      architectureState: "AsIs",
+      portfolioAction: "Invest",
+      operationalState: "Active",
+      lifecycleState: "Live",
+      workState: "NoChange",
       criticality: "Critical",
       techDebt: "Medium",
       tempo: 3,
       annualTcoSek: 1420000,
-      deliveryModel: "PaaS_Cloud",
+      deliveryModel: "PaaSBased",
+      deployModel: "ContainerApp",
+      technicalControl: "Full",
+      technicalVisibility: "Full",
       entraAppIds: ["00000000-1111-4000-a000-000000000201"],
-      gitRepoUrl: "https://github.com/corp-org/payment-broker-gateway",
-      sbomArtifactUrl: "https://artifacts.corp.se/sbom/payment-broker-gateway.cdx.json"
+      sourceOfTruth: "APM",
+      evidenceLevel: "Declared",
+      confidence: 90
     }
   },
   Service: {
@@ -209,25 +216,25 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
   },
   Komponent: {
     objectType: "Komponent",
-    displayName: "Komponent (Delad plattform / Styrt ramverk)",
+    displayName: "Komponent (Logisk återanvändbar styrningsbyggsten)",
     zone: "Zon 2 (Exekveringstreklövern)",
     cardinalityNotes: [
-      "Registreras endast vid >=2 konsumenter eller styrd teknikstandard (1:1 privat DB tillhör sin Applikation)",
+      "Logisk styrningsbyggsten som kopplas via COMPOSED_OF eller DEPENDS_ON från Applikation/Service",
       "Kopplas till exakta Komponentversioner för 24-månaders EOL-horisont"
     ],
     fields: [
-      { fieldName: "name", label: "Namn", isMust: true, description: "Plattformskomponentens namn" },
-      { fieldName: "componentType", label: "Komponenttyp", isMust: true, description: "Database_RDBMS | MessageBroker | SharedLibrary" },
+      { fieldName: "name", label: "Namn", isMust: true, description: "Komponentens namn" },
+      { fieldName: "componentType", label: "Komponenttyp", isMust: true, description: "Language | Runtime | FrameworkLibrary | Tool | PlatformService | ProductModule | Other" },
       { fieldName: "ownerTeamId", label: "Ägande team", isMust: true, description: "Plattforms-/förvaltningsteam" },
       { fieldName: "eolProductSlug", label: "EOL-slug", isMust: false, description: "Produktnyckel i endoflife.date (t.ex. postgresql)" },
       { fieldName: "tempo", label: "Plattformstempo τ (mån)", isMust: true, description: "Uppgraderingstakt i månader" }
     ],
     examplePayload: {
-      id: "comp-postgres-aurora",
+      id: "comp-postgres-cluster",
       type: "Komponent",
-      name: "PostgreSQL Aurora Kluster",
-      description: "Delat relationsdatabaskluster i AWS.",
-      componentType: "Database_RDBMS",
+      name: "PostgreSQL Relationsdatabas",
+      description: "Logisk plattformsbyggsten för relationsdatabas.",
+      componentType: "PlatformService",
       eolProductSlug: "postgresql",
       version: "16.2",
       trackLifecycle: true,

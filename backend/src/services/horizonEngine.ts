@@ -371,7 +371,7 @@ export async function runEcosystemHorizonScanInDb(
         id: a.id,
         name: a.name,
         criticality: a.criticality,
-        currentAction: a.action
+        currentAction: a.portfolioAction
       })),
       exposedCapabilities,
       totalDowntimeExposureSekPerHour: totalExposure,

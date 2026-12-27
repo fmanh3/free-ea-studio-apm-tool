@@ -181,7 +181,7 @@ export function evaluatePageLens(
 
     for (const n of archNodes) {
       const apm = resolveApmNode(n, graphNodes);
-      const rawAction = String(n.data?.action || apm?.action || "").trim();
+      const rawAction = String(n.data?.portfolioAction || apm?.portfolioAction || "").trim();
       let bucket = "Unclassified";
       if (["Invest", "Tolerate", "Migrate", "Eliminate"].includes(rawAction)) {
         bucket = rawAction;
@@ -376,10 +376,7 @@ export function evaluatePageLens(
             `Härledd ur ${linkedInfos.map(i => i.name).join(", ")} (Max K${maxK}${hasGdpr ? ", GDPR" : ""})`
           );
         } else {
-          const sec = String(n.data?.security || apm.security || "").toLowerCase();
-          if (sec.includes("restricted") || sec.includes("k4")) assignStyle(n.id, "k4", false, `Säkerhetsklass: ${apm.security}`);
-          else if (sec.includes("conf") || sec.includes("gdpr") || sec.includes("k3")) assignStyle(n.id, "gdpr_k3", false, `Säkerhetsklass: ${apm.security}`);
-          else assignStyle(n.id, "unclassified", false, "Inga S/L/Ä-kopplade informationsobjekt");
+          assignStyle(n.id, "unclassified", false, "Inga S/L/Ä-kopplade informationsobjekt");
         }
       } else {
         assignStyle(n.id, "unclassified", false, "Lokal skiss utan dataklassning");

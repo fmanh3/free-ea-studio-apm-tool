@@ -450,7 +450,7 @@ export async function scanAndIngestVersions(
     const matchedComp = components.find(
       c =>
         (c.eolProductSlug && c.eolProductSlug.toLowerCase() === item.productSlug) ||
-        (c.purl && c.purl.toLowerCase().includes(item.productSlug))
+        (c.externalKey && c.externalKey.toLowerCase().includes(item.productSlug))
     );
 
     const eolMeta = lookupOfflineEolCycle(item.productSlug, item.versionCycle);

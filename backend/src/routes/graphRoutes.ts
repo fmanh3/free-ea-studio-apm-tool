@@ -219,7 +219,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
       const { nodes: currentNodes, edges: currentEdges } = await ctx.getActiveGraphData();
 
       const nodesSummary = currentNodes
-        .map(n => `- ${n.name} (Typ: ${n.type}, Status: ${n.state || "AsIs"}, Kritikalitet: ${n.criticality || "Medium"}, Skuld: ${n.techDebt || "Low"})`)
+        .map(n => `- ${n.name} (Typ: ${n.type}, Status: ${n.architectureState || "Ej bedömt"}, Kritikalitet: ${n.criticality || "Ej bedömt"}, Skuld: ${n.techDebt || "Ej bedömt"})`)
         .join("\n");
       const edgesSummary = currentEdges
         .map(e => {
