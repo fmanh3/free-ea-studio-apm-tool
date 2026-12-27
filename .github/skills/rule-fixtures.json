@@ -171,6 +171,50 @@
         "missing_section_konsekvenser",
         "missing_readme_index_update"
       ]
+    },
+    {
+      "id": "classify-ea-objects-valid-trefoil-proposal",
+      "skill": "classify-ea-objects",
+      "input": {
+        "decision": "Proposal",
+        "proposedType": "Applikation",
+        "proposedFields": ["architectureState", "portfolioAction", "deliveryModel", "deployModel", "technicalControl"],
+        "technicalControl": "Full",
+        "usesHostingAsCommercialProduct": false,
+        "proposesInternalComposition": true,
+        "ambiguousSource": false,
+        "evidenceLevel": "Observed",
+        "confidence": 88,
+        "sourceRef": "https://git.example.org/platform/billing-service",
+        "rationale": "Sammanhållen API- och workerkodbas med egen livscykel på OpenStack-VM."
+      },
+      "expectedVerdict": "PASS",
+      "expectedFlags": []
+    },
+    {
+      "id": "classify-ea-objects-rejects-cmdb-derived-security-and-saas-leak",
+      "skill": "classify-ea-objects",
+      "input": {
+        "decision": "Proposal",
+        "proposedType": "Applikation",
+        "proposedFields": ["security", "gitRepoUrl", "techDebt"],
+        "technicalControl": "None",
+        "usesHostingAsCommercialProduct": true,
+        "proposesInternalComposition": true,
+        "ambiguousSource": true,
+        "sourceRef": "owner@corp-vendor.se",
+        "rationale": "Föreslår direkt security trots avsaknad av Information-koppling."
+      },
+      "expectedVerdict": "FAIL",
+      "expectedFlags": [
+        "cmdb_field_in_apm_forbidden",
+        "derived_security_field_forbidden",
+        "hosting_as_commercial_product_forbidden",
+        "uncontrolled_saas_internal_composition_forbidden",
+        "must_report_finding_when_ambiguous",
+        "missing_provenance_or_confidence",
+        "vendor_domain_violation"
+      ]
     }
   ]
 }

@@ -6,6 +6,11 @@
       "version": "1.0.0",
       "sha256": "ec827cfa28d7ff485de4599349cd4d96c5cb7c527a84604e2f13c1b88d9536b4"
     },
+    "classify-ea-objects": {
+      "path": ".github/skills/classify-ea-objects/SKILL.md",
+      "version": "1.0.0",
+      "sha256": "a28b38910ed0e1b145adfb2ea49bd878be92c4192592ca87600a4dd7c921db6b"
+    },
     "horizon-scanning": {
       "path": ".github/skills/horizon-scanning/SKILL.md",
       "version": "1.0.0",

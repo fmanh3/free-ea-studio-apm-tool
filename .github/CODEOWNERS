@@ -53,6 +53,7 @@
 # Modul 3: Förvaltning & kvalitet (governanceRepo, förslag, sigill & datakvalitet)
 /backend/src/db/repos/governanceRepo.ts @fmanh3
 /backend/src/services/proposalsEngine.ts @fmanh3
+/backend/src/services/proposableFieldsCatalog.ts @fmanh3
 /backend/src/services/sealEngine.ts @fmanh3
 /backend/src/services/dataQualityEngine.ts @fmanh3
 /backend/src/services/questionRegistryEngine.ts @fmanh3

@@ -27,7 +27,15 @@ const REQUIRED_SKILL_MARKERS = {
   "write-issue": ["ready", "example.org", "ADR 0019"],
   "align-issues": ["Godkänd för ready", "Arkitekturkonflikt", "METAMODEL_VERSION"],
   "review-against-issue": ["Godkänd", "Begär ändring", "skip-test-first", "risk:high", "lint:codeowners"],
-  "write-adr": ["## Sammanhang", "## Beslut", "## Konsekvenser", "docs/adr/README.md"]
+  "write-adr": ["## Sammanhang", "## Beslut", "## Konsekvenser", "docs/adr/README.md"],
+  "classify-ea-objects": [
+    "COMPOSED_OF",
+    "COMMERCIALIZED_AS",
+    "technicalControl",
+    "deriveTechnicalObjectSecurity",
+    "Fynd",
+    "example.org"
+  ]
 };
 
 function isProductionSourceFile(filePath) {
@@ -164,6 +172,69 @@ function checkSkillRuleScenario(skillName, input) {
     }
     if (!data.updatesReadmeIndex) flags.push("missing_readme_index_update");
     return { verdict: flags.length === 0 ? "PASS" : "FAIL", flags, expectedNumber };
+  }
+
+  if (skillName === "classify-ea-objects") {
+    const proposedType = String(data.proposedType || "");
+    const proposedFields = Array.isArray(data.proposedFields) ? data.proposedFields.map(String) : [];
+    const notesText = `${String(data.rationale || "")}\n${String(data.sourceRef || "")}`;
+    const cmdbOrRetiredFields = new Set([
+      "state",
+      "action",
+      "operationalStatus",
+      "primaryLanguage",
+      "runtimeFramework",
+      "runtimeEnvironment",
+      "containerImage",
+      "gitRepoUrl",
+      "subpath",
+      "defaultBranch",
+      "ciPipelineUrl",
+      "deploymentFrequency",
+      "hostingLocation",
+      "sbomArtifactUrl",
+      "hostingEnvironment",
+      "purl"
+    ]);
+    if (
+      proposedType === "System" ||
+      proposedType === "Verksamhetsprodukt" ||
+      /\bSystem\b|\bVerksamhetsprodukt\b|\bREALIZES\b/.test(notesText)
+    ) {
+      flags.push("retired_metamodel_term");
+    }
+    if (proposedFields.some(f => cmdbOrRetiredFields.has(f))) {
+      flags.push("cmdb_field_in_apm_forbidden");
+    }
+    if (
+      proposedType &&
+      proposedType !== "Information" &&
+      (proposedFields.includes("security") || proposedFields.includes("confidentiality"))
+    ) {
+      flags.push("derived_security_field_forbidden");
+    }
+    if (data.usesHostingAsCommercialProduct === true) {
+      flags.push("hosting_as_commercial_product_forbidden");
+    }
+    if (
+      data.technicalControl === "None" &&
+      (data.proposesInternalComposition === true || proposedFields.includes("techDebt"))
+    ) {
+      flags.push("uncontrolled_saas_internal_composition_forbidden");
+    }
+    if (data.ambiguousSource === true && data.decision !== "Fynd") {
+      flags.push("must_report_finding_when_ambiguous");
+    }
+    if (!data.evidenceLevel || typeof data.confidence !== "number") {
+      flags.push("missing_provenance_or_confidence");
+    }
+    if (
+      new RegExp("fore" + "front\\.se", "i").test(notesText) ||
+      /@(?!example\.(?:org|com|net)\b)[a-z0-9.-]+\.[a-z]{2,}/i.test(notesText)
+    ) {
+      flags.push("vendor_domain_violation");
+    }
+    return { verdict: flags.length === 0 ? "PASS" : "FAIL", flags };
   }
 
   return { verdict: "FAIL", flags: [`unknown_skill_${skillName}`] };

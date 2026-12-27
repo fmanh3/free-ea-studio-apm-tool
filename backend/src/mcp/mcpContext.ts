@@ -19,6 +19,7 @@ export interface McpJsonRpcRequest {
   method?: string;
   params?: {
     name?: string;
+    uri?: string;
     arguments?: McpToolArgs;
     [key: string]: unknown;
   };
@@ -33,6 +34,8 @@ export interface McpJsonRpcResponse {
     serverInfo?: { name: string; version: string };
     tools?: typeof MCP_TOOLS;
     prompts?: Array<{ name: string; description: string }>;
+    resources?: Array<{ uri: string; name: string; description: string; mimeType: string }>;
+    contents?: Array<{ uri: string; mimeType: string; text: string }>;
     messages?: Array<{ role: string; content: { type: string; text: string } }>;
     content?: Array<{ type: string; text: string }>;
     [key: string]: unknown;
@@ -71,6 +74,7 @@ export interface McpToolArgs {
   edgeIds?: string[];
   edgeType?: string;
   entries?: unknown[];
+  evidenceLevel?: string;
   fieldName?: string;
   fromVersion?: string;
   gapsFirst?: boolean;
@@ -141,6 +145,7 @@ export interface McpContext {
     fieldName: string;
     proposedValue: string;
     source?: string;
+    evidenceLevel?: string;
     rationale?: string;
     confidence?: number;
     agentSource?: string;

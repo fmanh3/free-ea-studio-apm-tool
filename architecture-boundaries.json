@@ -153,6 +153,7 @@
       "description": "Modul 3 (Förvaltning & kvalitet) får endast importera governanceRepo (+ graphRepo), inte Modul 2/4/5/7-repositories eller db-paraplyet.",
       "fromPrefixes": [
         "backend/src/services/proposalsEngine.ts",
+        "backend/src/services/proposableFieldsCatalog.ts",
         "backend/src/services/sealEngine.ts",
         "backend/src/services/dataQualityEngine.ts",
         "backend/src/services/questionRegistryEngine.ts",

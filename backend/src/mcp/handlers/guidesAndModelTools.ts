@@ -1,5 +1,11 @@
-import { AGENT_GUIDE, MODEL_GUIDE } from "../guides";
+import { AGENT_GUIDE, CLASSIFICATION_GUIDE, MODEL_GUIDE } from "../guides";
 import type { WorkspaceCanvasNode } from "../../services/eaWorkspaceEngine";
+import { getProposableFieldsCatalog } from "../../services/proposableFieldsCatalog";
+import {
+  buildValidatedFieldProposalRecord,
+  createFieldProposalInDb
+} from "../../services/proposalsEngine";
+import { DatabaseUnavailableError } from "../../db";
 import { resolveEdgeContract } from "../../types/coreTypes";
 import {
   getActiveBoards,
@@ -12,6 +18,30 @@ export const guidesAndModelHandlers: Record<string, McpToolHandler> = {
   get_agent_guide: async () => AGENT_GUIDE,
 
   get_model_guide: async () => MODEL_GUIDE,
+
+  get_classification_guide: async () => CLASSIFICATION_GUIDE,
+
+  get_proposable_fields: async (args, context) => {
+    let targetNode;
+    if (args.objectId) {
+      const graphData = await resolveMcpGraph(context);
+      const q = String(args.objectId);
+      targetNode = (graphData.nodes || []).find(
+        n => n.id === q || n.name.toLowerCase() === q.toLowerCase()
+      );
+      if (!targetNode) {
+        throw new Error(`Målobjekt '${q}' hittades inte i grafen.`);
+      }
+    }
+    return JSON.stringify(
+      getProposableFieldsCatalog({
+        objectType: args.objectType ? String(args.objectType) : undefined,
+        targetNode
+      }),
+      null,
+      2
+    );
+  },
 
   get_vocabulary: async () =>
     JSON.stringify(
@@ -131,18 +161,53 @@ export const guidesAndModelHandlers: Record<string, McpToolHandler> = {
   },
 
   propose_field_value: async (args, context) => {
-    if (!context.createProposal) {
-      throw new Error("Förslags-API (createProposal) är inte aktiverat i denna MCP-kontext.");
-    }
-    const created = await context.createProposal({
-      objectId: String(args.objectId),
-      fieldName: String(args.fieldName),
-      proposedValue: String(args.proposedValue),
+    const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : true;
+    const input = {
+      objectId: String(args.objectId || ""),
+      fieldName: String(args.fieldName || ""),
+      proposedValue: String(args.proposedValue ?? ""),
       source: args.source ? String(args.source) : "MCP Agent",
+      evidenceLevel: args.evidenceLevel ? String(args.evidenceLevel) : "Inferred",
       rationale: args.rationale ? String(args.rationale) : "Föreslaget via MCP propose_field_value",
       confidence: typeof args.confidence === "number" ? args.confidence : 85,
-      agentSource: "MCP Agent (propose_field_value)"
+      agentSource: "MCP Agent (propose_field_value)",
+      dryRun
+    };
+
+    if (context.sqlDb) {
+      const result = await createFieldProposalInDb(context.sqlDb, input);
+      return JSON.stringify(result, null, 2);
+    }
+
+    if (dryRun) {
+      const graphData = await resolveMcpGraph(context);
+      const targetNode = (graphData.nodes || []).find(
+        n => n.id === input.objectId || n.name.toLowerCase() === input.objectId.toLowerCase()
+      );
+      const proposal = buildValidatedFieldProposalRecord(input, targetNode);
+      return JSON.stringify({ dryRun: true, proposal }, null, 2);
+    }
+
+    if (!context.createProposal) {
+      throw new DatabaseUnavailableError(
+        "PostgreSQL-databas eller createProposal krävs för att spara fältförslag med dryRun=false (ADR 0004)."
+      );
+    }
+    const graphData = await resolveMcpGraph(context);
+    const targetNode = (graphData.nodes || []).find(
+      n => n.id === input.objectId || n.name.toLowerCase() === input.objectId.toLowerCase()
+    );
+    const validated = buildValidatedFieldProposalRecord(input, targetNode);
+    const created = await context.createProposal({
+      objectId: input.objectId,
+      fieldName: input.fieldName,
+      proposedValue: validated.proposedValue,
+      source: input.source,
+      evidenceLevel: input.evidenceLevel,
+      rationale: input.rationale,
+      confidence: input.confidence,
+      agentSource: input.agentSource
     });
-    return JSON.stringify(created, null, 2);
+    return JSON.stringify({ dryRun: false, proposal: created }, null, 2);
   }
 };
