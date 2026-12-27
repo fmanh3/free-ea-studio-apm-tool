@@ -151,6 +151,13 @@ export const QUESTIONS: Partial<Record<ApmLensTabId, Question[]>> = {
       status: "Besvaras",
       title: "Är detta en strategisk, tolererad eller utfasningskandidat (TIME)?",
       description: "Applikationer grupperade på ArchitectureState, filtrerbart på TIME-åtgärd."
+    },
+    {
+      id: "A1-TP",
+      role: "Portföljarkitekt, Lösningsarkitekt",
+      status: "Besvaras",
+      title: "Samlad Teknisk Objektportfölj (Applikation, Service & Komponent) & Relationsgranskning",
+      description: "Samlad arbetsvy för hela exekveringstreklövern med förmågestöd, COMPOSED_OF/DEPENDS_ON och inline relationsgranskning."
     }
   ],
   scenarios: [

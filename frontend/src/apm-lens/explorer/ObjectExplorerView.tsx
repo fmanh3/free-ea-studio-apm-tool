@@ -14,12 +14,22 @@ import type {
 import { useApmGraph } from "../useApmGraph";
 import { ObjectDetailDrawer } from "./ObjectDetailDrawer";
 import { ObjectExplorerBulkPanel } from "./ObjectExplorerBulkPanel";
+import { TechnicalObjectPortfolioView } from "./TechnicalObjectPortfolioView";
 import {
   CONDITION_OPTIONS,
   readExplorerUrlState,
   resolveFieldSuggestions,
   writeExplorerUrlState
 } from "./explorerHelpers";
+import type { ExplorerDeepLinkFilter } from "../useApmGraph";
+
+type ExplorerWorkspaceMode = "explorer" | "portfolio";
+
+function readInitialExplorerMode(): ExplorerWorkspaceMode {
+  if (typeof window === "undefined") return "explorer";
+  const mode = new URLSearchParams(window.location.search).get("explorerMode");
+  return mode === "portfolio" ? "portfolio" : "explorer";
+}
 
 export function ObjectExplorerView() {
   const {
@@ -31,6 +41,7 @@ export function ObjectExplorerView() {
 
   const initialQuery = useMemo(() => readExplorerUrlState(), []);
 
+  const [workspaceMode, setWorkspaceMode] = useState<ExplorerWorkspaceMode>(readInitialExplorerMode);
   const [selectedType, setSelectedType] = useState<EAObjectType | "ALL">(initialQuery.type);
   const [searchText, setSearchText] = useState(initialQuery.q);
   const [filterField, setFilterField] = useState(initialQuery.field);
@@ -52,6 +63,7 @@ export function ObjectExplorerView() {
   useEffect(() => {
     if (!explorerNavigationRequest) return;
     const { filter } = explorerNavigationRequest;
+    setWorkspaceMode("explorer");
     const nextType = filter.type ?? "ALL";
     setSelectedType(nextType);
     setSearchText(filter.q ?? "");
@@ -185,6 +197,18 @@ export function ObjectExplorerView() {
     void loadGraphData();
   };
 
+  const handleSwitchFromPortfolio = useCallback((filter: ExplorerDeepLinkFilter) => {
+    const nextType = filter.type ?? "ALL";
+    setSelectedType(nextType);
+    setSearchText(filter.q ?? "");
+    setFilterField(nextType === "ALL" ? "" : filter.field ?? "");
+    setFilterCondition(filter.condition ?? "empty");
+    setFilterValue(filter.value ?? "");
+    setPage(1);
+    setSelectedIds(new Set());
+    setWorkspaceMode("explorer");
+  }, []);
+
   const handleDrawerNodeUpdated = async () => {
     await loadExplorerObjects();
     await loadGraphData();
@@ -201,6 +225,35 @@ export function ObjectExplorerView() {
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl p-2 w-fit">
+        <button
+          type="button"
+          onClick={() => setWorkspaceMode("explorer")}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+            workspaceMode === "explorer"
+              ? "bg-cyan-600/25 text-cyan-200 border border-cyan-500/50"
+              : "text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          Utforskare (Alla 11 typer)
+        </button>
+        <button
+          type="button"
+          onClick={() => setWorkspaceMode("portfolio")}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+            workspaceMode === "portfolio"
+              ? "bg-cyan-600/25 text-cyan-200 border border-cyan-500/50"
+              : "text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          Teknisk Objektportfölj
+        </button>
+      </div>
+
+      {workspaceMode === "portfolio" ? (
+        <TechnicalObjectPortfolioView onSwitchToExplorerFilter={handleSwitchFromPortfolio} />
+      ) : (
+        <>
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-md space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -527,6 +580,8 @@ export function ObjectExplorerView() {
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }
