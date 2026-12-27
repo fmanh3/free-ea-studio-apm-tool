@@ -308,13 +308,14 @@ async function runExplorerAndPortfolioSuite(sqlDb: SqlDatabase): Promise<void> {
     assert.equal(overwriteBody.updatedCount, 2);
     assert.equal(overwriteBody.skippedNotEmptyCount, 0);
 
-    // Bulk-edit guardrails return 400 with zero partial writes
+    // Bulk-edit guardrails return 400 with zero partial writes (incl. prototype keys)
     for (const invalidPayload of [
       { objectIds: ["app-0"], fieldName: "security", value: "Public" },
       { objectIds: ["app-0"], fieldName: "name", value: "Nytt Namn" },
       { objectIds: ["app-0"], fieldName: "gitRepoUrl", value: "https://git.example.org/x" },
       { objectIds: ["app-0"], fieldName: "portfolioAction", value: "KeepForever" },
-      { objectIds: ["app-8"], fieldName: "techDebt", value: "Low" }
+      { objectIds: ["app-8"], fieldName: "techDebt", value: "Low" },
+      { objectIds: ["app-0"], fieldName: "toString", value: "evil" }
     ]) {
       const badBulk = await fetch(`${baseUrl}/api/explorer/bulk-set-field`, {
         method: "POST",
@@ -327,6 +328,15 @@ async function runExplorerAndPortfolioSuite(sqlDb: SqlDatabase): Promise<void> {
         `Expected 400 for bulk-set-field payload ${JSON.stringify(invalidPayload)}, got ${badBulk.status}`
       );
     }
+
+    // Prototype property names must never leak Object.prototype methods via Explorer field filters
+    const protoFilterRes = await fetch(
+      `${baseUrl}/api/explorer/objects?type=Applikation&field=toString&condition=notempty`,
+      { headers }
+    );
+    assert.equal(protoFilterRes.status, 200);
+    const protoFilterBody = (await protoFilterRes.json()) as { items: ExplorerListItemShape[] };
+    assert.equal(protoFilterBody.items.length, 0, "Prototype key 'toString' must not match Object.prototype.toString");
 
     // 5. Technical Object Portfolio & SHA-256 Relation Review
     const portRes = await fetch(`${baseUrl}/api/portfolio/technical-objects`, { headers });
