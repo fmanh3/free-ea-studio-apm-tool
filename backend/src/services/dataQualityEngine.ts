@@ -1,18 +1,27 @@
-import { EAObjectType, EANode, EAEdge, resolveVendorDomain } from "../types/coreTypes";
+import crypto from "crypto";
+import {
+  resolveVendorDomain,
+  type ComponentBreakdownHygieneDto,
+  type DataQualityCategoryDto,
+  type EAEdge,
+  type EANode,
+  type EAObjectType,
+  type KnownQualityExceptionDto,
+  type PlaceholderOwnerAnomalyDto,
+  type TechnicalRelationReviewDto,
+  type TrustProfileDto
+} from "../types/coreTypes";
 import { SEAL_FRESHNESS_DAYS } from "./sealEngine";
 
-export type QualityCategory =
-  | "Kontraktsbrott"
-  | "Beslutsunderlag"
-  | "Tillit"
-  | "Intetsägande"
-  | "Ok";
+export type QualityCategory = DataQualityCategoryDto;
 
 export interface ObjectFieldContract {
-  fieldName: keyof EANode;
+  fieldName: keyof EANode & string;
   label: string;
   isMust: boolean;
   description: string;
+  requiresTechnicalControl?: boolean;
+  isTrustField?: boolean;
 }
 
 export interface ObjectTypeContractSpec {
@@ -24,6 +33,17 @@ export interface ObjectTypeContractSpec {
   examplePayload: Partial<EANode>;
 }
 
+export interface KnownExceptionRule {
+  id: string;
+  objectType: EAObjectType;
+  fieldName: string;
+  label: string;
+  reason: string;
+  scopeDescription: string;
+  acceptedBy: string;
+  acceptedAt: string;
+}
+
 export interface FieldCoverageDto {
   objectType: EAObjectType;
   fieldName: string;
@@ -31,6 +51,7 @@ export interface FieldCoverageDto {
   isMust: boolean;
   totalEligible: number;
   filledValid: number;
+  unknownCount: number;
   missingCount: number;
   placeholderCount: number;
   distinctValuesCount: number;
@@ -42,14 +63,7 @@ export interface FieldCoverageDto {
   missingObjectNames: string[];
 }
 
-export interface PlaceholderOwnerAnomaly {
-  objectId: string;
-  objectName: string;
-  objectType: string;
-  fieldName: string;
-  rawValue: string;
-  reason: string;
-}
+export type PlaceholderOwnerAnomaly = PlaceholderOwnerAnomalyDto;
 
 const PLACEHOLDER_TOKENS = new Set([
   "tbd",
@@ -67,14 +81,95 @@ const PLACEHOLDER_TOKENS = new Set([
   "-"
 ]);
 
+const EXPLICIT_UNKNOWN_TOKENS = new Set([
+  "unknown",
+  "undefined",
+  "okänt",
+  "okant",
+  "unspecified"
+]);
+
 const OWNER_FIELDS = new Set([
   "ownerTeamId",
   "accessOwnerTeamId",
   "domainOwnerPersonId",
   "businessOwnerPersonId",
   "dataOwnerPersonId",
-  "systemOwnerPersonId"
+  "systemOwnerPersonId",
+  "developedByTeamId",
+  "operatedByTeamId"
 ]);
+
+const PROVENANCE_CONTRACT_FIELDS: ObjectFieldContract[] = [
+  {
+    fieldName: "sourceOfTruth",
+    label: "Auktoritativ källa",
+    isMust: false,
+    isTrustField: true,
+    description: "Källsystem som äger uppgiften (APM | CMDB | Pipeline | Import | Discovery | Manual)"
+  },
+  {
+    fieldName: "sourceRef",
+    label: "Källreferens",
+    isMust: false,
+    isTrustField: true,
+    description: "URL eller referens till auktoritativ källa (även extern Trust Center-URL för SaaS)"
+  },
+  {
+    fieldName: "lastVerifiedAt",
+    label: "Senast verifierad",
+    isMust: false,
+    isTrustField: true,
+    description: "ISO-8601-tidpunkt då objektets uppgifter senast bekräftades"
+  },
+  {
+    fieldName: "evidenceLevel",
+    label: "Evidensnivå",
+    isMust: false,
+    isTrustField: true,
+    description: "Observed | Declared | Inferred"
+  },
+  {
+    fieldName: "confidence",
+    label: "Tillitsgrad (0–100)",
+    isMust: false,
+    isTrustField: true,
+    description: "Procentuell tillit (< 50 flaggas som låg tillit)"
+  }
+];
+
+export const DEFAULT_KNOWN_QUALITY_EXCEPTIONS: readonly KnownExceptionRule[] = [
+  {
+    id: "exc-app-commercial-product",
+    objectType: "Applikation",
+    fieldName: "commercialProductId",
+    label: "Kommersiell produkt",
+    reason: "Gäller enbart 0..1-licensierade COTS-/SaaS-applikationer — egenutvecklade lösningar saknar kommersiell produktkoppling.",
+    scopeDescription: "Egenutvecklade applikationer (deliveryModel != SaaS/PurchasedOnPrem)",
+    acceptedBy: "Arkitekturstyrning (ADR 0025)",
+    acceptedAt: "2026-12-27"
+  },
+  {
+    id: "exc-app-decision-ref",
+    objectType: "Applikation",
+    fieldName: "decisionRef",
+    label: "Beslutsreferens",
+    reason: "Stabilt förvaltade As-Is-applikationer utan pågående transition kräver inget aktivt förändringsbeslut.",
+    scopeDescription: "Applikationer med workState = NoChange",
+    acceptedBy: "Portföljstyrning",
+    acceptedAt: "2026-12-27"
+  },
+  {
+    id: "exc-domain-cloud-tag",
+    objectType: "Produktomrade",
+    fieldName: "cloudDomainTag",
+    label: "Molntagg",
+    reason: "Verksamhetsdomäner utan automatiserad infrastruktur-taggning kan lämna molntagg tom tills CMDB-synk aktiveras.",
+    scopeDescription: "Organisatoriska produktområden utan infrastrukturresurser",
+    acceptedBy: "Plattformsarkitektur",
+    acceptedAt: "2026-12-27"
+  }
+];
 
 export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec> = {
   Produktomrade: {
@@ -90,7 +185,8 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       { fieldName: "description", label: "Beskrivning", isMust: true, description: "Domänavgränsning och ansvar" },
       { fieldName: "ownerTeamId", label: "Ägarteam", isMust: true, description: "Primärt team i området" },
       { fieldName: "domainOwnerPersonId", label: "Områdesarkitekt", isMust: true, description: "Ansvarig för målarkitektur" },
-      { fieldName: "cloudDomainTag", label: "Molntagg", isMust: false, description: "Maskinspårbar tagg (domain:...)" }
+      { fieldName: "cloudDomainTag", label: "Molntagg", isMust: false, description: "Maskinspårbar tagg (domain:...)" },
+      ...PROVENANCE_CONTRACT_FIELDS
     ],
     examplePayload: {
       id: "dom-payments",
@@ -141,21 +237,48 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
     cardinalityNotes: [
       "0..1 domainId -> Produktområde (obligatorisk om ej intentionallyCrossDomain=true)",
       "1..N REALISES -> Förmåga (varje applikation bör ha kartlagt verksamhetssyfte)",
-      "0..N EXPOSES_SERVICE / CONSUMES_SERVICE -> Service, 0..N DEPENDS_ON -> Komponent"
+      "0..N EXPOSES_SERVICE / CONSUMES_SERVICE -> Service, 0..N COMPOSED_OF / DEPENDS_ON -> Komponent (undantag SaaS med technicalControl=None)"
     ],
     fields: [
       { fieldName: "name", label: "Namn", isMust: true, description: "Applikationsnamn" },
+      { fieldName: "applicationType", label: "Applikationstyp", isMust: true, description: "API | Worker | Frontend | Batch | Function | ContainerApp | Desktop | Other" },
       { fieldName: "ownerTeamId", label: "Ägande team", isMust: true, description: "Förvaltande team (ej platshållare)" },
       { fieldName: "domainId", label: "Produktområde", isMust: true, description: "Tillhörande produktområde" },
-      { fieldName: "portfolioAction", label: "TIME-åtgärd", isMust: true, description: "Invest | Tolerate | Migrate | Eliminate" },
       { fieldName: "architectureState", label: "Arkitekturläge", isMust: true, description: "AsIs | Transition | Target" },
+      { fieldName: "operationalState", label: "Driftstatus", isMust: true, description: "Active | Inactive | Closed" },
+      { fieldName: "workState", label: "Förändringsstatus", isMust: true, description: "NoChange | Planned | InProgress | Blocked" },
+      { fieldName: "portfolioAction", label: "TIME-åtgärd", isMust: true, description: "Invest | Tolerate | Migrate | Eliminate" },
       { fieldName: "criticality", label: "Kritikalitet", isMust: true, description: "Low | Medium | High | Critical" },
       { fieldName: "tempo", label: "Förändringstempo τ (mån)", isMust: true, description: "Styr skjuvningsberäkning" },
-      { fieldName: "techDebt", label: "Teknisk skuld", isMust: false, description: "Low | Medium | High | Critical" },
+      {
+        fieldName: "techDebt",
+        label: "Teknisk skuld",
+        isMust: false,
+        requiresTechnicalControl: true,
+        description: "Low | Medium | High | Critical (ej för SaaS med technicalControl=None)"
+      },
+      {
+        fieldName: "developedByTeamId",
+        label: "Utvecklande team",
+        isMust: false,
+        requiresTechnicalControl: true,
+        description: "Team som utvecklar intern applikation (ej för SaaS/None)"
+      },
+      {
+        fieldName: "operatedByTeamId",
+        label: "Driftande team",
+        isMust: false,
+        requiresTechnicalControl: true,
+        description: "Team som driftar intern applikation (ej för SaaS/None)"
+      },
       { fieldName: "annualTcoSek", label: "Årlig TCO (SEK)", isMust: false, description: "Drifts- och förvaltningskostnad" },
       { fieldName: "entraAppIds", label: "Entra App Registrations", isMust: false, description: "Lista av gemena Entra appId för SSO" },
       { fieldName: "accessOwnerTeamId", label: "Åtkomstägare", isMust: false, description: "Team som styr behörighet/policyer" },
-      { fieldName: "technicalControl", label: "Teknisk kontroll", isMust: false, description: "Full | Shared | ConfigurationOrIntegration | None" }
+      { fieldName: "technicalControl", label: "Teknisk kontroll", isMust: false, description: "Full | Shared | ConfigurationOrIntegration | None" },
+      { fieldName: "deliveryModel", label: "Leveransmodell", isMust: false, description: "SaaS | CustomBuilt | PurchasedOnPrem | PaaSBased" },
+      { fieldName: "commercialProductId", label: "Kommersiell produkt", isMust: false, description: "Valfri 0..1-licenskoppling mot Produkt" },
+      { fieldName: "decisionRef", label: "Beslutsreferens", isMust: false, description: "Referens till formellt arkitekturbeslut" },
+      ...PROVENANCE_CONTRACT_FIELDS
     ],
     examplePayload: {
       id: "app-payment-gateway",
@@ -198,7 +321,9 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       { fieldName: "contractRef", label: "Kontraktsreferens", isMust: true, description: "URI till OpenAPI/Protobuf/AsyncAPI" },
       { fieldName: "ownerTeamId", label: "Ägande team", isMust: true, description: "Ansvarigt team" },
       { fieldName: "tempo", label: "Kontraktstempo τ (mån)", isMust: true, description: "Versioneringscykel för glidlagret" },
-      { fieldName: "domainId", label: "Produktområde", isMust: false, description: "Produktområde (kan härledas ur exponerande app)" }
+      { fieldName: "domainId", label: "Produktområde", isMust: false, description: "Produktområde (kan härledas ur exponerande app)" },
+      { fieldName: "sloClass", label: "SLO-klass", isMust: false, description: "Gold | Silver | Bronze | Undefined" },
+      ...PROVENANCE_CONTRACT_FIELDS
     ],
     examplePayload: {
       id: "srv-payment-clearing-v1",
@@ -227,7 +352,9 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       { fieldName: "componentType", label: "Komponenttyp", isMust: true, description: "Language | Runtime | FrameworkLibrary | Tool | PlatformService | ProductModule | Other" },
       { fieldName: "ownerTeamId", label: "Ägande team", isMust: true, description: "Plattforms-/förvaltningsteam" },
       { fieldName: "eolProductSlug", label: "EOL-slug", isMust: false, description: "Produktnyckel i endoflife.date (t.ex. postgresql)" },
-      { fieldName: "tempo", label: "Plattformstempo τ (mån)", isMust: true, description: "Uppgraderingstakt i månader" }
+      { fieldName: "tempo", label: "Plattformstempo τ (mån)", isMust: true, description: "Uppgraderingstakt i månader" },
+      { fieldName: "techRadarStatus", label: "Teknikradar", isMust: false, description: "Adopt | Trial | Assess | Hold" },
+      ...PROVENANCE_CONTRACT_FIELDS
     ],
     examplePayload: {
       id: "comp-postgres-cluster",
@@ -298,7 +425,8 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       { fieldName: "name", label: "Namn", isMust: true, description: "Informationsdomänens namn" },
       { fieldName: "confidentiality", label: "Konfidentialitet (K1–K4)", isMust: true, description: "Styr high-water-mark" },
       { fieldName: "gdpr", label: "Personuppgifter (GDPR)", isMust: true, description: "true | false" },
-      { fieldName: "dataOwnerPersonId", label: "Informationsägare", isMust: false, description: "Utpekad informationsägare" }
+      { fieldName: "dataOwnerPersonId", label: "Informationsägare", isMust: false, description: "Utpekad informationsägare" },
+      ...PROVENANCE_CONTRACT_FIELDS
     ],
     examplePayload: {
       id: "info-customer-ledger",
@@ -384,6 +512,10 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
   }
 };
 
+function readNodeProperty(node: EANode, fieldName: string): unknown {
+  return new Map<string, unknown>(Object.entries(node)).get(fieldName);
+}
+
 export function isPlaceholderString(val: unknown): boolean {
   if (typeof val !== "string") return false;
   const norm = val.trim().toLowerCase();
@@ -392,45 +524,69 @@ export function isPlaceholderString(val: unknown): boolean {
   return norm.includes("placeholder") || norm.includes("platshållare") || norm === "okänd ägare";
 }
 
+export function isExplicitUnknownValue(val: unknown, fieldName: string): boolean {
+  if (OWNER_FIELDS.has(fieldName)) return false;
+  if (typeof val !== "string") return false;
+  return EXPLICIT_UNKNOWN_TOKENS.has(val.trim().toLowerCase());
+}
+
 export function isFieldValueValid(
   node: EANode,
   fieldName: string,
   teamMap: Map<string, EANode>
-): { valid: boolean; isPlaceholder: boolean; normalizedDisplay?: string } {
+): { valid: boolean; isPlaceholder: boolean; isExplicitUnknown?: boolean; normalizedDisplay?: string } {
   const raw =
     node.type === "Leverantor" && fieldName === "vendorDomain"
       ? resolveVendorDomain(node)
-      : (node as unknown as Record<string, unknown>)[fieldName];
-  if (raw === undefined || raw === null) return { valid: false, isPlaceholder: false };
+      : readNodeProperty(node, fieldName);
+  if (raw === undefined || raw === null) {
+    return { valid: false, isPlaceholder: false, isExplicitUnknown: false };
+  }
 
   if (Array.isArray(raw)) {
-    if (raw.length === 0) return { valid: false, isPlaceholder: false };
-    return { valid: true, isPlaceholder: false, normalizedDisplay: raw.join(", ") };
+    if (raw.length === 0) return { valid: false, isPlaceholder: false, isExplicitUnknown: false };
+    return { valid: true, isPlaceholder: false, isExplicitUnknown: false, normalizedDisplay: raw.join(", ") };
   }
 
   if (typeof raw === "boolean") {
-    return { valid: true, isPlaceholder: false, normalizedDisplay: String(raw) };
+    return { valid: true, isPlaceholder: false, isExplicitUnknown: false, normalizedDisplay: String(raw) };
   }
 
   if (typeof raw === "number") {
-    if (Number.isNaN(raw)) return { valid: false, isPlaceholder: false };
-    return { valid: true, isPlaceholder: false, normalizedDisplay: String(raw) };
+    if (Number.isNaN(raw)) return { valid: false, isPlaceholder: false, isExplicitUnknown: false };
+    return { valid: true, isPlaceholder: false, isExplicitUnknown: false, normalizedDisplay: String(raw) };
   }
 
   const str = String(raw).trim();
-  if (!str) return { valid: false, isPlaceholder: false };
+  if (!str) return { valid: false, isPlaceholder: false, isExplicitUnknown: false };
 
   if (OWNER_FIELDS.has(fieldName)) {
     if (isPlaceholderString(str)) {
-      return { valid: false, isPlaceholder: true, normalizedDisplay: str };
+      return { valid: false, isPlaceholder: true, isExplicitUnknown: false, normalizedDisplay: str };
     }
     const referencedTeam = teamMap.get(str);
     if (referencedTeam && isPlaceholderString(referencedTeam.name)) {
-      return { valid: false, isPlaceholder: true, normalizedDisplay: referencedTeam.name };
+      return {
+        valid: false,
+        isPlaceholder: true,
+        isExplicitUnknown: false,
+        normalizedDisplay: referencedTeam.name
+      };
     }
+  } else if (isExplicitUnknownValue(str, fieldName)) {
+    return { valid: false, isPlaceholder: false, isExplicitUnknown: true, normalizedDisplay: str };
   }
 
-  return { valid: true, isPlaceholder: false, normalizedDisplay: str };
+  return { valid: true, isPlaceholder: false, isExplicitUnknown: false, normalizedDisplay: str };
+}
+
+function isNodeEligibleForField(node: EANode, fieldContract?: ObjectFieldContract, fieldName?: string): boolean {
+  if (node.isCandidate) return false;
+  if (fieldName === "domainId" && node.intentionallyCrossDomain) return false;
+  if (fieldContract?.requiresTechnicalControl && node.technicalControl === "None") {
+    return false;
+  }
+  return true;
 }
 
 export function measureFieldCoverage(
@@ -438,30 +594,28 @@ export function measureFieldCoverage(
   edges: EAEdge[],
   objectType: EAObjectType,
   fieldName: string,
-  hasDependentQuestion = false
+  hasDependentQuestion = false,
+  knownExceptions: readonly KnownExceptionRule[] = DEFAULT_KNOWN_QUALITY_EXCEPTIONS
 ): FieldCoverageDto {
   const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t]));
   const contract = OBJECT_TYPE_CONTRACTS[objectType];
   const fieldContract = contract?.fields.find(f => f.fieldName === fieldName);
   const isMust = Boolean(fieldContract?.isMust);
+  const isTrustField = Boolean(fieldContract?.isTrustField);
   const label = fieldContract?.label || fieldName;
 
-  // Exclude unpromoted candidates from production quality denominator; exclude intentionallyCrossDomain on domainId!
-  const eligible = nodes.filter(n => {
-    if (n.type !== objectType) return false;
-    if (n.isCandidate) return false;
-    if (fieldName === "domainId" && n.intentionallyCrossDomain) return false;
-    return true;
-  });
+  const eligible = nodes.filter(
+    n => n.type === objectType && isNodeEligibleForField(n, fieldContract, fieldName)
+  );
 
   let filledValid = 0;
+  let unknownCount = 0;
   let placeholderCount = 0;
   const valueCounts = new Map<string, number>();
   const missingObjectIds: string[] = [];
   const missingObjectNames: string[] = [];
 
   for (const n of eligible) {
-    // Special resolution for domainId: allow BELONGS_TO_DOMAIN edge or exposedByAppId inheritance on Service
     if (fieldName === "domainId" && !n.domainId) {
       const domEdge = edges.find(e => e.sourceId === n.id && e.type === "BELONGS_TO_DOMAIN");
       if (domEdge) {
@@ -472,6 +626,11 @@ export function measureFieldCoverage(
     }
 
     const check = isFieldValueValid(n, fieldName, teamMap);
+    if (check.isExplicitUnknown) {
+      unknownCount++;
+      continue;
+    }
+
     if (check.valid) {
       filledValid++;
       const key = check.normalizedDisplay || "set";
@@ -484,6 +643,7 @@ export function measureFieldCoverage(
   }
 
   const totalEligible = eligible.length;
+  const missingCount = missingObjectIds.length;
   const coveragePct = totalEligible === 0 ? 100 : Math.round((1000 * filledValid) / totalEligible) / 10;
   const targetCountFor50 = Math.ceil(totalEligible * 0.5);
   const objectsNeededFor50Pct = Math.max(0, targetCountFor50 - filledValid);
@@ -497,12 +657,27 @@ export function measureFieldCoverage(
     }
   }
 
+  const matchesKnownException = knownExceptions.some(
+    exc => exc.objectType === objectType && exc.fieldName === fieldName
+  );
+
   let category: QualityCategory = "Ok";
-  if (isMust && filledValid < totalEligible) {
+  if (isMust && missingCount > 0) {
     category = "Kontraktsbrott";
-  } else if (hasDependentQuestion && coveragePct < 50) {
+  } else if (matchesKnownException && missingCount > 0) {
+    category = "Kända undantag";
+  } else if (hasDependentQuestion && coveragePct < 50 && (missingCount > 0 || filledValid === 0)) {
     category = "Beslutsunderlag";
-  } else if (totalEligible >= 3 && filledValid === totalEligible && valueCounts.size === 1 && fieldName !== "level") {
+  } else if ((isTrustField && missingCount > 0) || placeholderCount > 0) {
+    category = "Tillit";
+  } else if (
+    totalEligible >= 3 &&
+    missingCount === 0 &&
+    unknownCount === 0 &&
+    filledValid === totalEligible &&
+    valueCounts.size === 1 &&
+    fieldName !== "level"
+  ) {
     category = "Intetsägande";
   }
 
@@ -513,7 +688,8 @@ export function measureFieldCoverage(
     isMust,
     totalEligible,
     filledValid,
-    missingCount: totalEligible - filledValid,
+    unknownCount,
+    missingCount,
     placeholderCount,
     distinctValuesCount: valueCounts.size,
     dominantValue,
@@ -532,7 +708,7 @@ export function detectPlaceholderOwners(nodes: EANode[]): PlaceholderOwnerAnomal
   for (const n of nodes) {
     if (n.isCandidate) continue;
     for (const field of OWNER_FIELDS) {
-      const raw = (n as unknown as Record<string, unknown>)[field];
+      const raw = readNodeProperty(n, field);
       if (raw === undefined || raw === null || raw === "") continue;
       const check = isFieldValueValid(n, field, teamMap);
       if (check.isPlaceholder) {
@@ -550,27 +726,62 @@ export function detectPlaceholderOwners(nodes: EANode[]): PlaceholderOwnerAnomal
   return anomalies;
 }
 
-export function computeTrustProfileByObjectType(nodes: EANode[], refDate: Date = new Date()) {
+export function computeTrustProfileByObjectType(
+  nodes: EANode[],
+  refDate: Date = new Date()
+): TrustProfileDto[] {
   const types: EAObjectType[] = ["Applikation", "Service", "Komponent", "Information", "Produktomrade"];
   const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t]));
+  const refMs = refDate.getTime();
 
   return types.map(t => {
     const list = nodes.filter(n => n.type === t && !n.isCandidate);
-    let withoutOwner = 0;
-    let placeholderOwner = 0;
+    let missingSourceOfTruth = 0;
+    let missingSourceRef = 0;
+    let missingLastVerifiedAt = 0;
+    let staleVerificationCount = 0;
+    let lowConfidenceCount = 0;
+    let missingConfidenceCount = 0;
+    let inferredCount = 0;
+    let placeholderOwnerCount = 0;
+    let noOwnerCount = 0;
     let staleConfirmation = 0;
     let unconfirmed = 0;
 
     for (const n of list) {
       const ownerField = t === "Information" ? "dataOwnerPersonId" : "ownerTeamId";
-      const check = isFieldValueValid(n, ownerField, teamMap);
-      if (check.isPlaceholder) placeholderOwner++;
-      else if (!check.valid) withoutOwner++;
+      const ownerCheck = isFieldValueValid(n, ownerField, teamMap);
+      if (ownerCheck.isPlaceholder) placeholderOwnerCount++;
+      else if (!ownerCheck.valid) noOwnerCount++;
+
+      if (!n.sourceOfTruth) missingSourceOfTruth++;
+      if (!n.sourceRef || !String(n.sourceRef).trim()) missingSourceRef++;
+
+      if (!n.lastVerifiedAt || !String(n.lastVerifiedAt).trim()) {
+        missingLastVerifiedAt++;
+      } else {
+        const parsedMs = new Date(n.lastVerifiedAt).getTime();
+        if (Number.isNaN(parsedMs)) {
+          missingLastVerifiedAt++;
+        } else if ((refMs - parsedMs) / 86400000 > SEAL_FRESHNESS_DAYS) {
+          staleVerificationCount++;
+        }
+      }
+
+      if (n.confidence === undefined || n.confidence === null || Number.isNaN(n.confidence)) {
+        missingConfidenceCount++;
+      } else if (n.confidence < 50) {
+        lowConfidenceCount++;
+      }
+
+      if (n.evidenceLevel === "Inferred") {
+        inferredCount++;
+      }
 
       if (!n.confirmedAt) {
         unconfirmed++;
       } else {
-        const days = (refDate.getTime() - new Date(n.confirmedAt).getTime()) / 86400000;
+        const days = (refMs - new Date(n.confirmedAt).getTime()) / 86400000;
         if (days > SEAL_FRESHNESS_DAYS) staleConfirmation++;
       }
     }
@@ -579,12 +790,101 @@ export function computeTrustProfileByObjectType(nodes: EANode[], refDate: Date =
       objectType: t,
       displayName: OBJECT_TYPE_CONTRACTS[t].displayName,
       total: list.length,
-      withoutOwner,
-      placeholderOwner,
+      missingSourceOfTruth,
+      missingSourceRef,
+      missingLastVerifiedAt,
+      staleVerificationCount,
+      lowConfidenceCount,
+      missingConfidenceCount,
+      inferredCount,
+      placeholderOwnerCount,
+      noOwnerCount,
+      withoutOwner: noOwnerCount,
+      placeholderOwner: placeholderOwnerCount,
       unconfirmed,
       staleConfirmation
     };
   });
+}
+
+function computeRelationFingerprintLocal(objectId: string, edges: readonly EAEdge[]): string {
+  const tuples = new Set<string>();
+  for (const e of edges) {
+    if (e.sourceId === objectId) tuples.add(`OUT:${e.type}:${e.targetId}`);
+    if (e.targetId === objectId) tuples.add(`IN:${e.type}:${e.sourceId}`);
+  }
+  const canonical = Array.from(tuples).sort((a, b) => a.localeCompare(b, "en")).join("\n");
+  return crypto.createHash("sha256").update(`trefoil-rel-v1\n${canonical}`, "utf8").digest("hex");
+}
+
+export function evaluateComponentBreakdownHygiene(
+  nodes: readonly EANode[],
+  edges: readonly EAEdge[],
+  relationReviews: readonly TechnicalRelationReviewDto[] = []
+): ComponentBreakdownHygieneDto {
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  const reviewMap = new Map(relationReviews.map(r => [r.objectId, r]));
+  const apps = nodes.filter(n => n.type === "Applikation" && !n.isCandidate);
+
+  let exemptSaasOrReviewedCount = 0;
+  const missingBreakdownIds: string[] = [];
+  const missingBreakdownNames: string[] = [];
+
+  for (const app of apps) {
+    const hasComponentEdge = edges.some(e => {
+      if (e.sourceId !== app.id) return false;
+      if (e.type !== "COMPOSED_OF" && e.type !== "DEPENDS_ON") return false;
+      return nodeMap.get(e.targetId)?.type === "Komponent";
+    });
+    if (hasComponentEdge) continue;
+
+    if (app.deliveryModel === "SaaS" && app.technicalControl === "None") {
+      exemptSaasOrReviewedCount++;
+      continue;
+    }
+
+    const savedReview = reviewMap.get(app.id);
+    if (savedReview && savedReview.fingerprint === computeRelationFingerprintLocal(app.id, edges)) {
+      exemptSaasOrReviewedCount++;
+      continue;
+    }
+
+    missingBreakdownIds.push(app.id);
+    missingBreakdownNames.push(app.name);
+  }
+
+  return {
+    totalTechnicalApps: apps.length,
+    exemptSaasOrReviewedCount,
+    missingBreakdownIds,
+    missingBreakdownNames
+  };
+}
+
+export function evaluateKnownQualityExceptions(
+  measurements: readonly FieldCoverageDto[],
+  rules: readonly KnownExceptionRule[] = DEFAULT_KNOWN_QUALITY_EXCEPTIONS
+): KnownQualityExceptionDto[] {
+  const out: KnownQualityExceptionDto[] = [];
+  for (const rule of rules) {
+    const measurement = measurements.find(
+      m => m.objectType === rule.objectType && m.fieldName === rule.fieldName
+    );
+    if (!measurement || measurement.missingCount === 0) continue;
+    out.push({
+      id: rule.id,
+      objectType: rule.objectType,
+      fieldName: rule.fieldName,
+      label: rule.label,
+      reason: rule.reason,
+      scopeDescription: rule.scopeDescription,
+      acceptedBy: rule.acceptedBy,
+      acceptedAt: rule.acceptedAt,
+      affectedCount: measurement.missingCount,
+      totalEligible: measurement.totalEligible
+    });
+  }
+  return out;
 }
 
 export function listObjectContractTemplates() {
