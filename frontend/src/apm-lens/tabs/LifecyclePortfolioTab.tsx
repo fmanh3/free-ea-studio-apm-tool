@@ -1,5 +1,6 @@
 import { AlertTriangle, Columns, Play } from "../ApmIcons";
 import type { ArchitectureState, EANode } from "../apmQuestionsCatalog";
+import { TechnicalObjectPortfolioView } from "../explorer/TechnicalObjectPortfolioView";
 
 interface LifecyclePortfolioTabProps {
   nodes: EANode[];
@@ -435,6 +436,7 @@ export function LifecyclePortfolioTab({
           )}
         </div>
       )}
+      {selectedQuestion === "A1-TP" && <TechnicalObjectPortfolioView />}
     </div>
   );
 }
