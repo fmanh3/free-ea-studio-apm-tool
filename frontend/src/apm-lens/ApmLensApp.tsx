@@ -220,11 +220,7 @@ function ApmLensWorkspace() {
             )}
             {data.activeTab === "product_domains" && <ProductDomainView onGraphUpdated={data.loadGraphData} />}
             {data.activeTab === "data_quality" && (
-              <DataQualityView
-                nodes={data.nodes}
-                onNavigateTab={t => data.setActiveTab(t as ApmLensTabId)}
-                onGraphUpdated={data.loadGraphData}
-              />
+              <DataQualityView onNavigateTab={t => data.setActiveTab(t as ApmLensTabId)} />
             )}
           </Suspense>
         </main>
