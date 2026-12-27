@@ -32,6 +32,7 @@ export {
   TECHNICAL_VISIBILITIES,
   TIME_ACTIONS,
   WORK_STATES,
+  deriveTechnicalObjectSecurity,
   generateDecoupledLandscape,
   isCanonicalEdgeType,
   isEAObjectType,
@@ -51,6 +52,7 @@ export type {
   CriticalityLevel,
   DeliveryModel,
   DeployModel,
+  DerivedSecuritySummary,
   EAEdge,
   EAEdgeType,
   EANode,
@@ -103,7 +105,7 @@ export interface ClientCalculatedSeam {
 }
 
 const SHEAR_ELIGIBLE_TYPES = new Set(["Applikation", "Service", "Komponent"]);
-const SHEAR_EDGE_TYPES = new Set(["INTEGRATES", "EXPOSES_SERVICE", "CONSUMES_SERVICE", "DEPENDS_ON"]);
+const SHEAR_EDGE_TYPES = new Set(["INTEGRATES", "EXPOSES_SERVICE", "CONSUMES_SERVICE", "DEPENDS_ON", "COMPOSED_OF"]);
 
 export function calculateClientPolymorphicSeams(nodes: EANode[], edges: EAEdge[]): ClientCalculatedSeam[] {
   const nodeMap = new Map(nodes.map(n => [n.id, n]));
@@ -121,6 +123,7 @@ export function calculateClientPolymorphicSeams(nodes: EANode[], edges: EAEdge[]
     const coupling = edge.coupling ?? (
       edge.type === "EXPOSES_SERVICE" ? 0.20 :
       edge.type === "CONSUMES_SERVICE" ? 0.25 :
+      edge.type === "COMPOSED_OF" ? 0.30 :
       edge.type === "DEPENDS_ON" ? 0.40 : 0.50
     );
     const delta = Number(Math.abs(Math.log10(srcTempo) - Math.log10(tgtTempo)).toFixed(2));
@@ -129,13 +132,14 @@ export function calculateClientPolymorphicSeams(nodes: EANode[], edges: EAEdge[]
     let seamCategory: SeamCategory = "Integrationsskjuvning";
     if (edge.type === "EXPOSES_SERVICE" || edge.type === "CONSUMES_SERVICE" || src.type === "Service" || tgt.type === "Service") {
       seamCategory = "Kontraktsskjuvning (Glidlager)";
-    } else if (edge.type === "DEPENDS_ON" || src.type === "Komponent" || tgt.type === "Komponent") {
+    } else if (edge.type === "DEPENDS_ON" || edge.type === "COMPOSED_OF" || src.type === "Komponent" || tgt.type === "Komponent") {
       seamCategory = "Beroendeskjuvning (Plattform)";
     }
 
     const kontrakt = edge.kontrakt
       || (tgt.type === "Service" ? (tgt.contractRef || `${tgt.serviceType || "API"}-kontrakt`) :
-          tgt.type === "Komponent" ? `Plattformsberoende (${tgt.componentType || "Infrastruktur"})` :
+          edge.type === "COMPOSED_OF" && tgt.type === "Komponent" ? `Intern uppbyggnad (${tgt.componentType || "Komponent"})` :
+          tgt.type === "Komponent" ? `Plattformsberoende (${tgt.componentType || "Komponent"})` :
           "Direktkoppling");
 
     result.push({

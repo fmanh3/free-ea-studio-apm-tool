@@ -1,6 +1,11 @@
-import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import { EANode, EAEdge, GraphStoreAdapter, deriveTechnicalObjectSecurity } from "../types/coreTypes";
 import { calculatePolymorphicSeams, SEAM_BUDGET_S_MAX } from "./seamsEngine";
-import { evaluateAllAppsLifecycle, ComponentVersionRecord, AppComponentVersionBinding } from "./lifecycleEngine";
+import {
+  evaluateAllAppsLifecycle,
+  evaluateLcmContractWarnings,
+  ComponentVersionRecord,
+  AppComponentVersionBinding
+} from "./lifecycleEngine";
 import { computeNodeQualitySeal } from "./sealEngine";
 import { listInitiatives, InitiativeRecord } from "./initiativesEngine";
 
@@ -19,12 +24,19 @@ export interface DomainObjectItem {
   type: string;
   domainId: string;
   domainName: string;
-  state: string;
-  action: string;
-  techDebt: string;
-  criticality: string;
+  architectureState: string | null;
+  portfolioAction: string | null;
+  operationalState: string | null;
+  lifecycleState: string | null;
+  workState: string | null;
+  state: string | null;
+  action: string | null;
+  techDebt: string | null;
+  criticality: string | null;
   annualTcoSek: number;
-  derivedConfidentiality: string;
+  derivedSecurity: string | null;
+  derivedConfidentiality: string | null;
+  linkedInformationNames: string[];
   handlesGdpr: boolean;
   ownerTeamName?: string;
   replacementInitiative?: {
@@ -42,7 +54,12 @@ export interface DomainDeviationItem {
   objectId: string;
   objectName: string;
   objectType: string;
-  category: "Brutet kvalitetssigill" | "EOL-risk (<12m / Utgången)" | "Kritisk skjuvning (S > 0.35)" | "Utgående Entra-hemlighet (<60d)";
+  category:
+    | "Brutet kvalitetssigill"
+    | "EOL-risk (<12m / Utgången)"
+    | "Kritisk skjuvning (S > 0.35)"
+    | "Utgående Entra-hemlighet (<60d)"
+    | "LCM-kontraktsvarning (Transition/Target + Active)";
   severity: "Critical" | "High" | "Medium";
   description: string;
   actionOwnerTeamName: string;
@@ -62,7 +79,8 @@ export interface ProductDomainSummaryDto {
   rolledUpAnnualTcoSek: number;
   transitionOrTargetCount: number;
   highTechDebtCount: number;
-  highestConfidentiality: string;
+  highestConfidentiality: string | null;
+  highestSecurity: string | null;
   handlesGdpr: boolean;
   deviationCount: number;
   objects: DomainObjectItem[];
@@ -122,33 +140,17 @@ export function resolveEffectiveDomainId(node: EANode, nodeMap: Map<string, EANo
   if (node.domainId) return node.domainId;
   const domEdge = edges.find(e => e.sourceId === node.id && e.type === "BELONGS_TO_DOMAIN");
   if (domEdge) return domEdge.targetId;
-  if (node.type === "Service" && node.exposedByAppId) {
-    const provider = nodeMap.get(node.exposedByAppId);
-    if (provider?.domainId) return provider.domainId;
+  if (node.type === "Service") {
+    const ownerAppId = node.owningApplicationId || node.exposedByAppId;
+    if (ownerAppId) {
+      const provider = nodeMap.get(ownerAppId);
+      if (provider?.domainId) return provider.domainId;
+    }
   }
   return undefined;
 }
 
-function deriveHighWaterClassification(objectId: string, nodeMap: Map<string, EANode>, edges: EAEdge[]) {
-  let maxRank = 1;
-  let maxLabel = "K1";
-  let gdpr = false;
-
-  for (const e of edges) {
-    const otherId = e.sourceId === objectId ? e.targetId : e.targetId === objectId ? e.sourceId : null;
-    if (!otherId) continue;
-    const other = nodeMap.get(otherId);
-    if (other?.type === "Information") {
-      const c = other.confidentiality || "K1";
-      if ((CONF_RANK[c] ?? 1) > maxRank) {
-        maxRank = CONF_RANK[c] ?? 1;
-        maxLabel = c;
-      }
-      if (other.gdpr) gdpr = true;
-    }
-  }
-  return { confidentiality: maxLabel, gdpr };
-}
+const SEC_RANK: Record<string, number> = { Public: 1, Internal: 2, Confidential: 3, Restricted: 4 };
 
 export function buildProductDomainPortfolio(
   nodes: EANode[],
@@ -219,11 +221,14 @@ export function buildProductDomainPortfolio(
         let suggestedDomainId: string | undefined;
         let suggestionReason: string | undefined;
 
-        if (obj.type === "Service" && obj.exposedByAppId) {
-          const prov = nodeMap.get(obj.exposedByAppId);
-          if (prov?.domainId && domainMap.has(prov.domainId)) {
-            suggestedDomainId = prov.domainId;
-            suggestionReason = `Exponeras av '${prov.name}' i ${domainMap.get(prov.domainId)?.name}`;
+        if (obj.type === "Service") {
+          const ownerAppId = obj.owningApplicationId || obj.exposedByAppId;
+          if (ownerAppId) {
+            const prov = nodeMap.get(ownerAppId);
+            if (prov?.domainId && domainMap.has(prov.domainId)) {
+              suggestedDomainId = prov.domainId;
+              suggestionReason = `Exponeras av '${prov.name}' i ${domainMap.get(prov.domainId)?.name}`;
+            }
           }
         }
         if (!suggestedDomainId && obj.ownerTeamId && teamPrimaryDomain.has(obj.ownerTeamId)) {
@@ -246,20 +251,29 @@ export function buildProductDomainPortfolio(
     }
 
     if (!directObjectsByDomain.has(explicitDomainId)) continue;
-    const hw = deriveHighWaterClassification(obj.id, nodeMap, edges);
+    const hw = deriveTechnicalObjectSecurity(obj.id, nodes, edges);
+    const archState = obj.architectureState ?? null;
+    const portAction = obj.portfolioAction ?? null;
     directObjectsByDomain.get(explicitDomainId)!.push({
       id: obj.id,
       name: obj.name,
       type: obj.type,
       domainId: explicitDomainId,
       domainName: domainMap.get(explicitDomainId)?.name || explicitDomainId,
-      state: obj.architectureState || "AsIs",
-      action: obj.portfolioAction || "Tolerate",
-      techDebt: obj.techDebt || "Low",
-      criticality: obj.criticality || "Medium",
+      architectureState: archState,
+      portfolioAction: portAction,
+      operationalState: obj.operationalState ?? null,
+      lifecycleState: obj.lifecycleState ?? null,
+      workState: obj.workState ?? null,
+      state: archState,
+      action: portAction,
+      techDebt: obj.techDebt ?? null,
+      criticality: obj.criticality ?? null,
       annualTcoSek: obj.annualTcoSek || 0,
-      derivedConfidentiality: hw.confidentiality,
-      handlesGdpr: hw.gdpr,
+      derivedSecurity: hw.derivedSecurity,
+      derivedConfidentiality: hw.derivedConfidentiality,
+      linkedInformationNames: hw.linkedInformationNames,
+      handlesGdpr: hw.handlesGdpr,
       ownerTeamName: obj.ownerTeamId ? teamMap.get(obj.ownerTeamId)?.name : undefined,
       replacementInitiative: replacementByObj.get(obj.id)
     });
@@ -326,6 +340,24 @@ export function buildProductDomainPortfolio(
     }
   }
 
+  for (const lcmWarn of evaluateLcmContractWarnings(techNodes)) {
+    const obj = nodeMap.get(lcmWarn.objectId);
+    const domId = obj ? resolveEffectiveDomainId(obj, nodeMap, edges) : undefined;
+    if (!domId || !domainMap.has(domId)) continue;
+    const teamName = (obj?.ownerTeamId && teamMap.get(obj.ownerTeamId)?.name) || "Ej tilldelat team";
+    deviations.push({
+      domainId: domId,
+      domainName: domainMap.get(domId)!.name,
+      objectId: lcmWarn.objectId,
+      objectName: lcmWarn.objectName,
+      objectType: lcmWarn.objectType,
+      category: "LCM-kontraktsvarning (Transition/Target + Active)",
+      severity: "Medium",
+      description: lcmWarn.reason,
+      actionOwnerTeamName: teamName
+    });
+  }
+
   for (const s of seams) {
     if (s.shear > SEAM_BUDGET_S_MAX) {
       const srcNode = nodeMap.get(s.sourceId);
@@ -368,11 +400,15 @@ export function buildProductDomainPortfolio(
     const poPersonId = ownerTeam?.productOwnerId || ownerTeam?.leadPersonId;
     const poPerson = poPersonId ? personMap.get(poPersonId) : undefined;
 
-    let highestConf = "K1";
+    let highestConf: string | null = null;
+    let highestSec: string | null = null;
     let gdpr = false;
     for (const o of rolledObjects) {
-      if ((CONF_RANK[o.derivedConfidentiality] ?? 1) > (CONF_RANK[highestConf] ?? 1)) {
+      if (o.derivedConfidentiality && (CONF_RANK[o.derivedConfidentiality] ?? 0) > (highestConf ? (CONF_RANK[highestConf] ?? 0) : 0)) {
         highestConf = o.derivedConfidentiality;
+      }
+      if (o.derivedSecurity && (SEC_RANK[o.derivedSecurity] ?? 0) > (highestSec ? (SEC_RANK[highestSec] ?? 0) : 0)) {
+        highestSec = o.derivedSecurity;
       }
       if (o.handlesGdpr) gdpr = true;
     }
@@ -398,9 +434,10 @@ export function buildProductDomainPortfolio(
       directObjectCount: directObjs.length,
       rolledUpObjectCount: rolledObjects.length,
       rolledUpAnnualTcoSek: rolledObjects.reduce((acc, o) => acc + o.annualTcoSek, 0),
-      transitionOrTargetCount: rolledObjects.filter(o => o.state === "Transition" || o.state === "Target").length,
+      transitionOrTargetCount: rolledObjects.filter(o => o.architectureState === "Transition" || o.architectureState === "Target").length,
       highTechDebtCount: rolledObjects.filter(o => o.techDebt === "High" || o.techDebt === "Critical").length,
       highestConfidentiality: highestConf,
+      highestSecurity: highestSec,
       handlesGdpr: gdpr,
       deviationCount: domDeviations.length,
       objects: rolledObjects
@@ -442,7 +479,7 @@ export function buildCrossDomainSeamsAndOverlap(
 
   // A8-04: Cross-Domain Integrations & Seams
   const crossSeams: CrossDomainSeamItem[] = [];
-  const traversalTypes = new Set(["INTEGRATES", "CONSUMES_SERVICE", "DEPENDS_ON", "FLOWS_TO"]);
+  const traversalTypes = new Set(["INTEGRATES", "CONSUMES_SERVICE", "DEPENDS_ON", "COMPOSED_OF", "FLOWS_TO"]);
 
   for (const e of edges) {
     if (!traversalTypes.has(e.type)) continue;
@@ -464,8 +501,8 @@ export function buildCrossDomainSeamsAndOverlap(
     const deltaTempo = seamCalc ? seamCalc.delta : Number(Math.abs(Math.log10(srcTempo) - Math.log10(tgtTempo)).toFixed(2));
     const shear = seamCalc ? seamCalc.shear : Number((coupling * deltaTempo).toFixed(2));
 
-    const srcHw = deriveHighWaterClassification(src.id, nodeMap, edges);
-    const tgtHw = deriveHighWaterClassification(tgt.id, nodeMap, edges);
+    const srcHw = deriveTechnicalObjectSecurity(src.id, nodes, edges);
+    const tgtHw = deriveTechnicalObjectSecurity(tgt.id, nodes, edges);
 
     let patternWarning: string | undefined;
     if ((e.kontrakt || "").toLowerCase().includes("db2") || (e.kontrakt || "").toLowerCase().includes("tabell")) {
@@ -496,7 +533,7 @@ export function buildCrossDomainSeamsAndOverlap(
       deltaTempo,
       exceedsBudget: shear > SEAM_BUDGET_S_MAX,
       patternWarning,
-      transportsGdpr: srcHw.gdpr || tgtHw.gdpr
+      transportsGdpr: srcHw.handlesGdpr || tgtHw.handlesGdpr
     });
   }
 

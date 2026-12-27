@@ -248,7 +248,7 @@ export function ProductDomainView({ onGraphUpdated }: { onGraphUpdated?: () => v
                 </div>
                 <div className="flex items-center gap-2 text-[10px] font-mono">
                   <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-sky-300">
-                    Klassning: {selectedDomain.highestConfidentiality} {selectedDomain.handlesGdpr ? "• GDPR" : ""}
+                    Klassning: {selectedDomain.highestConfidentiality || "– (Ej bedömt)"}{selectedDomain.highestSecurity ? ` (${selectedDomain.highestSecurity})` : ""} {selectedDomain.handlesGdpr ? "• GDPR" : ""}
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-emerald-300">
                     TCO: {(selectedDomain.rolledUpAnnualTcoSek / 1000).toLocaleString("sv-SE")} tkr/år
@@ -293,7 +293,7 @@ export function ProductDomainView({ onGraphUpdated }: { onGraphUpdated?: () => v
                       <th className="px-4 py-2.5">Objekt</th>
                       <th className="px-4 py-2.5">Läge / TIME</th>
                       <th className="px-4 py-2.5">Skuld / Kritikalitet</th>
-                      <th className="px-4 py-2.5">Klassning</th>
+                      <th className="px-4 py-2.5">Härledd Klassning</th>
                       <th className="px-4 py-2.5">Initiativ &amp; Måldatum (A8-06)</th>
                     </tr>
                   </thead>
@@ -307,13 +307,26 @@ export function ProductDomainView({ onGraphUpdated }: { onGraphUpdated?: () => v
                           </div>
                         </td>
                         <td className="px-4 py-2.5 font-mono text-[11px]">
-                          <span className="text-sky-300 font-bold">{obj.state}</span> • {obj.action}
+                          <span className={obj.architectureState ? "text-sky-300 font-bold" : "text-slate-500"}>
+                            {obj.architectureState || "– (Ej bedömt)"}
+                          </span>{" "}
+                          • {obj.portfolioAction || "– (Ej bedömt)"}
                         </td>
                         <td className="px-4 py-2.5 text-[11px]">
-                          Skuld: <strong className={obj.techDebt === "Critical" || obj.techDebt === "High" ? "text-rose-300" : "text-slate-200"}>{obj.techDebt}</strong> • {obj.criticality}
+                          Skuld: <strong className={obj.techDebt === "Critical" || obj.techDebt === "High" ? "text-rose-300" : obj.techDebt ? "text-slate-200" : "text-slate-500"}>{obj.techDebt || "Ej bedömt"}</strong> • {obj.criticality || "Ej bedömt"}
                         </td>
-                        <td className="px-4 py-2.5 font-mono text-[11px]">
-                          {obj.derivedConfidentiality} {obj.handlesGdpr ? <span className="text-amber-300 font-bold">• GDPR</span> : ""}
+                        <td className="px-4 py-2.5 text-[11px]">
+                          <div className="font-mono">
+                            {obj.derivedSecurity
+                              ? `${obj.derivedSecurity}${obj.derivedConfidentiality ? ` (${obj.derivedConfidentiality})` : ""}`
+                              : <span className="text-slate-500">– (Ej bedömt)</span>}{" "}
+                            {obj.handlesGdpr ? <span className="text-amber-300 font-bold">• GDPR</span> : ""}
+                          </div>
+                          {Array.isArray(obj.linkedInformationNames) && obj.linkedInformationNames.length > 0 && (
+                            <div className="text-[9px] text-slate-500 truncate max-w-[200px]" title={obj.linkedInformationNames.join(", ")}>
+                              Ärvd från: {obj.linkedInformationNames.join(", ")}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-2.5 text-[11px]">
                           {obj.replacementInitiative ? (

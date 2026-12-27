@@ -264,7 +264,10 @@ describe("APM Lens Domain Separation & Spreadsheet Sync (#252)", () => {
       },
       {
         name: "Applikationer",
-        rows: [{ Namn: "Betalmotor", Beskrivning: "Kärna" }]
+        rows: [
+          { Namn: "Betalmotor", Beskrivning: "Kärna" },
+          { Namn: "Orderhub", Beskrivning: "Order", "Tempo (Månader)": "6", Kritikalitet: "High", "Teknisk Skuld": "Low", Arkitekturläge: "Transition", "TIME-åtgärd": "Migrate" }
+        ]
       },
       {
         name: "Komponenter",
@@ -279,12 +282,19 @@ describe("APM Lens Domain Separation & Spreadsheet Sync (#252)", () => {
       }
     ]);
 
-    assert.equal(parsed.importedNodes.length, 3);
+    assert.equal(parsed.importedNodes.length, 4);
     assert.equal(parsed.importedNodes[0].type, "Produktomrade");
-    assert.equal(parsed.importedNodes[1].tempo, 12);
-    assert.equal(parsed.importedNodes[1].criticality, "Medium");
-    assert.equal(parsed.importedNodes[2].tempo, 24);
-    assert.equal(parsed.importedNodes[2].gdpr, true);
+    assert.equal(parsed.importedNodes[1].tempo, undefined);
+    assert.equal(parsed.importedNodes[1].criticality, undefined);
+    assert.equal(parsed.importedNodes[1].techDebt, undefined);
+    assert.equal(parsed.importedNodes[1].architectureState, undefined);
+    assert.equal(parsed.importedNodes[1].portfolioAction, undefined);
+    assert.equal(parsed.importedNodes[2].tempo, 6);
+    assert.equal(parsed.importedNodes[2].criticality, "High");
+    assert.equal(parsed.importedNodes[2].architectureState, "Transition");
+    assert.equal(parsed.importedNodes[2].portfolioAction, "Migrate");
+    assert.equal(parsed.importedNodes[3].tempo, undefined);
+    assert.equal(parsed.importedNodes[3].gdpr, true);
     assert.equal(parsed.importedEdges.length, 2);
     assert.equal(parsed.importedEdges[0].type, "REALISES");
     assert.equal(parsed.importedEdges[1].type, "INTEGRATES");
@@ -379,6 +389,20 @@ describe("APM Lens Domain Separation & Spreadsheet Sync (#252)", () => {
       await ui.wait(() => ui.container.textContent.includes("4 st"), "header updated to 4 nodes after create");
       assert.equal(graphPostRequests.length, 1);
       assert.equal(graphPostRequests[0].name, "FakturaMotor");
+      assert.equal(graphPostRequests[0].criticality, undefined);
+      assert.equal(graphPostRequests[0].techDebt, undefined);
+      assert.equal(graphPostRequests[0].architectureState, undefined);
+      assert.equal(graphPostRequests[0].portfolioAction, undefined);
+      assert.equal(graphPostRequests[0].tempo, undefined);
+
+      // Verify read-only derived security box appears when creating/editing an Applikation
+      const createAgainBtn = await ui.wait(() => ui.findButtonByText("Skapa Ny"), "Create New asset button 2");
+      await ui.click(createAgainBtn);
+      await ui.wait(
+        () => ui.container.textContent.includes("Härledd säkerhetsklassning"),
+        "Derived security box in AssetCatalogNodeEditor"
+      );
+      assert.equal(ui.container.textContent.includes("Ej bedömt"), true);
     } finally {
       await ui.cleanup();
     }

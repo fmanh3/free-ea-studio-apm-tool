@@ -139,7 +139,7 @@ const DEFAULT_INITIATIVES: InitiativeRecord[] = [
         id: "opt-1-egen",
         name: "Alt A: CloudPay Target Ledger (Egen drift / K8s)",
         deliveryForm: "Egen drift",
-        summary: "Egenutvecklad händelsestyrd reskontra i EKS med PostgreSQL Aurora 16 och gRPC-glidlager.",
+        summary: "Egenutvecklad händelsestyrd reskontra i containerplattform (Kubernetes/OpenStack) med PostgreSQL 16 och gRPC-glidlager.",
         estimatedTcoSekPerYear: 790000,
         estimatedMonths: 12,
         isRecommended: true

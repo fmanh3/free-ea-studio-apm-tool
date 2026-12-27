@@ -487,6 +487,121 @@ export function resolveEdgeMove(
   return edge.move ?? edge.drag;
 }
 
+export interface DerivedSecuritySummary {
+  derivedSecurity: SecurityClassification | null;
+  derivedConfidentiality: ConfidentialityLevel | null;
+  handlesGdpr: boolean;
+  hasArticle9: boolean;
+  linkedInformationIds: string[];
+  linkedInformationNames: string[];
+}
+
+const SECURITY_RANK: Record<SecurityClassification, number> = {
+  Public: 1,
+  Internal: 2,
+  Confidential: 3,
+  Restricted: 4
+};
+
+const CONF_LEVEL_RANK: Record<ConfidentialityLevel, number> = {
+  K1: 1,
+  K2: 2,
+  K3: 3,
+  K4: 4
+};
+
+const RANK_TO_SECURITY: Record<number, SecurityClassification> = {
+  1: "Public",
+  2: "Internal",
+  3: "Confidential",
+  4: "Restricted"
+};
+
+const RANK_TO_CONF: Record<number, ConfidentialityLevel> = {
+  1: "K1",
+  2: "K2",
+  3: "K3",
+  4: "K4"
+};
+
+/**
+ * Härleder säkerhetsklassning (high-water-mark) för ett tekniskt objekt strikt från kopplade Information-noder.
+ * Returnerar null vid avsaknad av informationskoppling (aldrig uppfunnen Public/K1, ADR 0025).
+ */
+export function deriveTechnicalObjectSecurity(
+  objectId: string,
+  nodes: readonly EANode[],
+  edges: readonly EAEdge[]
+): DerivedSecuritySummary {
+  const nodeMap = new Map<string, EANode>(nodes.map(n => [n.id, n]));
+  const infoMap = new Map<string, EANode>();
+  const integrationIds = new Set<string>();
+
+  for (const e of edges) {
+    const otherId = e.sourceId === objectId ? e.targetId : e.targetId === objectId ? e.sourceId : null;
+    if (!otherId) continue;
+    const other = nodeMap.get(otherId);
+    if (!other) continue;
+    if (other.type === "Information") {
+      infoMap.set(other.id, other);
+    } else if (other.type === "Integration") {
+      integrationIds.add(other.id);
+    }
+  }
+
+  // 1-hopp via Integration -> TRANSPORTS / Information
+  if (integrationIds.size > 0) {
+    for (const e of edges) {
+      if (integrationIds.has(e.sourceId)) {
+        const tgt = nodeMap.get(e.targetId);
+        if (tgt?.type === "Information") infoMap.set(tgt.id, tgt);
+      }
+      if (integrationIds.has(e.targetId)) {
+        const src = nodeMap.get(e.sourceId);
+        if (src?.type === "Information") infoMap.set(src.id, src);
+      }
+    }
+  }
+
+  const linkedInfos = Array.from(infoMap.values()).sort((a, b) => a.id.localeCompare(b.id, "en"));
+  if (linkedInfos.length === 0) {
+    return {
+      derivedSecurity: null,
+      derivedConfidentiality: null,
+      handlesGdpr: false,
+      hasArticle9: false,
+      linkedInformationIds: [],
+      linkedInformationNames: []
+    };
+  }
+
+  let maxRank = 0;
+  let handlesGdpr = false;
+  let hasArticle9 = false;
+
+  for (const inf of linkedInfos) {
+    if (inf.gdpr) handlesGdpr = true;
+    if (inf.article9Sensitive) hasArticle9 = true;
+    const secRank = inf.security && inf.security in SECURITY_RANK ? SECURITY_RANK[inf.security] : 0;
+    const confRank =
+      inf.confidentiality && inf.confidentiality in CONF_LEVEL_RANK
+        ? CONF_LEVEL_RANK[inf.confidentiality]
+        : 0;
+    const gdprFloor = inf.gdpr ? 3 : 0;
+    const art9Floor = inf.article9Sensitive ? 4 : 0;
+    maxRank = Math.max(maxRank, secRank, confRank, gdprFloor, art9Floor);
+  }
+
+  return {
+    derivedSecurity: maxRank > 0 ? RANK_TO_SECURITY[maxRank] : null,
+    derivedConfidentiality: maxRank > 0 ? RANK_TO_CONF[maxRank] : null,
+    handlesGdpr,
+    hasArticle9,
+    linkedInformationIds: linkedInfos.map(i => i.id),
+    linkedInformationNames: linkedInfos.map(i => i.name)
+  };
+}
+
 export interface GraphStoreAdapter {
   getGraph: () => Promise<{ nodes: EANode[]; edges: EAEdge[] }>;
   upsertNode: (node: EANode) => Promise<EANode>;

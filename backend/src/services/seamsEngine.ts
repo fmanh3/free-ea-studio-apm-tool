@@ -28,7 +28,7 @@ export interface CalculatedSeam {
 }
 
 const SHEAR_ELIGIBLE_NODE_TYPES = new Set(["Applikation", "Service", "Komponent"]);
-const SHEAR_EDGE_TYPES = new Set(["INTEGRATES", "EXPOSES_SERVICE", "CONSUMES_SERVICE", "DEPENDS_ON"]);
+const SHEAR_EDGE_TYPES = new Set(["INTEGRATES", "EXPOSES_SERVICE", "CONSUMES_SERVICE", "DEPENDS_ON", "COMPOSED_OF"]);
 export const SEAM_BUDGET_S_MAX = 0.35;
 
 function defaultTempoForNode(node: EANode): number {
@@ -45,6 +45,8 @@ function defaultCouplingForEdge(edge: EAEdge): number {
       return 0.20;
     case "CONSUMES_SERVICE":
       return 0.25;
+    case "COMPOSED_OF":
+      return 0.30;
     case "DEPENDS_ON":
       return 0.40;
     case "INTEGRATES":
@@ -57,7 +59,7 @@ function resolveSeamCategory(edge: EAEdge, src: EANode, tgt: EANode): SeamCatego
   if (edge.type === "EXPOSES_SERVICE" || edge.type === "CONSUMES_SERVICE" || src.type === "Service" || tgt.type === "Service") {
     return "Kontraktsskjuvning (Glidlager)";
   }
-  if (edge.type === "DEPENDS_ON" || src.type === "Komponent" || tgt.type === "Komponent") {
+  if (edge.type === "DEPENDS_ON" || edge.type === "COMPOSED_OF" || src.type === "Komponent" || tgt.type === "Komponent") {
     return "Beroendeskjuvning (Plattform)";
   }
   return "Integrationsskjuvning";
@@ -67,7 +69,10 @@ function defaultContractLabel(edge: EAEdge, src: EANode, tgt: EANode): string {
   if (edge.kontrakt && edge.kontrakt.trim().length > 0) return edge.kontrakt;
   if (tgt.type === "Service") return tgt.contractRef || `${tgt.serviceType || "API"}-kontrakt (${tgt.name})`;
   if (src.type === "Service") return src.contractRef || `${src.serviceType || "API"}-kontrakt (${src.name})`;
-  if (tgt.type === "Komponent") return `Plattformsberoende (${tgt.componentType || "Infrastruktur"} v${tgt.version || "1.0"})`;
+  if (edge.type === "COMPOSED_OF" && tgt.type === "Komponent") {
+    return `Intern uppbyggnad (${tgt.componentType || "Komponent"}${tgt.version ? ` v${tgt.version}` : ""})`;
+  }
+  if (tgt.type === "Komponent") return `Plattformsberoende (${tgt.componentType || "Komponent"}${tgt.version ? ` v${tgt.version}` : ""})`;
   return "Direktintegration (Kontrakt ej formaliserat)";
 }
 

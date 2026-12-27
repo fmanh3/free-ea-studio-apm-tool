@@ -1,4 +1,4 @@
-import { EANode, EAEdge } from "../types/coreTypes";
+import { EANode, EAEdge, TimeAction } from "../types/coreTypes";
 import type { SqlDatabase } from "../db/database";
 import { createPortfolioRepo } from "../db/repos/portfolioRepo";
 
@@ -47,6 +47,7 @@ export interface AppLifecycleComponentDetail {
 export interface AppLifecycleEvaluation {
   appId: string;
   appName: string;
+  portfolioAction: TimeAction | null;
   timeAction: string;
   criticality: string;
   riskLevel: TechnicalLifecycleRiskLevel;
@@ -56,6 +57,38 @@ export interface AppLifecycleEvaluation {
   governingEolDate?: string;
   timeMismatchWarning: boolean; // "TIME att se över": Invest/Tolerate men EOL utgången eller <6 mån
   details: AppLifecycleComponentDetail[];
+}
+
+export interface LcmContractWarning {
+  objectId: string;
+  objectName: string;
+  objectType: "Applikation" | "Service" | "Komponent";
+  architectureState: "Transition" | "Target";
+  operationalState: "Active";
+  reason: string;
+}
+
+const LCM_WARNING_TYPES = new Set<LcmContractWarning["objectType"]>(["Applikation", "Service", "Komponent"]);
+
+/**
+ * Kontrollerar LCM-kontrakt över Treklövern: Transition/Target bör inte samtidigt vara Active i produktionsdrift (#314).
+ */
+export function evaluateLcmContractWarnings(nodes: readonly EANode[]): LcmContractWarning[] {
+  const warnings: LcmContractWarning[] = [];
+  for (const node of nodes) {
+    if (!LCM_WARNING_TYPES.has(node.type as LcmContractWarning["objectType"])) continue;
+    if ((node.architectureState === "Transition" || node.architectureState === "Target") && node.operationalState === "Active") {
+      warnings.push({
+        objectId: node.id,
+        objectName: node.name,
+        objectType: node.type as LcmContractWarning["objectType"],
+        architectureState: node.architectureState,
+        operationalState: "Active",
+        reason: `${node.type} '${node.name}' har architectureState='${node.architectureState}' men operationalState='Active' — verifiera övergångs-/målbildskontrakt.`
+      });
+    }
+  }
+  return warnings;
 }
 
 const RISK_RANK: Record<TechnicalLifecycleRiskLevel, number> = {
@@ -144,7 +177,7 @@ const DEFAULT_COMPONENT_VERSIONS: ComponentVersionRecord[] = [
   {
     id: "cver-pg-16",
     componentId: "comp-0",
-    componentName: "PostgreSQL Aurora Kluster",
+    componentName: "PostgreSQL Relationsdatabas",
     eolProductSlug: "postgresql",
     versionCycle: "16",
     fullVersion: "16.2",
@@ -157,7 +190,7 @@ const DEFAULT_COMPONENT_VERSIONS: ComponentVersionRecord[] = [
   {
     id: "cver-pg-14",
     componentId: "comp-0",
-    componentName: "PostgreSQL Aurora Kluster",
+    componentName: "PostgreSQL Relationsdatabas",
     eolProductSlug: "postgresql",
     versionCycle: "14",
     fullVersion: "14.15",
@@ -209,7 +242,7 @@ const DEFAULT_COMPONENT_VERSIONS: ComponentVersionRecord[] = [
   {
     id: "cver-db2-12",
     componentId: "comp-3",
-    componentName: "IBM DB2 z/OS Mainframe Engine",
+    componentName: "Mainframe DB2 Engine",
     eolProductSlug: "ibm-db2",
     versionCycle: "12.0",
     fullVersion: "12.0",
@@ -301,10 +334,10 @@ export function evaluateAllAppsLifecycle(
   const verMap = new Map(versions.map(v => [v.id, v]));
 
   return apps.map(app => {
-    // Collect all component dependencies for this app (both DEPENDS_ON edges and explicit bindings)
+    // Collect all component dependencies for this app (DEPENDS_ON, COMPOSED_OF, RUNS_ON_VERSION and explicit bindings)
     const depCompIds = new Set<string>();
     for (const e of edges) {
-      if ((e.type === "DEPENDS_ON" || e.type === "RUNS_ON_VERSION") && e.sourceId === app.id && compMap.has(e.targetId)) {
+      if ((e.type === "DEPENDS_ON" || e.type === "COMPOSED_OF" || e.type === "RUNS_ON_VERSION") && e.sourceId === app.id && compMap.has(e.targetId)) {
         depCompIds.add(e.targetId);
       }
     }
@@ -354,16 +387,18 @@ export function evaluateAllAppsLifecycle(
     details.sort((a, b) => RISK_RANK[b.riskLevel] - RISK_RANK[a.riskLevel]);
     const worst = details[0];
     const overallRisk: TechnicalLifecycleRiskLevel = worst ? worst.riskLevel : "Aktivt stöd";
-    const timeAction = app.portfolioAction || "Tolerate";
+    const portfolioAction = app.portfolioAction ?? null;
+    const timeAction = portfolioAction || "Ej bedömt";
     const timeMismatchWarning =
-      (timeAction === "Invest" || timeAction === "Tolerate") &&
+      (portfolioAction === "Invest" || portfolioAction === "Tolerate") &&
       (overallRisk === "Utgången (EOL)" || overallRisk === "Inom 6 mån");
 
     return {
       appId: app.id,
       appName: app.name,
+      portfolioAction,
       timeAction,
-      criticality: app.criticality || "Medium",
+      criticality: app.criticality || "Ej bedömt",
       riskLevel: overallRisk,
       riskRank: RISK_RANK[overallRisk],
       governingComponent: worst?.componentName,
@@ -465,6 +500,7 @@ export function buildLifecycleHorizonReport(
   bindings: readonly AppComponentVersionBinding[] = DEFAULT_APP_VERSION_BINDINGS
 ) {
   const appEvaluations = evaluateAllAppsLifecycle(nodes, edges, refDate, versions, bindings);
+  const lcmContractWarnings = evaluateLcmContractWarnings(nodes);
   const startYear = refDate.getFullYear();
   const startQuarter = Math.floor(refDate.getMonth() / 3) + 1;
 
@@ -512,7 +548,7 @@ export function buildLifecycleHorizonReport(
       .filter(b => b.versionId === ver.id)
       .map(b => appMap.get(b.appId))
       .filter((a): a is EANode => Boolean(a))
-      .map(a => ({ id: a.id, name: a.name, action: a.portfolioAction || "Tolerate" }));
+      .map(a => ({ id: a.id, name: a.name, action: a.portfolioAction || "Ej bedömt" }));
 
     if (ver.eolDate < quarters[0].startDate) {
       alreadyExpired.push({
@@ -557,6 +593,7 @@ export function buildLifecycleHorizonReport(
     quarters,
     unknownVersionGaps,
     timeToReview,
+    lcmContractWarnings,
     versions: [...versions],
     bindings: [...bindings]
   };

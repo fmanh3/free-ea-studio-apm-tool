@@ -1,7 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
-import { buildLifecycleHorizonReport, syncEndOfLifeProducts } from "../services/lifecycleEngine";
+import {
+  buildLifecycleHorizonReport,
+  evaluateAllAppsLifecycle,
+  evaluateLcmContractWarnings,
+  syncEndOfLifeProducts
+} from "../services/lifecycleEngine";
 import {
   applySealGuardOnNodeUpdate,
   buildStewardshipAndQualitySummary,
@@ -21,6 +26,34 @@ describe("Lifecycle Horizon, Quality Seals, Matrix Engine and Integration Flows"
 
     const syncRes = await syncEndOfLifeProducts(nodes, "postgresql");
     assert.ok(syncRes.updatedCount >= 1);
+
+    // #314: LCM contract warnings, COMPOSED_OF lifecycle tracking & zero silent defaults
+    const warnings = evaluateLcmContractWarnings([
+      { id: "a1", type: "Applikation", name: "App Trans Active", description: "", architectureState: "Transition", operationalState: "Active" },
+      { id: "s1", type: "Service", name: "Svc Target Active", description: "", architectureState: "Target", operationalState: "Active" },
+      { id: "a2", type: "Applikation", name: "App AsIs Active", description: "", architectureState: "AsIs", operationalState: "Active" },
+      { id: "a3", type: "Applikation", name: "App Target Inactive", description: "", architectureState: "Target", operationalState: "Inactive" }
+    ]);
+    assert.deepEqual(
+      warnings.map(w => w.objectId),
+      ["a1", "s1"]
+    );
+    assert.equal(report.lcmContractWarnings.some(w => w.objectId === "app-3"), true);
+
+    const composedEvals = evaluateAllAppsLifecycle(
+      [
+        { id: "app-unassessed", type: "Applikation", name: "Obedömd App", description: "" },
+        { id: "comp-rt", type: "Komponent", name: "Python Runtime", description: "", componentType: "Runtime", trackLifecycle: true }
+      ],
+      [{ id: "e-comp", sourceId: "app-unassessed", targetId: "comp-rt", type: "COMPOSED_OF" }],
+      new Date(),
+      [],
+      []
+    );
+    assert.equal(composedEvals[0].details.some(d => d.componentId === "comp-rt"), true);
+    assert.equal(composedEvals[0].timeAction, "Ej bedömt");
+    assert.equal(composedEvals[0].criticality, "Ej bedömt");
+    assert.equal(composedEvals[0].portfolioAction, null);
   });
 
   it("enforces 180-day quality seal freshness and automatic seal-breaker guard on field mutation", () => {
@@ -43,6 +76,12 @@ describe("Lifecycle Horizon, Quality Seals, Matrix Engine and Integration Flows"
     const matrix = buildCrossMatrix(graph.nodes, graph.edges, { preset: "app_x_information", gapsFirst: true });
     assert.ok(matrix.rows.length > 0);
     assert.ok(matrix.cols.length > 0);
+
+    const vendorMatrix = buildCrossMatrix(graph.nodes, graph.edges, { preset: "app_x_vendor", gapsFirst: false });
+    assert.equal(
+      vendorMatrix.cells.some(c => c.rowId === "app-6" && c.colId === "vendor-3"),
+      true
+    );
 
     const integ = analyzeIntegrationsAndExternalFlows(graph.nodes, graph.edges);
     assert.ok(integ.flows.length > 0);

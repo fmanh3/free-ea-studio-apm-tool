@@ -1,17 +1,23 @@
-import { Activity, ClipboardList } from "../ApmIcons";
-import { COMPONENT_TYPES, computeClientCapabilityRealisers } from "../apmCoreTypes";
-import type { ComponentType } from "../apmCoreTypes";
+import { ClipboardList } from "../ApmIcons";
+import {
+  COMPONENT_TYPES,
+  CRITICALITY_LEVELS,
+  computeClientCapabilityRealisers,
+  deriveTechnicalObjectSecurity
+} from "../apmCoreTypes";
 import type {
-  ArchitectureState,
+  ComponentType,
+  CriticalityLevel
+} from "../apmCoreTypes";
+import type {
   BlastRadiusReport,
-  CriticalityLevel,
   EAEdge,
   EANode,
-  EAObjectType,
-  ServiceType,
-  TimeAction
+  EAObjectType
 } from "../apmQuestionsCatalog";
 import type { AvailabilityLevel, ConfidentialityLevel, IntegrityLevel } from "@shared";
+import { AssetCatalogBlastRadiusPanel } from "./AssetCatalogBlastRadiusPanel";
+import { AssetCatalogTrefoilFields } from "./AssetCatalogTrefoilFields";
 
 interface AssetCatalogNodeEditorProps {
   nodes: EANode[];
@@ -28,6 +34,9 @@ interface AssetCatalogNodeEditorProps {
   onDiscussBlastRadius: (name: string | undefined, count: number, score: number) => void;
 }
 
+const TREFOIL_TYPES = new Set<EAObjectType>(["Applikation", "Service", "Komponent"]);
+const DERIVED_SECURITY_TYPES = new Set<EAObjectType>(["Applikation", "Service", "Komponent", "Integration"]);
+
 export function AssetCatalogNodeEditor({
   nodes,
   edges,
@@ -43,6 +52,10 @@ export function AssetCatalogNodeEditor({
   onDiscussBlastRadius
 }: AssetCatalogNodeEditorProps) {
   const effectiveType = editingNode?.type || selectedCatalogType;
+  const derivedSecurity =
+    editingNode && DERIVED_SECURITY_TYPES.has(effectiveType)
+      ? deriveTechnicalObjectSecurity(editingNode.id || "", nodes, edges)
+      : null;
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-md flex flex-col justify-between">
@@ -75,7 +88,7 @@ export function AssetCatalogNodeEditor({
                   onChange={e => onChangeEditingNode(prev => ({ ...prev, ownerTeamId: e.target.value || undefined }))}
                   className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                 >
-                  <option value="">-- Inget team tilldelat --</option>
+                  <option value="">– (Ej bedömt)</option>
                   {nodes.filter(n => n.type === "Team").map(t => (
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
@@ -93,171 +106,31 @@ export function AssetCatalogNodeEditor({
               />
             </div>
 
-            {effectiveType === "Applikation" && (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Faktiskt Tempo (&tau; m&aring;n)</label>
-                    <input
-                      type="number"
-                      required
-                      value={editingNode.tempo || 1}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, tempo: Number(e.target.value) }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kritikalitet</label>
-                    <select
-                      value={editingNode.criticality || "Medium"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, criticality: e.target.value as CriticalityLevel }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="Critical">Critical</option>
-                      <option value="High">High</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Low">Low</option>
-                    </select>
-                  </div>
+            {derivedSecurity && (
+              <div className="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] uppercase font-bold text-sky-400">Härledd säkerhetsklassning</span>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-white">
+                    {derivedSecurity.derivedSecurity
+                      ? `${derivedSecurity.derivedSecurity}${derivedSecurity.derivedConfidentiality ? ` (${derivedSecurity.derivedConfidentiality})` : ""}`
+                      : "Ej bedömt"}
+                  </span>
                 </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLO Målupptid</label>
-                    <input
-                      type="text"
-                      placeholder="99.95%"
-                      value={editingNode.targetAvailabilitySlo || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, targetAvailabilitySlo: e.target.value }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Produktområde (Domän)</label>
-                    <select
-                      value={editingNode.domainId || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, domainId: e.target.value || undefined }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="">-- Välj produktområde --</option>
-                      {nodes.filter(n => n.type === "Produktomrade").map(d => (
-                        <option key={d.id} value={d.id}>{d.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Teknisk Skuld</label>
-                    <select
-                      value={editingNode.techDebt || "Low"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, techDebt: e.target.value as CriticalityLevel }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="Critical">Critical</option>
-                      <option value="High">High</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Low">Low</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Arkitekturläge (architectureState)</label>
-                    <select
-                      value={editingNode.architectureState || ""}
-                      onChange={e =>
-                        onChangeEditingNode(prev => ({
-                          ...prev,
-                          architectureState: (e.target.value || undefined) as ArchitectureState | undefined
-                        }))
-                      }
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="">-- Ej bedömt --</option>
-                      <option value="AsIs">AsIs (Befintligt Bestånd)</option>
-                      <option value="Transition">Transition (Övergångsfas)</option>
-                      <option value="Target">Target (Målarkitektur)</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-2">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">TIME-åtgärd (portfolioAction)</label>
-                    <select
-                      value={editingNode.portfolioAction || ""}
-                      onChange={e =>
-                        onChangeEditingNode(prev => ({
-                          ...prev,
-                          portfolioAction: (e.target.value || undefined) as TimeAction | undefined
-                        }))
-                      }
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="">-- Ej bedömt --</option>
-                      <option value="Tolerate">Tolerate (TIME)</option>
-                      <option value="Invest">Invest (TIME)</option>
-                      <option value="Migrate">Migrate (TIME)</option>
-                      <option value="Eliminate">Eliminate (TIME)</option>
-                    </select>
-                  </div>
-                </div>
-              </>
+                <p className="text-[10px] text-slate-400">
+                  {derivedSecurity.linkedInformationNames.length > 0
+                    ? `Ärvd som högsta nivå från: ${derivedSecurity.linkedInformationNames.join(", ")}`
+                    : "Skrivskyddad: koppla Information-objekt för att härleda klassning (aldrig uppfunnen Public)."}
+                </p>
+              </div>
             )}
 
-            {effectiveType === "Service" && (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kontraktstyp</label>
-                    <select
-                      value={editingNode.serviceType || "REST_API"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, serviceType: e.target.value as ServiceType }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="REST_API">REST API (OpenAPI)</option>
-                      <option value="gRPC">gRPC (Protobuf)</option>
-                      <option value="GraphQL">GraphQL</option>
-                      <option value="EventTopic">Event Topic (AsyncAPI)</option>
-                      <option value="SOAP">SOAP / WSDL</option>
-                      <option value="BatchQueue">Batch Queue</option>
-                      <option value="MCP_Tool">MCP Tool</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kontraktstempo (&tau; m&aring;n)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={editingNode.tempo || 12}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, tempo: Number(e.target.value) }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLO Målupptid</label>
-                    <input
-                      type="text"
-                      placeholder="99.95%"
-                      value={editingNode.targetAvailabilitySlo || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, targetAvailabilitySlo: e.target.value }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kontraktsreferens</label>
-                    <input
-                      type="text"
-                      placeholder="openapi://..."
-                      value={editingNode.contractRef || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, contractRef: e.target.value }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
-                    />
-                  </div>
-                </div>
-              </>
+            {TREFOIL_TYPES.has(effectiveType) && (
+              <AssetCatalogTrefoilFields
+                effectiveType={effectiveType}
+                editingNode={editingNode}
+                nodes={nodes}
+                onChangeEditingNode={onChangeEditingNode}
+              />
             )}
 
             {effectiveType === "Information" && (
@@ -266,10 +139,16 @@ export function AssetCatalogNodeEditor({
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Konfidentialitet (K)</label>
                     <select
-                      value={editingNode.confidentiality || "K2"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, confidentiality: e.target.value as ConfidentialityLevel }))}
+                      value={editingNode.confidentiality || ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          confidentiality: (e.target.value || undefined) as ConfidentialityLevel | undefined
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
+                      <option value="">– (Ej bedömt)</option>
                       <option value="K1">K1 - Öppen</option>
                       <option value="K2">K2 - Intern</option>
                       <option value="K3">K3 - Konfidentiell</option>
@@ -279,10 +158,16 @@ export function AssetCatalogNodeEditor({
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Riktighet (R)</label>
                     <select
-                      value={editingNode.integrity || "R2"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, integrity: e.target.value as IntegrityLevel }))}
+                      value={editingNode.integrity || ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          integrity: (e.target.value || undefined) as IntegrityLevel | undefined
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
+                      <option value="">– (Ej bedömt)</option>
                       <option value="R1">R1 - Låg</option>
                       <option value="R2">R2 - Normal</option>
                       <option value="R3">R3 - Hög</option>
@@ -292,10 +177,16 @@ export function AssetCatalogNodeEditor({
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Tillgänglighet (T)</label>
                     <select
-                      value={editingNode.availability || "T2"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, availability: e.target.value as AvailabilityLevel }))}
+                      value={editingNode.availability || ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          availability: (e.target.value || undefined) as AvailabilityLevel | undefined
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
+                      <option value="">– (Ej bedömt)</option>
                       <option value="T1">T1 - Låg</option>
                       <option value="T2">T2 - Normal</option>
                       <option value="T3">T3 - Hög</option>
@@ -341,7 +232,7 @@ export function AssetCatalogNodeEditor({
                       type="text"
                       placeholder="Gallringskrav (ex: 7 år)"
                       value={editingNode.retentionRequirement || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, retentionRequirement: e.target.value }))}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, retentionRequirement: e.target.value || undefined }))}
                       className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white text-[10px]"
                     />
                   </div>
@@ -364,7 +255,7 @@ export function AssetCatalogNodeEditor({
                       }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
-                      <option value="">-- Ej bedömt --</option>
+                      <option value="">– (Ej bedömt)</option>
                       {COMPONENT_TYPES.map(ct => (
                         <option key={ct} value={ct}>{ct}</option>
                       ))}
@@ -373,10 +264,11 @@ export function AssetCatalogNodeEditor({
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Teknikradar Status</label>
                     <select
-                      value={editingNode.techRadarStatus || "Adopt"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, techRadarStatus: e.target.value }))}
+                      value={editingNode.techRadarStatus || ""}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, techRadarStatus: e.target.value || undefined }))}
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
+                      <option value="">– (Ej bedömt)</option>
                       <option value="Adopt">Adopt (Standard)</option>
                       <option value="Trial">Trial (Testas)</option>
                       <option value="Assess">Assess (Utreds)</option>
@@ -391,7 +283,7 @@ export function AssetCatalogNodeEditor({
                       type="text"
                       placeholder="16.2, 3.1.0..."
                       value={editingNode.version || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, version: e.target.value }))}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, version: e.target.value || undefined }))}
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     />
                   </div>
@@ -401,7 +293,7 @@ export function AssetCatalogNodeEditor({
                       type="text"
                       placeholder="postgresql, nodejs..."
                       value={editingNode.eolProductSlug || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, eolProductSlug: e.target.value }))}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, eolProductSlug: e.target.value || undefined }))}
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     />
                   </div>
@@ -415,10 +307,16 @@ export function AssetCatalogNodeEditor({
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Nivå</label>
                     <select
-                      value={editingNode.level || 1}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, level: Number(e.target.value) }))}
+                      value={editingNode.level ?? ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          level: e.target.value === "" ? undefined : Number(e.target.value)
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
+                      <option value="">– (Ej bedömt)</option>
                       <option value={1}>L1 (Område)</option>
                       <option value={2}>L2 (Kärnförmåga)</option>
                       <option value={3}>L3 (Detalj)</option>
@@ -430,8 +328,13 @@ export function AssetCatalogNodeEditor({
                       type="number"
                       min={1}
                       max={5}
-                      value={editingNode.maturityNow || 3}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, maturityNow: Number(e.target.value) }))}
+                      value={editingNode.maturityNow ?? ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          maturityNow: e.target.value === "" ? undefined : Number(e.target.value)
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     />
                   </div>
@@ -441,8 +344,13 @@ export function AssetCatalogNodeEditor({
                       type="number"
                       min={1}
                       max={5}
-                      value={editingNode.maturityTarget || 5}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, maturityTarget: Number(e.target.value) }))}
+                      value={editingNode.maturityTarget ?? ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          maturityTarget: e.target.value === "" ? undefined : Number(e.target.value)
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     />
                   </div>
@@ -451,10 +359,11 @@ export function AssetCatalogNodeEditor({
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Strategisk Typ</label>
                     <select
-                      value={editingNode.strategicType || "Core_Operational"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, strategicType: e.target.value }))}
+                      value={editingNode.strategicType || ""}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, strategicType: e.target.value || undefined }))}
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
+                      <option value="">– (Ej bedömt)</option>
                       <option value="Differentiating">Differentiating (Konkurrensfördel)</option>
                       <option value="Core_Operational">Core Operational (Krävs för drift)</option>
                       <option value="Commodity">Commodity (Standardvara)</option>
@@ -463,14 +372,19 @@ export function AssetCatalogNodeEditor({
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kritikalitet</label>
                     <select
-                      value={editingNode.criticality || "Medium"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, criticality: e.target.value as CriticalityLevel }))}
+                      value={editingNode.criticality || ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          criticality: (e.target.value || undefined) as CriticalityLevel | undefined
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
-                      <option value="Critical">Critical</option>
-                      <option value="High">High</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Low">Low</option>
+                      <option value="">– (Ej bedömt)</option>
+                      {CRITICALITY_LEVELS.map(lvl => (
+                        <option key={lvl} value={lvl}>{lvl}</option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -479,8 +393,13 @@ export function AssetCatalogNodeEditor({
                   <input
                     type="number"
                     placeholder="ex: 250000"
-                    value={editingNode.downtimeImpactPerHourSek || 0}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, downtimeImpactPerHourSek: Number(e.target.value) }))}
+                    value={editingNode.downtimeImpactPerHourSek ?? ""}
+                    onChange={e =>
+                      onChangeEditingNode(prev => ({
+                        ...prev,
+                        downtimeImpactPerHourSek: e.target.value === "" ? undefined : Number(e.target.value)
+                      }))
+                    }
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
                   />
                 </div>
@@ -507,7 +426,7 @@ export function AssetCatalogNodeEditor({
                     type="text"
                     placeholder="domain:payments-billing"
                     value={editingNode.cloudDomainTag || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, cloudDomainTag: e.target.value }))}
+                    onChange={e => onChangeEditingNode(prev => ({ ...prev, cloudDomainTag: e.target.value || undefined }))}
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
                   />
                 </div>
@@ -517,7 +436,7 @@ export function AssetCatalogNodeEditor({
                     type="text"
                     placeholder="CC-1020"
                     value={editingNode.costCenter || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, costCenter: e.target.value }))}
+                    onChange={e => onChangeEditingNode(prev => ({ ...prev, costCenter: e.target.value || undefined }))}
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
                   />
                 </div>
@@ -532,7 +451,7 @@ export function AssetCatalogNodeEditor({
                     type="text"
                     placeholder="ex: 99.9%"
                     value={editingNode.slaAvailability || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, slaAvailability: e.target.value }))}
+                    onChange={e => onChangeEditingNode(prev => ({ ...prev, slaAvailability: e.target.value || undefined }))}
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                   />
                 </div>
@@ -540,9 +459,9 @@ export function AssetCatalogNodeEditor({
                   <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Avtals-URL</label>
                   <input
                     type="text"
-                    placeholder="https://..."
+                    placeholder="https://example.org/..."
                     value={editingNode.contractUrl || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, contractUrl: e.target.value }))}
+                    onChange={e => onChangeEditingNode(prev => ({ ...prev, contractUrl: e.target.value || undefined }))}
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                   />
                 </div>
@@ -557,7 +476,7 @@ export function AssetCatalogNodeEditor({
                     type="text"
                     placeholder="ex: CISO, Informationsägare"
                     value={editingNode.roleTitle || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, roleTitle: e.target.value }))}
+                    onChange={e => onChangeEditingNode(prev => ({ ...prev, roleTitle: e.target.value || undefined }))}
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                   />
                 </div>
@@ -567,7 +486,7 @@ export function AssetCatalogNodeEditor({
                     type="email"
                     placeholder="namn@example.org"
                     value={editingNode.email || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, email: e.target.value }))}
+                    onChange={e => onChangeEditingNode(prev => ({ ...prev, email: e.target.value || undefined }))}
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                   />
                 </div>
@@ -582,7 +501,7 @@ export function AssetCatalogNodeEditor({
                     type="text"
                     placeholder="ex: REST API, Kafka Topic"
                     value={editingNode.integrationType || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, integrationType: e.target.value }))}
+                    onChange={e => onChangeEditingNode(prev => ({ ...prev, integrationType: e.target.value || undefined }))}
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                   />
                 </div>
@@ -592,7 +511,7 @@ export function AssetCatalogNodeEditor({
                     type="text"
                     placeholder="HTTPS, Avro, TCP"
                     value={editingNode.protocol || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, protocol: e.target.value }))}
+                    onChange={e => onChangeEditingNode(prev => ({ ...prev, protocol: e.target.value || undefined }))}
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                   />
                 </div>
@@ -602,8 +521,14 @@ export function AssetCatalogNodeEditor({
                     type="number"
                     min={1}
                     max={60}
-                    value={editingNode.tempo || 1}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, tempo: Number(e.target.value) }))}
+                    placeholder="Ej bedömt"
+                    value={editingNode.tempo ?? ""}
+                    onChange={e =>
+                      onChangeEditingNode(prev => ({
+                        ...prev,
+                        tempo: e.target.value === "" ? undefined : Number(e.target.value)
+                      }))
+                    }
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                   />
                 </div>
@@ -628,133 +553,12 @@ export function AssetCatalogNodeEditor({
           </div>
         </form>
       ) : selectedBlastRadiusNodeId ? (
-        <div className="space-y-4 animate-fadeIn font-sans h-full flex flex-col justify-between">
-          <div className="space-y-4">
-            <div className="border-b border-slate-800 pb-3 flex justify-between items-start">
-              <div>
-                <span className="text-[9px] bg-purple-500/10 text-purple-400 font-extrabold uppercase tracking-widest px-2 py-0.5 rounded border border-purple-500/20 mb-1 inline-block">
-                  Blast Radius Analys
-                </span>
-                <h4 className="text-sm font-extrabold text-white">
-                  {blastRadiusData?.startNode?.name || "Laddar..."}
-                </h4>
-                <span className="text-[9px] text-slate-500 font-mono font-bold block mt-0.5">
-                  TYP: {blastRadiusData?.startNode?.type || "Laddar..."}
-                </span>
-              </div>
-              <button
-                onClick={onCloseBlastRadius}
-                className="text-slate-500 hover:text-slate-300 font-bold text-xs"
-                title="Stäng analys"
-              >
-                &times; Stäng
-              </button>
-            </div>
-
-            {loadingBlastRadius ? (
-              <div className="py-12 text-center text-xs text-slate-500 flex flex-col items-center justify-center gap-2">
-                <div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin"></div>
-                <span>Beräknar graf-traversering live...</span>
-              </div>
-            ) : blastRadiusData ? (
-              <div className="space-y-4 text-xs">
-                <div className="bg-slate-950 p-3 rounded-lg border border-slate-800/80 space-y-2">
-                  <div className="flex justify-between items-center text-[10px]">
-                    <span className="uppercase tracking-wider font-bold text-slate-500">Konsekvens-Risk (Blast Index)</span>
-                    <span className={`font-mono font-bold text-xs ${
-                      blastRadiusData.riskScore >= 15
-                        ? "text-rose-400 animate-pulse"
-                        : blastRadiusData.riskScore >= 5
-                          ? "text-amber-400"
-                          : "text-emerald-400"
-                    }`}>
-                      {blastRadiusData.riskScore} / 100
-                    </span>
-                  </div>
-
-                  <div className="w-full bg-slate-900 rounded-full h-2 overflow-hidden border border-slate-800">
-                    <div
-                      style={{ width: `${Math.min(100, blastRadiusData.riskScore * 4)}%` }}
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        blastRadiusData.riskScore >= 15
-                          ? "bg-gradient-to-r from-rose-500 to-red-600"
-                          : blastRadiusData.riskScore >= 5
-                            ? "bg-gradient-to-r from-amber-500 to-orange-500"
-                            : "bg-gradient-to-r from-emerald-500 to-teal-500"
-                      }`}
-                    ></div>
-                  </div>
-
-                  <p className="text-[10px] text-slate-400 italic leading-relaxed">
-                    {blastRadiusData.riskScore >= 15
-                      ? "Kritisk risk: Avveckling/ändring slår brett i hela systemlandskapet och påverkar flera verksamhetsprodukter."
-                      : blastRadiusData.riskScore >= 5
-                        ? "Måttlig risk: Ändringen har måttlig spridning och bör samordnas med berörda team."
-                        : "Låg risk: Ändringens effekter är starkt lokaliserade med minimal systemspridning."}
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center text-[10px] text-slate-500 border-b border-slate-800/40 pb-1">
-                    <span className="font-bold uppercase tracking-wider">Kedjeeffekter i landskapet ({blastRadiusData.affectedNodes.length} drabbade)</span>
-                    <span className="font-mono">Max 3 hopp</span>
-                  </div>
-
-                  {blastRadiusData.affectedNodes.length === 0 ? (
-                    <p className="text-slate-500 italic py-4 text-center">Noden är helt isolerad och har inga konsekvenser.</p>
-                  ) : (
-                    <div className="space-y-1.5 max-h-[180px] overflow-y-auto pr-1">
-                      {[...blastRadiusData.affectedNodes]
-                        .sort((a, b) => a.distance - b.distance)
-                        .map(item => (
-                          <div key={item.id} className="flex justify-between items-center bg-slate-950/40 hover:bg-slate-950 p-2 rounded border border-slate-800/40 transition-colors">
-                            <div className="flex flex-col">
-                              <span className="font-bold text-slate-200">{item.name}</span>
-                              <span className="text-[9px] text-slate-500">
-                                {item.type} &bull; Rel: {item.impactRelation || "Kopplad"}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <span className={`px-1.5 py-0.5 rounded text-[8px] font-extrabold border ${
-                                item.criticality === "Critical"
-                                  ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
-                                  : item.criticality === "High"
-                                    ? "bg-orange-500/10 text-orange-400 border-orange-500/20"
-                                    : "bg-slate-800 text-slate-400 border-slate-700/50"
-                              }`}>
-                                {item.criticality || "Medium"}
-                              </span>
-                              <span className="bg-purple-500/10 border border-purple-500/20 text-purple-400 text-[9px] font-bold px-1.5 py-0.5 rounded font-mono">
-                                {item.distance} hopp
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="text-center py-6 text-slate-500 italic">Kunde inte beräkna spridning.</div>
-            )}
-          </div>
-
-          <div className="pt-2 border-t border-slate-800">
-            <button
-              onClick={() =>
-                onDiscussBlastRadius(
-                  blastRadiusData?.startNode?.name,
-                  blastRadiusData?.affectedNodes?.length || 0,
-                  blastRadiusData?.riskScore || 0
-                )
-              }
-              className="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2 rounded text-xs transition-colors flex items-center justify-center gap-1.5"
-            >
-              <Activity className="w-3.5 h-3.5 animate-pulse" />
-              <span>Diskutera med AI-Copilot</span>
-            </button>
-          </div>
-        </div>
+        <AssetCatalogBlastRadiusPanel
+          blastRadiusData={blastRadiusData}
+          loadingBlastRadius={loadingBlastRadius}
+          onCloseBlastRadius={onCloseBlastRadius}
+          onDiscussBlastRadius={onDiscussBlastRadius}
+        />
       ) : (
         <div className="text-center py-12 text-slate-500 flex flex-col items-center justify-center gap-3 h-full">
           <ClipboardList className="w-10 h-10 text-slate-700" />

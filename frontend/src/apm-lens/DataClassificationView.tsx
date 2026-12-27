@@ -1,13 +1,8 @@
 import { useState, useMemo } from "react";
+import { deriveTechnicalObjectSecurity } from "./apmCoreTypes";
+import type { EAEdge, EANode } from "./apmCoreTypes";
 
 export type SecurityLevel = "Public" | "Internal" | "Confidential" | "Restricted";
-
-const LEVEL_RANK: Record<SecurityLevel, number> = {
-  Public: 1,
-  Internal: 2,
-  Confidential: 3,
-  Restricted: 4
-};
 
 export interface GraphNodeRef {
   id: string;
@@ -26,14 +21,14 @@ export interface GraphEdgeRef {
   type: string;
 }
 
-function normalizeSecurityLevel(raw?: string, gdpr?: boolean): SecurityLevel {
+function normalizeSecurityLevel(raw?: string, gdpr?: boolean): SecurityLevel | null {
   if (gdpr && (!raw || raw.toLowerCase().includes("restricted"))) return "Restricted";
   const lower = (raw || "").toLowerCase();
-  if (lower.includes("restricted") || lower === "c4" || lower === "c3") return "Restricted";
-  if (lower.includes("confidential") || lower === "c2") return "Confidential";
-  if (lower.includes("internal")) return "Internal";
-  if (lower.includes("public")) return "Public";
-  return gdpr ? "Confidential" : "Internal";
+  if (lower.includes("restricted") || lower === "c4" || lower === "c3" || lower === "k4") return "Restricted";
+  if (lower.includes("confidential") || lower === "c2" || lower === "k3") return "Confidential";
+  if (lower.includes("internal") || lower === "k2") return "Internal";
+  if (lower.includes("public") || lower === "k1") return "Public";
+  return gdpr ? "Confidential" : null;
 }
 
 export function DataClassificationView({
@@ -74,68 +69,46 @@ export function DataClassificationView({
       });
   }, [nodes]);
 
-  const systemMappings = useMemo(() => {
-    const appNodes = nodes.filter(n => n.type === "Applikation");
-    const infoIds = new Set(infoObjects.map(i => i.id));
-    return appNodes.map(sys => {
-      const linkedIds = new Set<string>();
-      edges.forEach(e => {
-        if (e.sourceId === sys.id && infoIds.has(e.targetId)) linkedIds.add(e.targetId);
-        if (e.targetId === sys.id && infoIds.has(e.sourceId)) linkedIds.add(e.sourceId);
-      });
-      return {
-        systemId: sys.id,
-        systemName: sys.name,
-        handledInfoIds: Array.from(linkedIds)
-      };
-    });
-  }, [nodes, edges, infoObjects]);
-
-  // Dynamically derive security level for each system as MAX of handled information
+  // Dynamically derive security level across Applikation, Service and Komponent using shared high-water-mark
   const derivedSystemClassifications = useMemo(() => {
-    return systemMappings.map(sys => {
-      const handled = infoObjects.filter(info => sys.handledInfoIds.includes(info.id));
-
-      if (handled.length === 0) {
-        return {
-          ...sys,
-          derivedLevel: null as SecurityLevel | null,
-          hasPii: false,
-          hasArticle9: false,
-          handledCount: 0,
-          handledNames: "",
-          reason: "Okunskap: Inga informationsobjekt har knutits till detta system i grafen. Systemet klassas som 'Ej bedömt'."
-        };
-      }
-
-      let highestRank = 0;
-      let highestLevel: SecurityLevel = "Public";
-      let hasPii = false;
-      let hasArticle9 = false;
-
-      handled.forEach(h => {
-        if (h.hasPii) hasPii = true;
-        if (h.isArticle9) hasArticle9 = true;
-        const effectiveRank = h.isArticle9 ? 4 : LEVEL_RANK[h.level];
-        if (effectiveRank > highestRank) {
-          highestRank = effectiveRank;
-          highestLevel = h.isArticle9 ? "Restricted" : h.level;
+    const typedNodes = nodes as unknown as EANode[];
+    const typedEdges = edges as unknown as EAEdge[];
+    return nodes
+      .filter(n => n.type === "Applikation" || n.type === "Service" || n.type === "Komponent")
+      .map(obj => {
+        const derived = deriveTechnicalObjectSecurity(obj.id, typedNodes, typedEdges);
+        const handledCount = derived.linkedInformationIds.length;
+        const handledNames = derived.linkedInformationNames.join(", ");
+        if (!derived.derivedSecurity && handledCount === 0) {
+          return {
+            systemId: obj.id,
+            systemName: obj.name,
+            objectType: obj.type,
+            derivedLevel: null as SecurityLevel | null,
+            derivedConfidentiality: null as string | null,
+            hasPii: false,
+            hasArticle9: false,
+            handledCount: 0,
+            handledNames: "",
+            reason: "Okunskap: Inga informationsobjekt har knutits till detta objekt i grafen. Klassas som 'Ej bedömt'."
+          };
         }
+        return {
+          systemId: obj.id,
+          systemName: obj.name,
+          objectType: obj.type,
+          derivedLevel: derived.derivedSecurity as SecurityLevel | null,
+          derivedConfidentiality: derived.derivedConfidentiality,
+          hasPii: derived.handlesGdpr,
+          hasArticle9: derived.hasArticle9,
+          handledCount,
+          handledNames,
+          reason: derived.hasArticle9
+            ? `Härledd till Restricted (Artikel 9) från: ${handledNames}`
+            : `Härledd till ${derived.derivedSecurity || "Ej bedömt"}${derived.derivedConfidentiality ? ` (${derived.derivedConfidentiality})` : ""} från ${handledCount} kopplade informationsobjekt (${handledNames}).`
+        };
       });
-
-      return {
-        ...sys,
-        derivedLevel: highestLevel,
-        hasPii,
-        hasArticle9,
-        handledCount: handled.length,
-        handledNames: handled.map(h => h.name).join(", "),
-        reason: hasArticle9
-          ? "Härledd till RESTRICTED på grund av känsliga personuppgifter / högsta skyddsklass."
-          : `Härledd till ${highestLevel} baserat på ${handled.length} kopplade informationsobjekt i grafen.`
-      };
-    });
-  }, [systemMappings, infoObjects]);
+  }, [nodes, edges]);
 
   const availableDomains = useMemo(() => {
     return Array.from(new Set(infoObjects.map(i => i.domain)));
@@ -232,10 +205,13 @@ export function DataClassificationView({
 
                 return (
                   <tr key={sys.systemId} className="hover:bg-slate-800/30 transition-colors">
-                    <td className="p-3 font-bold text-white text-xs">{sys.systemName}</td>
+                    <td className="p-3 font-bold text-white text-xs">
+                      <div>{sys.systemName}</div>
+                      <span className="text-[9px] font-mono text-slate-400">{sys.objectType}</span>
+                    </td>
                     <td className="p-3">
                       <span className={`px-2.5 py-1 rounded-full border text-[10px] font-extrabold uppercase tracking-wider font-mono shadow-xs ${badgeColor}`}>
-                        {sys.derivedLevel || "⚠️ Ej bedömt"}
+                        {sys.derivedLevel ? `${sys.derivedLevel}${sys.derivedConfidentiality ? ` (${sys.derivedConfidentiality})` : ""}` : "⚠️ Ej bedömt"}
                       </span>
                     </td>
                     <td className="p-3">
@@ -301,10 +277,11 @@ export function DataClassificationView({
                   <td className="p-3 font-mono font-bold">
                     {onUpdateNode ? (
                       <select
-                        value={info.level}
-                        onChange={e => onUpdateNode({ ...info.raw, security: e.target.value })}
+                        value={info.level || ""}
+                        onChange={e => onUpdateNode({ ...info.raw, security: e.target.value || undefined })}
                         className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-[10px] text-white outline-none focus:border-sky-500"
                       >
+                        <option value="">– (Ej bedömt)</option>
                         <option value="Public">Public</option>
                         <option value="Internal">Internal</option>
                         <option value="Confidential">Confidential</option>
@@ -315,9 +292,10 @@ export function DataClassificationView({
                         info.level === "Restricted" ? "bg-rose-950 text-rose-300 border-rose-800" :
                         info.level === "Confidential" ? "bg-amber-950 text-amber-300 border-amber-800" :
                         info.level === "Internal" ? "bg-sky-950 text-sky-300 border-sky-800" :
-                        "bg-emerald-950 text-emerald-300 border-emerald-800"
+                        info.level === "Public" ? "bg-emerald-950 text-emerald-300 border-emerald-800" :
+                        "bg-slate-950 text-slate-400 border-slate-700"
                       }`}>
-                        {info.level}
+                        {info.level || "Ej bedömt"}
                       </span>
                     )}
                   </td>
