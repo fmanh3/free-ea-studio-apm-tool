@@ -1,6 +1,6 @@
 export const AGENT_GUIDE = `# EA-Studio & APM Lens v2.0 — Guide för Autonoma Arkitekturagenter
 
-EA-Studio och APM Lens utgör en sammanhängande plattform för enterprise-arkitektur, portföljstyrning och evidensbaserade teknikbeslut. Människor arbetar i webbgränssnittet och AI-agenter via dessa 52 MCP-verktyg mot samma kanoniska graf och rittavlor.
+EA-Studio och APM Lens utgör en sammanhängande plattform för enterprise-arkitektur, portföljstyrning och evidensbaserade teknikbeslut. Människor arbetar i webbgränssnittet och AI-agenter via dessa MCP-verktyg mot samma kanoniska graf och rittavlor.
 
 ## Grundläggande principer
 - **Människan äger baslinjen (Human-in-the-Loop):** Muterande förslags- och ingestverktyg körs med \`dryRun: true\` som standard och lägger vid skarpt anrop (\`dryRun: false\`) strukturerade förslag i granskningskön (\`list_proposals\`), där tidigare avslagna \`dedupKey\`s respekteras automatiskt.
@@ -9,11 +9,13 @@ EA-Studio och APM Lens utgör en sammanhängande plattform för enterprise-arkit
 
 ## Verktygsgrupper och Arbetsslingor för Agenter
 
-### A. Visuell Modellering i EA Studio
-1. \`list_boards\`, \`get_page\`, \`describe_page\` – Kartlägg befintliga rittavlor och flikar.
-2. \`find_apm\` & \`get_contract_template\` – Sök kanoniska objekt och läs MUST/SHOULD-fältkontrakt.
-3. \`apply_spec\`, \`auto_layout_canvas\`, \`validate_canvas_layout\`, \`delete_items\`, \`undo\` – Uppdatera ritduken atomärt med ortogonal A*-routing och validera att noder/etiketter inte överlappar.
-4. \`set_lens\`, \`compare_pages\`, \`save_version\`, \`list_versions\`, \`restore_version\`, \`diff_page\`, \`get_canvas_preview\` – Aktivera arkitekturlinser, spara snapshots, jämför 2–10 flikar sida vid sida och granska renderad SVG.
+### A. Visuell Modellering & Klassningsunderlag i EA Studio / APM Lens
+1. \`get_classification_guide\`, \`get_model_guide\`, \`get_proposable_fields\` – Läs organisations- och molnneutrala avgränsningsregler samt exakta stängda värdemängder (\`METAMODEL_VERSION = 2\`) innan fältförslag läggs.
+2. \`propose_field_value\` (\`dryRun: true\` som standard), \`propose_object\`, \`propose_relation\` – Lägg spårbara klassnings- och berikningsförslag till granskningskön.
+3. \`list_boards\`, \`get_page\`, \`describe_page\` – Kartlägg befintliga rittavlor och flikar.
+4. \`find_apm\` & \`get_contract_template\` – Sök kanoniska objekt och läs MUST/SHOULD-fältkontrakt.
+5. \`apply_spec\`, \`auto_layout_canvas\`, \`validate_canvas_layout\`, \`delete_items\`, \`undo\` – Uppdatera ritduken atomärt med ortogonal A*-routing och validera att noder/etiketter inte överlappar.
+6. \`set_lens\`, \`compare_pages\`, \`save_version\`, \`list_versions\`, \`restore_version\`, \`diff_page\`, \`get_canvas_preview\` – Aktivera arkitekturlinser, spara snapshots, jämför 2–10 flikar sida vid sida och granska renderad SVG.
 
 ### B. Produktområden, Matriser, Ingest & Livscykel
 1. \`get_product_domain_portfolio\` & \`get_cross_domain_seams\` – Analysera rekursiva produktområden, ansvarstriangel, tvärdomän-skjuvning (\`A8-04\`) och delade förmågor/informationsdomäner (\`A8-05\`).
@@ -49,7 +51,7 @@ EA-Studio och APM Lens utgör en sammanhängande plattform för enterprise-arkit
 
 export const MODEL_GUIDE = `# Arkitekturmetamodell & Maskinella Klassningsregler (v2.0)
 
-## Klassning och Zoner i Metamodellen (Beslut 1A & 1B)
+## Klassning och Zoner i Metamodellen (Beslut 1A & 1B, ADR 0025)
 
 VIKTIGT: Objekttyperna \`System\` och \`Verksamhetsprodukt\` är permanent **avvecklade** för att garantera entydig maskinsortering:
 - I stället för \`Verksamhetsprodukt\` bär **Förmåga (L1–L3)** direkt affärskritikalitet och avbrottskonsekvens, medan **Produktområde (Domän)** hanterar rekursiv organisatorisk och molntaggad portföljindelning (\`parentDomainId\`, \`cloudDomainTag\`).
@@ -61,16 +63,36 @@ VIKTIGT: Objekttyperna \`System\` och \`Verksamhetsprodukt\` är permanent **avv
 3. **Produktområde / Domän (\`Produktomrade\` / \`productArea\`):** Bär \`parentDomainId\`, \`cloudDomainTag\`, \`costCenter\` och \`domainOwnerPersonId\`. Delade plattformsobjekt markeras med \`intentionallyCrossDomain: true\`.
 4. **Förmåga (\`Formaga\` / \`capability\`):** Enhetlig L1–L3-hierarki (\`CHILD_OF\`) med automatisk uppåthärledning av \`REALISES\` samt direkt \`downtimeImpactPerHourSek\`.
 
-### Zon 2: Applikationsportfölj, Integration & Leverantörskedja
-1. **Applikation (\`Applikation\` / \`application\`):** Självständigt driftsättningsbar exekveringsenhet med deploy-tempo (\u03C4), TIME-beslut, \`domainId\` samt Entra ID-styrning (\`entraAppIds\`, \`accessOwnerTeamId\`, \`ssoStatus\`).
-2. **Service / Glidlager (\`Service\` / \`applicationService\`):** Exponerat nätverks-/meddelandekontrakt (\`REST_API\`, \`gRPC\`, \`EventTopic\`, \`MCP_Tool\`) som fungerar som glidlager i skjuvningsanalysen ($S = K \\cdot \\Delta\\tau$).
-3. **Komponent (\`Komponent\` / \`component\`):** Delad plattformstjänst ($\\ge 2$ konsumenter) eller livscykelspårad runtime/byggsten mot \`endoflife.date\`. **1:1-exkludering:** Privat databas/kö som enbart tillhör 1 applikation skapas aldrig som egen \`Komponent\`.
+### Zon 2: Applikationsportfölj, Integration & Leverantörskedja (Metamodell v2)
+1. **Applikation (\`Applikation\` / \`application\`):** Självständigt avgränsad programvarulösning med deploy-tempo (\u03C4), de 5 LCM-axlarna (\`architectureState\`, \`portfolioAction\`, \`operationalState\`, \`lifecycleState\`, \`workState\`), molnneutrala skalor (\`deliveryModel\`, \`deployModel\`, \`technicalControl\`, \`technicalVisibility\`), \`domainId\` samt Entra ID-styrning (\`entraAppIds\`, \`accessOwnerTeamId\`, \`ssoStatus\`). Rena CMDB-/kodrepodetaljer (t.ex. \`gitRepoUrl\`, \`primaryLanguage\`, \`containerImage\`) lagras ej i APM Lens.
+2. **Service / Glidlager (\`Service\` / \`applicationService\`):** Exponerat nätverks-/meddelandekontrakt (\`REST_API\`, \`gRPC\`, \`EventTopic\`, \`MCP_Tool\`, \`serviceKind\`, \`serviceTier\`, \`sloClass\`, \`owningApplicationId\`) som fungerar som glidlager i skjuvningsanalysen ($S = K \\cdot \\Delta\\tau$).
+3. **Komponent (\`Komponent\` / \`component\`):** Återanvändbar logisk styrningsbyggsten (\`Language\`, \`Runtime\`, \`FrameworkLibrary\`, \`Tool\`, \`PlatformService\`, \`ProductModule\`, \`Other\`) som kopplas via **\`COMPOSED_OF\`** (*Består av*) eller **\`DEPENDS_ON\`** (*Använder*) och spåras mot \`endoflife.date\`. Inget godtyckligt krav på antal användare. Konkreta VM-/klusterinstanser hör hemma i CMDB.
 4. **Integration (\`Integration\` / \`integration\`):** Konkret anrops-/dataflöde med kopplingsgrad $K$ och mellanled \`viaComponentIds\`.
-5. **Produkt & Leverantör (\`Produkt\`, \`Leverantor\`):** Bär \`vendorDomain\` (normaliserad webbdomän, t.ex. \`stripe.com\` — strikt skild från \`Information.domain\`!), \`legalName\`, koncernkedja \`parentVendorId\`, molnberoende \`infraOwnerId\` samt \`isCandidate\` för isolerade utredningskandidater.
+5. **Produkt & Leverantör (\`Produkt\`, \`Leverantor\`):** Kommersiell programvaruförpackning kopplas via **\`COMMERCIALIZED_AS\`** / \`commercialProductId\` (\`0..1\`) — aldrig moln- eller OpenStack-hosting. \`Leverantor\` bär \`vendorDomain\` (normaliserad webbdomän, t.ex. \`vendor.example.org\` — strikt skild från \`Information.domain\`!), \`legalName\`, \`parentVendorId\`, \`infraOwnerId\` samt \`isCandidate\`.
 
-### Zon 3: Data, S/L/Ä & Kvalitetssigill
-- **Informationsobjekt (\`Information\` / \`information\`):** Äger informationsdomän \`domain\`, K-R-T (\`K1..K4\`, \`R1..R4\`, \`T1..T4\`), GDPR, Artikel 9 och NIS2. Informationskanter bär **S/L/Ä** (\`creates\`, \`reads\`, \`updates\`) där \`creates: true\` definierar System of Record.
+### Zon 3: Data, Härledd Säkerhetsklass, S/L/Ä & Kvalitetssigill
+- **Informationsobjekt (\`Information\` / \`information\`):** Äger informationsdomän \`domain\`, K-R-T (\`K1..K4\`, \`R1..R4\`, \`T1..T4\`), \`security\`, GDPR, Artikel 9 och NIS2. Informationskanter bär **S/L/Ä** (\`creates\`, \`reads\`, \`updates\`) där \`creates: true\` definierar System of Record.
+- **Härledd säkerhetsklassning (\`deriveTechnicalObjectSecurity\`):** Tekniska objekt (\`Applikation\`, \`Service\`, \`Komponent\`, \`Integration\`) saknar direkt skrivbar \`security\` och ärver i stället högsta nivå (*high-water mark*) från kopplade \`Information\`-objekt (\`null\` om ingen klassad information är kopplad — aldrig uppfunnen \`Public\`).
 
 ### Zon 4: Initiativ, Upphandling & Evidensprövning
 - **Initiativ & Upphandling:** Hanterar *Kampanj › Slag*, kravurval (\`Skall / Bör / Redogör\` med A14-motivering vid avsteg från katalogtyp), P23 självbedömningsspärr vid jäv, P24 automatisk omprövning vid rollbyte, P25 oberoende arkitekturgranskning samt kravbedömningar med källklass (\`Oberoende\`, \`Leverantörens\`, \`Egen\`).
+`;
+
+export const CLASSIFICATION_GUIDE = `# Organisations- och molnneutral klassningsguide (Metamodell v2)
+
+Denna guide styr AI-agenter som klassificerar dokumentation, kodkataloger eller CMDB-export till APM Lens via MCP.
+
+## 1. Treklöverns avgränsning (utan kund- eller molnlåsning)
+- **Applikation:** Logisk, avgränsad programvarulösning som ger funktion till användare, verksamhet eller andra applikationer. Egen funktionell gräns, ansvarig och livscykel avgör; UI krävs inte (\`API\`/\`Worker\`/\`Batch\` är giltiga \`applicationType\`). \`API + worker\` i samma kodbas/funktionella ansvar = **1** \`Applikation\`; separat frontend/backend-driftsättning för samma lösning = fortfarande **1** \`Applikation\`. Ägande, \`deliveryModel\` (\`SaaS\`/\`CustomBuilt\`/\`PurchasedOnPrem\`/\`PaaSBased\`) och \`deployModel\` (t.ex. \`VM\` i OpenStack, \`ContainerApp\`, \`OnPremServer\`, \`SaaS\`) är attribut — inte typindelning. Aldrig en applikation: testdata, extern organisation, hårdvara/VM-CI, enbart API-kontrakt eller repo-intern hjälpklass.
+- **Service:** Exponerat, konsumerbart tjänstekontrakt / glidlager (\`BusinessService\`, \`ApplicationService\`, \`TechnicalService\`, \`SharedPlatformService\`) med \`serviceType\`, \`serviceTier\`, \`sloClass\` och \`owningApplicationId\`. Skilj på kontraktet (\`Service\`) och koden som realiserar det (\`Applikation\`).
+- **Komponent:** Återanvändbar logisk styrningsbyggsten (\`Language\`, \`Runtime\`, \`FrameworkLibrary\`, \`Tool\`, \`PlatformService\`, \`ProductModule\`, \`Other\`) för EOL-/standardiseringsstyrning — ej driftinstans eller transitivt hjälpbibliotek. Skilj på **\`COMPOSED_OF\`** (*Består av*, intern uppbyggnad) och **\`DEPENDS_ON\`** (*Använder*, delat plattformsberoende).
+- **Produkt vs Leverantor:** Kommersiell licens-/programvaruförpackning kopplas via **\`COMMERCIALIZED_AS\`** (\`commercialProductId\`, \`0..1\`). OpenStack-, Kubernetes- eller annan moln-/infrahosting är *aldrig* applikationens kommersiella produkt. \`Leverantor\` bär juridisk identitet och normaliserad \`vendorDomain\` (ex. \`vendor.example.org\`).
+
+## 2. Härledd säkerhet, technicalControl, CMDB-gräns & Fynd
+- **Härledd säkerhetsklassning:** Föreslå *aldrig* \`security\` eller \`confidentiality\` direkt på \`Applikation\`, \`Service\`, \`Komponent\` eller \`Integration\`. Säkerhetsklass härleds strikt via \`deriveTechnicalObjectSecurity\` från kopplade \`Information\`-objekt (\`null\` när koppling saknas).
+- **Respektera \`technicalControl\`:** Vid \`technicalControl: "None"\` (t.ex. extern SaaS) får agenten inte hitta på \`techDebt\`, \`developedByTeamId\`, \`operatedByTeamId\` eller intern \`COMPOSED_OF\`-komponentnedbrytning.
+- **CMDB-gräns:** Lämna VM-noder, byggpipelines, \`gitRepoUrl\`, \`containerImage\` och språkspecifika inventariefält till CMDB-verktyget (koppla ev. via \`externalKey\`).
+- **Fynd-principen:** Om underlaget är tvetydigt eller inte passar rent i treklövern ska agenten rapportera ett strukturerat **Fynd** till människan (med \`evidenceLevel\`, \`confidence\` och källcitat) i stället för att tvinga in eller gissa objekt och defaults.
+
+Använd alltid \`get_proposable_fields\` för att läsa exakta stängda \`options\` före \`propose_field_value\` (\`dryRun: true\` som standard).
 `;

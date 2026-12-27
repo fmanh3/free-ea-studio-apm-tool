@@ -28,8 +28,30 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: "get_model_guide",
-    description: "Hämta arkitekturmetamodell och klassificeringsregler (Applikation, Service, Komponent, Förmåga, Process).",
+    description: "Hämta arkitekturmetamodell v2 och klassificeringsregler (Applikation, Service, Komponent, Förmåga, Information).",
     inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "get_classification_guide",
+    description: "Hämta organisations- och molnneutral klassningsguide (Treklövern, COMPOSED_OF vs DEPENDS_ON, COMMERCIALIZED_AS, technicalControl och Fynd-principen).",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "get_proposable_fields",
+    description: "Hämta exakta proponerbara fält, svenska etiketter, stängda värdemängder (options), härledda fält samt spärrar från technicalControl för en EAObjectType eller specifikt objekt.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        objectType: {
+          type: "string",
+          description: "Valfri EAObjectType (t.ex. Applikation, Service, Komponent, Information)"
+        },
+        objectId: {
+          type: "string",
+          description: "Valfritt målobjekts ID eller namn för kontextmedveten filtrering mot technicalControl"
+        }
+      }
+    }
   },
   {
     name: "get_vocabulary",
@@ -214,16 +236,18 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: "propose_field_value",
-    description: "Lägg ett granskningsbart berikningsförslag (Human-in-the-Loop) på ett objekt i APM-Lens utan att skriva över masterdata direkt.",
+    description: "Lägg ett granskningsbart berikningsförslag (Human-in-the-Loop, dryRun: true som standard) på ett objekt i APM Lens. Stoppar automatiskt härledda säkerhetsfält på tekniska objekt, avvecklade CMDB-fält och otillåtna fält vid technicalControl='None'.",
     inputSchema: {
       type: "object",
       properties: {
-        objectId: { type: "string", description: "Målobjektets ID i APM-grafen (t.ex. app-0)" },
-        fieldName: { type: "string", description: "Fältnamn att föreslå ändring för (t.ex. description, tempo, criticality, slaAvailability, architectureState, portfolioAction)" },
-        proposedValue: { type: "string", description: "Föreslaget nytt värde" },
-        source: { type: "string", description: "Källa eller referens (t.ex. repo, Confluence eller arkitekturanalys)" },
+        objectId: { type: "string", description: "Målobjektets ID eller namn i APM-grafen (t.ex. app-0)" },
+        fieldName: { type: "string", description: "Kanoniskt fältnamn från get_proposable_fields (t.ex. architectureState, portfolioAction, deliveryModel, deployModel, tempo)" },
+        proposedValue: { type: "string", description: "Föreslaget nytt värde (måste matcha stängd värdemängd om options finns)" },
+        source: { type: "string", description: "Källa eller referens (t.ex. repo, CMDB-export eller arkitekturanalys)" },
+        evidenceLevel: { type: "string", enum: ["Observed", "Declared", "Inferred"], description: "Evidensnivå för observationen" },
         rationale: { type: "string", description: "Motivering till varför ändringen föreslås" },
-        confidence: { type: "number", description: "Konfidensgrad 0–100 (standard 85)" }
+        confidence: { type: "number", description: "Konfidensgrad 0–100 (standard 85)" },
+        dryRun: { type: "boolean", description: "Standard true: validera och provkör utan att köa förslag i databasen" }
       },
       required: ["objectId", "fieldName", "proposedValue"]
     }

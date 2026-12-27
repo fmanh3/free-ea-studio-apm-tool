@@ -1,4 +1,4 @@
-import { AGENT_GUIDE, MODEL_GUIDE } from "./guides";
+import { AGENT_GUIDE, CLASSIFICATION_GUIDE, MODEL_GUIDE } from "./guides";
 import { guidesAndModelHandlers } from "./handlers/guidesAndModelTools";
 import { workspaceCanvasHandlers } from "./handlers/workspaceCanvasTools";
 import { portfolioAndIngestHandlers } from "./handlers/portfolioAndIngestTools";
@@ -17,6 +17,29 @@ import {
 export { MCP_TOOLS };
 export type { McpBoardRecord, McpContext, McpJsonRpcRequest, McpJsonRpcResponse, McpToolArgs };
 
+const MCP_GUIDE_RESOURCES = [
+  {
+    uri: "apm://guides/classification",
+    name: "Organisations- och molnneutral klassningsguide",
+    description: "Avgränsningsregler för Applikation, Service, Komponent, Produkt, Leverantör, technicalControl och Fynd.",
+    mimeType: "text/markdown",
+    text: CLASSIFICATION_GUIDE
+  },
+  {
+    uri: "apm://guides/model",
+    name: "Arkitekturmetamodell v2",
+    description: "Zoner, 5 LCM-axlar, COMPOSED_OF/COMMERCIALIZED_AS, härledd säkerhet och CMDB-gräns.",
+    mimeType: "text/markdown",
+    text: MODEL_GUIDE
+  },
+  {
+    uri: "apm://guides/agent",
+    name: "Agentguide för EA-Studio & APM Lens",
+    description: "Arbetsflöde och verktygsgrupper för autonoma arkitekturagenter via MCP.",
+    mimeType: "text/markdown",
+    text: AGENT_GUIDE
+  }
+];
 const TOOL_HANDLERS: Record<string, McpToolHandler> = {
   ...guidesAndModelHandlers,
   ...workspaceCanvasHandlers,
@@ -49,7 +72,8 @@ export async function handleMcpJsonRpc(
           protocolVersion: "2024-11-05",
           capabilities: {
             tools: { listChanged: false },
-            prompts: { listChanged: false }
+            prompts: { listChanged: false },
+            resources: { listChanged: false }
           },
           serverInfo: {
             name: "free-ea-studio-mcp",
@@ -82,6 +106,10 @@ export async function handleMcpJsonRpc(
             {
               name: "model-guide",
               description: "Metamodellregler och klassificeringsguide."
+            },
+            {
+              name: "classification-guide",
+              description: "Organisations- och molnneutral klassningsguide för Treklövern, technicalControl och Fynd."
             }
           ]
         }
@@ -90,7 +118,12 @@ export async function handleMcpJsonRpc(
 
     if (method === "prompts/get") {
       const promptName = params?.name;
-      const text = promptName === "model-guide" ? MODEL_GUIDE : AGENT_GUIDE;
+      const text =
+        promptName === "model-guide"
+          ? MODEL_GUIDE
+          : promptName === "classification-guide"
+          ? CLASSIFICATION_GUIDE
+          : AGENT_GUIDE;
       return {
         jsonrpc: "2.0",
         id,
@@ -99,6 +132,46 @@ export async function handleMcpJsonRpc(
             {
               role: "user",
               content: { type: "text", text }
+            }
+          ]
+        }
+      };
+    }
+
+    if (method === "resources/list") {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          resources: MCP_GUIDE_RESOURCES.map(({ uri, name, description, mimeType }) => ({
+            uri,
+            name,
+            description,
+            mimeType
+          }))
+        }
+      };
+    }
+
+    if (method === "resources/read") {
+      const uri = String(params?.uri || "");
+      const found = MCP_GUIDE_RESOURCES.find(r => r.uri === uri);
+      if (!found) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: `Okänd MCP-resurs URI: '${uri}'.` }
+        };
+      }
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          contents: [
+            {
+              uri: found.uri,
+              mimeType: found.mimeType,
+              text: found.text
             }
           ]
         }

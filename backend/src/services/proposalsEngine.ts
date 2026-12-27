@@ -7,7 +7,7 @@ import {
 } from "../db/database";
 import { createGovernanceRepo } from "../db/repos/governanceRepo";
 import { createGraphRepo } from "../db/repos/graphRepo";
-import { isSafeUpdatableNodeField } from "./securityEngine";
+import { validateFieldProposalAgainstNode } from "./proposableFieldsCatalog";
 
 export interface FieldProposalRecord {
   id: string;
@@ -20,6 +20,7 @@ export interface FieldProposalRecord {
   currentValue: string;
   proposedValue: string;
   source?: string;
+  evidenceLevel?: string;
   confidence: number;
   rationale: string;
   status: "pending" | "accepted" | "rejected";
@@ -35,10 +36,12 @@ export interface CreateFieldProposalInput {
   fieldName: string;
   proposedValue: string;
   source?: string;
+  evidenceLevel?: string;
   rationale?: string;
   confidence?: number;
   agentSource?: string;
   title?: string;
+  dryRun?: boolean;
 }
 
 export function createDefaultFieldProposals(): FieldProposalRecord[] {
@@ -448,25 +451,84 @@ export async function submitStructuralProposalsBatchInDb(
   });
 }
 
+export function buildValidatedFieldProposalRecord(
+  input: CreateFieldProposalInput,
+  targetNode?: EANode
+): FieldProposalRecord {
+  const { normalizedStringValue } = validateFieldProposalAgainstNode(
+    input.fieldName,
+    input.proposedValue,
+    targetNode
+  );
+  const nodeProps = targetNode as Record<string, unknown> | undefined;
+  const rawCurrent = nodeProps ? nodeProps[input.fieldName] : undefined;
+  const currentValue =
+    rawCurrent === undefined || rawCurrent === null || rawCurrent === ""
+      ? "Ej angivet"
+      : Array.isArray(rawCurrent)
+      ? JSON.stringify(rawCurrent)
+      : String(rawCurrent);
+
+  return {
+    id: `prop-${crypto.randomUUID().split("-")[0]}`,
+    title: input.title || `Föreslå ${input.fieldName} på ${targetNode?.name || input.objectId}`,
+    agentSource: input.agentSource || "Systemägare / Crowdsource",
+    targetId: targetNode?.id || input.objectId,
+    targetEntity: targetNode?.name || input.objectId,
+    targetType: targetNode?.type || "Applikation",
+    field: input.fieldName,
+    currentValue,
+    proposedValue: normalizedStringValue,
+    source: input.source || "Manuell berikning",
+    ...(input.evidenceLevel ? { evidenceLevel: input.evidenceLevel } : {}),
+    confidence: input.confidence ?? 85,
+    rationale: input.rationale || `Uppdateringsförslag för fältet '${input.fieldName}'.`,
+    status: "pending",
+    timestamp: new Date().toISOString()
+  };
+}
+
+export async function createFieldProposalInDb(
+  sqlDb: SqlDatabase,
+  input: CreateFieldProposalInput
+): Promise<{ dryRun: boolean; proposal: FieldProposalRecord }> {
+  const graphRepo = createGraphRepo(sqlDb);
+  const govRepo = createGovernanceRepo(sqlDb);
+  const { nodes } = await graphRepo.getGraph();
+  const targetNode = nodes.find(
+    n => n.id === input.objectId || n.name.toLowerCase() === input.objectId.toLowerCase()
+  );
+  if (!targetNode) {
+    throw new HttpDomainError(404, `Målobjekt '${input.objectId}' hittades inte i grafen.`);
+  }
+
+  const record = buildValidatedFieldProposalRecord(input, targetNode);
+  const dryRun = Boolean(input.dryRun);
+  if (dryRun) {
+    return { dryRun: true, proposal: record };
+  }
+
+  const stored = await govRepo.upsertFieldProposal(record);
+  if (stored.category !== "field") {
+    throw new HttpDomainError(500, "Oväntad förslagstyp vid skapande av fältförslag.");
+  }
+  return { dryRun: false, proposal: stored.record };
+}
+
 export function applyAcceptedFieldProposalToNode(
   node: EANode,
   proposal: FieldProposalRecord,
   reviewedBy: string,
   confirmedAt: string = new Date().toISOString()
 ): EANode {
-  if (!isSafeUpdatableNodeField(proposal.field)) {
-    throw new HttpDomainError(400, `Fältet '${proposal.field}' får inte uppdateras dynamiskt.`);
-  }
-  let nextVal: unknown = proposal.proposedValue;
-  if (proposal.field === "tempo" || proposal.field === "annualTcoSek") {
-    const num = Number(proposal.proposedValue);
-    if (!Number.isNaN(num)) nextVal = num;
-  } else if (proposal.field === "gdpr") {
-    nextVal = proposal.proposedValue === "true";
-  }
+  const { coercedValue } = validateFieldProposalAgainstNode(
+    proposal.field,
+    proposal.proposedValue,
+    node
+  );
   return {
     ...node,
-    [proposal.field]: nextVal,
+    [proposal.field]: coercedValue,
     confirmedBy: reviewedBy,
     confirmedAt,
     needsReview: false,

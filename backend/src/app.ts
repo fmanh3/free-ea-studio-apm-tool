@@ -1,12 +1,15 @@
 import express from "express";
 import cors from "cors";
 import path from "path";
-import crypto from "crypto";
 import fs from "fs";
 import type * as Y from "yjs";
 import type { EANode, EAEdge, GraphStoreAdapter } from "./types/coreTypes";
 import { applySealGuardOnNodeUpdate } from "./services/sealEngine";
-import type { CreateFieldProposalInput, FieldProposalRecord } from "./services/proposalsEngine";
+import {
+  type CreateFieldProposalInput,
+  type FieldProposalRecord,
+  createFieldProposalInDb
+} from "./services/proposalsEngine";
 import {
   applyApprovedTransformationProposalInTx,
   resolveTransformationAlsoAffectedLookup
@@ -222,36 +225,8 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
   };
 
   async function createProposalRecord(input: CreateFieldProposalInput): Promise<FieldProposalRecord> {
-    const repos = getRepos();
-    const { nodes } = await repos.graph.getGraph();
-    const targetNode = nodes.find(
-      n => n.id === input.objectId || n.name.toLowerCase() === input.objectId.toLowerCase()
-    );
-    const nodeProps = targetNode as Record<string, unknown> | undefined;
-    const currentValue = nodeProps ? String(nodeProps[input.fieldName] ?? "Ej angivet") : "Ej angivet";
-
-    const record: FieldProposalRecord = {
-      id: `prop-${crypto.randomUUID().split("-")[0]}`,
-      title: input.title || `Föreslå ${input.fieldName} på ${targetNode?.name || input.objectId}`,
-      agentSource: input.agentSource || "Systemägare / Crowdsource",
-      targetId: targetNode?.id || input.objectId,
-      targetEntity: targetNode?.name || input.objectId,
-      targetType: targetNode?.type || "Applikation",
-      field: input.fieldName,
-      currentValue,
-      proposedValue: input.proposedValue,
-      source: input.source || "Manuell berikning",
-      confidence: input.confidence ?? 85,
-      rationale: input.rationale || `Uppdateringsförslag för fältet '${input.fieldName}'.`,
-      status: "pending",
-      timestamp: new Date().toISOString()
-    };
-
-    const stored = await repos.governance.upsertFieldProposal(record);
-    if (stored.category !== "field") {
-      throw new Error("Oväntad förslagstyp vid skapande av fältförslag.");
-    }
-    return stored.record;
+    const res = await createFieldProposalInDb(requireDb(), { ...input, dryRun: false });
+    return res.proposal;
   }
 
   const llmProvider =

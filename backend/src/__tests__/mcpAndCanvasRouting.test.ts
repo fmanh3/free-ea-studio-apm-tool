@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { PGlite } from "@electric-sql/pglite";
+import { createPgliteDatabase, createRepositories, runPendingMigrations, seedDatabase } from "../db";
 import { handleMcpJsonRpc, MCP_TOOLS, type McpJsonRpcResponse } from "../mcp/mcpServer";
 import { AGENT_GUIDE, MODEL_GUIDE } from "../mcp/guides";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
@@ -242,6 +244,256 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
     for (const toolName of requiredDocumentedTools) {
       assert.ok(MCP_TOOLS.some(t => t.name === toolName), `Tool ${toolName} missing from MCP_TOOLS`);
       assert.ok(AGENT_GUIDE.includes(toolName) && agentText.includes(toolName), `Tool ${toolName} missing from runtime get_agent_guide output`);
+    }
+  });
+
+  it("exposes neutral classification guide, resources, get_proposable_fields and enforces propose_field_value guards (#315)", async () => {
+    const sqlDb = createPgliteDatabase(new PGlite());
+    await runPendingMigrations(sqlDb);
+    await seedDatabase(sqlDb);
+    const context = { sqlDb, requireDatabase: true, boardsDb: [] };
+
+    try {
+      // 1. Model & Classification Guides synchronized with Metamodel v2 (no legacy >=2 component threshold)
+      assert.ok(MCP_TOOLS.some(t => t.name === "get_classification_guide"), "Expected get_classification_guide tool");
+      assert.ok(MCP_TOOLS.some(t => t.name === "get_proposable_fields"), "Expected get_proposable_fields tool");
+
+      const classGuideRes = await handleMcpJsonRpc(
+        { jsonrpc: "2.0", id: "cls-guide", method: "tools/call", params: { name: "get_classification_guide", arguments: {} } },
+        context
+      );
+      const classGuideText = String(classGuideRes.result?.content?.[0]?.text ?? "");
+      for (const marker of [
+        "Applikation",
+        "Service",
+        "Komponent",
+        "COMPOSED_OF",
+        "DEPENDS_ON",
+        "COMMERCIALIZED_AS",
+        "technicalControl",
+        "Fynd"
+      ]) {
+        assert.ok(classGuideText.includes(marker), `Classification guide must document '${marker}'`);
+      }
+      assert.equal(classGuideText.includes("≥ 2"), false);
+      assert.equal(classGuideText.includes(">= 2"), false);
+
+      assert.ok(MODEL_GUIDE.includes("architectureState"), "MODEL_GUIDE must use v2 architectureState");
+      assert.ok(MODEL_GUIDE.includes("COMPOSED_OF"), "MODEL_GUIDE must document COMPOSED_OF");
+      assert.ok(MODEL_GUIDE.includes("deriveTechnicalObjectSecurity"), "MODEL_GUIDE must document derived security");
+      assert.equal(MODEL_GUIDE.includes("konsumenter"), false, "MODEL_GUIDE must not require >=2 consumers on Komponent");
+
+      // 2. MCP resources & prompts
+      const initRes = await handleMcpJsonRpc({ jsonrpc: "2.0", id: "init", method: "initialize" }, context);
+      assert.ok(initRes.result?.capabilities && "resources" in initRes.result.capabilities, "initialize must advertise resources");
+
+      const resList = (await handleMcpJsonRpc(
+        { jsonrpc: "2.0", id: "res-list", method: "resources/list" },
+        context
+      )) as McpJsonRpcResponse & { result?: { resources?: Array<{ uri: string }> } };
+      const uris = (resList.result?.resources ?? []).map(r => r.uri);
+      assert.ok(uris.includes("apm://guides/classification"));
+      assert.ok(uris.includes("apm://guides/model"));
+      assert.ok(uris.includes("apm://guides/agent"));
+
+      const resRead = (await handleMcpJsonRpc(
+        { jsonrpc: "2.0", id: "res-read", method: "resources/read", params: { uri: "apm://guides/classification" } },
+        context
+      )) as McpJsonRpcResponse & { result?: { contents?: Array<{ uri: string; text: string }> } };
+      assert.ok((resRead.result?.contents?.[0]?.text ?? "").includes("COMPOSED_OF"));
+
+      const promptGet = await handleMcpJsonRpc(
+        { jsonrpc: "2.0", id: "prompt-cls", method: "prompts/get", params: { name: "classification-guide" } },
+        context
+      );
+      assert.ok((promptGet.result?.messages?.[0]?.content?.text ?? "").includes("Fynd"));
+
+      // 3. get_proposable_fields exact @shared options, derived security & technicalControl=None awareness
+      const appFieldsRes = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "pf-app",
+          method: "tools/call",
+          params: { name: "get_proposable_fields", arguments: { objectType: "Applikation" } }
+        },
+        context
+      );
+      const appCatalog = parseToolJson<{
+        metamodelVersion: number;
+        objectType: string;
+        proposableFields: Array<{ fieldName: string; options?: string[] }>;
+        derivedReadOnlyFields: string[];
+        retiredCmdbFields: string[];
+      }>(appFieldsRes);
+      assert.equal(appCatalog.metamodelVersion, 2);
+      assert.equal(appCatalog.objectType, "Applikation");
+      assert.ok(appCatalog.derivedReadOnlyFields.includes("security"));
+      assert.ok(appCatalog.retiredCmdbFields.includes("gitRepoUrl"));
+      assert.ok(appCatalog.retiredCmdbFields.includes("primaryLanguage"));
+      const archField = appCatalog.proposableFields.find(f => f.fieldName === "architectureState");
+      assert.deepEqual(archField?.options, ["AsIs", "Transition", "Target"]);
+      const actionField = appCatalog.proposableFields.find(f => f.fieldName === "portfolioAction");
+      assert.deepEqual(actionField?.options, ["Tolerate", "Invest", "Migrate", "Eliminate"]);
+
+      const infoFieldsRes = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "pf-info",
+          method: "tools/call",
+          params: { name: "get_proposable_fields", arguments: { objectType: "Information" } }
+        },
+        context
+      );
+      const infoCatalog = parseToolJson<{ proposableFields: Array<{ fieldName: string }> }>(infoFieldsRes);
+      assert.ok(infoCatalog.proposableFields.some(f => f.fieldName === "security"));
+      assert.ok(infoCatalog.proposableFields.some(f => f.fieldName === "confidentiality"));
+
+      const saasFieldsRes = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "pf-app8",
+          method: "tools/call",
+          params: { name: "get_proposable_fields", arguments: { objectId: "app-8" } }
+        },
+        context
+      );
+      const saasCatalog = parseToolJson<{ blockedByTechnicalControl: string[] }>(saasFieldsRes);
+      assert.ok(saasCatalog.blockedByTechnicalControl.includes("techDebt"));
+      assert.ok(saasCatalog.blockedByTechnicalControl.includes("developedByTeamId"));
+      assert.ok(saasCatalog.blockedByTechnicalControl.includes("operatedByTeamId"));
+
+      // 4. propose_field_value dryRun default + persistence + Metamodel v2 / technicalControl guards
+      const repos = createRepositories(sqlDb);
+      const beforeCount = (await repos.governance.listProposals({ category: "field" })).length;
+
+      const dryProposalRes = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "prop-dry",
+          method: "tools/call",
+          params: {
+            name: "propose_field_value",
+            arguments: {
+              objectId: "app-8",
+              fieldName: "portfolioAction",
+              proposedValue: "Tolerate",
+              rationale: "SaaS utan intern ändringskontroll behålls tillsvidare."
+            }
+          }
+        },
+        context
+      );
+      assert.equal(dryProposalRes.error, undefined);
+      const dryOut = parseToolJson<{ dryRun: boolean; proposal: { field: string; proposedValue: string } }>(dryProposalRes);
+      assert.equal(dryOut.dryRun, true);
+      assert.equal(dryOut.proposal.field, "portfolioAction");
+      assert.equal(dryOut.proposal.proposedValue, "Tolerate");
+      assert.equal((await repos.governance.listProposals({ category: "field" })).length, beforeCount);
+
+      const liveProposalRes = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "prop-live",
+          method: "tools/call",
+          params: {
+            name: "propose_field_value",
+            arguments: {
+              objectId: "app-8",
+              fieldName: "classificationComment",
+              proposedValue: "Extern SaaS-tjänst bekräftad från avtalsregister.",
+              dryRun: false
+            }
+          }
+        },
+        context
+      );
+      assert.equal(liveProposalRes.error, undefined);
+      const liveOut = parseToolJson<{ dryRun: boolean; proposal: { id: string } }>(liveProposalRes);
+      assert.equal(liveOut.dryRun, false);
+      assert.ok(liveOut.proposal.id);
+      assert.equal((await repos.governance.listProposals({ category: "field" })).length, beforeCount + 1);
+
+      // Guard A: Derived security on Applikation blocked
+      const badSec = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "prop-bad-sec",
+          method: "tools/call",
+          params: {
+            name: "propose_field_value",
+            arguments: { objectId: "app-0", fieldName: "security", proposedValue: "Public", dryRun: false }
+          }
+        },
+        context
+      );
+      assert.ok(badSec.error, "Proposing derived 'security' on Applikation must be rejected");
+
+      // Guard B: Retired CMDB field blocked
+      const badCmdb = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "prop-bad-cmdb",
+          method: "tools/call",
+          params: {
+            name: "propose_field_value",
+            arguments: {
+              objectId: "app-0",
+              fieldName: "gitRepoUrl",
+              proposedValue: "https://git.example.org/org/repo",
+              dryRun: false
+            }
+          }
+        },
+        context
+      );
+      assert.ok(badCmdb.error, "Proposing retired CMDB field gitRepoUrl must be rejected");
+
+      // Guard C: Invalid closed enum value blocked
+      const badEnum = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "prop-bad-enum",
+          method: "tools/call",
+          params: {
+            name: "propose_field_value",
+            arguments: { objectId: "app-0", fieldName: "portfolioAction", proposedValue: "KeepForever", dryRun: false }
+          }
+        },
+        context
+      );
+      assert.ok(badEnum.error, "Invalid portfolioAction enum value must be rejected");
+
+      // Guard D: technicalControl === None blocks internal techDebt
+      const badControl = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "prop-bad-ctrl",
+          method: "tools/call",
+          params: {
+            name: "propose_field_value",
+            arguments: { objectId: "app-8", fieldName: "techDebt", proposedValue: "Low", dryRun: false }
+          }
+        },
+        context
+      );
+      assert.ok(badControl.error, "Proposing internal techDebt when technicalControl=None must be rejected");
+
+      // Guard E: security on Information IS allowed
+      const okInfoSec = await handleMcpJsonRpc(
+        {
+          jsonrpc: "2.0",
+          id: "prop-ok-infosec",
+          method: "tools/call",
+          params: {
+            name: "propose_field_value",
+            arguments: { objectId: "info-0", fieldName: "security", proposedValue: "Confidential", dryRun: true }
+          }
+        },
+        context
+      );
+      assert.equal(okInfoSec.error, undefined, "Proposing security on Information must succeed");
+    } finally {
+      await sqlDb.close();
     }
   });
 });

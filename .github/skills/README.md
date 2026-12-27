@@ -14,4 +14,4 @@ Projektets både **domänspecifika skills** och **utvecklingsflödesskills** bor
   - `review-against-issue` — granska PR-diff mot issue-acceptanskriterier, riskklassning (`risk:high`/`risk:low`), DCO, test-först-två-commits (`#218`, `#248`), modulgränser (`#209`, `#258`), `CODEOWNERS` (`#259`), filstorlek (`#212`, `#253`), `any`-tak (`#213`) och neutralitetsregel (`ADR 0020`).
   - `write-adr` — dokumentera nya arkitekturbeslut med rätt sekvensnummer (`0022+`), full ADR-mall och uppdaterad `docs/adr/README.md`.
 - **Domänflöde (EA / APM via MCP):**
-  - `horizon-scanning`, `kravurval`, `paverkansanalys`.
+  - `classify-ea-objects`, `horizon-scanning`, `kravurval`, `paverkansanalys`.
