@@ -1,10 +1,30 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
 import { PGlite } from "@electric-sql/pglite";
 import {
+  APPLICATION_ROLES,
+  APPLICATION_TYPES,
   CANONICAL_EDGE_TYPES,
+  COMPONENT_TYPES,
+  DELIVERY_MODELS,
+  DEPLOY_MODELS,
   EA_OBJECT_TYPES,
+  ENVIRONMENT_SCOPES,
+  EVIDENCE_LEVELS,
+  LIFECYCLE_STATES,
   METAMODEL_VERSION,
+  OPERATIONAL_STATES,
+  SEMANTIC_CLASSIFICATION_STATUSES,
+  SERVICE_KINDS,
+  SERVICE_TIERS,
+  SLO_CLASSES,
+  SOURCES_OF_TRUTH,
+  TECHNICAL_CONTROLS,
+  TECHNICAL_VISIBILITIES,
+  WORK_STATES,
   isAssessmentValueDto,
   isEvidenceSourceClassDto,
   validateEAEdgePayload,
@@ -16,38 +36,150 @@ import {
   type EAEdge,
   type EANode
 } from "../../../shared";
-import { createPgliteDatabase, createRepositories, runPendingMigrations } from "../db";
+import {
+  DEFAULT_MIGRATIONS_DIR,
+  createPgliteDatabase,
+  createRepositories,
+  runPendingMigrations
+} from "../db";
 import { expandNodeFromApmGraph } from "../services/eaWorkspaceEngine";
 
-describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
-  it("exposes METAMODEL_VERSION and strictly excludes System, Verksamhetsprodukt and REALIZES", () => {
-    assert.equal(METAMODEL_VERSION, 1);
+describe("Closed Shared Metamodel & Boundary Validation (#166, #313)", () => {
+  it("exposes METAMODEL_VERSION = 2, closed cloud-neutral Trefoil/LCM/Provenance scales and COMPOSED_OF", () => {
+    assert.equal(METAMODEL_VERSION, 2);
     assert.equal(EA_OBJECT_TYPES.length, 11);
     assert.equal((EA_OBJECT_TYPES as readonly string[]).includes("System"), false);
     assert.equal((EA_OBJECT_TYPES as readonly string[]).includes("Verksamhetsprodukt"), false);
     assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("REALISES"), true);
+    assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("COMPOSED_OF"), true);
     assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("REALIZES"), false);
+
+    assert.deepEqual(OPERATIONAL_STATES, ["Active", "Inactive", "Closed"]);
+    assert.deepEqual(LIFECYCLE_STATES, ["Planned", "Live", "Sunset", "Retired"]);
+    assert.deepEqual(WORK_STATES, ["NoChange", "Planned", "InProgress", "Blocked"]);
+    assert.deepEqual(ENVIRONMENT_SCOPES, ["dev", "test", "stage", "prod"]);
+    assert.deepEqual(SOURCES_OF_TRUTH, ["APM", "CMDB", "Pipeline", "Import", "Discovery", "Manual"]);
+    assert.deepEqual(EVIDENCE_LEVELS, ["Observed", "Declared", "Inferred"]);
+    assert.deepEqual(APPLICATION_TYPES, [
+      "API",
+      "Worker",
+      "Frontend",
+      "Batch",
+      "Function",
+      "ContainerApp",
+      "Desktop",
+      "Other"
+    ]);
+    assert.deepEqual(APPLICATION_ROLES, ["Business", "Workplace", "Analytics", "Security", "Integration"]);
+    assert.deepEqual(DELIVERY_MODELS, ["SaaS", "CustomBuilt", "PurchasedOnPrem", "PaaSBased"]);
+    assert.equal(DEPLOY_MODELS.includes("VM"), true);
+    assert.equal(DEPLOY_MODELS.includes("OnPremServer"), true);
+    assert.equal(DEPLOY_MODELS.includes("ContainerApp"), true);
+    assert.deepEqual(TECHNICAL_CONTROLS, ["Full", "Shared", "ConfigurationOrIntegration", "None"]);
+    assert.deepEqual(TECHNICAL_VISIBILITIES, ["Full", "Limited", "DeclaredOnly"]);
+    assert.deepEqual(SEMANTIC_CLASSIFICATION_STATUSES, ["Classified", "Derived", "NeedsReview"]);
+    assert.deepEqual(SERVICE_KINDS, [
+      "BusinessService",
+      "ApplicationService",
+      "TechnicalService",
+      "SharedPlatformService"
+    ]);
+    assert.deepEqual(SERVICE_TIERS, ["Tier1", "Tier2", "Tier3", "Tier4"]);
+    assert.deepEqual(SLO_CLASSES, ["Gold", "Silver", "Bronze", "Undefined"]);
+    assert.deepEqual(COMPONENT_TYPES, [
+      "Language",
+      "Runtime",
+      "FrameworkLibrary",
+      "Tool",
+      "PlatformService",
+      "ProductModule",
+      "Other"
+    ]);
   });
 
-  it("validates canonical nodes and rejects retired object types or invalid enum values", () => {
-    const ok = validateEANodePayload({
+  it("validates canonical Trefoil nodes with 5 LCM axes + provenance and rejects retired CMDB fields, legacy state/action or technical security (#313)", () => {
+    const okApp = validateEANodePayload({
       id: "app-test-1",
       type: "Applikation",
       name: "Test App",
-      description: "Valid node",
+      description: "Valid v2 node",
       criticality: "High",
-      state: "AsIs",
-      action: "Invest"
+      architectureState: "AsIs",
+      portfolioAction: "Invest",
+      operationalState: "Active",
+      lifecycleState: "Live",
+      workState: "NoChange",
+      decisionRef: "ARB-2026-01",
+      environmentScope: ["stage", "prod"],
+      commercialProductId: "prod-1",
+      applicationType: "API",
+      applicationRole: "Business",
+      deliveryModel: "CustomBuilt",
+      deployModel: "VM",
+      technicalControl: "Full",
+      technicalVisibility: "Full",
+      semanticClassificationStatus: "Classified",
+      classificationComment: "Körs på intern OpenStack-VM",
+      externalKey: "cmdb:ci:app-test-1",
+      sourceOfTruth: "CMDB",
+      sourceRef: "https://cmdb.example.org/ci/app-test-1",
+      lastVerifiedAt: "2026-12-20T10:00:00Z",
+      evidenceLevel: "Observed",
+      confidence: 92
     });
-    assert.equal(ok.valid, true);
+    assert.equal(okApp.valid, true);
 
-    const retired = validateEANodePayload({
+    const okService = validateEANodePayload({
+      id: "srv-test-1",
+      type: "Service",
+      name: "Clearing Service",
+      description: "Valid v2 service",
+      serviceType: "REST_API",
+      serviceKind: "ApplicationService",
+      serviceTier: "Tier1",
+      sloClass: "Gold",
+      owningApplicationId: "app-test-1",
+      architectureState: "Target",
+      portfolioAction: "Invest",
+      operationalState: "Active",
+      lifecycleState: "Live",
+      workState: "Planned"
+    });
+    assert.equal(okService.valid, true);
+
+    const okComp = validateEANodePayload({
+      id: "comp-test-1",
+      type: "Komponent",
+      name: "PostgreSQL",
+      description: "Logisk styrningsbyggsten",
+      componentType: "PlatformService",
+      architectureState: "AsIs",
+      portfolioAction: "Tolerate",
+      operationalState: "Active",
+      lifecycleState: "Live",
+      workState: "NoChange"
+    });
+    assert.equal(okComp.valid, true);
+
+    const okInfo = validateEANodePayload({
+      id: "info-test-1",
+      type: "Information",
+      name: "Kunddata",
+      description: "Får ha direkt security",
+      security: "Confidential",
+      confidentiality: "K3",
+      integrity: "R3",
+      availability: "T3"
+    });
+    assert.equal(okInfo.valid, true);
+
+    const retiredType = validateEANodePayload({
       id: "sys-legacy",
       type: "System",
       name: "Legacy",
       description: "Must be rejected"
     });
-    assert.equal(retired.valid, false);
+    assert.equal(retiredType.valid, false);
 
     const badCrit = validateEANodePayload({
       id: "app-bad",
@@ -57,16 +189,49 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
       criticality: "SuperUrgent"
     });
     assert.equal(badCrit.valid, false);
+
+    // Retired v1 / CMDB fields must be rejected at validation boundary
+    for (const badPayload of [
+      { id: "bad-state", type: "Applikation", name: "X", description: "", state: "AsIs" },
+      { id: "bad-action", type: "Applikation", name: "X", description: "", action: "Invest" },
+      { id: "bad-opstatus", type: "Applikation", name: "X", description: "", operationalStatus: "Active" },
+      { id: "bad-lang", type: "Applikation", name: "X", description: "", primaryLanguage: "TypeScript" },
+      { id: "bad-fw", type: "Applikation", name: "X", description: "", runtimeFramework: "React" },
+      { id: "bad-rte", type: "Applikation", name: "X", description: "", runtimeEnvironment: "K8s" },
+      { id: "bad-img", type: "Applikation", name: "X", description: "", containerImage: "repo/img:1" },
+      { id: "bad-git", type: "Applikation", name: "X", description: "", gitRepoUrl: "https://example.org/r" },
+      { id: "bad-subpath", type: "Applikation", name: "X", description: "", subpath: "apps/api" },
+      { id: "bad-branch", type: "Applikation", name: "X", description: "", defaultBranch: "main" },
+      { id: "bad-ci", type: "Applikation", name: "X", description: "", ciPipelineUrl: "https://example.org/ci" },
+      { id: "bad-freq", type: "Applikation", name: "X", description: "", deploymentFrequency: "Weekly" },
+      { id: "bad-hostloc", type: "Applikation", name: "X", description: "", hostingLocation: "OnPrem" },
+      { id: "bad-sbom", type: "Applikation", name: "X", description: "", sbomArtifactUrl: "https://example.org/sbom" },
+      { id: "bad-hostenv", type: "Komponent", name: "X", description: "", hostingEnvironment: "OpenStack" },
+      { id: "bad-purl", type: "Komponent", name: "X", description: "", purl: "pkg:generic/pg@16" },
+      { id: "bad-team-deliv", type: "Team", name: "T", description: "", deliveryModel: "Inhouse" },
+      { id: "bad-app-sec", type: "Applikation", name: "X", description: "", security: "Restricted" },
+      { id: "bad-srv-sec", type: "Service", name: "X", description: "", security: "Internal" },
+      { id: "bad-comp-sec", type: "Komponent", name: "X", description: "", security: "Public" },
+      { id: "bad-integ-sec", type: "Integration", name: "X", description: "", security: "Confidential" },
+      { id: "bad-conf-low", type: "Applikation", name: "X", description: "", confidence: -1 },
+      { id: "bad-conf-high", type: "Applikation", name: "X", description: "", confidence: 101 },
+      { id: "bad-env-scope", type: "Applikation", name: "X", description: "", environmentScope: ["qa"] },
+      { id: "bad-deploy", type: "Applikation", name: "X", description: "", deployModel: "AzureWebApp" },
+      { id: "bad-comp-type", type: "Komponent", name: "X", description: "", componentType: "Database_RDBMS" }
+    ]) {
+      const res = validateEANodePayload(badPayload);
+      assert.equal(res.valid, false, `Expected '${badPayload.id}' to be rejected by validateEANodePayload`);
+    }
   });
 
-  it("validates canonical edges and rejects REALIZES or RELATES_TO both at boundary and PostgreSQL CHECK constraints", async () => {
-    const okEdge = validateEAEdgePayload({
-      id: "e-ok",
+  it("validates COMPOSED_OF and rejects REALIZES/RELATES_TO, supports technical_relation_reviews CRUD and migrates pre-v2 rows losslessly in PGlite (#313)", async () => {
+    const composedEdge = validateEAEdgePayload({
+      id: "e-comp",
       sourceId: "app-1",
-      targetId: "cap-1",
-      type: "REALISES"
+      targetId: "comp-1",
+      type: "COMPOSED_OF"
     });
-    assert.equal(okEdge.valid, true);
+    assert.equal(composedEdge.valid, true);
 
     const misspelled = validateEAEdgePayload({
       id: "e-bad",
@@ -76,12 +241,68 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
     });
     assert.equal(misspelled.valid, false);
 
+    // Part A: Full schema constraints + technical_relation_reviews CRUD
     const sqlDb = createPgliteDatabase(new PGlite());
     await runPendingMigrations(sqlDb);
     try {
       const repos = createRepositories(sqlDb);
       await repos.graph.upsertNode({ id: "app-1", type: "Applikation", name: "App 1", description: "" });
       await repos.graph.upsertNode({ id: "cap-1", type: "Formaga", name: "Cap 1", description: "" });
+      await repos.graph.upsertNode({
+        id: "comp-1",
+        type: "Komponent",
+        name: "Comp 1",
+        description: "",
+        componentType: "Language"
+      });
+
+      const savedComposed = await repos.graph.upsertEdge({
+        id: "e-composed-1",
+        sourceId: "app-1",
+        targetId: "comp-1",
+        type: "COMPOSED_OF"
+      });
+      assert.equal(savedComposed.edge.type, "COMPOSED_OF");
+
+      const rev1 = await repos.graph.upsertRelationReview({
+        objectId: "app-1",
+        objectType: "Applikation",
+        fingerprint: "sha256:aaa",
+        reviewedBy: "Kim Exempel",
+        note: "Tom relation granskad"
+      });
+      assert.equal(rev1.objectId, "app-1");
+      assert.equal(rev1.fingerprint, "sha256:aaa");
+      assert.equal(rev1.reviewedBy, "Kim Exempel");
+      assert.equal(rev1.note, "Tom relation granskad");
+
+      const rev2 = await repos.graph.upsertRelationReview({
+        objectId: "app-1",
+        objectType: "Applikation",
+        fingerprint: "sha256:bbb",
+        reviewedBy: "Sam Exempel",
+        note: null
+      });
+      assert.equal(rev2.fingerprint, "sha256:bbb");
+
+      const listed = await repos.graph.listRelationReviews();
+      assert.equal(listed.length, 1);
+      assert.equal(listed[0].reviewedBy, "Sam Exempel");
+
+      const deleted = await repos.graph.deleteRelationReview("app-1");
+      assert.equal(deleted, true);
+      assert.equal((await repos.graph.listRelationReviews()).length, 0);
+
+      // Verify CASCADE delete when node is deleted
+      await repos.graph.upsertRelationReview({
+        objectId: "comp-1",
+        objectType: "Komponent",
+        fingerprint: "sha256:ccc",
+        reviewedBy: "Kim Exempel",
+        note: "Granskad byggsten"
+      });
+      await repos.graph.deleteNode("comp-1");
+      assert.equal(await repos.graph.getRelationReview("comp-1"), null);
 
       await assert.rejects(() =>
         repos.graph.upsertNode({
@@ -111,6 +332,104 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
       );
     } finally {
       await sqlDb.close();
+    }
+
+    // Part B: Simulate pre-v2 PostgreSQL database (0001..0004) with legacy props, then apply 0005 idempotently
+    const preV2Dir = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-v2-mig-"));
+    const legacyDb = createPgliteDatabase(new PGlite());
+    try {
+      for (const f of [
+        "0001_initial_schema.sql",
+        "0002_yjs_room_updates.sql",
+        "0003_ws_tickets.sql",
+        "0004_broker_ticket_nonces.sql"
+      ]) {
+        await fs.copyFile(path.join(DEFAULT_MIGRATIONS_DIR, f), path.join(preV2Dir, f));
+      }
+      await runPendingMigrations(legacyDb, { migrationsDir: preV2Dir });
+
+      await legacyDb.query(
+        `INSERT INTO ea_nodes (id, type, name, description, props) VALUES
+         ($1, 'Applikation', 'Legacy Billing', 'Pre-v2 app', $2::jsonb),
+         ($3, 'Komponent', 'Postgres Cluster', 'Pre-v2 comp', $4::jsonb),
+         ($5, 'Team', 'Team Core', 'Pre-v2 team', $6::jsonb),
+         ($7, 'Information', 'Ledger Data', 'Pre-v2 info', $8::jsonb)`,
+        [
+          "app-legacy",
+          JSON.stringify({
+            state: "Transition",
+            action: "Migrate",
+            operationalStatus: "Active",
+            deliveryModel: "PaaS_Cloud",
+            primaryLanguage: "Java 21",
+            runtimeFramework: "Spring Boot 3",
+            gitRepoUrl: "https://example.org/repo",
+            sbomArtifactUrl: "https://example.org/sbom",
+            hostingLocation: "OnPrem",
+            security: "Restricted",
+            tempo: 12
+          }),
+          "comp-legacy",
+          JSON.stringify({
+            componentType: "Database_RDBMS",
+            hostingEnvironment: "OpenStack",
+            purl: "pkg:generic/postgresql@16",
+            tempo: 24
+          }),
+          "team-legacy",
+          JSON.stringify({ teamType: "Stream-aligned", deliveryModel: "Inhouse" }),
+          "info-legacy",
+          JSON.stringify({ security: "Confidential", confidentiality: "K3", gdpr: true })
+        ]
+      );
+
+      await fs.copyFile(
+        path.join(DEFAULT_MIGRATIONS_DIR, "0005_metamodel_v2_trefoil_lcm_and_provenance.sql"),
+        path.join(preV2Dir, "0005_metamodel_v2_trefoil_lcm_and_provenance.sql")
+      );
+
+      const firstMig = await runPendingMigrations(legacyDb, { migrationsDir: preV2Dir });
+      assert.deepEqual(firstMig.appliedVersions, ["0005_metamodel_v2_trefoil_lcm_and_provenance"]);
+      const secondMig = await runPendingMigrations(legacyDb, { migrationsDir: preV2Dir });
+      assert.deepEqual(secondMig.appliedVersions, []);
+
+      const legacyRepos = createRepositories(legacyDb);
+      const migratedNodes = await legacyRepos.graph.listNodes();
+      for (const rec of migratedNodes) {
+        const check = validateEANodePayload(rec.node);
+        assert.equal(check.valid, true, `Migrated node ${rec.node.id} invalid: ${check.valid ? "" : check.errors.join("; ")}`);
+      }
+
+      const appMigrated = (await legacyRepos.graph.getNodeById("app-legacy"))!.node as unknown as Record<string, unknown>;
+      assert.equal(appMigrated.architectureState, "Transition");
+      assert.equal(appMigrated.portfolioAction, "Migrate");
+      assert.equal(appMigrated.operationalState, "Active");
+      assert.equal(appMigrated.deliveryModel, "PaaSBased");
+      assert.equal(appMigrated.tempo, 12);
+      assert.equal(appMigrated.state, undefined);
+      assert.equal(appMigrated.action, undefined);
+      assert.equal(appMigrated.primaryLanguage, undefined);
+      assert.equal(appMigrated.sbomArtifactUrl, undefined);
+      assert.equal(appMigrated.security, undefined);
+
+      const compMigrated = (await legacyRepos.graph.getNodeById("comp-legacy"))!.node as unknown as Record<string, unknown>;
+      assert.equal(compMigrated.componentType, "PlatformService");
+      assert.equal(compMigrated.hostingEnvironment, undefined);
+      assert.equal(compMigrated.purl, undefined);
+
+      const teamMigrated = (await legacyRepos.graph.getNodeById("team-legacy"))!.node as unknown as Record<string, unknown>;
+      assert.equal(teamMigrated.deliveryModel, undefined);
+
+      const infoMigrated = (await legacyRepos.graph.getNodeById("info-legacy"))!.node;
+      assert.equal(infoMigrated.security, "Confidential");
+
+      const metaRes = await legacyDb.query<{ value: string }>(
+        "SELECT value FROM system_metadata WHERE key = 'metamodel_version'"
+      );
+      assert.equal(metaRes.rows[0]?.value, "2");
+    } finally {
+      await legacyDb.close();
+      await fs.rm(preV2Dir, { recursive: true, force: true });
     }
   });
 
@@ -160,7 +479,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
         description: "Visar TIME-beslut",
         note: null,
         coveragePct: 100,
-        dependency: { objectType: "Applikation", fieldName: "action" },
+        dependency: { objectType: "Applikation", fieldName: "portfolioAction" },
         apiEndpoint: "/api/graph/nodes"
       }).valid,
       true
@@ -174,7 +493,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
       validateLeverageRecommendationDto({
         rank: 1,
         objectType: "Applikation",
-        fieldName: "action",
+        fieldName: "portfolioAction",
         label: "TIME-beslut",
         coveragePct: 25,
         objectsNeededFor50Pct: 2,
@@ -190,7 +509,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166)", () => {
     assert.equal(
       validateFieldLeverageEntryDto({
         objectType: "Applikation",
-        fieldName: "action",
+        fieldName: "portfolioAction",
         label: "TIME",
         isMust: true,
         totalEligible: 4,

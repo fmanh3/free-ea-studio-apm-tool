@@ -18,7 +18,7 @@ import {
 
 describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () => {
   it("consumes closed shared EAObjectType and CanonicalEdgeType excluding System, Verksamhetsprodukt and REALIZES", () => {
-    assert.equal(METAMODEL_VERSION, 1);
+    assert.equal(METAMODEL_VERSION, 2);
     assert.equal(EA_OBJECT_TYPES.length, 11);
     assert.equal(EA_OBJECT_TYPES.includes("System"), false, "System must remain retired from EAObjectType");
     assert.equal(

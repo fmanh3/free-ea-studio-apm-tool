@@ -19,11 +19,14 @@ import {
   runPendingMigrations
 } from "../db/migrator";
 
-async function copyBaselineMigrations(targetDir: string): Promise<void> {
-  await fs.copyFile(
-    path.join(DEFAULT_MIGRATIONS_DIR, "0001_initial_schema.sql"),
-    path.join(targetDir, "0001_initial_schema.sql")
-  );
+async function copyBaselineMigrations(targetDir: string): Promise<string[]> {
+  const entries = (await fs.readdir(DEFAULT_MIGRATIONS_DIR))
+    .filter((f) => /^\d{4}_[a-z0-9_]+\.sql$/i.test(f))
+    .sort((a, b) => a.localeCompare(b, "en"));
+  for (const file of entries) {
+    await fs.copyFile(path.join(DEFAULT_MIGRATIONS_DIR, file), path.join(targetDir, file));
+  }
+  return entries.map((f) => f.slice(0, -4));
 }
 
 describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness probes (#171)", () => {
@@ -46,7 +49,8 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
 
   it("separates /livez (200 without DB) and /readyz (503 without DB -> 200 after migration -> 503 on metamodel mismatch & closed DB)", async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-mig-"));
-    await copyBaselineMigrations(tmpDir);
+    const baselineVersions = await copyBaselineMigrations(tmpDir);
+    const latestBaselineVersion = baselineVersions[baselineVersions.length - 1];
 
     // 1. /livez returns 200 and /readyz returns 503 when no DB is configured
     const noDbBundle = createAppBundle({ migrationsDir: tmpDir });
@@ -90,12 +94,13 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
 
       // Run pending migrations idempotently
       const firstRun = await runPendingMigrations(db, { migrationsDir: tmpDir });
-      assert.deepEqual(firstRun.appliedVersions, ["0001_initial_schema"]);
+      assert.deepEqual(firstRun.appliedVersions, baselineVersions);
+      assert.equal(firstRun.appliedVersions.includes("0005_metamodel_v2_trefoil_lcm_and_provenance"), true);
       assert.deepEqual(firstRun.skippedVersions, []);
 
       const secondRun = await runPendingMigrations(db, { migrationsDir: tmpDir });
       assert.deepEqual(secondRun.appliedVersions, []);
-      assert.deepEqual(secondRun.skippedVersions, ["0001_initial_schema"]);
+      assert.deepEqual(secondRun.skippedVersions, baselineVersions);
 
       // After baseline migration: /readyz returns 200
       const readyRes = await fetch(`${baseUrl}/readyz`);
@@ -107,14 +112,14 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
         pendingMigrations: string[];
       };
       assert.equal(readyJson.ready, true);
-      assert.equal(readyJson.schemaVersion, "0001_initial_schema");
-      assert.equal(readyJson.metamodelVersion, 1);
+      assert.equal(readyJson.schemaVersion, latestBaselineVersion);
+      assert.equal(readyJson.metamodelVersion, 2);
       assert.deepEqual(readyJson.pendingMigrations, []);
 
       // ADR 0016: Non-metamodel migration (index-only) blocks /readyz until applied,
       // then succeeds WITHOUT altering system_metadata.metamodel_version
       await fs.writeFile(
-        path.join(tmpDir, "0002_index_only.sql"),
+        path.join(tmpDir, "9999_index_only.sql"),
         "CREATE INDEX IF NOT EXISTS idx_system_metadata_updated_at ON system_metadata (updated_at);\n",
         "utf8"
       );
@@ -124,11 +129,11 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
         pendingMigrations: string[];
         metamodelVersion: number;
       };
-      assert.deepEqual(unappliedBody.pendingMigrations, ["0002_index_only"]);
-      assert.equal(unappliedBody.metamodelVersion, 1);
+      assert.deepEqual(unappliedBody.pendingMigrations, ["9999_index_only"]);
+      assert.equal(unappliedBody.metamodelVersion, 2);
 
       const thirdRun = await runPendingMigrations(db, { migrationsDir: tmpDir });
-      assert.deepEqual(thirdRun.appliedVersions, ["0002_index_only"]);
+      assert.deepEqual(thirdRun.appliedVersions, ["9999_index_only"]);
 
       const afterIndexRes = await fetch(`${baseUrl}/readyz`);
       assert.equal(afterIndexRes.status, 200);
@@ -136,8 +141,8 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
         schemaVersion: string;
         metamodelVersion: number;
       };
-      assert.equal(afterIndexJson.schemaVersion, "0002_index_only");
-      assert.equal(afterIndexJson.metamodelVersion, 1);
+      assert.equal(afterIndexJson.schemaVersion, "9999_index_only");
+      assert.equal(afterIndexJson.metamodelVersion, 2);
 
       // ADR 0016: Metamodel version mismatch triggers 503 even when zero migrations are pending
       await db.query("UPDATE system_metadata SET value = '999' WHERE key = 'metamodel_version'");
@@ -152,11 +157,11 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
       assert.equal(mismatchJson.ready, false);
       assert.deepEqual(mismatchJson.pendingMigrations, []);
       assert.equal(mismatchJson.metamodelVersion, 999);
-      assert.equal(mismatchJson.expectedMetamodelVersion, 1);
+      assert.equal(mismatchJson.expectedMetamodelVersion, 2);
 
       // Tampering with an already-applied migration checksum must throw
       await fs.writeFile(
-        path.join(tmpDir, "0002_index_only.sql"),
+        path.join(tmpDir, "9999_index_only.sql"),
         "CREATE INDEX IF NOT EXISTS idx_system_metadata_updated_at ON system_metadata (updated_at); -- modified\n",
         "utf8"
       );
@@ -196,10 +201,11 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
 
       const migrationRes = await runPendingMigrations(pgDb);
       assert.equal(migrationRes.appliedVersions.includes("0001_initial_schema"), true);
+      assert.equal(migrationRes.appliedVersions.includes("0005_metamodel_v2_trefoil_lcm_and_provenance"), true);
 
       const postReport = await checkDatabaseReadiness(pgDb);
       assert.equal(postReport.ready, true);
-      assert.equal(postReport.metamodelVersion, 1);
+      assert.equal(postReport.metamodelVersion, 2);
       assert.deepEqual(postReport.pendingMigrations, []);
     } finally {
       await pgDb.close();

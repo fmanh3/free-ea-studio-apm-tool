@@ -87,7 +87,7 @@ async function runApiContractSuite(sqlDb: SqlDatabase): Promise<void> {
         name: "Kontraktstest-App",
         description: "Skapad i kontraktstest",
         criticality: "Medium",
-        action: "Invest"
+        portfolioAction: "Invest"
       })
     });
     assert.equal(createNodeRes.status, 200);
