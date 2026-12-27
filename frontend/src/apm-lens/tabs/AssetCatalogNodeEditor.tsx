@@ -1,5 +1,6 @@
 import { Activity, ClipboardList } from "../ApmIcons";
-import { computeClientCapabilityRealisers } from "../apmCoreTypes";
+import { COMPONENT_TYPES, computeClientCapabilityRealisers } from "../apmCoreTypes";
+import type { ComponentType } from "../apmCoreTypes";
 import type {
   ArchitectureState,
   BlastRadiusReport,
@@ -122,29 +123,6 @@ export function AssetCatalogNodeEditor({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Programmeringsspråk</label>
-                    <input
-                      type="text"
-                      placeholder="TypeScript, Java 21, COBOL..."
-                      value={editingNode.primaryLanguage || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, primaryLanguage: e.target.value }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Ramverk</label>
-                    <input
-                      type="text"
-                      placeholder="React, Spring Boot, FastAPI..."
-                      value={editingNode.runtimeFramework || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, runtimeFramework: e.target.value }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLO Målupptid</label>
                     <input
                       type="text"
@@ -184,12 +162,18 @@ export function AssetCatalogNodeEditor({
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Arkitektur-status</label>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Arkitekturläge (architectureState)</label>
                     <select
-                      value={editingNode.state || "AsIs"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, state: e.target.value as ArchitectureState }))}
+                      value={editingNode.architectureState || ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          architectureState: (e.target.value || undefined) as ArchitectureState | undefined
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
+                      <option value="">-- Ej bedömt --</option>
                       <option value="AsIs">AsIs (Befintligt Bestånd)</option>
                       <option value="Transition">Transition (Övergångsfas)</option>
                       <option value="Target">Target (Målarkitektur)</option>
@@ -198,12 +182,18 @@ export function AssetCatalogNodeEditor({
                 </div>
                 <div className="grid grid-cols-1 gap-2">
                   <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">TIME Åtgärd</label>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">TIME-åtgärd (portfolioAction)</label>
                     <select
-                      value={editingNode.action || "Tolerate"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, action: e.target.value as TimeAction }))}
+                      value={editingNode.portfolioAction || ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          portfolioAction: (e.target.value || undefined) as TimeAction | undefined
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
+                      <option value="">-- Ej bedömt --</option>
                       <option value="Tolerate">Tolerate (TIME)</option>
                       <option value="Invest">Invest (TIME)</option>
                       <option value="Migrate">Migrate (TIME)</option>
@@ -365,16 +355,19 @@ export function AssetCatalogNodeEditor({
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Komponenttyp</label>
                     <select
-                      value={editingNode.componentType || "Database_RDBMS"}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, componentType: e.target.value }))}
+                      value={editingNode.componentType || ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          componentType: (e.target.value || undefined) as ComponentType | undefined
+                        }))
+                      }
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
-                      <option value="Database_RDBMS">Databas (RDBMS/SQL)</option>
-                      <option value="Database_NoSQL">Databas (NoSQL/Dokument)</option>
-                      <option value="MessageBroker">Meddelandebroker (Kafka/Queue)</option>
-                      <option value="SharedLibrary">Internt Bibliotek / SDK</option>
-                      <option value="Framework">Ramverk / Runtime</option>
-                      <option value="ApiGateway">API Gateway / Proxy</option>
+                      <option value="">-- Ej bedömt --</option>
+                      {COMPONENT_TYPES.map(ct => (
+                        <option key={ct} value={ct}>{ct}</option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -403,12 +396,12 @@ export function AssetCatalogNodeEditor({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Hosting / Driftmiljö</label>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">EOL-slug (endoflife.date)</label>
                     <input
                       type="text"
-                      placeholder="AWS RDS, OnPrem..."
-                      value={editingNode.hostingEnvironment || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, hostingEnvironment: e.target.value }))}
+                      placeholder="postgresql, nodejs..."
+                      value={editingNode.eolProductSlug || ""}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, eolProductSlug: e.target.value }))}
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     />
                   </div>

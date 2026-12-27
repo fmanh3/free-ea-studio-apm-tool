@@ -74,6 +74,14 @@ test("portable snapshot round-trip preserves all domain tables, nested folders, 
       payload: { marker: "preserved" }
     });
 
+    await sourceRepos.graph.upsertRelationReview({
+      objectId: "app-6",
+      objectType: "Applikation",
+      fingerprint: "sha256:empty-saas-components",
+      reviewedBy: "Anna Arkitekt",
+      note: "SaaS-applikation utan egen komponentnedbrytning granskad."
+    });
+
     // 4. Export deterministic snapshot and encode as .json.gz
     const exported = await exportPortableSnapshot(sourceDb, { sourceInstanceId: "dev" });
     assert.equal(exported.manifest.sourceInstanceId, "dev");
@@ -90,9 +98,16 @@ test("portable snapshot round-trip preserves all domain tables, nested folders, 
     await runPendingMigrations(targetDb);
     const restoreResult = await restorePortableSnapshot(targetDb, gzBuf);
     assert.equal(restoreResult.restoredTables.includes("ea_nodes"), true);
+    assert.equal(restoreResult.restoredTables.includes("technical_relation_reviews"), true);
     assert.equal(restoreResult.restoredTables.includes("yjs_room_updates"), true);
 
     const targetRepos = createRepositories(targetDb);
+    const [srcReviews, tgtReviews] = await Promise.all([
+      sourceRepos.graph.listRelationReviews(),
+      targetRepos.graph.listRelationReviews()
+    ]);
+    assert.equal(tgtReviews.length, srcReviews.length);
+    assert.equal(tgtReviews.some(r => r.objectId === "app-6" && r.fingerprint === "sha256:empty-saas-components"), true);
 
     // 6. Verify graph, proposals, seals, procurements, folders, BYTEA & audit events match
     const [srcNodes, tgtNodes] = await Promise.all([

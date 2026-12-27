@@ -1,15 +1,32 @@
 import {
+  APPLICATION_ROLES,
+  APPLICATION_TYPES,
   ARCHITECTURE_STATES,
   AVAILABILITY_LEVELS,
   CANONICAL_EDGE_TYPES,
+  COMPONENT_TYPES,
   CONFIDENTIALITY_LEVELS,
   CRITICALITY_LEVELS,
+  DELIVERY_MODELS,
+  DEPLOY_MODELS,
   EA_OBJECT_TYPES,
+  ENVIRONMENT_SCOPES,
+  EVIDENCE_LEVELS,
   INTEGRITY_LEVELS,
+  LIFECYCLE_STATES,
+  OPERATIONAL_STATES,
   ORGANISATION_TYPES,
   SECURITY_CLASSIFICATIONS,
+  SEMANTIC_CLASSIFICATION_STATUSES,
+  SERVICE_KINDS,
+  SERVICE_TIERS,
   SERVICE_TYPES,
-  TIME_ACTIONS
+  SLO_CLASSES,
+  SOURCES_OF_TRUTH,
+  TECHNICAL_CONTROLS,
+  TECHNICAL_VISIBILITIES,
+  TIME_ACTIONS,
+  WORK_STATES
 } from "./metamodel";
 import type {
   CanonicalEdgeType,
@@ -33,12 +50,48 @@ const EDGE_TYPE_SET: ReadonlySet<string> = new Set(CANONICAL_EDGE_TYPES);
 const CRITICALITY_SET: ReadonlySet<string> = new Set(CRITICALITY_LEVELS);
 const TIME_ACTION_SET: ReadonlySet<string> = new Set(TIME_ACTIONS);
 const ARCH_STATE_SET: ReadonlySet<string> = new Set(ARCHITECTURE_STATES);
+const OPERATIONAL_STATE_SET: ReadonlySet<string> = new Set(OPERATIONAL_STATES);
+const LIFECYCLE_STATE_SET: ReadonlySet<string> = new Set(LIFECYCLE_STATES);
+const WORK_STATE_SET: ReadonlySet<string> = new Set(WORK_STATES);
+const ENVIRONMENT_SCOPE_SET: ReadonlySet<string> = new Set(ENVIRONMENT_SCOPES);
+const SOURCE_OF_TRUTH_SET: ReadonlySet<string> = new Set(SOURCES_OF_TRUTH);
+const EVIDENCE_LEVEL_SET: ReadonlySet<string> = new Set(EVIDENCE_LEVELS);
+const APPLICATION_TYPE_SET: ReadonlySet<string> = new Set(APPLICATION_TYPES);
+const APPLICATION_ROLE_SET: ReadonlySet<string> = new Set(APPLICATION_ROLES);
+const DELIVERY_MODEL_SET: ReadonlySet<string> = new Set(DELIVERY_MODELS);
+const DEPLOY_MODEL_SET: ReadonlySet<string> = new Set(DEPLOY_MODELS);
+const TECHNICAL_CONTROL_SET: ReadonlySet<string> = new Set(TECHNICAL_CONTROLS);
+const TECHNICAL_VISIBILITY_SET: ReadonlySet<string> = new Set(TECHNICAL_VISIBILITIES);
+const SEMANTIC_STATUS_SET: ReadonlySet<string> = new Set(SEMANTIC_CLASSIFICATION_STATUSES);
+const SERVICE_KIND_SET: ReadonlySet<string> = new Set(SERVICE_KINDS);
+const SERVICE_TIER_SET: ReadonlySet<string> = new Set(SERVICE_TIERS);
+const SLO_CLASS_SET: ReadonlySet<string> = new Set(SLO_CLASSES);
+const COMPONENT_TYPE_SET: ReadonlySet<string> = new Set(COMPONENT_TYPES);
 const SECURITY_SET: ReadonlySet<string> = new Set(SECURITY_CLASSIFICATIONS);
 const CONF_SET: ReadonlySet<string> = new Set(CONFIDENTIALITY_LEVELS);
 const INTEG_SET: ReadonlySet<string> = new Set(INTEGRITY_LEVELS);
 const AVAIL_SET: ReadonlySet<string> = new Set(AVAILABILITY_LEVELS);
 const SERVICE_TYPE_SET: ReadonlySet<string> = new Set(SERVICE_TYPES);
 const ORG_TYPE_SET: ReadonlySet<string> = new Set(ORGANISATION_TYPES);
+
+const RETIRED_V1_AND_CMDB_FIELDS = [
+  "state",
+  "action",
+  "operationalStatus",
+  "primaryLanguage",
+  "runtimeFramework",
+  "runtimeEnvironment",
+  "containerImage",
+  "gitRepoUrl",
+  "subpath",
+  "defaultBranch",
+  "ciPipelineUrl",
+  "deploymentFrequency",
+  "hostingLocation",
+  "sbomArtifactUrl",
+  "hostingEnvironment",
+  "purl"
+] as const;
 
 export function isEAObjectType(value: unknown): value is EAObjectType {
   return typeof value === "string" && OBJECT_TYPE_SET.has(value);
@@ -61,12 +114,31 @@ function validateOptionalEnum(
   }
 }
 
+function validateOptionalEnumArray(
+  record: Record<string, unknown>,
+  field: string,
+  allowed: ReadonlySet<string>,
+  errors: string[]
+): void {
+  const val = record[field];
+  if (val === undefined || val === null) return;
+  if (!Array.isArray(val)) {
+    errors.push(`Fält '${field}' måste vara en lista.`);
+    return;
+  }
+  for (const item of val) {
+    if (typeof item !== "string" || !allowed.has(item)) {
+      errors.push(`Ogiltigt listvärde '${String(item)}' i '${field}'.`);
+    }
+  }
+}
+
 export type ValidationResult<T> =
   | { valid: true; value: T }
   | { valid: false; errors: string[] };
 
 /**
- * Strikt körningsvalidering av inkommande nod mot den stängda metamodellen (ADR 0017).
+ * Strikt körningsvalidering av inkommande nod mot den stängda metamodellen (ADR 0017 & ADR 0025).
  */
 export function validateEANodePayload(raw: unknown): ValidationResult<EANode> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -90,11 +162,59 @@ export function validateEANodePayload(raw: unknown): ValidationResult<EANode> {
     errors.push("description måste vara en sträng.");
   }
 
+  for (const retiredField of RETIRED_V1_AND_CMDB_FIELDS) {
+    if (obj[retiredField] !== undefined) {
+      errors.push(
+        `Fältet '${retiredField}' är pensionerat i METAMODEL_VERSION=2 (CMDB-gräns / namnbyte enligt ADR 0025).`
+      );
+    }
+  }
+
+  if (obj.type !== "Applikation" && obj.deliveryModel !== undefined && obj.deliveryModel !== null && obj.deliveryModel !== "") {
+    errors.push("deliveryModel får endast anges på Applikation (ej Team eller andra objekttyper).");
+  }
+
+  if (obj.type !== "Information") {
+    if (obj.security !== undefined && obj.security !== null && obj.security !== "") {
+      errors.push("security får endast anges på Information; tekniska objekt härleder säkerhetsklassning automatiskt.");
+    }
+  } else {
+    validateOptionalEnum(obj, "security", SECURITY_SET, errors);
+  }
+
+  if (obj.confidence !== undefined && obj.confidence !== null) {
+    if (typeof obj.confidence !== "number" || !Number.isFinite(obj.confidence) || obj.confidence < 0 || obj.confidence > 100) {
+      errors.push("confidence måste vara ett tal mellan 0 och 100.");
+    }
+  }
+
   validateOptionalEnum(obj, "criticality", CRITICALITY_SET, errors);
   validateOptionalEnum(obj, "techDebt", CRITICALITY_SET, errors);
-  validateOptionalEnum(obj, "state", ARCH_STATE_SET, errors);
-  validateOptionalEnum(obj, "action", TIME_ACTION_SET, errors);
-  validateOptionalEnum(obj, "security", SECURITY_SET, errors);
+  validateOptionalEnum(obj, "architectureState", ARCH_STATE_SET, errors);
+  validateOptionalEnum(obj, "portfolioAction", TIME_ACTION_SET, errors);
+  validateOptionalEnum(obj, "operationalState", OPERATIONAL_STATE_SET, errors);
+  validateOptionalEnum(obj, "lifecycleState", LIFECYCLE_STATE_SET, errors);
+  validateOptionalEnum(obj, "workState", WORK_STATE_SET, errors);
+  validateOptionalEnumArray(obj, "environmentScope", ENVIRONMENT_SCOPE_SET, errors);
+
+  validateOptionalEnum(obj, "sourceOfTruth", SOURCE_OF_TRUTH_SET, errors);
+  validateOptionalEnum(obj, "evidenceLevel", EVIDENCE_LEVEL_SET, errors);
+
+  validateOptionalEnum(obj, "applicationType", APPLICATION_TYPE_SET, errors);
+  validateOptionalEnum(obj, "applicationRole", APPLICATION_ROLE_SET, errors);
+  if (obj.type === "Applikation") {
+    validateOptionalEnum(obj, "deliveryModel", DELIVERY_MODEL_SET, errors);
+  }
+  validateOptionalEnum(obj, "deployModel", DEPLOY_MODEL_SET, errors);
+  validateOptionalEnum(obj, "technicalControl", TECHNICAL_CONTROL_SET, errors);
+  validateOptionalEnum(obj, "technicalVisibility", TECHNICAL_VISIBILITY_SET, errors);
+  validateOptionalEnum(obj, "semanticClassificationStatus", SEMANTIC_STATUS_SET, errors);
+
+  validateOptionalEnum(obj, "serviceKind", SERVICE_KIND_SET, errors);
+  validateOptionalEnum(obj, "serviceTier", SERVICE_TIER_SET, errors);
+  validateOptionalEnum(obj, "sloClass", SLO_CLASS_SET, errors);
+  validateOptionalEnum(obj, "componentType", COMPONENT_TYPE_SET, errors);
+
   validateOptionalEnum(obj, "confidentiality", CONF_SET, errors);
   validateOptionalEnum(obj, "integrity", INTEG_SET, errors);
   validateOptionalEnum(obj, "availability", AVAIL_SET, errors);

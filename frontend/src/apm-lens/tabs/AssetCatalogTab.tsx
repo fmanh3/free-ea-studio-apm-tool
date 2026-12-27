@@ -101,9 +101,7 @@ export function AssetCatalogTab({ onOpenEnrichModal }: { onOpenEnrichModal: () =
       ? (editingNode as EANode)
       : {
           ...(editingNode as EANode),
-          id: targetNodeId,
-          state: editingNode.state || "AsIs",
-          action: editingNode.action || "Tolerate"
+          id: targetNodeId
         };
 
     if (editingNode.id) {

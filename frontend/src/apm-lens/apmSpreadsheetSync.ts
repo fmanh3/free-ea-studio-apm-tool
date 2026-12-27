@@ -86,7 +86,7 @@ export function buildOdsExportSheets(
       ...(node.tempo !== undefined && { "Tempo (Månader)": node.tempo }),
       ...(node.criticality !== undefined && { Kritikalitet: node.criticality }),
       ...(node.techDebt !== undefined && { "Teknisk Skuld": node.techDebt }),
-      ...(node.security !== undefined && { Säkerhetsklass: node.security }),
+      ...(node.type === "Information" && node.security !== undefined && { Säkerhetsklass: node.security }),
       ...(node.gdpr !== undefined && { "GDPR-känsligt": node.gdpr ? "Ja" : "Nej" }),
       ...(node.slaAvailability !== undefined && { "SLA Tillgänglighet": node.slaAvailability }),
       ...(node.contractUrl !== undefined && { "Avtals-Referens": node.contractUrl })
@@ -157,12 +157,10 @@ export function mapParsedSheetsToGraphPayload(parsedSheets: ParsedSpreadsheetShe
           tempo: tempoValue,
           criticality: criticalityValue,
           techDebt: techDebtValue,
-          security: securityValue,
+          ...(type === "Information" && securityValue !== undefined && { security: securityValue }),
           gdpr: row["GDPR-känsligt"] ? parseBooleanCell(row["GDPR-känsligt"]) : undefined,
           slaAvailability: row["SLA Tillgänglighet"] ? String(row["SLA Tillgänglighet"]) : undefined,
-          contractUrl: row["Avtals-Referens"] ? String(row["Avtals-Referens"]) : undefined,
-          state: "AsIs",
-          action: "Tolerate"
+          contractUrl: row["Avtals-Referens"] ? String(row["Avtals-Referens"]) : undefined
         });
       });
       return;

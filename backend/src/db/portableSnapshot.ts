@@ -58,6 +58,13 @@ export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
     ]
   },
   {
+    name: "technical_relation_reviews",
+    orderBy: "object_id ASC",
+    columns: [
+      c("object_id"), c("object_type"), c("fingerprint"), c("reviewed_by"), c("reviewed_at", "timestamptz"), c("note")
+    ]
+  },
+  {
     name: "lifecycle_records",
     orderBy: "id ASC",
     columns: [

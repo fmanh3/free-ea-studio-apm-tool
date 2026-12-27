@@ -96,7 +96,7 @@ För att förhindra "spaghetti-objekt" är `EANode` i `backend/src/types/coreTyp
 | Zon | Objekttyper (`EAObjectType`) | Nyckelattribut & Designbeslut |
 | :--- | :--- | :--- |
 | **Zon 1: Verksamhet & Domän** | `Produktomrade`, `Formaga`, `Team`, `Person` | `Produktomrade` stöder rekursiv `parentDomainId` och `cloudDomainTag`. `Formaga` (L1–L3) bär `criticality` och `downtimeImpactPerHourSek` med automatisk uppåthärledning av `REALISES`. |
-| **Zon 2: Exekvering & Leverantör** | `Applikation`, `Service`, `Komponent`, `Integration`, `Produkt`, `Leverantor` | Platt treklöver (`Applikation` får aldrig nästlas i `Applikation`). Privata 1:1-resurser exkluderas som `Komponent` (Beslut 1A). `Leverantor` använder **`vendorDomain`** (skilt från `Information.domain`) samt `parentVendorId` och `infraOwnerId`. |
+| **Zon 2: Exekvering & Leverantör** | `Applikation`, `Service`, `Komponent`, `Integration`, `Produkt`, `Leverantor` | Platt treklöver (`Applikation` får aldrig nästlas i `Applikation`) med 5 ortogonala LCM-axlar, molnneutrala skalor, skarp CMDB-gräns och gemensamma `ProvenanceFields`. Logisk `Komponent` kopplas via `COMPOSED_OF` eller `DEPENDS_ON` och stöder medveten granskning i `technical_relation_reviews` ([ADR 0006](adr/0006-beslut-1a-platt-exekveringstreklover.md), [ADR 0025](adr/0025-treklover-cmdb-grans-lcm-och-proveniens.md)). `Leverantor` använder **`vendorDomain`** (skilt från `Information.domain`) samt `parentVendorId` och `infraOwnerId`. |
 | **Zon 3: Information & Sigill** | `Information` + `EAEdge` (S/L/Ä) | `Information` äger `domain` (informationsdomän), K-R-T (`K1..K4`, `R1..R4`, `T1..T4`), GDPR/Art. 9/NIS2. `EAEdge` bär `creates`, `reads`, `updates` och `viaComponentIds` i `ea_edges`. |
 | **Zon 4: Initiativ & Evidens** | Domänentiteter i `initiativesEngine`, `procurementEngine`, `assessmentEngine` | Kampanj › Slag, kravbiblioteksversioner, upphandlingskravurval (`Utkast -> Fryst -> Granskat`), P23/P24/P25-vakter, isolerade kandidater (`isCandidate`) samt kravbedömningar med källklass (`Oberoende / Leverantörens / Egen`). |
 
@@ -122,9 +122,10 @@ Kärnschemat bygger enbart på standard-PostgreSQL (relationstabeller, `JSONB` m
 
 All persistens hanteras via sex tunna moduler ovanpå `pg` (`Pool | PoolClient`) så att domänmotorerna förblir rena, tillståndslösa funktioner:
 
-1. **`graphRepo` *(Modul 1 – `ea_nodes`, `ea_edges`)*:**
-   * `ea_nodes` bär fasta kolumner (`id`, `type`, `name`, `description`, `revision`, `updated_at`) med `CHECK`-constraint mot de 11 kanoniska `EAObjectType` samt `props JSONB` för zonspecifika attribut.
-   * `ea_edges` lagrar `source_id`, `target_id` (`ON DELETE CASCADE`), `type` (`CHECK` mot `CanonicalEdgeType`), `coupling`, `contract`, `move`, S/L/Ä (`creates`, `reads`, `updates`) och `via_component_ids`. L3→L1-hierarki och 1–3-stegs grannskap körs med `WITH RECURSIVE`.
+1. **`graphRepo` *(Modul 1 – `ea_nodes`, `ea_edges`, `technical_relation_reviews`)*:**
+   * `ea_nodes` bär fasta kolumner (`id`, `type`, `name`, `description`, `revision`, `updated_at`) med `CHECK`-constraint mot de 11 kanoniska `EAObjectType` samt `props JSONB` för zonspecifika attribut och proveniens (`METAMODEL_VERSION = 2`).
+   * `ea_edges` lagrar `source_id`, `target_id` (`ON DELETE CASCADE`), `type` (`CHECK` mot de 39 kanoniska `CanonicalEdgeType` inkl. `COMPOSED_OF`), `coupling`, `contract`, `move`, S/L/Ä (`creates`, `reads`, `updates`) och `via_component_ids`. L3→L1-hierarki och 1–3-stegs grannskap körs med `WITH RECURSIVE`.
+   * `technical_relation_reviews` lagrar SHA-256-fingeravtryck och granskningsnotering för tekniska objekt vars relationer granskats (t.ex. medvetet tom komponentlista på SaaS).
 2. **`portfolioRepo` *(Modul 2 – `lifecycle_records`, `replacements`, `horizon_signals`)*:**
    * Lagrar teknisk livscykel, ersättningsplaner och omvärldsbevakning åtskilt från granskningskön.
 3. **`governanceRepo` *(Modul 3 – `proposals`, `ignored_dedup_keys`, `audit_events`, sigill)*:**

@@ -354,7 +354,7 @@ export function evaluateAllAppsLifecycle(
     details.sort((a, b) => RISK_RANK[b.riskLevel] - RISK_RANK[a.riskLevel]);
     const worst = details[0];
     const overallRisk: TechnicalLifecycleRiskLevel = worst ? worst.riskLevel : "Aktivt stöd";
-    const timeAction = app.action || "Tolerate";
+    const timeAction = app.portfolioAction || "Tolerate";
     const timeMismatchWarning =
       (timeAction === "Invest" || timeAction === "Tolerate") &&
       (overallRisk === "Utgången (EOL)" || overallRisk === "Inom 6 mån");
@@ -512,7 +512,7 @@ export function buildLifecycleHorizonReport(
       .filter(b => b.versionId === ver.id)
       .map(b => appMap.get(b.appId))
       .filter((a): a is EANode => Boolean(a))
-      .map(a => ({ id: a.id, name: a.name, action: a.action || "Tolerate" }));
+      .map(a => ({ id: a.id, name: a.name, action: a.portfolioAction || "Tolerate" }));
 
     if (ver.eolDate < quarters[0].startDate) {
       alreadyExpired.push({

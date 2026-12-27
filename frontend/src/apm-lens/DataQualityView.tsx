@@ -112,9 +112,7 @@ export function DataQualityView({
         if (!existing) continue;
         let sampleValue: any = "Verifierad";
         if (actionRow.fieldName === "decommissionTargetYear") sampleValue = "2028";
-        else if (actionRow.fieldName === "sbomArtifactUrl") {
-          sampleValue = `https://artifacts.corp.se/sbom/${objId}.cdx.json`;
-        } else if (actionRow.fieldName === "domainId") sampleValue = "dom-1";
+        else if (actionRow.fieldName === "domainId") sampleValue = "dom-1";
         else if (actionRow.fieldName === "accessOwnerTeamId") sampleValue = "team-5";
 
         await fetch(getApiUrl("/api/graph/nodes"), {
