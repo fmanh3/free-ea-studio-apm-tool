@@ -148,8 +148,8 @@ export function ApmLensSidebar({ activeTab, onSelectTab }: ApmLensSidebarProps) 
         }`}
       >
         <ClipboardList className="w-4 h-4 text-emerald-400" />
-        <span className="flex-1 text-left font-bold text-emerald-300">Frågeregister &amp; Hävstång</span>
-        <span className="bg-emerald-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">50%</span>
+        <span className="flex-1 text-left font-bold text-emerald-300">Kända Brister &amp; Frågor</span>
+        <span className="bg-emerald-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Brister</span>
       </button>
 
       <button

@@ -68,6 +68,7 @@
 /frontend/src/apm-lens/MyStewardshipView.tsx @fmanh3
 /frontend/src/apm-lens/stewardship/ @fmanh3
 /frontend/src/apm-lens/DataQualityView.tsx @fmanh3
+/frontend/src/apm-lens/quality/ @fmanh3
 /frontend/src/apm-lens/DataClassificationView.tsx @fmanh3
 /frontend/src/apm-lens/CrowdsourceEnrichmentModal.tsx @fmanh3
 /frontend/src/apm-lens/apmQuestionsCatalog.ts @fmanh3
