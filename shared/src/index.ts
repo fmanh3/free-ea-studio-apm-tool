@@ -103,15 +103,48 @@ export type { ValidationResult } from "./validation";
 
 export type {
   AssessmentValueDto,
+  BulkSetFieldRequestDto,
+  BulkSetFieldResponseDto,
   EvidenceSourceClassDto,
+  ExplorerFieldCondition,
+  ExplorerListItemDto,
+  ExplorerSearchResponseDto,
   FieldLeverageEntryDto,
   LeverageRecommendationDto,
+  ObjectDetailAttributeDto,
+  ObjectDetailResponseDto,
+  ObjectDetailSectionDto,
+  ObjectRelationGroupDto,
+  ObjectRelationTargetDto,
   QuestionStatusDto,
   QuestionSummaryDto,
+  RelationReviewState,
+  TechnicalPortfolioCapabilityRefDto,
+  TechnicalPortfolioItemDto,
+  TechnicalPortfolioRefDto,
+  TechnicalPortfolioResponseDto,
   TechnicalRelationReviewDto,
+  TechnicalRelationReviewStatusDto,
   VendorConcentrationWarningDto,
   WsTicketResponseDto
 } from "./dto";
+
+export {
+  EDGE_TYPE_LABELS,
+  FIELD_CATALOG_SECTIONS,
+  OBJECT_TYPE_LABELS,
+  formatFieldDisplayValue,
+  getFieldCatalogEntry,
+  getFieldCatalogForType,
+  isFieldValueEmpty
+} from "./fieldCatalog";
+
+export type {
+  FieldCatalogEntry,
+  FieldCatalogSection,
+  FieldOptionItem,
+  FieldValueKind
+} from "./fieldCatalog";
 
 export {
   WS_CLOSE_SERVICE_UNAVAILABLE,

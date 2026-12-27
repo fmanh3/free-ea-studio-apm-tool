@@ -16,6 +16,7 @@
 /backend/src/services/integrationAnalysis.ts @fmanh3
 /backend/src/services/seedLandscape.ts @fmanh3
 /backend/src/services/canvasRouting.ts @fmanh3
+/backend/src/services/objectExplorerEngine.ts @fmanh3
 /backend/src/routes/graphRoutes.ts @fmanh3
 /frontend/src/apm-lens/ApmGraphContext.tsx @fmanh3
 /frontend/src/apm-lens/useApmGraph.ts @fmanh3
@@ -41,6 +42,7 @@
 /backend/src/services/productDomainEngine.ts @fmanh3
 /backend/src/services/versionDiscoveryEngine.ts @fmanh3
 /backend/src/services/horizonEngine.ts @fmanh3
+/backend/src/services/technicalPortfolioEngine.ts @fmanh3
 /backend/src/routes/stewardshipAndLifecycleRoutes.ts @fmanh3
 /frontend/src/apm-lens/LifecycleHorizonView.tsx @fmanh3
 /frontend/src/apm-lens/lifecycle/ @fmanh3

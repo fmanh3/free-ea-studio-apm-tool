@@ -1,6 +1,17 @@
 import { Router } from "express";
-import { validateEAEdgePayload, validateEANodePayload } from "../types/coreTypes";
+import {
+  type BulkSetFieldRequestDto,
+  type ExplorerFieldCondition,
+  validateEAEdgePayload,
+  validateEANodePayload
+} from "../types/coreTypes";
 import { generateDecoupledLandscape } from "../services/seedLandscape";
+import {
+  buildExplorerObjectDetail,
+  bulkSetFieldInDb,
+  getExplorerFieldsForType,
+  searchExplorerObjects
+} from "../services/objectExplorerEngine";
 import {
   calculatePolymorphicSeams,
   applyPolymorphicSeamMove,
@@ -269,6 +280,70 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
       res.json({ response: responseText });
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/copilot/chat");
+    }
+  });
+
+  router.get("/api/explorer/fields/:objectType", async (req, res) => {
+    try {
+      ctx.requireDb();
+      res.json(getExplorerFieldsForType(req.params.objectType));
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/explorer/fields/:objectType");
+    }
+  });
+
+  router.get("/api/explorer/objects", async (req, res) => {
+    try {
+      const repo = createGraphRepo(ctx.requireDb());
+      const { nodes, edges } = await repo.getGraph();
+      const rawCondition = typeof req.query.condition === "string" ? req.query.condition : "empty";
+      const validConditions = new Set<string>(["empty", "notempty", "equals", "contains"]);
+      if (!validConditions.has(rawCondition)) {
+        return res.status(400).json({ error: `Ogiltigt filtervillkor '${rawCondition}'.` });
+      }
+      const page = req.query.page !== undefined ? Number(req.query.page) : 1;
+      const pageSize = req.query.pageSize !== undefined ? Number(req.query.pageSize) : 25;
+      res.json(
+        searchExplorerObjects(nodes, edges, {
+          type: typeof req.query.type === "string" ? req.query.type : undefined,
+          q: typeof req.query.q === "string" ? req.query.q : undefined,
+          field: typeof req.query.field === "string" ? req.query.field : undefined,
+          condition: rawCondition as ExplorerFieldCondition,
+          value: typeof req.query.value === "string" ? req.query.value : undefined,
+          page: Number.isFinite(page) ? page : 1,
+          pageSize: Number.isFinite(pageSize) ? pageSize : 25
+        })
+      );
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/explorer/objects");
+    }
+  });
+
+  router.get("/api/explorer/objects/:objectType/:id", async (req, res) => {
+    try {
+      const repo = createGraphRepo(ctx.requireDb());
+      const [{ nodes, edges }, reviews] = await Promise.all([
+        repo.getGraph(),
+        repo.listRelationReviews()
+      ]);
+      res.json(buildExplorerObjectDetail(nodes, edges, req.params.objectType, req.params.id, reviews));
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/explorer/objects/:objectType/:id");
+    }
+  });
+
+  router.post("/api/explorer/bulk-set-field", async (req, res) => {
+    try {
+      const body = (req.body || {}) as Partial<BulkSetFieldRequestDto>;
+      const result = await bulkSetFieldInDb(ctx.requireDb(), {
+        objectIds: Array.isArray(body.objectIds) ? body.objectIds : [],
+        fieldName: String(body.fieldName || ""),
+        value: body.value,
+        overwriteExisting: Boolean(body.overwriteExisting)
+      });
+      res.json(result);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/explorer/bulk-set-field");
     }
   });
 

@@ -118,6 +118,7 @@
         "backend/src/services/integrationAnalysis.ts",
         "backend/src/services/seedLandscape.ts",
         "backend/src/services/canvasRouting.ts",
+        "backend/src/services/objectExplorerEngine.ts",
         "backend/src/routes/graphRoutes.ts"
       ],
       "forbidTargetPrefixes": [
@@ -138,6 +139,7 @@
         "backend/src/services/productDomainEngine.ts",
         "backend/src/services/versionDiscoveryEngine.ts",
         "backend/src/services/horizonEngine.ts",
+        "backend/src/services/technicalPortfolioEngine.ts",
         "backend/src/routes/stewardshipAndLifecycleRoutes.ts"
       ],
       "forbidTargetPrefixes": [

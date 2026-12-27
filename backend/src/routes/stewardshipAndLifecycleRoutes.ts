@@ -11,6 +11,11 @@ import {
   type PortfolioObsolescenceRecord,
   type PortfolioReplacementCandidateRecord
 } from "../db/repos/portfolioRepo";
+import { createGraphRepo } from "../db/repos/graphRepo";
+import {
+  buildTechnicalObjectPortfolio,
+  reviewTechnicalObjectRelationsInDb
+} from "../services/technicalPortfolioEngine";
 import { buildCrossMatrix, MatrixPresetId } from "../services/matrixEngine";
 import {
   buildAppVersionBindingRecord,
@@ -282,6 +287,55 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       res.json(await createPortfolioRepo(ctx.requireDb()).upsertReplacementCandidate(record));
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/portfolio/replacements");
+    }
+  });
+
+  router.get("/api/portfolio/technical-objects", async (req, res) => {
+    try {
+      const graphRepo = createGraphRepo(ctx.requireDb());
+      const [{ nodes, edges }, reviews] = await Promise.all([
+        graphRepo.getGraph(),
+        graphRepo.listRelationReviews()
+      ]);
+      const capSupport =
+        req.query.capabilitySupport === "with" || req.query.capabilitySupport === "without"
+          ? req.query.capabilitySupport
+          : "all";
+      res.json(
+        buildTechnicalObjectPortfolio(nodes, edges, reviews, {
+          type: typeof req.query.type === "string" ? req.query.type : undefined,
+          q: typeof req.query.q === "string" ? req.query.q : undefined,
+          reviewStatus: typeof req.query.reviewStatus === "string" ? req.query.reviewStatus : undefined,
+          capabilitySupport: capSupport,
+          domainId: typeof req.query.domainId === "string" ? req.query.domainId : undefined,
+          portfolioAction: typeof req.query.portfolioAction === "string" ? req.query.portfolioAction : undefined,
+          deliveryModel: typeof req.query.deliveryModel === "string" ? req.query.deliveryModel : undefined,
+          technicalControl: typeof req.query.technicalControl === "string" ? req.query.technicalControl : undefined
+        })
+      );
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/portfolio/technical-objects");
+    }
+  });
+
+  router.post("/api/portfolio/technical-objects/:id/review-relations", async (req: AuthenticatedRequest, res) => {
+    try {
+      const auth = authorizeHumanGovernanceDecision({
+        user: req.user,
+        nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
+      });
+      if (!auth.allowed) {
+        return res.status(auth.statusCode).json({ error: auth.error });
+      }
+      const note = typeof req.body?.note === "string" ? req.body.note.trim() || null : null;
+      const result = await reviewTechnicalObjectRelationsInDb(ctx.requireDb(), {
+        objectId: req.params.id,
+        reviewedBy: auth.reviewerName,
+        note
+      });
+      res.json({ success: true, ...result });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/portfolio/technical-objects/:id/review-relations");
     }
   });
 

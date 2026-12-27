@@ -211,7 +211,7 @@ async function runExplorerAndPortfolioSuite(sqlDb: SqlDatabase): Promise<void> {
     assert.deepEqual(extKeyBody.items.map(i => i.id), ["app-exp-undef"]);
 
     const neighborSearch = await fetch(
-      `${baseUrl}/api/explorer/objects?type=Applikation&q=Nordic%20Identity`,
+      `${baseUrl}/api/explorer/objects?type=Applikation&q=React%20%26%20TypeScript`,
       { headers }
     );
     assert.equal(neighborSearch.status, 200);
