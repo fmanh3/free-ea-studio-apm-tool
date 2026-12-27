@@ -16,7 +16,7 @@ interface LifecyclePortfolioTabProps {
 }
 
 const BOARD_COLUMNS: Array<{
-  state: ArchitectureState;
+  state: ArchitectureState | "UNASSESSED";
   label: string;
   dotClass: string;
   matchNode: (n: EANode) => boolean;
@@ -25,7 +25,7 @@ const BOARD_COLUMNS: Array<{
     state: "AsIs",
     label: "As-Is (Befintligt Bestånd)",
     dotClass: "bg-blue-500 animate-pulse",
-    matchNode: n => (n.architectureState || "AsIs") === "AsIs"
+    matchNode: n => n.architectureState === "AsIs"
   },
   {
     state: "Transition",
@@ -38,6 +38,12 @@ const BOARD_COLUMNS: Array<{
     label: "Target (Målarkitektur)",
     dotClass: "bg-emerald-500 animate-pulse",
     matchNode: n => n.architectureState === "Target"
+  },
+  {
+    state: "UNASSESSED",
+    label: "– (Ej bedömt)",
+    dotClass: "bg-slate-500",
+    matchNode: n => !n.architectureState
   }
 ];
 
@@ -182,7 +188,7 @@ export function LifecyclePortfolioTab({
           </div>
 
           {lifecycleViewMode === "board" ? (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {BOARD_COLUMNS.map(col => {
                 const items = nodes.filter(
                   n => (n.type === "Applikation" || n.type === "Komponent") && col.matchNode(n) && (timeFilter === "ALL" || n.portfolioAction === timeFilter)
@@ -210,9 +216,10 @@ export function LifecyclePortfolioTab({
                               n.portfolioAction === "Eliminate" ? "bg-rose-500/10 text-rose-400 border-rose-500/20" :
                               n.portfolioAction === "Migrate" ? "bg-amber-500/10 text-amber-400 border-amber-500/20" :
                               n.portfolioAction === "Invest" ? "bg-purple-500/10 text-purple-400 border-purple-500/20" :
-                              "bg-slate-500/10 text-slate-400 border-slate-500/20"
+                              n.portfolioAction === "Tolerate" ? "bg-sky-500/10 text-sky-400 border-sky-500/20" :
+                              "bg-slate-800 text-slate-400 border-slate-700"
                             }`}>
-                              {n.portfolioAction || "Tolerate"}
+                              {n.portfolioAction || "Ej bedömt"}
                             </span>
                           </div>
                           <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2">{n.description}</p>
@@ -314,8 +321,8 @@ export function LifecyclePortfolioTab({
                 {nodes
                   .filter(n => (n.type === "Applikation" || n.type === "Komponent") && (timeFilter === "ALL" || n.portfolioAction === timeFilter))
                   .map(n => {
-                    const action = n.portfolioAction || "Tolerate";
-                    const state = n.architectureState || "AsIs";
+                    const action = n.portfolioAction || null;
+                    const state = n.architectureState || null;
 
                     let barStyle = "";
                     let phaseLabel = "";
@@ -376,6 +383,11 @@ export function LifecyclePortfolioTab({
                       barStyle = "col-start-1 col-span-8";
                       phaseLabel = "Strategisk Investering (Kontinuerlig leverans)";
                       barColorClass = "bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow shadow-purple-950/20 border border-purple-500/20";
+                    } else {
+                      barStyle = "col-start-1 col-span-8";
+                      phaseLabel = "– (TIME ej bedömt än)";
+                      barColorClass = "bg-slate-900/60 text-slate-400 border border-slate-800 border-dashed";
+                      opacityClass = "opacity-75";
                     }
 
                     return (
@@ -386,9 +398,9 @@ export function LifecyclePortfolioTab({
                             <span className="text-[8px] font-bold bg-slate-900 border border-slate-800 text-slate-500 px-1 py-0.5 rounded font-mono">{n.type.substring(0, 3)}</span>
                           </div>
                           <span className="text-[10px] text-slate-500 flex gap-2 mt-0.5">
-                            <span>Skuld: {n.techDebt || "Low"}</span>
+                            <span>Skuld: {n.techDebt || "Ej bedömt"}</span>
                             <span>&bull;</span>
-                            <span>{state}</span>
+                            <span>{state || "Ej bedömt"}</span>
                           </span>
                         </div>
 
@@ -402,7 +414,7 @@ export function LifecyclePortfolioTab({
 
                           <div className={`h-6 rounded-md flex items-center justify-between px-2 text-[9px] font-bold tracking-wide leading-none ${barStyle} ${barColorClass}`}>
                             <span className="truncate">{phaseLabel}</span>
-                            <span className="text-[8px] opacity-75 font-mono uppercase tracking-wider">{action}</span>
+                            <span className="text-[8px] opacity-75 font-mono uppercase tracking-wider">{action || "Ej bedömt"}</span>
                           </div>
                         </div>
                       </div>

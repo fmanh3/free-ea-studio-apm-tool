@@ -88,6 +88,9 @@ export function AssetCatalogConnectionsPanel({
                     </td>
                     <td className="py-3 px-3 text-slate-400 font-mono text-[10px]">
                       {edge.type === "INTEGRATES" && `K = ${edge.coupling || 0.5}, contract: "${edge.kontrakt || "REST"}"`}
+                      {edge.type === "COMPOSED_OF" && "Intern komponentuppbyggnad (Består av)"}
+                      {edge.type === "DEPENDS_ON" && "Delat plattformsberoende (Använder)"}
+                      {edge.type === "COMMERCIALIZED_AS" && "Kommersiell produktlicens"}
                       {edge.type === "REALISES" && "Realiserar kapabilitet"}
                       {edge.type === "BELONGS_TO_DOMAIN" && "Produktområdes-koppling"}
                       {edge.type === "MASTER_OF" && "Auktoritär Masterkälla"}
@@ -143,7 +146,9 @@ export function AssetCatalogConnectionsPanel({
                 <option value="INTEGRATES">INTEGRATES (Direktintegration – skjuvning)</option>
                 <option value="EXPOSES_SERVICE">EXPOSES_SERVICE (Applikation exponerar Service)</option>
                 <option value="CONSUMES_SERVICE">CONSUMES_SERVICE (Applikation konsumerar Service / Glidlager)</option>
-                <option value="DEPENDS_ON">DEPENDS_ON (Beroende mot delad Komponent – skjuvning)</option>
+                <option value="DEPENDS_ON">DEPENDS_ON (Använder delad Komponent – skjuvning)</option>
+                <option value="COMPOSED_OF">COMPOSED_OF (Består av logisk Komponent)</option>
+                <option value="COMMERCIALIZED_AS">COMMERCIALIZED_AS (Kopplad till kommersiell Produkt)</option>
                 <option value="REALISES">REALISES (Realiserar Förmåga direkt)</option>
                 <option value="BELONGS_TO_DOMAIN">BELONGS_TO_DOMAIN (Tillhör Produktområde)</option>
                 <option value="MASTER_OF">MASTER_OF (System of Record för Information)</option>

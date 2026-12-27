@@ -1,4 +1,4 @@
-import { EANode, GraphStoreAdapter } from "../types/coreTypes";
+import { EANode, GraphStoreAdapter, resolveVendorDomain } from "../types/coreTypes";
 import { SqlDatabase } from "../db/database";
 import { buildStructuralProposalsBatch, submitStructuralProposalsBatchInDb } from "./proposalsEngine";
 
@@ -84,7 +84,7 @@ export const SAMPLE_ENTRA_APP_DUMP: EntraAppDumpEntry[] = [
     appId: "00000000-1111-4000-a000-000000000101",
     displayName: "Customer Web Portal (OIDC Prod)",
     ssoMode: "OIDC",
-    publisherDomain: "customer.corp.se",
+    publisherDomain: "customer.example.org",
     assignedGroups: ["grp-entra-team-5"],
     credentialExpiryDate: new Date(Date.now() + 210 * 86400 * 1000).toISOString().slice(0, 10),
     isEnabled: true
@@ -93,7 +93,7 @@ export const SAMPLE_ENTRA_APP_DUMP: EntraAppDumpEntry[] = [
     appId: "00000000-1111-4000-a000-000000000501",
     displayName: "Logistics API Router",
     ssoMode: "OIDC",
-    publisherDomain: "logistics.corp.se",
+    publisherDomain: "logistics.example.org",
     assignedGroups: ["grp-entra-team-2"],
     credentialExpiryDate: new Date(Date.now() + 45 * 86400 * 1000).toISOString().slice(0, 10),
     isEnabled: true
@@ -304,11 +304,13 @@ export async function ingestEntraApplications(
       const domLower = raw.publisherDomain.toLowerCase().trim();
       const dispNorm = normalizeDisplayName(raw.displayName);
       hit = candidates.find(c => {
-        const prodEdge = edges.find(e => e.sourceId === c.id && e.type === "USES_PRODUCT");
-        const prod = prodEdge ? productById.get(prodEdge.targetId) : undefined;
+        const prodEdge = edges.find(e => e.sourceId === c.id && (e.type === "COMMERCIALIZED_AS" || e.type === "USES_PRODUCT"));
+        const prodId = c.commercialProductId || prodEdge?.targetId;
+        const prod = prodId ? productById.get(prodId) : undefined;
         const vend = prod?.vendorId ? vendorById.get(prod.vendorId) : undefined;
+        const vendDom = resolveVendorDomain(vend)?.toLowerCase();
         const vendorDomainMatch =
-          Boolean(vend && domLower.includes(vend.name.toLowerCase().split(" ")[0]));
+          Boolean(vend && (domLower.includes(vend.name.toLowerCase().split(" ")[0]) || (vendDom && domLower.includes(vendDom))));
         return Boolean(vendorDomainMatch && dispNorm && normalizeDisplayName(c.name).includes(dispNorm));
       });
       if (hit) matchMethod = "domain_and_product";
@@ -414,9 +416,13 @@ export async function ingestEntraApplications(
           name: cleanTitle,
           description: `Upptäckt via Entra ID-ingest (${raw.publisherDomain || "extern/intern tjänst"}).`,
           deliveryModel: raw.publisherDomain && !raw.publisherDomain.endsWith(".example.org") ? "SaaS" : "PaaSBased",
-          architectureState: "AsIs",
-          portfolioAction: "Tolerate",
-          criticality: "Medium",
+          operationalState: raw.isEnabled === false ? "Inactive" : "Active",
+          semanticClassificationStatus: "Derived",
+          sourceOfTruth: "Discovery",
+          sourceRef: `entra://applications/${appId}`,
+          lastVerifiedAt: new Date().toISOString(),
+          evidenceLevel: "Observed",
+          confidence: 88,
           entraAppIds: [appId],
           ssoStatus,
           accessOwnerTeamId: inferredTeam,

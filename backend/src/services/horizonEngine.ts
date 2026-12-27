@@ -97,7 +97,7 @@ const BASELINE_ECOSYSTEM_FEED: RawEcosystemSignal[] = [
     severity: "High",
     sourceName: "endoflife.date / PostgreSQL Global Development Group",
     publishedAt: "2026-11-20",
-    targetKeywords: ["postgresql", "aurora", "postgres"],
+    targetKeywords: ["postgresql", "postgres"],
     summary:
       "PostgreSQL 13 nådde slutet på sin 5-åriga livscykel. Applikationer bundna till v13 saknar nu officiella säkerhetsrättningar.",
     recommendedAction: "PatchImmediately"
@@ -261,10 +261,16 @@ export async function runEcosystemHorizonScanInDb(
         }
         if (intermediateIds.has(e.sourceId)) {
           const tgt = nodeById.get(e.targetId);
-          if (tgt && (e.type === "SUPPLIES" || e.type === "USES_PRODUCT")) {
+          if (tgt && (e.type === "SUPPLIES" || e.type === "USES_PRODUCT" || e.type === "COMMERCIALIZED_AS")) {
             intermediateIds.add(tgt.id);
             if (tgt.type === "Applikation") affectedAppIds.add(tgt.id);
           }
+        }
+      }
+      for (const n of nodes) {
+        if (n.commercialProductId && intermediateIds.has(n.commercialProductId)) {
+          intermediateIds.add(n.id);
+          if (n.type === "Applikation") affectedAppIds.add(n.id);
         }
       }
     }

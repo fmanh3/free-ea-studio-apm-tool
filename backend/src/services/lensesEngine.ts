@@ -1,4 +1,4 @@
-import { EANode, EAEdge } from "../types/coreTypes";
+import { EANode, EAEdge, deriveTechnicalObjectSecurity } from "../types/coreTypes";
 import { buildLifecycleHorizonReport, AppLifecycleEvaluation, ComponentVersionRecord, AppComponentVersionBinding } from "./lifecycleEngine";
 import { computeNodeQualitySeal } from "./sealEngine";
 import { getInitiativeById, listInitiatives, InitiativeRecord } from "./initiativesEngine";
@@ -346,37 +346,28 @@ export function evaluatePageLens(
     registerBucket("internal", "K1–K2 / Intern data", PALETTE.sky);
     registerBucket("unclassified", "Ingen klassad information", PALETTE.neutral);
 
-    const infoNodes = new Map(graphNodes.filter(g => g.type === "Information").map(g => [g.id, g]));
-
     for (const n of archNodes) {
       const apm = resolveApmNode(n, graphNodes);
       if (apm?.type === "Information") {
-        const extra = apm as unknown as { confidentiality?: unknown; containsPersonalData?: unknown };
-        const k = Number(extra.confidentiality ?? 2);
-        const personal = Boolean(extra.containsPersonalData || String(apm.security || "").includes("GDPR"));
-        const key = k >= 4 ? "k4" : k >= 3 || personal ? "gdpr_k3" : "internal";
-        assignStyle(n.id, key, false, `Direkt informationsklassning: K${k}${personal ? " • Personuppgifter" : ""}`);
+        const confStr = String(apm.confidentiality || "");
+        const kNum = Number(confStr.replace(/^K/i, ""));
+        const kRank = Number.isFinite(kNum) && kNum > 0 ? kNum : apm.security === "Restricted" ? 4 : apm.security === "Confidential" ? 3 : apm.security === "Internal" ? 2 : apm.security === "Public" ? 1 : 0;
+        const personal = Boolean(apm.gdpr || apm.article9Sensitive);
+        const key = kRank >= 4 || apm.article9Sensitive ? "k4" : kRank >= 3 || personal ? "gdpr_k3" : kRank > 0 ? "internal" : "unclassified";
+        assignStyle(n.id, key, false, kRank > 0 ? `Direkt informationsklassning: K${kRank}${personal ? " • Personuppgifter" : ""}` : "Oklassat informationsobjekt");
       } else if (apm) {
-        const linkedInfos = graphEdges
-          .filter(e => e.sourceId === apm.id && infoNodes.has(e.targetId))
-          .map(e => infoNodes.get(e.targetId)!);
-        if (linkedInfos.length > 0) {
-          let maxK = 1;
-          let hasGdpr = false;
-          for (const inf of linkedInfos) {
-            const infExtra = inf as unknown as { confidentiality?: unknown; containsPersonalData?: unknown };
-            maxK = Math.max(maxK, Number(infExtra.confidentiality ?? 2));
-            if (infExtra.containsPersonalData || String(inf.security || "").includes("GDPR")) hasGdpr = true;
-          }
-          const key = maxK >= 4 ? "k4" : maxK >= 3 || hasGdpr ? "gdpr_k3" : "internal";
+        const derived = deriveTechnicalObjectSecurity(apm.id, graphNodes, graphEdges);
+        if (derived.derivedConfidentiality || derived.handlesGdpr) {
+          const kRank = derived.derivedConfidentiality ? Number(derived.derivedConfidentiality.replace(/^K/i, "")) : 0;
+          const key = kRank >= 4 || derived.hasArticle9 ? "k4" : kRank >= 3 || derived.handlesGdpr ? "gdpr_k3" : "internal";
           assignStyle(
             n.id,
             key,
             true,
-            `Härledd ur ${linkedInfos.map(i => i.name).join(", ")} (Max K${maxK}${hasGdpr ? ", GDPR" : ""})`
+            `Härledd ur ${derived.linkedInformationNames.join(", ")} (Max ${derived.derivedConfidentiality || "K3"}${derived.handlesGdpr ? ", GDPR" : ""})`
           );
         } else {
-          assignStyle(n.id, "unclassified", false, "Inga S/L/Ä-kopplade informationsobjekt");
+          assignStyle(n.id, "unclassified", false, "Inga S/L/Ä-kopplade informationsobjekt (Ej bedömt)");
         }
       } else {
         assignStyle(n.id, "unclassified", false, "Lokal skiss utan dataklassning");

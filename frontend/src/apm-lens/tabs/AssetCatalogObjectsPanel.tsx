@@ -115,20 +115,20 @@ export function AssetCatalogObjectsPanel({
                   <td className="py-3 px-3 font-extrabold text-white">{node.name}</td>
                   <td className="py-3 px-3 text-slate-400 line-clamp-1 max-w-[200px]">{node.description}</td>
                   <td className="py-3 px-3 font-mono text-[10px]">
-                    {node.type === "Produktomrade" && `Tagg: ${node.cloudDomainTag || "-"} | Kostnadsställe: ${node.costCenter || "-"}`}
-                    {node.type === "Applikation" && `${node.applicationType || node.deliveryModel || "App"} | \u03C4 = ${node.tempo || 1}m | SLO: ${node.targetAvailabilitySlo || "99.9%"} | ${node.portfolioAction || "Ej bedömt"}`}
+                    {node.type === "Produktomrade" && `Tagg: ${node.cloudDomainTag || "–"} | Kostnadsställe: ${node.costCenter || "–"}`}
+                    {node.type === "Applikation" && `${node.applicationType || node.deliveryModel || "–"} | \u03C4: ${node.tempo !== undefined ? `${node.tempo}m` : "–"} | SLO: ${node.targetAvailabilitySlo || "–"} | ${node.portfolioAction || "Ej bedömt"}`}
                     {node.type === "Formaga" && (() => {
                       const cov = computeClientCapabilityRealisers(node.id, nodes, edges);
-                      return `L${node.level || 1} | Krit: ${node.criticality || "Medium"} (${((node.downtimeImpactPerHourSek || 0) / 1000).toFixed(0)} kSEK/h) | Direkt: ${cov.direct.length}, Ärvd: ${cov.inherited.length}`;
+                      return `L${node.level ?? "–"} | Krit: ${node.criticality || "Ej bedömt"} (${node.downtimeImpactPerHourSek !== undefined ? `${(node.downtimeImpactPerHourSek / 1000).toFixed(0)} kSEK/h` : "–"}) | Direkt: ${cov.direct.length}, Ärvd: ${cov.inherited.length}`;
                     })()}
-                    {node.type === "Komponent" && `${node.componentType || "Byggsten"} | v${node.version || "1.0"} | \u03C4 = ${node.tempo || 24}m | Radar: ${node.techRadarStatus || "Adopt"}`}
-                    {node.type === "Information" && `GDPR: ${node.gdpr ? "Ja" : "Nej"}, ${node.confidentiality || node.security || "K2"}, NIS2: ${node.nis2Scope ? "Ja" : "Nej"}`}
-                    {node.type === "Produkt" && `SLA: ${node.slaAvailability || "-"}, ${node.productCategory || "Licens"}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
-                    {node.type === "Team" && `${node.teamType || "Agilt Team"} | Slack: ${node.slackChannel || "-"} | Kostnad: ${node.costCenter || "-"}`}
-                    {node.type === "Leverantor" && `${node.organisationType || "Leverantor"} | ${node.countryOfOrigin || "Sverige"} | Risk: ${node.supplierRiskLevel || "Low"}`}
-                    {node.type === "Person" && `Roll: ${node.roleTitle || "-"}, E-post: ${node.email || "-"} (${node.employmentType || "Anställd"})`}
-                    {node.type === "Integration" && `${node.integrationPattern || node.integrationType || "API"}, Prot: ${node.protocol || "-"}, \u03C4 = ${node.tempo || 1}m`}
-                    {node.type === "Service" && `${node.serviceType || "REST_API"} | \u03C4 = ${node.tempo || 12}m | SLO: ${node.targetAvailabilitySlo || "99.9%"}`}
+                    {node.type === "Komponent" && `${node.componentType || "Ej bedömt"} | ${node.version ? `v${node.version}` : "–"} | \u03C4: ${node.tempo !== undefined ? `${node.tempo}m` : "–"} | Radar: ${node.techRadarStatus || "Ej bedömt"}`}
+                    {node.type === "Information" && `GDPR: ${node.gdpr === true ? "Ja" : node.gdpr === false ? "Nej" : "–"}, ${node.confidentiality || node.security || "Ej bedömt"}, NIS2: ${node.nis2Scope === true ? "Ja" : node.nis2Scope === false ? "Nej" : "–"}`}
+                    {node.type === "Produkt" && `SLA: ${node.slaAvailability || "–"}, ${node.productCategory || "–"}${node.ownerTeamId ? ` | Team: ${nodes.find(n => n.id === node.ownerTeamId)?.name?.replace("Team ", "") || node.ownerTeamId}` : ""}`}
+                    {node.type === "Team" && `${node.teamType || "–"} | Slack: ${node.slackChannel || "–"} | Kostnad: ${node.costCenter || "–"}`}
+                    {node.type === "Leverantor" && `${node.organisationType || "–"} | ${node.countryOfOrigin || "–"} | Risk: ${node.supplierRiskLevel || "Ej bedömt"}`}
+                    {node.type === "Person" && `Roll: ${node.roleTitle || "–"}, E-post: ${node.email || "–"} (${node.employmentType || "–"})`}
+                    {node.type === "Integration" && `${node.integrationPattern || node.integrationType || "–"}, Prot: ${node.protocol || "–"}, \u03C4: ${node.tempo !== undefined ? `${node.tempo}m` : "–"}`}
+                    {node.type === "Service" && `${node.serviceType || "–"} | \u03C4: ${node.tempo !== undefined ? `${node.tempo}m` : "–"} | SLO: ${node.targetAvailabilitySlo || "–"} | ${node.portfolioAction || "Ej bedömt"}`}
                   </td>
                   <td className="py-3 px-3 text-center">
                     <button

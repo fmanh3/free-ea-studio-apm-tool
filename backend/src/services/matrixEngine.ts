@@ -271,18 +271,29 @@ export function buildCrossMatrix(
     }
   } else if (preset === "app_x_vendor") {
     const prodMap = new Map(nodes.filter(n => n.type === "Produkt").map(p => [p.id, p]));
+    const seenVendorPairs = new Set<string>();
+    const addProductVendorCell = (sourceId: string, prodId: string) => {
+      const prod = prodMap.get(prodId);
+      if (!prod?.vendorId) return;
+      const pairKey = `${sourceId}::${prod.vendorId}::${prod.id}`;
+      if (seenVendorPairs.has(pairKey)) return;
+      seenVendorPairs.add(pairKey);
+      rawCells.push({
+        rowId: sourceId,
+        colId: prod.vendorId,
+        value: prod.name,
+        badgeTone: "emerald",
+        detail: `Licensnyttjande: ${prod.name} (SLA ${prod.slaAvailability || "-"})`
+      });
+    };
     for (const e of edges) {
-      if (e.type === "USES_PRODUCT") {
-        const prod = prodMap.get(e.targetId);
-        if (prod?.vendorId) {
-          rawCells.push({
-            rowId: e.sourceId,
-            colId: prod.vendorId,
-            value: prod.name,
-            badgeTone: "emerald",
-            detail: `Licensnyttjande: ${prod.name} (SLA ${prod.slaAvailability || "-"})`
-          });
-        }
+      if (e.type === "COMMERCIALIZED_AS" || e.type === "USES_PRODUCT") {
+        addProductVendorCell(e.sourceId, e.targetId);
+      }
+    }
+    for (const n of nodes) {
+      if (n.commercialProductId) {
+        addProductVendorCell(n.id, n.commercialProductId);
       }
     }
     // External integration flows to vendors/authorities

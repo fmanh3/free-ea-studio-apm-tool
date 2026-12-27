@@ -66,7 +66,7 @@ export const SAMPLE_MANIFEST_PRESETS: Record<
     artifacts: [
       {
         fileName: "package.json",
-        sourceRef: "github://corp-org/customer-web-portal/package.json@main",
+        sourceRef: "git://example-org/customer-web-portal/package.json@main",
         content: JSON.stringify(
           {
             name: "customer-web-portal",
@@ -82,7 +82,7 @@ export const SAMPLE_MANIFEST_PRESETS: Record<
       },
       {
         fileName: "Dockerfile",
-        sourceRef: "github://corp-org/customer-web-portal/Dockerfile@main",
+        sourceRef: "git://example-org/customer-web-portal/Dockerfile@main",
         content: "FROM node:18.20-alpine AS runtime\nWORKDIR /app\nCOPY . .\nCMD [\"node\", \"dist/server.js\"]"
       }
     ]
@@ -93,7 +93,7 @@ export const SAMPLE_MANIFEST_PRESETS: Record<
     artifacts: [
       {
         fileName: "MobileBff.csproj",
-        sourceRef: "github://corp-org/mobile-client-app/MobileBff.csproj@main",
+        sourceRef: "git://example-org/mobile-client-app/MobileBff.csproj@main",
         content: `<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -117,7 +117,7 @@ export const SAMPLE_MANIFEST_PRESETS: Record<
     artifacts: [
       {
         fileName: "pom.xml",
-        sourceRef: "github://corp-org/logistics-api-router/pom.xml@main",
+        sourceRef: "git://example-org/logistics-api-router/pom.xml@main",
         content: `<project>
   <parent>
     <groupId>org.springframework.boot</groupId>
@@ -137,6 +137,24 @@ export const SAMPLE_MANIFEST_PRESETS: Record<
 </project>`
       }
     ]
+  },
+  openstack_vm_python: {
+    label: "Python + PostgreSQL (OpenStack VM / requirements.txt)",
+    targetObjectId: "app-5",
+    artifacts: [
+      {
+        fileName: "requirements.txt",
+        sourceRef: "git://example-org/logistics-api-router/requirements.txt@main",
+        content: "fastapi==0.115.0\npsycopg[binary]==3.2.3\npython-requires==3.12.8"
+      }
+    ],
+    cloudRuntime: {
+      provider: "OpenStackNova",
+      resourceId: "openstack://region-se-1/projects/logistics/instances/vm-router-01",
+      runtimeVersion: "python 3.12.8",
+      databaseEngine: "postgresql",
+      databaseVersion: "16.6"
+    }
   }
 };
 
@@ -477,7 +495,7 @@ export async function scanAndIngestVersions(
 
     if (matchedComp) {
       const hasEdge = edges.some(
-        e => e.sourceId === target.id && e.targetId === matchedComp.id && (e.type === "DEPENDS_ON" || e.type === "RUNS_ON_VERSION")
+        e => e.sourceId === target.id && e.targetId === matchedComp.id && (e.type === "DEPENDS_ON" || e.type === "COMPOSED_OF" || e.type === "RUNS_ON_VERSION")
       );
 
       if (!hasEdge) {

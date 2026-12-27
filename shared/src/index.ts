@@ -28,6 +28,7 @@ export {
   TECHNICAL_VISIBILITIES,
   TIME_ACTIONS,
   WORK_STATES,
+  deriveTechnicalObjectSecurity,
   resolveEdgeContract,
   resolveEdgeMove,
   resolveVendorDomain
@@ -45,6 +46,7 @@ export type {
   CriticalityLevel,
   DeliveryModel,
   DeployModel,
+  DerivedSecuritySummary,
   EAEdge,
   EAEdgeType,
   EANode,

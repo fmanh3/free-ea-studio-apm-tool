@@ -28,6 +28,8 @@
 /frontend/src/apm-lens/tabs/AssetCatalogTab.tsx @fmanh3
 /frontend/src/apm-lens/tabs/AssetCatalogObjectsPanel.tsx @fmanh3
 /frontend/src/apm-lens/tabs/AssetCatalogNodeEditor.tsx @fmanh3
+/frontend/src/apm-lens/tabs/AssetCatalogTrefoilFields.tsx @fmanh3
+/frontend/src/apm-lens/tabs/AssetCatalogBlastRadiusPanel.tsx @fmanh3
 /frontend/src/apm-lens/tabs/AssetCatalogConnectionsPanel.tsx @fmanh3
 /frontend/src/apm-lens/tabs/SeamsWorkspaceTab.tsx @fmanh3
 /frontend/src/apm-lens/tabs/WardleyMapTab.tsx @fmanh3

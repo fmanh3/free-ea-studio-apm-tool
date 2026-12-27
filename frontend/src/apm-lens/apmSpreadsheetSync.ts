@@ -1,16 +1,34 @@
 import {
+  ARCHITECTURE_STATES,
+  COMPONENT_TYPES,
   CRITICALITY_LEVELS,
+  DELIVERY_MODELS,
+  DEPLOY_MODELS,
+  LIFECYCLE_STATES,
+  OPERATIONAL_STATES,
   SECURITY_CLASSIFICATIONS,
+  TECHNICAL_CONTROLS,
+  TIME_ACTIONS,
+  WORK_STATES,
   isCanonicalEdgeType
 } from "./apmCoreTypes";
 import type {
+  ArchitectureState,
+  ComponentType,
   CriticalityLevel,
+  DeliveryModel,
+  DeployModel,
   EAEdge,
   EAEdgeType,
   EANode,
   EAObjectType,
-  SecurityClassification
-} from "./apmQuestionsCatalog";
+  LifecycleState,
+  OperationalState,
+  SecurityClassification,
+  TechnicalControl,
+  TimeAction,
+  WorkState
+} from "./apmCoreTypes";
 import type { ParsedSpreadsheetSheet, SpreadsheetSheetInput } from "./spreadsheetCodec";
 
 export const DEFAULT_EXPORT_SELECTIONS: Record<EAObjectType, boolean> = {
@@ -67,6 +85,15 @@ function parseBooleanCell(val: unknown): boolean {
   return val === 1;
 }
 
+function parseOptionalEnumCell<T extends string>(
+  raw: string | undefined,
+  allowed: readonly T[]
+): T | undefined {
+  if (!raw) return undefined;
+  const trimmed = String(raw).trim();
+  return (allowed as readonly string[]).includes(trimmed) ? (trimmed as T) : undefined;
+}
+
 /**
  * Bygger kalkylbladsflikar för valda objekttyper inför ODS-export.
  */
@@ -86,6 +113,15 @@ export function buildOdsExportSheets(
       ...(node.tempo !== undefined && { "Tempo (Månader)": node.tempo }),
       ...(node.criticality !== undefined && { Kritikalitet: node.criticality }),
       ...(node.techDebt !== undefined && { "Teknisk Skuld": node.techDebt }),
+      ...(node.architectureState !== undefined && { Arkitekturläge: node.architectureState }),
+      ...(node.portfolioAction !== undefined && { "TIME-åtgärd": node.portfolioAction }),
+      ...(node.operationalState !== undefined && { Driftstatus: node.operationalState }),
+      ...(node.lifecycleState !== undefined && { Livscykelfas: node.lifecycleState }),
+      ...(node.workState !== undefined && { Förändringsstatus: node.workState }),
+      ...(node.type === "Applikation" && node.deliveryModel !== undefined && { Leveransmodell: node.deliveryModel }),
+      ...(node.type === "Applikation" && node.deployModel !== undefined && { Driftsättningsmodell: node.deployModel }),
+      ...(node.type === "Applikation" && node.technicalControl !== undefined && { "Teknisk kontroll": node.technicalControl }),
+      ...(node.type === "Komponent" && node.componentType !== undefined && { Komponenttyp: node.componentType }),
       ...(node.type === "Information" && node.security !== undefined && { Säkerhetsklass: node.security }),
       ...(node.gdpr !== undefined && { "GDPR-känsligt": node.gdpr ? "Ja" : "Nej" }),
       ...(node.slaAvailability !== undefined && { "SLA Tillgänglighet": node.slaAvailability }),
@@ -98,7 +134,7 @@ export function buildOdsExportSheets(
 }
 
 /**
- * Mappar tolkade ODS/XLSX-kalkylblad till kanoniska noder och relationer.
+ * Mappar tolkade ODS/XLSX-kalkylblad till kanoniska noder och relationer utan tysta standardvärden (#314).
  */
 export function mapParsedSheetsToGraphPayload(parsedSheets: ParsedSpreadsheetSheet[]): {
   importedNodes: EANode[];
@@ -115,38 +151,74 @@ export function mapParsedSheetsToGraphPayload(parsedSheets: ParsedSpreadsheetShe
         const name = row.Namn || row.name || row.Name || "";
         if (!name) return;
 
-        let tempoValue =
-          row["Tempo (Månader)"] !== undefined && row["Tempo (Månader)"] !== ""
-            ? Number(row["Tempo (Månader)"])
+        const rawTempo = row["Tempo (Månader)"] ?? row.tempo;
+        const parsedTempo =
+          rawTempo !== undefined && rawTempo !== "" ? Number(rawTempo) : undefined;
+        const tempoValue =
+          parsedTempo !== undefined && !Number.isNaN(parsedTempo) ? parsedTempo : undefined;
+
+        const criticalityValue = parseOptionalEnumCell<CriticalityLevel>(
+          row.Kritikalitet ?? row.criticality,
+          CRITICALITY_LEVELS
+        );
+        const techDebtValue = parseOptionalEnumCell<CriticalityLevel>(
+          row["Teknisk Skuld"] ?? row.techDebt,
+          CRITICALITY_LEVELS
+        );
+        const architectureStateValue = parseOptionalEnumCell<ArchitectureState>(
+          row.Arkitekturläge ?? row.architectureState,
+          ARCHITECTURE_STATES
+        );
+        const portfolioActionValue = parseOptionalEnumCell<TimeAction>(
+          row["TIME-åtgärd"] ?? row.portfolioAction,
+          TIME_ACTIONS
+        );
+        const operationalStateValue = parseOptionalEnumCell<OperationalState>(
+          row.Driftstatus ?? row.operationalState,
+          OPERATIONAL_STATES
+        );
+        const lifecycleStateValue = parseOptionalEnumCell<LifecycleState>(
+          row.Livscykelfas ?? row.lifecycleState,
+          LIFECYCLE_STATES
+        );
+        const workStateValue = parseOptionalEnumCell<WorkState>(
+          row.Förändringsstatus ?? row.workState,
+          WORK_STATES
+        );
+        const deliveryModelValue =
+          type === "Applikation"
+            ? parseOptionalEnumCell<DeliveryModel>(
+                row.Leveransmodell ?? row.deliveryModel,
+                DELIVERY_MODELS
+              )
             : undefined;
-        if (
-          (type === "Applikation" || type === "Service" || type === "Komponent") &&
-          (tempoValue === undefined || Number.isNaN(tempoValue))
-        ) {
-          tempoValue = type === "Komponent" ? 24 : 12;
-        }
-
-        const rawCrit = row.Kritikalitet ? String(row.Kritikalitet).trim() : undefined;
-        let criticalityValue: CriticalityLevel | undefined =
-          rawCrit && (CRITICALITY_LEVELS as readonly string[]).includes(rawCrit)
-            ? (rawCrit as CriticalityLevel)
+        const deployModelValue =
+          type === "Applikation"
+            ? parseOptionalEnumCell<DeployModel>(
+                row.Driftsättningsmodell ?? row.deployModel,
+                DEPLOY_MODELS
+              )
             : undefined;
-        if ((type === "Applikation" || type === "Formaga") && !criticalityValue) {
-          criticalityValue = "Medium";
-        }
-
-        const rawTechDebt = row["Teknisk Skuld"] ? String(row["Teknisk Skuld"]).trim() : undefined;
-        const techDebtValue: CriticalityLevel | undefined =
-          rawTechDebt && (CRITICALITY_LEVELS as readonly string[]).includes(rawTechDebt)
-            ? (rawTechDebt as CriticalityLevel)
-            : type === "Applikation"
-              ? "Low"
-              : undefined;
-
-        const rawSecurity = row.Säkerhetsklass ? String(row.Säkerhetsklass).trim() : undefined;
-        const securityValue: SecurityClassification | undefined =
-          rawSecurity && (SECURITY_CLASSIFICATIONS as readonly string[]).includes(rawSecurity)
-            ? (rawSecurity as SecurityClassification)
+        const technicalControlValue =
+          type === "Applikation"
+            ? parseOptionalEnumCell<TechnicalControl>(
+                row["Teknisk kontroll"] ?? row.technicalControl,
+                TECHNICAL_CONTROLS
+              )
+            : undefined;
+        const componentTypeValue =
+          type === "Komponent"
+            ? parseOptionalEnumCell<ComponentType>(
+                row.Komponenttyp ?? row.componentType,
+                COMPONENT_TYPES
+              )
+            : undefined;
+        const securityValue =
+          type === "Information"
+            ? parseOptionalEnumCell<SecurityClassification>(
+                row.Säkerhetsklass ?? row.security,
+                SECURITY_CLASSIFICATIONS
+              )
             : undefined;
 
         importedNodes.push({
@@ -154,13 +226,22 @@ export function mapParsedSheetsToGraphPayload(parsedSheets: ParsedSpreadsheetShe
           type,
           name,
           description: row.Beskrivning || row.description || row.Description || "",
-          tempo: tempoValue,
-          criticality: criticalityValue,
-          techDebt: techDebtValue,
-          ...(type === "Information" && securityValue !== undefined && { security: securityValue }),
-          gdpr: row["GDPR-känsligt"] ? parseBooleanCell(row["GDPR-känsligt"]) : undefined,
-          slaAvailability: row["SLA Tillgänglighet"] ? String(row["SLA Tillgänglighet"]) : undefined,
-          contractUrl: row["Avtals-Referens"] ? String(row["Avtals-Referens"]) : undefined
+          ...(tempoValue !== undefined ? { tempo: tempoValue } : {}),
+          ...(criticalityValue !== undefined ? { criticality: criticalityValue } : {}),
+          ...(techDebtValue !== undefined ? { techDebt: techDebtValue } : {}),
+          ...(architectureStateValue !== undefined ? { architectureState: architectureStateValue } : {}),
+          ...(portfolioActionValue !== undefined ? { portfolioAction: portfolioActionValue } : {}),
+          ...(operationalStateValue !== undefined ? { operationalState: operationalStateValue } : {}),
+          ...(lifecycleStateValue !== undefined ? { lifecycleState: lifecycleStateValue } : {}),
+          ...(workStateValue !== undefined ? { workState: workStateValue } : {}),
+          ...(deliveryModelValue !== undefined ? { deliveryModel: deliveryModelValue } : {}),
+          ...(deployModelValue !== undefined ? { deployModel: deployModelValue } : {}),
+          ...(technicalControlValue !== undefined ? { technicalControl: technicalControlValue } : {}),
+          ...(componentTypeValue !== undefined ? { componentType: componentTypeValue } : {}),
+          ...(securityValue !== undefined ? { security: securityValue } : {}),
+          ...(row["GDPR-känsligt"] ? { gdpr: parseBooleanCell(row["GDPR-känsligt"]) } : {}),
+          ...(row["SLA Tillgänglighet"] ? { slaAvailability: String(row["SLA Tillgänglighet"]) } : {}),
+          ...(row["Avtals-Referens"] ? { contractUrl: String(row["Avtals-Referens"]) } : {})
         });
       });
       return;
