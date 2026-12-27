@@ -34,6 +34,7 @@
 /frontend/src/apm-lens/tabs/AssetCatalogConnectionsPanel.tsx @fmanh3
 /frontend/src/apm-lens/tabs/SeamsWorkspaceTab.tsx @fmanh3
 /frontend/src/apm-lens/tabs/WardleyMapTab.tsx @fmanh3
+/frontend/src/apm-lens/explorer/ @fmanh3
 
 # Modul 2: Portfölj & livscykel (portfolioRepo, horisont, matris & produktdomän)
 /backend/src/db/repos/portfolioRepo.ts @fmanh3

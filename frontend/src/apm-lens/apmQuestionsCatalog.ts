@@ -15,6 +15,7 @@ import type {
 
 export type ApmLensTabId =
   | "seams"
+  | "explorer"
   | "catalog"
   | "lifecycle"
   | "scenarios"

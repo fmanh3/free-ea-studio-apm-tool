@@ -6,8 +6,23 @@ import type {
   CopilotMessage,
   EAEdge,
   EANode,
+  EAObjectType,
   ScenarioRecord
 } from "./apmQuestionsCatalog";
+import type { ExplorerFieldCondition } from "./sharedDtoTypes";
+
+export interface ExplorerDeepLinkFilter {
+  type?: EAObjectType | "ALL";
+  q?: string;
+  field?: string;
+  condition?: ExplorerFieldCondition;
+  value?: string;
+}
+
+export interface ExplorerNavigationRequest {
+  nonce: number;
+  filter: ExplorerDeepLinkFilter;
+}
 
 export interface ApmGraphContextValue {
   activeTab: ApmLensTabId;
@@ -50,6 +65,8 @@ export interface ApmGraphContextValue {
   pendingRelationSourceId: string | null;
   requestRelationFromNode: (nodeId: string) => void;
   consumePendingRelationSource: () => void;
+  explorerNavigationRequest: ExplorerNavigationRequest | null;
+  openInExplorer: (filter?: ExplorerDeepLinkFilter) => void;
 }
 
 export const ApmGraphContext = createContext<ApmGraphContextValue | null>(null);
