@@ -24,6 +24,7 @@ import {
 import { HttpDomainError, bindTransactionAsDatabase, type SqlDatabase } from "../db/database";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { validateFieldProposalAgainstNode } from "./proposableFieldsCatalog";
+import { isSafeUpdatableNodeField } from "./securityEngine";
 import {
   computeTechnicalRelationFingerprint,
   evaluateRelationReviewStatus,
@@ -64,8 +65,8 @@ function resolveFieldRawValue(
   field: string,
   nodeMap: ReadonlyMap<string, EANode>
 ): { rawValue: unknown; resolvedRefName?: string } {
-  const props = node as unknown as Record<string, unknown>;
-  const rawValue = props[field];
+  const propMap = new Map<string, unknown>(Object.entries(node));
+  const rawValue = propMap.get(field);
   if (typeof rawValue === "string" && rawValue.trim().length > 0 && nodeMap.has(rawValue)) {
     return { rawValue, resolvedRefName: nodeMap.get(rawValue)?.name };
   }
@@ -254,13 +255,13 @@ export function buildExplorerObjectDetail(
   }
 
   const entries = getFieldCatalogForType(node.type);
-  const props = node as unknown as Record<string, unknown>;
+  const propMap = new Map<string, unknown>(Object.entries(node));
 
   const sections: ObjectDetailSectionDto[] = FIELD_CATALOG_SECTIONS.map(section => {
     const attributes: ObjectDetailAttributeDto[] = entries
       .filter(entry => entry.section === section)
       .map(entry => {
-        const rawValue = props[entry.fieldName];
+        const rawValue = propMap.get(entry.fieldName);
         const refNode =
           entry.valueType === "reference" && typeof rawValue === "string"
             ? nodeMap.get(rawValue)
@@ -362,6 +363,9 @@ export async function bulkSetFieldInDb(
   if (!fieldName) {
     throw new HttpDomainError(400, "fieldName krävs för massberikning.");
   }
+  if (!isSafeUpdatableNodeField(fieldName)) {
+    throw new HttpDomainError(400, `Fältet '${fieldName}' får inte massredigeras.`);
+  }
   if (input.value === undefined) {
     throw new HttpDomainError(400, "value krävs för massberikning.");
   }
@@ -391,30 +395,33 @@ export async function bulkSetFieldInDb(
       }
 
       const { coercedValue } = validateFieldProposalAgainstNode(fieldName, rawStrValue, target);
-      const props = target as unknown as Record<string, unknown>;
-      const currentVal = props[fieldName];
+      if (!catalogEntry) {
+        throw new HttpDomainError(400, `Fältet '${fieldName}' saknas i fältkatalogen för '${target.type}'.`);
+      }
+
+      const canonicalFieldName = catalogEntry.fieldName;
+      const fieldMap = new Map<string, unknown>(Object.entries(target));
+      const currentVal = fieldMap.get(canonicalFieldName);
 
       if (!overwriteExisting && !isFieldValueEmpty(currentVal)) {
         skippedObjectIds.push(id);
         continue;
       }
 
-      const nextNode: EANode = {
-        ...target,
-        [fieldName]: coercedValue
-      };
+      fieldMap.set(canonicalFieldName, coercedValue);
+      const nextNode = Object.fromEntries(fieldMap) as unknown as EANode;
 
       if (TECHNICAL_DERIVED_SECURITY_TYPES.has(target.type)) {
-        if (fieldName !== "confidence") {
+        if (canonicalFieldName !== "confidence") {
           nextNode.confidence = Math.max(target.confidence ?? 0, 75);
         }
-        if (fieldName !== "evidenceLevel") {
+        if (canonicalFieldName !== "evidenceLevel") {
           nextNode.evidenceLevel = target.evidenceLevel === "Observed" ? "Observed" : "Declared";
         }
-        if (fieldName !== "lastVerifiedAt") {
+        if (canonicalFieldName !== "lastVerifiedAt") {
           nextNode.lastVerifiedAt = nowIso;
         }
-        if (fieldName !== "sourceOfTruth" && !target.sourceOfTruth) {
+        if (canonicalFieldName !== "sourceOfTruth" && !target.sourceOfTruth) {
           nextNode.sourceOfTruth = "APM";
         }
       }
