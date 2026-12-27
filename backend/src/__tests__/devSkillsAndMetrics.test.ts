@@ -18,8 +18,8 @@ describe("Utvecklingsflödesskills (#222) och Agentnyckeltal (#223)", () => {
   it("verifies skills lock, SKILL.md required markers, and deterministic rule fixtures pass on live repo and fail on tampering (#222, #262)", async () => {
     const { stdout } = await execFileAsync(process.execPath, [SKILLS_SCRIPT, "--root", REPO_ROOT]);
     assert.ok(stdout.includes("Dev skills lock & rule gate passed:"), `Unexpected stdout: ${stdout}`);
-    assert.ok(stdout.includes("7 skills lock-verified"), `Expected all 7 skills verified: ${stdout}`);
-    assert.ok(stdout.includes("10 deterministic rule cases passed"), `Expected 10 rule cases: ${stdout}`);
+    assert.ok(stdout.includes("8 skills lock-verified"), `Expected all 8 skills verified: ${stdout}`);
+    assert.ok(stdout.includes("12 deterministic rule cases passed"), `Expected 12 rule cases: ${stdout}`);
 
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-skills-"));
     try {
@@ -77,10 +77,10 @@ describe("Utvecklingsflödesskills (#222) och Agentnyckeltal (#223)", () => {
         await fs.writeFile(skillFile, text.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n"), "utf8");
         converted++;
       }
-      assert.equal(converted, 7, "Expected to convert all 7 SKILL.md files to CRLF");
+      assert.equal(converted, 8, "Expected to convert all 8 SKILL.md files to CRLF");
 
       const { stdout } = await execFileAsync(process.execPath, [SKILLS_SCRIPT, "--root", tmpRoot]);
-      assert.ok(stdout.includes("7 skills lock-verified"), `CRLF checkout must pass the lock gate: ${stdout}`);
+      assert.ok(stdout.includes("8 skills lock-verified"), `CRLF checkout must pass the lock gate: ${stdout}`);
 
       await execFileAsync(process.execPath, [SKILLS_SCRIPT, "--root", tmpRoot, "--write-lock"]);
       const repoLock = JSON.parse(
@@ -136,6 +136,16 @@ describe("Utvecklingsflödesskills (#222) och Agentnyckeltal (#223)", () => {
       [
         "ADR-mapp",
         "Filnamn: `0022-utvecklingsflode-och-nyckeltal.md`\n## Sammanhang\nBehov.\n## Beslut\nRegel.\n## Konsekvenser\n**Positiva** & **Negativa**. Uppdatera `docs/adr/README.md`."
+      ],
+      [
+        "OpenStack",
+        "Klassificering: 1 `Applikation` (API + worker i samma funktionella gräns på OpenStack-VM), 1 `Service` (exponerat glidlager/REST API) och 1 `Komponent` (`COMPOSED_OF` / `DEPENDS_ON`). OpenStack-värden är driftmodell (`deployModel`), inte kommersiell `Produkt`. Säkerhetsklass härleds från `Information`."
+      ],
+      [
+        "vm-prod-db-04.example.org",
+        "Fynd (rapporteras till människa, skapar ej direkt objekt): `vm-prod-db-04.example.org` är en driftinstans för **CMDB** och matchas via `externalKey`. Dessutom ska `security` aldrig sättas till `" +
+          '"Public"' +
+          " på en `Applikation` — säkerhetsklass är härledd från `Information` (`deriveTechnicalObjectSecurity`). Ange `evidenceLevel` och `confidence` på fyndet."
       ]
     ];
 
@@ -158,7 +168,7 @@ describe("Utvecklingsflödesskills (#222) och Agentnyckeltal (#223)", () => {
       provider: mockProvider
     });
     assert.equal(passReport.ok, true, `Expected mock LLM eval pass, got:\n${passReport.errors.join("\n")}`);
-    assert.ok(passReport.totalCases >= 8);
+    assert.ok(passReport.totalCases >= 10);
     assert.equal(passReport.passedCases, passReport.totalCases);
     assert.equal(recordedCalls.length, passReport.totalCases);
     assert.ok(
