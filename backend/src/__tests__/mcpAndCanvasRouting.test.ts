@@ -325,7 +325,7 @@ describe("MCP JSON-RPC Server Contract and A* Orthogonal Router + Label Placemen
         derivedReadOnlyFields: string[];
         retiredCmdbFields: string[];
       }>(appFieldsRes);
-      assert.equal(appCatalog.metamodelVersion, 2);
+      assert.equal(appCatalog.metamodelVersion, 3);
       assert.equal(appCatalog.objectType, "Applikation");
       assert.ok(appCatalog.derivedReadOnlyFields.includes("security"));
       assert.ok(appCatalog.retiredCmdbFields.includes("gitRepoUrl"));

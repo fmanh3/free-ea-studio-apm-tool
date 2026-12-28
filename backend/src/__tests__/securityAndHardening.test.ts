@@ -266,7 +266,7 @@ test("createAppBundle enforces security headers, CORS blocking, /livez + /readyz
     assert.equal(readyRes.status, 200);
     const readyBody = (await readyRes.json()) as { ready: boolean; metamodelVersion: number };
     assert.equal(readyBody.ready, true);
-    assert.equal(readyBody.metamodelVersion, 2);
+    assert.equal(readyBody.metamodelVersion, 3);
 
     // 3. Invalid JSON body -> 400 Bad Request
     const badJsonRes = await fetch(`${baseUrl}/api/auth/login`, {

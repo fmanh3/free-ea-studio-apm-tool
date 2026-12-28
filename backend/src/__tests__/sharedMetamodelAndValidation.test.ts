@@ -25,6 +25,7 @@ import {
   TECHNICAL_CONTROLS,
   TECHNICAL_VISIBILITIES,
   WORK_STATES,
+  generateDecoupledLandscape,
   isAssessmentValueDto,
   isEvidenceSourceClassDto,
   validateEAEdgePayload,
@@ -45,8 +46,8 @@ import {
 import { expandNodeFromApmGraph } from "../services/eaWorkspaceEngine";
 
 describe("Closed Shared Metamodel & Boundary Validation (#166, #313)", () => {
-  it("exposes METAMODEL_VERSION = 2, closed cloud-neutral Trefoil/LCM/Provenance scales and COMPOSED_OF", () => {
-    assert.equal(METAMODEL_VERSION, 2);
+  it("exposes METAMODEL_VERSION = 3, closed cloud-neutral Trefoil/LCM/Provenance scales and COMPOSED_OF", () => {
+    assert.equal(METAMODEL_VERSION, 3);
     assert.equal(EA_OBJECT_TYPES.length, 11);
     assert.equal((EA_OBJECT_TYPES as readonly string[]).includes("System"), false);
     assert.equal((EA_OBJECT_TYPES as readonly string[]).includes("Verksamhetsprodukt"), false);
@@ -542,6 +543,164 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313)", () => {
     assert.equal(
       validateVendorConcentrationWarningDto({ kind: "Okänd", sharedEntityId: "" }).valid,
       false
+    );
+  });
+
+  it("validates capability lifecycle override metadata, migrates 0006 to METAMODEL_VERSION = 3, and seeds uncovered/phase-out/product-realised capabilities (#301)", async () => {
+    for (const objectType of ["Applikation", "Service", "Komponent", "Produkt"] as const) {
+      const validNode = validateEANodePayload({
+        id: `${objectType.toLowerCase()}-ovr-ok`,
+        type: objectType,
+        name: `Test ${objectType}`,
+        description: "Med giltig TIME/State-överstyrning",
+        architectureState: "AsIs",
+        portfolioAction: "Tolerate",
+        actionManualOverride: true,
+        stateManualOverride: false,
+        lifecycleOverrideReason: "Fryst budget under upphandling (ARB-2026-04)",
+        lifecycleOverrideBy: "kim.architect@example.org",
+        lifecycleOverrideAt: "2026-12-01T09:00:00.000Z"
+      });
+      assert.equal(validNode.valid, true, `${objectType} override metadata must validate`);
+    }
+
+    for (const badOverridePayload of [
+      { id: "bad-act-ovr", type: "Applikation", name: "X", description: "", actionManualOverride: "yes" },
+      { id: "bad-st-ovr", type: "Service", name: "X", description: "", stateManualOverride: 1 },
+      { id: "bad-rsn-type", type: "Komponent", name: "X", description: "", lifecycleOverrideReason: 123 },
+      { id: "bad-rsn-len", type: "Applikation", name: "X", description: "", lifecycleOverrideReason: "a".repeat(1001) },
+      { id: "bad-by-type", type: "Applikation", name: "X", description: "", lifecycleOverrideBy: ["x"] },
+      { id: "bad-by-len", type: "Applikation", name: "X", description: "", lifecycleOverrideBy: "u".repeat(201) },
+      { id: "bad-at-date", type: "Produkt", name: "X", description: "", lifecycleOverrideAt: "inte-ett-datum" }
+    ]) {
+      const check = validateEANodePayload(badOverridePayload);
+      assert.equal(check.valid, false, `Expected invalid override payload to fail: ${badOverridePayload.id}`);
+    }
+
+    // Migration 0006 idempotency + bad JSONB type cleanup + metamodel_version = '3'
+    const migDb = createPgliteDatabase(new PGlite());
+    try {
+      const firstRun = await runPendingMigrations(migDb);
+      assert.equal(firstRun.appliedVersions.includes("0006_metamodel_v3_capability_lifecycle"), true);
+      const secondRun = await runPendingMigrations(migDb);
+      assert.deepEqual(secondRun.appliedVersions, []);
+
+      await migDb.query(
+        `INSERT INTO ea_nodes (id, type, name, description, props)
+         VALUES ($1, 'Applikation', 'Corrupt Override App', 'Test', $2::jsonb)`,
+        [
+          "app-corrupt-ovr",
+          JSON.stringify({
+            actionManualOverride: "yes",
+            stateManualOverride: 1,
+            lifecycleOverrideReason: 42,
+            lifecycleOverrideBy: ["bad"],
+            lifecycleOverrideAt: 999
+          })
+        ]
+      );
+      await migDb.query("DELETE FROM schema_migrations WHERE version = '0006_metamodel_v3_capability_lifecycle'");
+      await runPendingMigrations(migDb);
+      const cleaned = await createRepositories(migDb).graph.getNodeById("app-corrupt-ovr");
+      const cleanedRec = cleaned!.node as unknown as Record<string, unknown>;
+      assert.equal(cleanedRec.actionManualOverride, undefined);
+      assert.equal(cleanedRec.stateManualOverride, undefined);
+      assert.equal(cleanedRec.lifecycleOverrideReason, undefined);
+      assert.equal(cleanedRec.lifecycleOverrideBy, undefined);
+      assert.equal(cleanedRec.lifecycleOverrideAt, undefined);
+      assert.equal(validateEANodePayload(cleaned!.node).valid, true);
+
+      const metaRes = await migDb.query<{ value: string }>(
+        "SELECT value FROM system_metadata WHERE key = 'metamodel_version'"
+      );
+      assert.equal(metaRes.rows[0]?.value, "3");
+    } finally {
+      await migDb.close();
+    }
+
+    // Seed landscape assertions (#301): uncovered, phase_out_risk, Produkt REALISES, Team link, override example
+    const { nodes, edges } = generateDecoupledLandscape();
+    for (const node of nodes) {
+      const check = validateEANodePayload(node);
+      assert.equal(check.valid, true, `Seed node ${node.id} invalid: ${check.valid ? "" : check.errors.join("; ")}`);
+    }
+    for (const edge of edges) {
+      const check = validateEAEdgePayload(edge);
+      assert.equal(check.valid, true, `Seed edge ${edge.id} invalid: ${check.valid ? "" : check.errors.join("; ")}`);
+    }
+
+    const nodeById = new Map(nodes.map(n => [n.id, n]));
+    const capabilities = nodes.filter(n => n.type === "Formaga");
+    const childrenByCap = new Map<string, string[]>();
+    for (const edge of edges) {
+      if (edge.type === "CHILD_OF") {
+        const list = childrenByCap.get(edge.targetId) ?? [];
+        list.push(edge.sourceId);
+        childrenByCap.set(edge.targetId, list);
+      }
+    }
+    const collectSubtreeIds = (capId: string): Set<string> => {
+      const visited = new Set<string>([capId]);
+      const queue = [capId];
+      while (queue.length > 0) {
+        const curr = queue.shift()!;
+        for (const childId of childrenByCap.get(curr) ?? []) {
+          if (!visited.has(childId)) {
+            visited.add(childId);
+            queue.push(childId);
+          }
+        }
+      }
+      return visited;
+    };
+    const realisesEdges = edges.filter(e => e.type === "REALISES");
+    const uncoveredCaps = capabilities.filter(cap => {
+      const subtree = collectSubtreeIds(cap.id);
+      return !realisesEdges.some(e => subtree.has(e.targetId));
+    });
+    assert.ok(uncoveredCaps.length >= 1, "Seed must include at least 1 uncovered Formaga");
+
+    const phaseOutRiskCaps = capabilities.filter(cap => {
+      const subtree = collectSubtreeIds(cap.id);
+      const sources = realisesEdges
+        .filter(e => subtree.has(e.targetId))
+        .map(e => nodeById.get(e.sourceId))
+        .filter((n): n is EANode => Boolean(n));
+      if (sources.length === 0) return false;
+      const allMigrateOrEliminate = sources.every(
+        s => s.portfolioAction === "Migrate" || s.portfolioAction === "Eliminate"
+      );
+      const hasSustainableTarget = sources.some(
+        s => s.architectureState === "Target" && (s.portfolioAction === "Invest" || s.portfolioAction === "Tolerate")
+      );
+      return allMigrateOrEliminate && !hasSustainableTarget;
+    });
+    assert.ok(phaseOutRiskCaps.length >= 1, "Seed must include at least 1 Formaga in Utfasningsrisk");
+
+    assert.equal(
+      edges.some(e => e.type === "REALISES" && nodeById.get(e.sourceId)?.type === "Produkt" && nodeById.get(e.targetId)?.type === "Formaga"),
+      true,
+      "Seed must include optional Produkt -[REALISES]-> Formaga"
+    );
+    assert.equal(
+      edges.some(
+        e =>
+          (e.type === "OWNED_BY" || e.type === "SUPPORTED_BY" || e.type === "SUPPORTS") &&
+          ((nodeById.get(e.sourceId)?.type === "Formaga" && nodeById.get(e.targetId)?.type === "Team") ||
+            (nodeById.get(e.sourceId)?.type === "Team" && nodeById.get(e.targetId)?.type === "Formaga"))
+      ),
+      true,
+      "Seed must include Team organisational link on a Formaga"
+    );
+    assert.equal(
+      nodes.some(
+        n =>
+          n.actionManualOverride === true &&
+          typeof n.lifecycleOverrideReason === "string" &&
+          n.lifecycleOverrideReason.trim().length > 0
+      ),
+      true,
+      "Seed must include a realistic manual lifecycle override example"
     );
   });
 });
