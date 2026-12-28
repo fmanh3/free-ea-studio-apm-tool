@@ -44,6 +44,7 @@
 /backend/src/services/versionDiscoveryEngine.ts @fmanh3
 /backend/src/services/horizonEngine.ts @fmanh3
 /backend/src/services/technicalPortfolioEngine.ts @fmanh3
+/backend/src/services/capabilityMapEngine.ts @fmanh3
 /backend/src/routes/stewardshipAndLifecycleRoutes.ts @fmanh3
 /frontend/src/apm-lens/LifecycleHorizonView.tsx @fmanh3
 /frontend/src/apm-lens/lifecycle/ @fmanh3

@@ -1,5 +1,20 @@
 import { EANode, EAEdge } from "../types/coreTypes";
 
+export const CAPABILITY_REALISING_OBJECT_TYPES = [
+  "Applikation",
+  "Service",
+  "Komponent",
+  "Produkt"
+] as const;
+
+export type CapabilityRealisingObjectType = (typeof CAPABILITY_REALISING_OBJECT_TYPES)[number];
+
+const REALISING_TYPE_SET: ReadonlySet<string> = new Set(CAPABILITY_REALISING_OBJECT_TYPES);
+
+export function isCapabilityRealisingObjectType(value: string): value is CapabilityRealisingObjectType {
+  return REALISING_TYPE_SET.has(value);
+}
+
 export interface CapabilityRealiserEntry {
   nodeId: string;
   nodeName: string;
@@ -59,14 +74,21 @@ export function computeCapabilityCoverage(nodes: EANode[], edges: EAEdge[]): Cap
     }
   }
 
-  // Direct REALISES edges: source (Applikation | Service | Komponent) -[REALISES]-> target (Formaga)
+  // Direct REALISES edges: source (Applikation | Service | Komponent | Produkt) -[REALISES]-> target (Formaga)
   const directByCap = new Map<string, CapabilityRealiserEntry[]>();
+  const directSeenByCap = new Map<string, Set<string>>();
   for (const edge of edges) {
     if (edge.type !== "REALISES") continue;
     const src = nodeMap.get(edge.sourceId);
     const tgt = nodeMap.get(edge.targetId);
-    if (!src || !tgt || tgt.type !== "Formaga") continue;
-    if (!directByCap.has(tgt.id)) directByCap.set(tgt.id, []);
+    if (!src || !tgt || tgt.type !== "Formaga" || !isCapabilityRealisingObjectType(src.type)) continue;
+    if (!directByCap.has(tgt.id)) {
+      directByCap.set(tgt.id, []);
+      directSeenByCap.set(tgt.id, new Set());
+    }
+    const seen = directSeenByCap.get(tgt.id)!;
+    if (seen.has(src.id)) continue;
+    seen.add(src.id);
     directByCap.get(tgt.id)!.push({
       nodeId: src.id,
       nodeName: src.name,
