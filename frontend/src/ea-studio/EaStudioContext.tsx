@@ -1,39 +1,66 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useEdgesState, useNodesState, useReactFlow } from "reactflow";
 import type { Edge, Node } from "reactflow";
-import {
-  INITIAL_DEFAULT_PAGES,
-  type NodeContextMenuState,
-  type OverlayMode,
-  type ViewPage
-} from "./eaStudioTypes";
+import { buildYjsRoomName } from "@shared";
+import type { NodeContextMenuState, OverlayMode, ViewPage } from "./eaStudioTypes";
 import { EaStudioContext, type EaStudioWorkspaceCore } from "./useEaStudio";
 import { useEaStudioBoardStorage } from "./useEaStudioBoardStorage";
 import { useEaStudioCanvasEditing } from "./useEaStudioCanvasEditing";
 import { useEaStudioLensesAndApm } from "./useEaStudioLensesAndApm";
 import { useEaStudioYjsCollab } from "./useEaStudioYjsCollab";
+import { activeYjsRef } from "./yjsBridge";
 
 export function EaStudioProvider({ children }: { children: ReactNode }) {
-  const [nodes, setNodes, onNodesChange] = useNodesState(INITIAL_DEFAULT_PAGES[0].nodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_DEFAULT_PAGES[0].edges);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
   const nodesRef = useRef<Node[]>([]);
   const edgesRef = useRef<Edge[]>([]);
+  const activeRoomRef = useRef<string | null>(null);
+  const nodesRoomRef = useRef<string | null>(null);
+  const edgesRoomRef = useRef<string | null>(null);
+
+  const [pages, setPages] = useState<ViewPage[]>([]);
+  const [activePageId, setActivePageId] = useState<string>("");
+  const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
+  const [activeBoardName, setActiveBoardName] = useState<string>("Ingen rittavla vald");
 
   useEffect(() => {
-    nodesRef.current = nodes;
-  }, [nodes]);
+    const currentRoom = activeBoardId && activePageId ? buildYjsRoomName(activeBoardId, activePageId) : null;
+    if (activeRoomRef.current === currentRoom) {
+      nodesRef.current = nodes;
+      nodesRoomRef.current = currentRoom;
+    }
+  }, [activeBoardId, activePageId, nodes]);
 
   useEffect(() => {
-    edgesRef.current = edges;
-  }, [edges]);
+    const currentRoom = activeBoardId && activePageId ? buildYjsRoomName(activeBoardId, activePageId) : null;
+    if (activeRoomRef.current === currentRoom) {
+      edgesRef.current = edges;
+      edgesRoomRef.current = currentRoom;
+    }
+  }, [activeBoardId, activePageId, edges]);
 
-  const [pages, setPages] = useState<ViewPage[]>(INITIAL_DEFAULT_PAGES);
-  const [activePageId, setActivePageId] = useState<string>("page-1");
-  const [activeBoardId, setActiveBoardId] = useState<string | null>("board-ea-workflows");
-  const [activeBoardName, setActiveBoardName] = useState<string>(
-    "EA Studio & APM Lens - Arbetsflöden och Metamodell"
+  const activateRoomCanvas = useCallback(
+    (nextBoardId: string | null, nextPageId: string, nextNodes: Node[], nextEdges: Edge[]) => {
+      const prevRoom = activeRoomRef.current;
+      const nextRoom = nextBoardId && nextPageId ? buildYjsRoomName(nextBoardId, nextPageId) : null;
+      activeRoomRef.current = nextRoom;
+      nodesRoomRef.current = nextRoom;
+      edgesRoomRef.current = nextRoom;
+      nodesRef.current = nextNodes;
+      edgesRef.current = nextEdges;
+      if (prevRoom !== nextRoom) {
+        activeYjsRef.nodes = null;
+        activeYjsRef.edges = null;
+      }
+      setActiveBoardId(nextBoardId);
+      setActivePageId(nextPageId);
+      setNodes(nextNodes);
+      setEdges(nextEdges);
+    },
+    [setEdges, setNodes]
   );
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -67,6 +94,7 @@ export function EaStudioProvider({ children }: { children: ReactNode }) {
       setActiveBoardId,
       activeBoardName,
       setActiveBoardName,
+      activateRoomCanvas,
       selectedNodeId,
       setSelectedNodeId,
       selectedEdgeId,
@@ -98,6 +126,7 @@ export function EaStudioProvider({ children }: { children: ReactNode }) {
       activePageId,
       activeBoardId,
       activeBoardName,
+      activateRoomCanvas,
       selectedNodeId,
       selectedEdgeId,
       selectedFolderId,
@@ -120,6 +149,9 @@ export function EaStudioProvider({ children }: { children: ReactNode }) {
     onEdgesChange,
     nodesRef,
     edgesRef,
+    activeRoomRef,
+    nodesRoomRef,
+    edgesRoomRef,
     setViewport
   });
 
@@ -131,11 +163,10 @@ export function EaStudioProvider({ children }: { children: ReactNode }) {
     pages,
     setPages,
     activePageId,
-    setActivePageId,
     activeBoardId,
-    setActiveBoardId,
     activeBoardName,
     setActiveBoardName,
+    activateRoomCanvas,
     selectedFolderId,
     setSelectedFolderId,
     setSelectedNodeId,
@@ -170,8 +201,9 @@ export function EaStudioProvider({ children }: { children: ReactNode }) {
     pages,
     setPages,
     activePageId,
-    setActivePageId,
+    activeBoardId,
     activeBoardName,
+    activateRoomCanvas,
     selectedNodeId,
     setSelectedNodeId,
     selectedEdgeId,

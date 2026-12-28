@@ -25,8 +25,14 @@ export interface UseEaStudioCanvasEditingParams {
   pages: ViewPage[];
   setPages: Dispatch<SetStateAction<ViewPage[]>>;
   activePageId: string;
-  setActivePageId: Dispatch<SetStateAction<string>>;
+  activeBoardId: string | null;
   activeBoardName: string;
+  activateRoomCanvas: (
+    nextBoardId: string | null,
+    nextPageId: string,
+    nextNodes: Node[],
+    nextEdges: Edge[]
+  ) => void;
   selectedNodeId: string | null;
   setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
   selectedEdgeId: string | null;
@@ -64,8 +70,9 @@ export function useEaStudioCanvasEditing({
   pages,
   setPages,
   activePageId,
-  setActivePageId,
+  activeBoardId,
   activeBoardName,
+  activateRoomCanvas,
   selectedNodeId,
   setSelectedNodeId,
   selectedEdgeId,
@@ -357,9 +364,7 @@ export function useEaStudioCanvasEditing({
 
     const targetPage = pages.find(p => p.id === targetPageId);
     if (targetPage) {
-      setNodes(targetPage.nodes);
-      setEdges(targetPage.edges);
-      setActivePageId(targetPageId);
+      activateRoomCanvas(activeBoardId, targetPageId, targetPage.nodes, targetPage.edges);
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
       if (targetPage.defaultLens && targetPage.defaultLens !== "standard") {
@@ -425,7 +430,7 @@ export function useEaStudioCanvasEditing({
           };
 
           if (yjsNodes) {
-            yjsNodes.set(nodeId, updatedNode);
+            yjsNodes.set(nodeId, sanitizeNodeForYjs(updatedNode));
           }
 
           return updatedNode;
@@ -470,9 +475,7 @@ export function useEaStudioCanvasEditing({
     };
 
     setPages(prev => [...prev, newPage]);
-    setNodes([]);
-    setEdges([]);
-    setActivePageId(newPageId);
+    activateRoomCanvas(activeBoardId, newPageId, [], []);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
   };
@@ -489,9 +492,7 @@ export function useEaStudioCanvasEditing({
 
     if (activePageId === pageId) {
       const fallbackPage = updatedPages[0];
-      setNodes(fallbackPage.nodes);
-      setEdges(fallbackPage.edges);
-      setActivePageId(fallbackPage.id);
+      activateRoomCanvas(activeBoardId, fallbackPage.id, fallbackPage.nodes, fallbackPage.edges);
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
     }
@@ -650,6 +651,16 @@ export function useEaStudioCanvasEditing({
       };
 
       setNodes(nds => [...nds, newNode]);
+      if (yjsNodes) {
+        if (nodesRef.current.length > 0) {
+          nodesRef.current.forEach(n => {
+            if (yjsNodes.get(n.id) === undefined) {
+              yjsNodes.set(n.id, sanitizeNodeForYjs(n));
+            }
+          });
+        }
+        yjsNodes.set(newNode.id, sanitizeNodeForYjs(newNode));
+      }
       setNewNodeLabel("");
       setNewNodeDesc("");
     }
@@ -668,7 +679,7 @@ export function useEaStudioCanvasEditing({
             data: { ...n.data, [field]: val }
           };
           if (yjsNodes) {
-            yjsNodes.set(selectedNodeId, updated);
+            yjsNodes.set(selectedNodeId, sanitizeNodeForYjs(updated));
           }
           return updated;
         }
@@ -688,7 +699,7 @@ export function useEaStudioCanvasEditing({
             type
           };
           if (yjsNodes) {
-            yjsNodes.set(selectedNodeId, updated);
+            yjsNodes.set(selectedNodeId, sanitizeNodeForYjs(updated));
           }
           return updated;
         }

@@ -72,7 +72,7 @@ export function EaStudioRibbonAndTabs({
   return (
     <>
       {/* ==================== 1. DOCUMENT TABS (Vyer / Canvas Pages) ==================== */}
-      <div className="bg-slate-900/90 border-b border-slate-800 px-4 py-1.5 flex items-center justify-between z-10 select-none gap-2">
+      <div className="bg-slate-900/90 border-b border-slate-800 px-4 py-1.5 flex flex-wrap items-center justify-between z-10 select-none gap-2 min-w-0">
         {/* Left: Page Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto overflow-y-hidden min-w-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {!isLeftSidebarOpen && (
@@ -235,10 +235,10 @@ export function EaStudioRibbonAndTabs({
       </div>
 
       {/* ==================== 2. RIBBON TOOLBAR TABS (Word-stil) ==================== */}
-      <div className="bg-slate-950/90 border-b border-slate-800/80 px-4 py-1.5 flex items-center justify-between z-10 select-none gap-3">
-        <div className="flex items-center gap-3">
+      <div className="bg-slate-950/90 border-b border-slate-800/80 px-4 py-1.5 flex flex-wrap items-center justify-between z-10 select-none gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
           {/* Word-style Category Tabs */}
-          <div className="flex items-center gap-1 border-r border-slate-800 pr-3">
+          <div className="flex flex-wrap items-center gap-1 border-r border-slate-800 pr-3 shrink-0">
             <button
               onClick={() => setToolbarTab("start")}
               className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider transition-all ${
@@ -273,7 +273,7 @@ export function EaStudioRibbonAndTabs({
 
           {/* TAB CONTENT: START */}
           {toolbarTab === "start" && (
-            <div className="flex items-center gap-2 animate-in fade-in duration-150">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 animate-in fade-in duration-150">
               <button
                 onClick={() => setShowPalette(prev => !prev)}
                 className={`font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border shadow-xs ${
@@ -338,7 +338,7 @@ export function EaStudioRibbonAndTabs({
 
           {/* TAB CONTENT: ANALYS & MATRISER */}
           {toolbarTab === "analysis" && (
-            <div className="flex items-center gap-2 animate-in fade-in duration-150">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 animate-in fade-in duration-150">
               <button
                 onClick={() => setShowMatrixModal(true)}
                 className="bg-slate-900 hover:bg-slate-800 text-purple-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
@@ -391,7 +391,7 @@ export function EaStudioRibbonAndTabs({
 
           {/* TAB CONTENT: VY & HJÄLP */}
           {toolbarTab === "view" && (
-            <div className="flex items-center gap-2 animate-in fade-in duration-150">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 animate-in fade-in duration-150">
               <button
                 onClick={() => setWorkspaceModalTab("catalog")}
                 className="bg-slate-900 hover:bg-slate-800 text-purple-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-purple-500/30"

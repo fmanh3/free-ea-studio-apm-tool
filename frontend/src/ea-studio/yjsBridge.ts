@@ -16,6 +16,7 @@ export interface SanitizedNodeInput {
     reference?: unknown;
     apmId?: unknown;
     activeOverlay?: unknown;
+    changeStatus?: string;
   };
   style?: object;
 }
@@ -61,7 +62,8 @@ export const sanitizeNodeForYjs = (n: SanitizedNodeInput) => {
       criticality: n.data?.criticality,
       reference: n.data?.reference,
       apmId: n.data?.apmId,
-      activeOverlay: n.data?.activeOverlay
+      activeOverlay: n.data?.activeOverlay,
+      changeStatus: n.data?.changeStatus
     },
     ...(n.style ? { style: { ...n.style } } : {})
   };

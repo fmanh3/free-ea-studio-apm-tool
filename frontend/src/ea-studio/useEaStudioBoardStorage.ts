@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { Edge, Node } from "reactflow";
 import type * as Y from "yjs";
@@ -14,11 +14,15 @@ export interface UseEaStudioBoardStorageParams {
   pages: ViewPage[];
   setPages: Dispatch<SetStateAction<ViewPage[]>>;
   activePageId: string;
-  setActivePageId: Dispatch<SetStateAction<string>>;
   activeBoardId: string | null;
-  setActiveBoardId: Dispatch<SetStateAction<string | null>>;
   activeBoardName: string;
   setActiveBoardName: Dispatch<SetStateAction<string>>;
+  activateRoomCanvas: (
+    nextBoardId: string | null,
+    nextPageId: string,
+    nextNodes: Node[],
+    nextEdges: Edge[]
+  ) => void;
   selectedFolderId: string | null;
   setSelectedFolderId: Dispatch<SetStateAction<string | null>>;
   setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
@@ -36,11 +40,10 @@ export function useEaStudioBoardStorage({
   pages,
   setPages,
   activePageId,
-  setActivePageId,
   activeBoardId,
-  setActiveBoardId,
   activeBoardName,
   setActiveBoardName,
+  activateRoomCanvas,
   selectedFolderId,
   setSelectedFolderId,
   setSelectedNodeId,
@@ -57,12 +60,23 @@ export function useEaStudioBoardStorage({
     { id: "cp-1", name: "Workshop 1: Kundresan Kartlagd", timestamp: "Torsdag 14:30", nodeCount: 3 }
   ]);
 
+  const loadSeqRef = useRef(0);
+  const hasExplicitBoardSelectionRef = useRef(false);
+
   const checkAuthError = useCallback((res: Response) => {
     return notifyIfUnauthorized(res);
   }, []);
 
   const handleLoadBoard = useCallback(
-    async (boardId: string) => {
+    async (
+      boardId: string,
+      options?: { isInitialAutoLoad?: boolean; targetPageId?: string }
+    ) => {
+      if (!options?.isInitialAutoLoad) {
+        hasExplicitBoardSelectionRef.current = true;
+      }
+      const seq = ++loadSeqRef.current;
+
       try {
         const token = localStorage.getItem("labb_token");
         const res = await fetch(getApiUrl(`/api/boards/${boardId}`), {
@@ -70,26 +84,32 @@ export function useEaStudioBoardStorage({
         });
 
         if (checkAuthError(res)) return;
+        if (seq !== loadSeqRef.current) return;
+        if (options?.isInitialAutoLoad && hasExplicitBoardSelectionRef.current) return;
+
         if (res.ok) {
           const board = await res.json();
+          if (seq !== loadSeqRef.current) return;
+          if (options?.isInitialAutoLoad && hasExplicitBoardSelectionRef.current) return;
 
-          if (board.pages && board.pages.length > 0) {
-            setPages(board.pages);
-            const firstPage = board.pages[0];
-            setNodes(firstPage.nodes || []);
-            setEdges(firstPage.edges || []);
-            setActivePageId(firstPage.id);
-          } else {
-            setPages([{ id: "page-1", name: "Strategi & Förmågor", nodes: [], edges: [] }]);
-            setNodes([]);
-            setEdges([]);
-            setActivePageId("page-1");
-          }
+          const resolvedPages: ViewPage[] =
+            board.pages && board.pages.length > 0
+              ? board.pages
+              : [{ id: "page-1", name: "Strategi & Förmågor", nodes: [], edges: [] }];
+          const chosenPage =
+            (options?.targetPageId && resolvedPages.find(p => p.id === options.targetPageId)) ||
+            resolvedPages[0];
 
-          setActiveBoardId(boardId);
+          setPages(resolvedPages);
           setActiveBoardName(board.name);
           setSelectedNodeId(null);
           setSelectedEdgeId(null);
+          activateRoomCanvas(
+            boardId,
+            chosenPage.id,
+            chosenPage.nodes || [],
+            chosenPage.edges || []
+          );
 
           setTimeout(() => setViewport({ x: 100, y: 100, zoom: 0.85 }), 100);
         }
@@ -98,12 +118,9 @@ export function useEaStudioBoardStorage({
       }
     },
     [
+      activateRoomCanvas,
       checkAuthError,
-      setActiveBoardId,
       setActiveBoardName,
-      setActivePageId,
-      setEdges,
-      setNodes,
       setPages,
       setSelectedEdgeId,
       setSelectedNodeId,
@@ -112,7 +129,7 @@ export function useEaStudioBoardStorage({
   );
 
   const loadWorkspaceCatalog = useCallback(
-    async (searchQuery: string = "") => {
+    async (searchQuery: string = "", options?: { openDefaultBoard?: boolean }) => {
       try {
         const token = localStorage.getItem("labb_token");
         const headers = { Authorization: `Bearer ${token}` };
@@ -131,9 +148,11 @@ export function useEaStudioBoardStorage({
           const list: BoardItem[] = await resBoards.json();
           setBoards(list);
 
-          const defaultBoard = list.find(b => b.id === "board-ea-workflows") || list[0];
-          if (defaultBoard) {
-            void handleLoadBoard(defaultBoard.id);
+          if (options?.openDefaultBoard && !hasExplicitBoardSelectionRef.current) {
+            const defaultBoard = list.find(b => b.id === "board-ea-workflows") || list[0];
+            if (defaultBoard) {
+              void handleLoadBoard(defaultBoard.id, { isInitialAutoLoad: true });
+            }
           }
         }
       } catch (err) {
@@ -144,7 +163,7 @@ export function useEaStudioBoardStorage({
   );
 
   useEffect(() => {
-    void loadWorkspaceCatalog();
+    void loadWorkspaceCatalog("", { openDefaultBoard: true });
   }, [loadWorkspaceCatalog]);
 
   const handleTriggerSemanticSearch = () => {
@@ -227,11 +246,14 @@ export function useEaStudioBoardStorage({
       );
       if (res.ok) {
         const data = await res.json();
-        if (data.board?.pages) {
+        if (data.board?.pages && data.page) {
           setPages(data.board.pages);
-          setNodes(data.page.nodes || []);
-          setEdges(data.page.edges || []);
-          setActivePageId(data.page.id);
+          activateRoomCanvas(
+            activeBoardId,
+            data.page.id,
+            data.page.nodes || [],
+            data.page.edges || []
+          );
         }
       }
     } catch (err) {
@@ -264,15 +286,14 @@ export function useEaStudioBoardStorage({
 
       if (checkAuthError(res)) return;
       if (res.ok) {
+        hasExplicitBoardSelectionRef.current = true;
+        loadSeqRef.current += 1;
         setSaveError(null);
         setPages(defaultPages);
-        setNodes([]);
-        setEdges([]);
-        setActivePageId("page-1");
-        setActiveBoardId(newId);
         setActiveBoardName(name);
         setSelectedNodeId(null);
         setSelectedEdgeId(null);
+        activateRoomCanvas(newId, "page-1", [], []);
         void loadWorkspaceCatalog(elementSearch);
       } else {
         const errBody = await res.json().catch(() => ({ error: res.statusText }));
@@ -341,11 +362,11 @@ export function useEaStudioBoardStorage({
 
       if (checkAuthError(res)) return;
       if (res.ok) {
-        setActiveBoardId(null);
+        hasExplicitBoardSelectionRef.current = true;
+        loadSeqRef.current += 1;
         setActiveBoardName("Ingen board aktiv");
         setPages([{ id: "page-1", name: "Tom", nodes: [], edges: [] }]);
-        setNodes([]);
-        setEdges([]);
+        activateRoomCanvas(null, "page-1", [], []);
         void loadWorkspaceCatalog(elementSearch);
       }
     } catch (err) {
