@@ -140,6 +140,7 @@
         "backend/src/services/versionDiscoveryEngine.ts",
         "backend/src/services/horizonEngine.ts",
         "backend/src/services/technicalPortfolioEngine.ts",
+        "backend/src/services/capabilityMapEngine.ts",
         "backend/src/routes/stewardshipAndLifecycleRoutes.ts"
       ],
       "forbidTargetPrefixes": [

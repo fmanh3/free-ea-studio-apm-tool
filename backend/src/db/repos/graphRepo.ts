@@ -474,7 +474,7 @@ export function createGraphRepo(db: SqlDatabase) {
     },
 
     /**
-     * WITH RECURSIVE rollup propagating direct Applikation/Service REALISES edges
+     * WITH RECURSIVE rollup propagating direct Applikation/Service/Komponent/Produkt REALISES edges
      * upward through Formaga hierarchy (L3 -> L2 -> L1).
      */
     async queryCapabilityRealisationRollup(): Promise<CapabilityRollupRow[]> {
@@ -516,7 +516,7 @@ export function createGraphRepo(db: SqlDatabase) {
         direct_realisations AS (
           SELECT e.target_id AS capability_id, e.source_id AS realiser_id
           FROM ea_edges e
-          JOIN ea_nodes src ON src.id = e.source_id AND src.type IN ('Applikation', 'Service')
+          JOIN ea_nodes src ON src.id = e.source_id AND src.type IN ('Applikation', 'Service', 'Komponent', 'Produkt')
           JOIN ea_nodes dst ON dst.id = e.target_id AND dst.type = 'Formaga'
           WHERE e.type = 'REALISES'
         )

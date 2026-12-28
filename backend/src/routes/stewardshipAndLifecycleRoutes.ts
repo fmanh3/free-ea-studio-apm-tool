@@ -37,6 +37,17 @@ import {
   getHorizonAlertsSnapshotInDb,
   runEcosystemHorizonScanInDb
 } from "../services/horizonEngine";
+import { isCapabilityCoverageStatusDto } from "../types/coreTypes";
+import {
+  type CapabilityLinkInput,
+  createCapabilityInDb,
+  deleteCapabilityInDb,
+  getCapabilityPortfolioMapInDb,
+  linkObjectToCapabilityInDb,
+  overrideOrResetObjectLifecycleInDb,
+  unlinkEdgeFromCapabilityInDb,
+  updateCapabilityInDb
+} from "../services/capabilityMapEngine";
 import { authorizeHumanGovernanceDecision, createApiRateLimiter } from "../services/securityEngine";
 
 export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Router {
@@ -336,6 +347,95 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       res.json({ success: true, ...result });
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/portfolio/technical-objects/:id/review-relations");
+    }
+  });
+
+  router.get("/api/capabilities/map", async (req, res) => {
+    try {
+      const db = ctx.requireDb();
+      const levelRaw = req.query.level !== undefined ? Number(req.query.level) : undefined;
+      const coverageRaw = typeof req.query.coverageStatus === "string" ? req.query.coverageStatus : undefined;
+      if (coverageRaw !== undefined && !isCapabilityCoverageStatusDto(coverageRaw)) {
+        return res.status(400).json({ error: `Ogiltig täckningsstatus '${coverageRaw}'.` });
+      }
+      const report = await getCapabilityPortfolioMapInDb(db, {
+        domainId: typeof req.query.domainId === "string" && req.query.domainId.trim() ? req.query.domainId.trim() : undefined,
+        level: levelRaw && [1, 2, 3].includes(levelRaw) ? levelRaw : undefined,
+        coverageStatus: coverageRaw,
+        strategicType:
+          typeof req.query.strategicType === "string" && req.query.strategicType.trim()
+            ? req.query.strategicType.trim()
+            : undefined,
+        q: typeof req.query.q === "string" ? req.query.q : undefined,
+        onlyOverridden: req.query.onlyOverridden === "true" || req.query.onlyOverridden === "1"
+      });
+      res.json(report);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/capabilities/map");
+    }
+  });
+
+  router.post("/api/capabilities", async (req, res) => {
+    try {
+      const result = await createCapabilityInDb(ctx.requireDb(), req.body || {});
+      res.status(201).json(result);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/capabilities");
+    }
+  });
+
+  router.put("/api/capabilities/:id", async (req, res) => {
+    try {
+      const result = await updateCapabilityInDb(ctx.requireDb(), req.params.id, req.body || {});
+      res.json(result);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "PUT /api/capabilities/:id");
+    }
+  });
+
+  router.delete("/api/capabilities/:id", async (req, res) => {
+    try {
+      const result = await deleteCapabilityInDb(ctx.requireDb(), req.params.id);
+      res.json({ success: true, ...result });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "DELETE /api/capabilities/:id");
+    }
+  });
+
+  router.post("/api/capabilities/:id/links", async (req, res) => {
+    try {
+      const body = (req.body || {}) as Partial<CapabilityLinkInput>;
+      const result = await linkObjectToCapabilityInDb(ctx.requireDb(), req.params.id, {
+        objectId: String(body.objectId || ""),
+        relationType: (body.relationType || "REALISES") as CapabilityLinkInput["relationType"]
+      });
+      res.status(201).json(result);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/capabilities/:id/links");
+    }
+  });
+
+  router.delete("/api/capabilities/:id/links/:edgeId", async (req, res) => {
+    try {
+      const result = await unlinkEdgeFromCapabilityInDb(ctx.requireDb(), req.params.id, req.params.edgeId);
+      res.json({ success: true, ...result });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "DELETE /api/capabilities/:id/links/:edgeId");
+    }
+  });
+
+  router.patch("/api/capabilities/objects/:objectId/lifecycle", async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = req.user?.email || req.user?.name || "Arkitekt";
+      const result = await overrideOrResetObjectLifecycleInDb(
+        ctx.requireDb(),
+        req.params.objectId,
+        req.body || {},
+        actor
+      );
+      res.json({ success: true, ...result });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "PATCH /api/capabilities/objects/:objectId/lifecycle");
     }
   });
 
