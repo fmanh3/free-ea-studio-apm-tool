@@ -30,6 +30,9 @@ export interface UseEaStudioYjsCollabParams {
   onEdgesChange: (changes: EdgeChange[]) => void;
   nodesRef: MutableRefObject<Node[]>;
   edgesRef: MutableRefObject<Edge[]>;
+  activeRoomRef: MutableRefObject<string | null>;
+  nodesRoomRef: MutableRefObject<string | null>;
+  edgesRoomRef: MutableRefObject<string | null>;
   setViewport: (viewport: { x: number; y: number; zoom: number }, options?: { duration?: number }) => void;
 }
 
@@ -49,6 +52,9 @@ export function useEaStudioYjsCollab({
   onEdgesChange,
   nodesRef,
   edgesRef,
+  activeRoomRef,
+  nodesRoomRef,
+  edgesRoomRef,
   setViewport
 }: UseEaStudioYjsCollabParams) {
   const [yjsNodes, setYjsNodes] = useState<Y.Map<unknown> | null>(null);
@@ -59,6 +65,12 @@ export function useEaStudioYjsCollab({
   const [collabError, setCollabError] = useState<string | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const retryCollabRef = useRef<(() => void) | null>(null);
+  const yjsDocRoomRef = useRef<string | null>(null);
+
+  const expectedRoomName = activeBoardId && activePageId ? buildYjsRoomName(activeBoardId, activePageId) : null;
+  const isDocMatchingActiveRoom = Boolean(expectedRoomName && yjsDocRoomRef.current === expectedRoomName);
+  const effectiveYjsNodes = isDocMatchingActiveRoom ? yjsNodes : null;
+  const effectiveYjsEdges = isDocMatchingActiveRoom ? yjsEdges : null;
 
   const handleRetryCollabConnection = useCallback(() => {
     retryCollabRef.current?.();
@@ -71,11 +83,22 @@ export function useEaStudioYjsCollab({
   }, [followingClientId]);
 
   useEffect(() => {
-    if (!activeBoardId || !activePageId) return;
+    if (!activeBoardId || !activePageId) {
+      yjsDocRoomRef.current = null;
+      activeYjsRef.nodes = null;
+      activeYjsRef.edges = null;
+      setYjsNodes(null);
+      setYjsEdges(null);
+      setPresenceUsers([]);
+      setOtherCursors([]);
+      return;
+    }
 
+    let disposed = false;
     const ydoc = new Y.Doc();
     const wsBaseUrl = normalizeWsBaseUrl(getWsUrl());
     const roomName = buildYjsRoomName(activeBoardId, activePageId);
+    const isRoomCurrent = () => !disposed && activeRoomRef.current === roomName;
     const provider = new WebsocketProvider(wsBaseUrl, roomName, ydoc, {
       connect: false,
       shouldReconnect: () => false
@@ -91,10 +114,12 @@ export function useEaStudioYjsCollab({
         }),
       provider: provider as unknown as ManagedWsProviderLike,
       onStatusChange: (nextStatus, nextError) => {
+        if (!isRoomCurrent()) return;
         setCollabStatus(nextStatus);
         setCollabError(nextError);
       },
       onUnauthorized: () => {
+        if (!isRoomCurrent()) return;
         notifyIfUnauthorized(new Response(null, { status: 401 }));
       }
     });
@@ -103,23 +128,25 @@ export function useEaStudioYjsCollab({
     const ynodes = ydoc.getMap<unknown>("nodes");
     const yedges = ydoc.getMap<unknown>("edges");
 
-    const initialNodes = nodesRef.current;
-    const initialEdges = edgesRef.current;
+    const seedInitialCanvas = () => {
+      if (!isRoomCurrent()) return;
+      if (nodesRoomRef.current === roomName && nodesRef.current.length > 0) {
+        nodesRef.current.forEach(n => {
+          if (ynodes.get(n.id) === undefined) {
+            ynodes.set(n.id, sanitizeNodeForYjs(n));
+          }
+        });
+      }
+      if (edgesRoomRef.current === roomName && edgesRef.current.length > 0) {
+        edgesRef.current.forEach(e => {
+          if (yedges.get(e.id) === undefined) {
+            yedges.set(e.id, sanitizeEdgeForYjs(e));
+          }
+        });
+      }
+    };
 
-    if (initialNodes.length > 0) {
-      initialNodes.forEach(n => {
-        if (ynodes.get(n.id) === undefined) {
-          ynodes.set(n.id, sanitizeNodeForYjs(n));
-        }
-      });
-    }
-    if (initialEdges.length > 0) {
-      initialEdges.forEach(e => {
-        if (yedges.get(e.id) === undefined) {
-          yedges.set(e.id, sanitizeEdgeForYjs(e));
-        }
-      });
-    }
+    seedInitialCanvas();
 
     const user = JSON.parse(localStorage.getItem("labb_user") || '{"name": "Gäst", "email": "guest@example.org"}');
     const colorStyle =
@@ -133,6 +160,7 @@ export function useEaStudioYjsCollab({
     });
 
     provider.awareness.on("change", () => {
+      if (!isRoomCurrent()) return;
       const states = Array.from(provider.awareness.getStates().entries()) as Array<[number, AwarenessStateEntry]>;
 
       const activeNames: PresenceUser[] = states
@@ -167,7 +195,7 @@ export function useEaStudioYjsCollab({
     });
 
     const syncNodesFromYjs = (event: Y.YMapEvent<unknown>) => {
-      if (event.transaction.local) return;
+      if (event.transaction.local || !isRoomCurrent()) return;
 
       const remoteNodes: Node[] = [];
       ynodes.forEach((val, id) => {
@@ -189,11 +217,13 @@ export function useEaStudioYjsCollab({
         style: n.style
       }));
 
+      nodesRef.current = parsedNodes;
+      nodesRoomRef.current = roomName;
       setNodes(parsedNodes);
     };
 
     const syncEdgesFromYjs = (event: Y.YMapEvent<unknown>) => {
-      if (event.transaction.local) return;
+      if (event.transaction.local || !isRoomCurrent()) return;
 
       const remoteEdges: Edge[] = [];
       yedges.forEach((val, id) => {
@@ -224,75 +254,66 @@ export function useEaStudioYjsCollab({
         labelBgStyle: e.labelBgStyle
       }));
 
+      edgesRef.current = parsedEdges;
+      edgesRoomRef.current = roomName;
       setEdges(parsedEdges);
     };
 
     ynodes.observe(syncNodesFromYjs);
     yedges.observe(syncEdgesFromYjs);
 
+    yjsDocRoomRef.current = roomName;
     setYjsNodes(ynodes);
     setYjsEdges(yedges);
     activeYjsRef.nodes = ynodes;
     activeYjsRef.edges = yedges;
 
     const performSafeAutoSeeding = () => {
-      const currentNodes = nodesRef.current;
-      const currentEdges = edgesRef.current;
-
-      if (currentNodes.length > 0) {
-        currentNodes.forEach(n => {
-          if (ynodes.get(n.id) === undefined) {
-            ynodes.set(n.id, sanitizeNodeForYjs(n));
-          }
-        });
-      }
-      if (currentEdges.length > 0) {
-        currentEdges.forEach(e => {
-          if (yedges.get(e.id) === undefined) {
-            yedges.set(e.id, sanitizeEdgeForYjs(e));
-          }
-        });
-      }
+      seedInitialCanvas();
     };
 
     if (provider.synced) {
       performSafeAutoSeeding();
     } else {
       provider.on("sync", (isSynced: boolean) => {
-        if (isSynced) {
+        if (isSynced && isRoomCurrent()) {
           performSafeAutoSeeding();
         }
       });
     }
 
     return () => {
-      activeYjsRef.nodes = null;
-      activeYjsRef.edges = null;
+      disposed = true;
+      ynodes.unobserve(syncNodesFromYjs);
+      yedges.unobserve(syncEdgesFromYjs);
+      if (activeYjsRef.nodes === ynodes) activeYjsRef.nodes = null;
+      if (activeYjsRef.edges === yedges) activeYjsRef.edges = null;
+      if (yjsDocRoomRef.current === roomName) yjsDocRoomRef.current = null;
       retryCollabRef.current = null;
       handleCollabManager.destroy();
       ydoc.destroy();
-      providerRef.current = null;
+      if (providerRef.current === provider) providerRef.current = null;
       setOtherCursors([]);
     };
-  }, [activeBoardId, activePageId, edgesRef, nodesRef, setEdges, setNodes, setViewport]);
+  }, [activeBoardId, activePageId, activeRoomRef, edgesRef, edgesRoomRef, nodesRef, nodesRoomRef, setEdges, setNodes, setViewport]);
 
   const onNodesChangeWithSync = useCallback(
     (changes: NodeChange[]) => {
       onNodesChange(changes);
-      if (yjsNodes) {
+      if (effectiveYjsNodes && nodesRoomRef.current === activeRoomRef.current) {
         if (nodesRef.current.length > 0) {
           nodesRef.current.forEach(n => {
-            if (yjsNodes.get(n.id) === undefined) {
-              yjsNodes.set(n.id, sanitizeNodeForYjs(n));
+            if (effectiveYjsNodes.get(n.id) === undefined) {
+              effectiveYjsNodes.set(n.id, sanitizeNodeForYjs(n));
             }
           });
         }
 
         changes.forEach(c => {
           if (c.type === "position" && c.position) {
-            const current = yjsNodes.get(c.id) as SanitizedNodeInput | undefined;
+            const current = effectiveYjsNodes.get(c.id) as SanitizedNodeInput | undefined;
             if (current) {
-              yjsNodes.set(
+              effectiveYjsNodes.set(
                 c.id,
                 sanitizeNodeForYjs({
                   ...current,
@@ -302,9 +323,9 @@ export function useEaStudioYjsCollab({
             }
           }
           if (c.type === "dimensions" && c.dimensions) {
-            const current = yjsNodes.get(c.id) as SanitizedNodeInput | undefined;
+            const current = effectiveYjsNodes.get(c.id) as SanitizedNodeInput | undefined;
             if (current) {
-              yjsNodes.set(
+              effectiveYjsNodes.set(
                 c.id,
                 sanitizeNodeForYjs({
                   ...current,
@@ -318,34 +339,34 @@ export function useEaStudioYjsCollab({
             }
           }
           if (c.type === "remove") {
-            yjsNodes.delete(c.id);
+            effectiveYjsNodes.delete(c.id);
           }
         });
       }
     },
-    [nodesRef, onNodesChange, yjsNodes]
+    [activeRoomRef, effectiveYjsNodes, nodesRef, nodesRoomRef, onNodesChange]
   );
 
   const onEdgesChangeWithSync = useCallback(
     (changes: EdgeChange[]) => {
       onEdgesChange(changes);
-      if (yjsEdges) {
+      if (effectiveYjsEdges && edgesRoomRef.current === activeRoomRef.current) {
         if (edgesRef.current.length > 0) {
           edgesRef.current.forEach(e => {
-            if (yjsEdges.get(e.id) === undefined) {
-              yjsEdges.set(e.id, sanitizeEdgeForYjs(e));
+            if (effectiveYjsEdges.get(e.id) === undefined) {
+              effectiveYjsEdges.set(e.id, sanitizeEdgeForYjs(e));
             }
           });
         }
 
         changes.forEach(c => {
           if (c.type === "remove") {
-            yjsEdges.delete(c.id);
+            effectiveYjsEdges.delete(c.id);
           }
         });
       }
     },
-    [edgesRef, onEdgesChange, yjsEdges]
+    [activeRoomRef, edgesRef, edgesRoomRef, effectiveYjsEdges, onEdgesChange]
   );
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -363,8 +384,8 @@ export function useEaStudioYjsCollab({
   };
 
   return {
-    yjsNodes,
-    yjsEdges,
+    yjsNodes: effectiveYjsNodes,
+    yjsEdges: effectiveYjsEdges,
     presenceUsers,
     otherCursors,
     collabStatus,

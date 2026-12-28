@@ -24,6 +24,12 @@ export interface EaStudioWorkspaceCore {
   setActiveBoardId: Dispatch<SetStateAction<string | null>>;
   activeBoardName: string;
   setActiveBoardName: Dispatch<SetStateAction<string>>;
+  activateRoomCanvas: (
+    nextBoardId: string | null,
+    nextPageId: string,
+    nextNodes: Node[],
+    nextEdges: Edge[]
+  ) => void;
   selectedNodeId: string | null;
   setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
   selectedEdgeId: string | null;

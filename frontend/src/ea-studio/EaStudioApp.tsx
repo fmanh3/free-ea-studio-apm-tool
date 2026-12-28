@@ -32,9 +32,7 @@ function EaStudioAppContent() {
   const { core, collab, storage, lenses, editing } = useEaStudio();
   const {
     nodes,
-    setNodes,
     edges,
-    setEdges,
     nodesRef,
     pages,
     setPages,
@@ -121,7 +119,7 @@ function EaStudioAppContent() {
       />
 
       <main
-        className="flex-1 flex flex-col relative bg-slate-950"
+        className="flex-1 min-w-0 flex flex-col relative bg-slate-950 overflow-hidden"
         onMouseMove={collab.handleMouseMove}
         onMouseLeave={collab.handleMouseLeave}
       >
@@ -269,10 +267,11 @@ function EaStudioAppContent() {
           getApiUrl={getApiUrl}
           onJumpToOccurrence={async (bId, pId, nId) => {
             if (bId !== activeBoardId) {
-              await storage.handleLoadBoard(bId);
+              await storage.handleLoadBoard(bId, { targetPageId: pId });
+            } else {
+              editing.handleSwitchPage(pId);
             }
             setTimeout(() => {
-              editing.handleSwitchPage(pId);
               setSelectedNodeId(nId);
               const target = nodesRef.current.find(n => n.id === nId);
               if (target && rf) {
@@ -281,9 +280,13 @@ function EaStudioAppContent() {
             }, 120);
           }}
           onPageRestored={restoredPage => {
-            setNodes(restoredPage.nodes || []);
-            setEdges(restoredPage.edges || []);
             setPages(prev => prev.map(p => (p.id === restoredPage.id ? restoredPage : p)));
+            core.activateRoomCanvas(
+              activeBoardId,
+              restoredPage.id,
+              restoredPage.nodes || [],
+              restoredPage.edges || []
+            );
           }}
           onClose={() => setWorkspaceModalTab(null)}
         />
