@@ -37,7 +37,7 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 
 ---
 
-## Beslutsregister (`0001`–`0025`)
+## Beslutsregister (`0001`–`0026`)
 
 | ADR | Titel | Status | Berör främst |
 |---|---|---|---|
@@ -48,7 +48,7 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 | [0005](0005-realtidssamarbete-med-yjs.md) | Realtidssamarbete med Yjs CRDT, rum per sida & multi-instans | Accepterat *(skärpt)* | Modul 5, 7 |
 | [0006](0006-beslut-1a-platt-exekveringstreklover.md) | Beslut 1A: platt exekveringstreklöver (`Applikation`, `Service`, `Komponent`) | Accepterat *(reviderad)* | Modul 1, 2 |
 | [0007](0007-beslut-1b-avveckling-av-system-och-verksamhetsprodukt.md) | Beslut 1B: `System` och `Verksamhetsprodukt` avvecklas | Accepterat | Modul 1, 2 |
-| [0008](0008-uppatharledning-av-realises.md) | `REALISES` mot lövförmåga med automatisk uppåthärledning L3→L1 | Accepterat | Modul 1, 2, 5 |
+| [0008](0008-uppatharledning-av-realises.md) | `REALISES` mot lövförmåga med automatisk uppåthärledning L3→L1 | Accepterat *(reviderad)* | Modul 1, 2, 5 |
 | [0009](0009-granskningsko-sessionsattestering-och-agentsparr.md) | Granskningskö: sessionsattestering och teknisk agentspärr | Accepterat *(skärpt)* | Modul 3, 6, 7 |
 | [0010](0010-kvalitetssigill-och-automatisk-brytare.md) | 180-dagars kvalitetssigill med automatisk sigillbrytare | Accepterat | Modul 2, 3 |
 | [0011](0011-mcp-som-primart-agentgranssnitt.md) | MCP-server över JSON-RPC 2.0 som primärt agentgränssnitt | Accepterat | Modul 6, 7 |
@@ -66,3 +66,4 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 | [0023](0023-multi-instans-och-separata-miljoer.md) | Multi-instansarkitektur (Single-Tenant per instans) och separata driftsmiljöer | Accepterat | Modul 5, 7 |
 | [0024](0024-fleet-control-plane-ttl-och-sso-broker.md) | Fleet Control Plane, Throwaway-miljöer med TTL och Asymmetrisk Ed25519 SSO-Broker | Accepterat | Modul 7 |
 | [0025](0025-treklover-cmdb-grans-lcm-och-proveniens.md) | Uppstramad treklöver, CMDB-gräns, 5 LCM-axlar & proveniens (`METAMODEL_VERSION = 2`) | Accepterat | Modul 1, 2, 3, 6 |
+| [0026](0026-formagekarta-och-beraknad-time-livscykel.md) | Förmågekarta, täckningsanalys & förändringsdriven `TIME`-livscykel (`METAMODEL_VERSION = 3`) | Accepterat | Modul 1, 2, 3 |

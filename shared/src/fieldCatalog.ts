@@ -493,6 +493,30 @@ const TREFOIL_LIFECYCLE_FIELDS: readonly FieldCatalogEntry[] = [
     section: "Livscykel och drift",
     valueType: "number",
     helpText: "Förväntad förändringscykel i månader (styr skjuvning)."
+  },
+  {
+    fieldName: "actionManualOverride",
+    label: "Manuell TIME-överstyrning",
+    section: "Livscykel och drift",
+    valueType: "boolean",
+    readOnlyInBulk: true,
+    helpText: "Markerar att TIME-åtgärden satts manuellt och avviker från förändringsberäkningen."
+  },
+  {
+    fieldName: "stateManualOverride",
+    label: "Manuell State-överstyrning",
+    section: "Livscykel och drift",
+    valueType: "boolean",
+    readOnlyInBulk: true,
+    helpText: "Markerar att arkitekturläget satts manuellt och avviker från förändringsberäkningen."
+  },
+  {
+    fieldName: "lifecycleOverrideReason",
+    label: "Motivering för livscykelöverstyrning",
+    section: "Livscykel och drift",
+    valueType: "string",
+    readOnlyInBulk: true,
+    helpText: "Kort motivering eller beslutsreferens när TIME/State överstyrts manuellt."
   }
 ];
 
@@ -805,6 +829,22 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
       helpText: "Verksamhetsansvarig för förmågan."
     },
     {
+      fieldName: "ownerTeamId",
+      label: "Ansvarigt team",
+      section: "Ägarskap och kontext",
+      valueType: "reference",
+      referenceTypes: ["Team"],
+      helpText: "Valfritt teamansvar (OWNED_BY) som visas utanför den tekniska TIME-stapeln."
+    },
+    {
+      fieldName: "supportedByTeamId",
+      label: "Stödjande team",
+      section: "Ägarskap och kontext",
+      valueType: "reference",
+      referenceTypes: ["Team"],
+      helpText: "Valfritt stödjande team (SUPPORTED_BY/SUPPORTS) utan påverkan på TIME-stapeln."
+    },
+    {
       fieldName: "strategicType",
       label: "Strategisk typ",
       section: "Bedömning och klassificering",
@@ -844,6 +884,13 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
       section: "Livscykel och drift",
       valueType: "number",
       helpText: "Affärskostnad per timmes driftstopp."
+    },
+    {
+      fieldName: "impactNote",
+      label: "Konsekvensnotering",
+      section: "Livscykel och drift",
+      valueType: "string",
+      helpText: "Kvalitativ sammanfattning av verksamhetspåverkan vid avbrott."
     },
     ...PROVENANCE_FIELDS
   ],
@@ -1078,6 +1125,62 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
       section: "Bedömning och klassificering",
       valueType: "boolean",
       helpText: "Markerar ej beslutad kandidat före upphandling."
+    },
+    {
+      fieldName: "architectureState",
+      label: "Arkitekturläge",
+      section: "Livscykel och drift",
+      valueType: "enum",
+      options: ARCH_STATE_OPTIONS,
+      helpText: "Nuläge (AsIs), övergång (Transition) eller målbild (Target) för förmågerealiserande produkt."
+    },
+    {
+      fieldName: "portfolioAction",
+      label: "TIME-åtgärd",
+      section: "Livscykel och drift",
+      valueType: "enum",
+      options: TIME_ACTION_OPTIONS,
+      helpText: "Portföljbeslut enligt TIME när produkten realiserar en förmåga direkt."
+    },
+    {
+      fieldName: "criticality",
+      label: "Verksamhetskritikalitet",
+      section: "Bedömning och klassificering",
+      valueType: "enum",
+      options: CRITICALITY_OPTIONS,
+      helpText: "Produktens kritikalitet för verksamheten."
+    },
+    {
+      fieldName: "techDebt",
+      label: "Teknisk skuld",
+      section: "Bedömning och klassificering",
+      valueType: "enum",
+      options: CRITICALITY_OPTIONS,
+      helpText: "Bedömd teknisk skuld för produkten."
+    },
+    {
+      fieldName: "actionManualOverride",
+      label: "Manuell TIME-överstyrning",
+      section: "Livscykel och drift",
+      valueType: "boolean",
+      readOnlyInBulk: true,
+      helpText: "Markerar manuell överstyrning av TIME-åtgärden."
+    },
+    {
+      fieldName: "stateManualOverride",
+      label: "Manuell State-överstyrning",
+      section: "Livscykel och drift",
+      valueType: "boolean",
+      readOnlyInBulk: true,
+      helpText: "Markerar manuell överstyrning av arkitekturläget."
+    },
+    {
+      fieldName: "lifecycleOverrideReason",
+      label: "Motivering för livscykelöverstyrning",
+      section: "Livscykel och drift",
+      valueType: "string",
+      readOnlyInBulk: true,
+      helpText: "Motivering vid manuell livscykelöverstyrning."
     },
     ...PROVENANCE_FIELDS
   ],

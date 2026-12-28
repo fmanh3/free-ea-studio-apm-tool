@@ -1,4 +1,4 @@
-export const METAMODEL_VERSION = 2 as const;
+export const METAMODEL_VERSION = 3 as const;
 
 export const EA_OBJECT_TYPES = [
   "Produktomrade",
@@ -246,6 +246,11 @@ export interface LifecycleAndClassificationFields {
   decisionRef?: string;
   environmentScope?: EnvironmentScope[];
   commercialProductId?: string;
+  actionManualOverride?: boolean;
+  stateManualOverride?: boolean;
+  lifecycleOverrideReason?: string;
+  lifecycleOverrideBy?: string;
+  lifecycleOverrideAt?: string;
 }
 
 /** Multi-team ansvarsroller (Issue #65) */
