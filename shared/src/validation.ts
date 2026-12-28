@@ -36,6 +36,7 @@ import type {
 } from "./metamodel";
 import type {
   AssessmentValueDto,
+  CapabilityCoverageStatusDto,
   EvidenceSourceClassDto,
   FieldLeverageEntryDto,
   LeverageRecommendationDto,
@@ -221,6 +222,35 @@ export function validateEANodePayload(raw: unknown): ValidationResult<EANode> {
   validateOptionalEnum(obj, "serviceType", SERVICE_TYPE_SET, errors);
   validateOptionalEnum(obj, "organisationType", ORG_TYPE_SET, errors);
 
+  if (obj.actionManualOverride !== undefined && obj.actionManualOverride !== null && typeof obj.actionManualOverride !== "boolean") {
+    errors.push("actionManualOverride måste vara en boolean.");
+  }
+  if (obj.stateManualOverride !== undefined && obj.stateManualOverride !== null && typeof obj.stateManualOverride !== "boolean") {
+    errors.push("stateManualOverride måste vara en boolean.");
+  }
+  if (
+    obj.lifecycleOverrideReason !== undefined &&
+    obj.lifecycleOverrideReason !== null &&
+    (typeof obj.lifecycleOverrideReason !== "string" || obj.lifecycleOverrideReason.length > 1000)
+  ) {
+    errors.push("lifecycleOverrideReason måste vara en sträng (max 1000 tecken).");
+  }
+  if (
+    obj.lifecycleOverrideBy !== undefined &&
+    obj.lifecycleOverrideBy !== null &&
+    (typeof obj.lifecycleOverrideBy !== "string" || obj.lifecycleOverrideBy.length > 200)
+  ) {
+    errors.push("lifecycleOverrideBy måste vara en sträng (max 200 tecken).");
+  }
+  if (obj.lifecycleOverrideAt !== undefined && obj.lifecycleOverrideAt !== null) {
+    if (
+      typeof obj.lifecycleOverrideAt !== "string" ||
+      (obj.lifecycleOverrideAt.trim().length > 0 && Number.isNaN(Date.parse(obj.lifecycleOverrideAt)))
+    ) {
+      errors.push("lifecycleOverrideAt måste vara en giltig ISO-8601-tidpunkt.");
+    }
+  }
+
   if (errors.length > 0) {
     return { valid: false, errors };
   }
@@ -293,6 +323,16 @@ const VENDOR_WARNING_KIND_SET: ReadonlySet<string> = new Set([
   "Koncerngemenskap",
   "Delad infrastrukturägare"
 ]);
+
+const CAPABILITY_COVERAGE_STATUS_SET: ReadonlySet<string> = new Set<CapabilityCoverageStatusDto>([
+  "covered",
+  "phase_out_risk",
+  "uncovered"
+]);
+
+export function isCapabilityCoverageStatusDto(value: unknown): value is CapabilityCoverageStatusDto {
+  return typeof value === "string" && CAPABILITY_COVERAGE_STATUS_SET.has(value);
+}
 
 export function isQuestionStatusDto(value: unknown): value is QuestionStatusDto {
   return typeof value === "string" && QUESTION_STATUS_SET.has(value);

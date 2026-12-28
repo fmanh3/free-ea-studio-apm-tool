@@ -1,3 +1,5 @@
+import { METAMODEL_VERSION } from "../types/coreTypes";
+
 export const AGENT_GUIDE = `# EA-Studio & APM Lens v2.0 — Guide för Autonoma Arkitekturagenter
 
 EA-Studio och APM Lens utgör en sammanhängande plattform för enterprise-arkitektur, portföljstyrning och evidensbaserade teknikbeslut. Människor arbetar i webbgränssnittet och AI-agenter via dessa MCP-verktyg mot samma kanoniska graf och rittavlor.
@@ -10,7 +12,7 @@ EA-Studio och APM Lens utgör en sammanhängande plattform för enterprise-arkit
 ## Verktygsgrupper och Arbetsslingor för Agenter
 
 ### A. Visuell Modellering & Klassningsunderlag i EA Studio / APM Lens
-1. \`get_classification_guide\`, \`get_model_guide\`, \`get_proposable_fields\` – Läs organisations- och molnneutrala avgränsningsregler samt exakta stängda värdemängder (\`METAMODEL_VERSION = 2\`) innan fältförslag läggs.
+1. \`get_classification_guide\`, \`get_model_guide\`, \`get_proposable_fields\` – Läs organisations- och molnneutrala avgränsningsregler samt exakta stängda värdemängder (\`METAMODEL_VERSION = ${METAMODEL_VERSION}\`) innan fältförslag läggs.
 2. \`propose_field_value\` (\`dryRun: true\` som standard), \`propose_object\`, \`propose_relation\` – Lägg spårbara klassnings- och berikningsförslag till granskningskön.
 3. \`list_boards\`, \`get_page\`, \`describe_page\` – Kartlägg befintliga rittavlor och flikar.
 4. \`find_apm\` & \`get_contract_template\` – Sök kanoniska objekt och läs MUST/SHOULD-fältkontrakt.

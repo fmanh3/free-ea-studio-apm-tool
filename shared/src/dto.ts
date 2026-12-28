@@ -1,4 +1,4 @@
-import type { EAObjectType } from "./metamodel";
+import type { ArchitectureState, CriticalityLevel, EAObjectType, TimeAction } from "./metamodel";
 
 export type QuestionStatusDto = "Besvaras" | "Delvis" | "Blockerad" | "Inte byggd" | "Utanför modellen";
 
@@ -363,4 +363,103 @@ export interface TechnicalPortfolioResponseDto {
 export interface WsTicketResponseDto {
   ticket: string;
   expiresInMs: number;
+}
+
+export type CapabilityCoverageStatusDto = "covered" | "phase_out_risk" | "uncovered";
+
+export interface CalculatedObjectLifecycleDto {
+  objectId: string;
+  objectName: string;
+  objectType: "Applikation" | "Service" | "Komponent" | "Produkt";
+  calculatedAction: TimeAction;
+  calculatedState: ArchitectureState;
+  calculationReasons: string[];
+  storedAction: TimeAction | null;
+  storedState: ArchitectureState | null;
+  effectiveAction: TimeAction;
+  effectiveState: ArchitectureState;
+  isActionOverridden: boolean;
+  isStateOverridden: boolean;
+  isOverridden: boolean;
+  overrideReason: string | null;
+  overrideBy: string | null;
+  overrideAt: string | null;
+}
+
+export interface CapabilityTimeDistributionDto {
+  totalCount: number;
+  investCount: number;
+  tolerateCount: number;
+  migrateCount: number;
+  eliminateCount: number;
+  investPct: number;
+  toleratePct: number;
+  migratePct: number;
+  eliminatePct: number;
+  overriddenCount: number;
+}
+
+export interface CapabilityRealiserDetailDto extends CalculatedObjectLifecycleDto {
+  edgeId: string | null;
+  isInherited: boolean;
+  inheritedFromCapabilityId: string | null;
+  inheritedFromCapabilityName: string | null;
+  criticality: CriticalityLevel | null;
+  techDebt: CriticalityLevel | null;
+  annualTcoSek: number | null;
+  ownerTeamId: string | null;
+  ownerTeamName: string | null;
+}
+
+export interface CapabilityTeamLinkDto {
+  teamId: string;
+  teamName: string;
+  teamType: string | null;
+  relationType: "OWNED_BY" | "SUPPORTED_BY" | "SUPPORTS";
+  edgeId: string | null;
+  isInherited: boolean;
+  inheritedFromCapabilityId: string | null;
+  inheritedFromCapabilityName: string | null;
+}
+
+export interface CapabilityMapNodeDto {
+  id: string;
+  name: string;
+  description: string;
+  level: 1 | 2 | 3;
+  parentId: string | null;
+  domainId: string | null;
+  domainName: string | null;
+  strategicType: string | null;
+  criticality: CriticalityLevel | null;
+  maturityNow: number | null;
+  maturityTarget: number | null;
+  maturityGap: number;
+  downtimeImpactPerHourSek: number | null;
+  impactNote: string | null;
+  businessOwnerPersonId: string | null;
+  businessOwnerName: string | null;
+  coverageStatus: CapabilityCoverageStatusDto;
+  directRealiserCount: number;
+  inheritedRealiserCount: number;
+  totalRealiserCount: number;
+  realisingAppCount: number;
+  consolidationCandidate: boolean;
+  timeDistribution: CapabilityTimeDistributionDto;
+  realisers: CapabilityRealiserDetailDto[];
+  teams: CapabilityTeamLinkDto[];
+  children: CapabilityMapNodeDto[];
+}
+
+export interface CapabilityMapReportDto {
+  generatedAt: string;
+  totalCapabilities: number;
+  coveredCount: number;
+  phaseOutRiskCount: number;
+  uncoveredCount: number;
+  overriddenObjectsCount: number;
+  consolidationCandidatesCount: number;
+  overallTimeDistribution: CapabilityTimeDistributionDto;
+  roots: CapabilityMapNodeDto[];
+  flatCapabilities: CapabilityMapNodeDto[];
 }

@@ -18,7 +18,7 @@ import {
 
 describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () => {
   it("consumes closed shared EAObjectType and CanonicalEdgeType excluding System, Verksamhetsprodukt and REALIZES", () => {
-    assert.equal(METAMODEL_VERSION, 2);
+    assert.equal(METAMODEL_VERSION, 3);
     assert.equal(EA_OBJECT_TYPES.length, 11);
     assert.equal(EA_OBJECT_TYPES.includes("System"), false, "System must remain retired from EAObjectType");
     assert.equal(
@@ -128,6 +128,22 @@ describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () 
     );
     assert.equal(validateWsTicketResponseDto({ ticket: "abc1234567890abcdef", expiresInMs: 60_000 }).valid, true);
     assert.equal(validateWsTicketResponseDto({ ticket: "short", expiresInMs: 60_000 }).valid, false);
+    assert.equal(
+      validateEANodePayload({ id: "a-bad-ovr", type: "Applikation", name: "App", description: "", actionManualOverride: "yes" }).valid,
+      false
+    );
+    assert.equal(
+      validateEANodePayload({
+        id: "a-ok-ovr",
+        type: "Applikation",
+        name: "App",
+        description: "",
+        portfolioAction: "Tolerate",
+        actionManualOverride: true,
+        lifecycleOverrideReason: "Beslut ARB-1"
+      }).valid,
+      true
+    );
   });
 
   it("drives startTicketedYjsConnection state machine across synced, reconnect, 4401 and 4503 (#241)", async () => {
