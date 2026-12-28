@@ -17,7 +17,7 @@ import type {
 } from "../apmQuestionsCatalog";
 import type { AvailabilityLevel, ConfidentialityLevel, IntegrityLevel } from "@shared";
 import { AssetCatalogBlastRadiusPanel } from "./AssetCatalogBlastRadiusPanel";
-import { AssetCatalogTrefoilFields } from "./AssetCatalogTrefoilFields";
+import { AssetCatalogTrefoilFields, CatalogLifecycleClassificationFields } from "./AssetCatalogTrefoilFields";
 
 interface AssetCatalogNodeEditorProps {
   nodes: EANode[];
@@ -36,6 +36,74 @@ interface AssetCatalogNodeEditorProps {
 
 const TREFOIL_TYPES = new Set<EAObjectType>(["Applikation", "Service", "Komponent"]);
 const DERIVED_SECURITY_TYPES = new Set<EAObjectType>(["Applikation", "Service", "Komponent", "Integration"]);
+
+function buildCapabilityParentOptions(
+  editingNode: Partial<EANode>,
+  nodes: EANode[],
+  edges: EAEdge[]
+): { currentParentId: string; eligibleParents: EANode[]; capNodes: EANode[] } {
+  const capNodes = nodes
+    .filter(n => n.type === "Formaga")
+    .sort((a, b) => a.name.localeCompare(b.name, "sv"));
+  const capIds = new Set(capNodes.map(c => c.id));
+  const childrenByParent = new Map<string, Set<string>>();
+
+  const addChild = (parentId: string | undefined, childId: string) => {
+    if (!parentId || parentId === childId || !capIds.has(parentId) || !capIds.has(childId)) return;
+    const set = childrenByParent.get(parentId) ?? new Set<string>();
+    set.add(childId);
+    childrenByParent.set(parentId, set);
+  };
+
+  for (const cap of capNodes) addChild(cap.parentId, cap.id);
+  for (const edge of edges) {
+    if (edge.type === "CHILD_OF") addChild(edge.targetId, edge.sourceId);
+    else if (edge.type === "PARENT_OF") addChild(edge.sourceId, edge.targetId);
+  }
+
+  const descendants = new Set<string>();
+  const getHeight = (id: string, visited: Set<string>): number => {
+    if (visited.has(id)) return 1;
+    visited.add(id);
+    let maxChild = 0;
+    for (const childId of childrenByParent.get(id) ?? []) {
+      const h = getHeight(childId, new Set(visited));
+      if (h > maxChild) maxChild = h;
+    }
+    return 1 + maxChild;
+  };
+
+  if (editingNode.id) {
+    const queue = [editingNode.id];
+    const seen = new Set<string>([editingNode.id]);
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      for (const childId of childrenByParent.get(curr) ?? []) {
+        if (!seen.has(childId)) {
+          seen.add(childId);
+          descendants.add(childId);
+          queue.push(childId);
+        }
+      }
+    }
+  }
+
+  const subtreeHeight = editingNode.id ? getHeight(editingNode.id, new Set()) : 1;
+  const currentParentId =
+    "parentId" in editingNode
+      ? editingNode.parentId || ""
+      : editingNode.id
+      ? edges.find(ed => ed.type === "CHILD_OF" && ed.sourceId === editingNode.id)?.targetId || ""
+      : "";
+
+  const eligibleParents = capNodes.filter(cap => {
+    if (cap.id === editingNode.id) return false;
+    if (descendants.has(cap.id)) return false;
+    return (cap.level ?? 1) + subtreeHeight <= 3;
+  });
+
+  return { currentParentId, eligibleParents, capNodes };
+}
 
 export function AssetCatalogNodeEditor({
   nodes,
@@ -80,10 +148,11 @@ export function AssetCatalogNodeEditor({
               />
             </div>
 
-            {["Produktomrade", "Applikation", "Service", "Komponent", "Produkt", "Integration"].includes(effectiveType) && (
+            {["Produktomrade", "Formaga", "Applikation", "Service", "Komponent", "Produkt", "Integration"].includes(effectiveType) && (
               <div>
                 <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Förvaltande Team (Organisatoriskt Ägarskap)</label>
                 <select
+                  aria-label="Förvaltande Team"
                   value={editingNode.ownerTeamId || ""}
                   onChange={e => onChangeEditingNode(prev => ({ ...prev, ownerTeamId: e.target.value || undefined }))}
                   className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
@@ -301,8 +370,81 @@ export function AssetCatalogNodeEditor({
               </>
             )}
 
-            {effectiveType === "Formaga" && (
+            {effectiveType === "Formaga" && (() => {
+              const { currentParentId, eligibleParents, capNodes } = buildCapabilityParentOptions(
+                editingNode,
+                nodes,
+                edges
+              );
+              const domainOptions = nodes
+                .filter(n => n.type === "Produktomrade")
+                .sort((a, b) => a.name.localeCompare(b.name, "sv"));
+              const personOptions = nodes
+                .filter(n => n.type === "Person")
+                .sort((a, b) => a.name.localeCompare(b.name, "sv"));
+              return (
               <>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Föräldraförmåga (CHILD_OF)</label>
+                    <select
+                      aria-label="Föräldraförmåga"
+                      value={currentParentId}
+                      onChange={e => {
+                        const nextParentId = e.target.value || undefined;
+                        const parentLevel = nextParentId
+                          ? capNodes.find(c => c.id === nextParentId)?.level ?? 1
+                          : 0;
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          parentId: nextParentId,
+                          level: nextParentId ? Math.min(3, parentLevel + 1) : 1
+                        }));
+                      }}
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                    >
+                      <option value="">– (Ingen / L1 Rotförmåga)</option>
+                      {eligibleParents.map(cap => (
+                        <option key={cap.id} value={cap.id}>
+                          L{cap.level ?? 1}: {cap.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Produktområde (Domän)</label>
+                    <select
+                      aria-label="Produktområde"
+                      value={editingNode.domainId || ""}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, domainId: e.target.value || undefined }))}
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                    >
+                      <option value="">– (Ej bedömt)</option>
+                      {domainOptions.map(d => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Förmågeägare (Person)</label>
+                  <select
+                    aria-label="Förmågeägare"
+                    value={editingNode.businessOwnerPersonId || ""}
+                    onChange={e =>
+                      onChangeEditingNode(prev => ({
+                        ...prev,
+                        businessOwnerPersonId: e.target.value || undefined
+                      }))
+                    }
+                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                  >
+                    <option value="">– (Ej bedömt)</option>
+                    {personOptions.map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Nivå</label>
@@ -416,7 +558,8 @@ export function AssetCatalogNodeEditor({
                   );
                 })()}
               </>
-            )}
+              );
+            })()}
 
             {effectiveType === "Produktomrade" && (
               <div className="grid grid-cols-2 gap-2">
@@ -444,27 +587,33 @@ export function AssetCatalogNodeEditor({
             )}
 
             {effectiveType === "Produkt" && (
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLA-Nivå</label>
-                  <input
-                    type="text"
-                    placeholder="ex: 99.9%"
-                    value={editingNode.slaAvailability || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, slaAvailability: e.target.value || undefined }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                  />
+              <div className="space-y-2 border-t border-slate-800 pt-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">SLA-Nivå</label>
+                    <input
+                      type="text"
+                      placeholder="ex: 99.9%"
+                      value={editingNode.slaAvailability || ""}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, slaAvailability: e.target.value || undefined }))}
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Avtals-URL</label>
+                    <input
+                      type="text"
+                      placeholder="https://example.org/..."
+                      value={editingNode.contractUrl || ""}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, contractUrl: e.target.value || undefined }))}
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Avtals-URL</label>
-                  <input
-                    type="text"
-                    placeholder="https://example.org/..."
-                    value={editingNode.contractUrl || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, contractUrl: e.target.value || undefined }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                  />
-                </div>
+                <CatalogLifecycleClassificationFields
+                  editingNode={editingNode}
+                  onChangeEditingNode={onChangeEditingNode}
+                />
               </div>
             )}
 

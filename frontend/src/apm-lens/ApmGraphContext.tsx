@@ -26,6 +26,7 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
   const [activeTab, setActiveTab] = useState<ApmLensTabId>(() => {
     if (initialUrlParams?.get("question")) return "data_quality";
     if (initialUrlParams?.has("matrixPreset")) return "matrices";
+    if (initialUrlParams?.get("tab") === "capabilities") return "capabilities";
     if (
       initialUrlParams?.get("tab") === "explorer" ||
       initialUrlParams?.has("type") ||
@@ -37,7 +38,9 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
     }
     return "seams";
   });
-  const [selectedQuestion, setSelectedQuestion] = useState<string>("SÖM-01");
+  const [selectedQuestion, setSelectedQuestion] = useState<string>(() =>
+    initialUrlParams?.get("tab") === "capabilities" ? "A4-01" : "SÖM-01"
+  );
   const [chatHistory, setChatHistory] = useState<CopilotMessage[]>(INITIAL_COPILOT_HISTORY);
   const [copilotQuery, setCopilotQuery] = useState("");
 

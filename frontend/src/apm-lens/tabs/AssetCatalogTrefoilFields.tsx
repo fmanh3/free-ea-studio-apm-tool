@@ -35,6 +35,121 @@ interface AssetCatalogTrefoilFieldsProps {
   onChangeEditingNode: (updater: (prev: Partial<EANode> | null) => Partial<EANode> | null) => void;
 }
 
+export function CatalogLifecycleOverrideBanner({
+  editingNode,
+  onChangeEditingNode
+}: {
+  editingNode: Partial<EANode>;
+  onChangeEditingNode: (updater: (prev: Partial<EANode> | null) => Partial<EANode> | null) => void;
+}) {
+  if (!editingNode.actionManualOverride && !editingNode.stateManualOverride) {
+    return null;
+  }
+  return (
+    <div className="bg-amber-950/30 border border-amber-500/40 rounded p-2.5 space-y-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-[10px] font-bold text-amber-300">
+          ⚡ Manuell TIME/State-överstyrning aktiv
+        </span>
+        <button
+          type="button"
+          onClick={() =>
+            onChangeEditingNode(prev => ({
+              ...prev,
+              actionManualOverride: false,
+              stateManualOverride: false,
+              lifecycleOverrideReason: undefined
+            }))
+          }
+          className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 cursor-pointer"
+        >
+          Återställ till automatisk beräkning
+        </button>
+      </div>
+      <div>
+        <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+          Motivering för manuell överstyrning
+        </label>
+        <input
+          type="text"
+          aria-label="Motivering för livscykelöverstyrning"
+          placeholder="Valfri kommentar till arkitekturell avvikelse..."
+          value={editingNode.lifecycleOverrideReason || ""}
+          onChange={e =>
+            onChangeEditingNode(prev => ({
+              ...prev,
+              lifecycleOverrideReason: e.target.value || undefined
+            }))
+          }
+          className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white text-[11px]"
+        />
+      </div>
+    </div>
+  );
+}
+
+export function CatalogLifecycleClassificationFields({
+  editingNode,
+  onChangeEditingNode
+}: {
+  editingNode: Partial<EANode>;
+  onChangeEditingNode: (updater: (prev: Partial<EANode> | null) => Partial<EANode> | null) => void;
+}) {
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Arkitekturläge</label>
+          <select
+            aria-label="Arkitekturläge"
+            value={editingNode.architectureState || ""}
+            onChange={e => {
+              const nextState = (e.target.value || undefined) as ArchitectureState | undefined;
+              onChangeEditingNode(prev => ({
+                ...prev,
+                architectureState: nextState,
+                stateManualOverride: Boolean(nextState)
+              }));
+            }}
+            className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+          >
+            <option value="">– (Ej bedömt)</option>
+            {ARCHITECTURE_STATES.map(s => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">TIME-åtgärd</label>
+          <select
+            aria-label="TIME-åtgärd"
+            value={editingNode.portfolioAction || ""}
+            onChange={e => {
+              const nextAction = (e.target.value || undefined) as TimeAction | undefined;
+              onChangeEditingNode(prev => ({
+                ...prev,
+                portfolioAction: nextAction,
+                actionManualOverride: Boolean(nextAction)
+              }));
+            }}
+            className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+          >
+            <option value="">– (Ej bedömt)</option>
+            {TIME_ACTIONS.map(a => (
+              <option key={a} value={a}>{a}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <CatalogLifecycleOverrideBanner
+        editingNode={editingNode}
+        onChangeEditingNode={onChangeEditingNode}
+      />
+    </>
+  );
+}
+
 export function AssetCatalogTrefoilFields({
   effectiveType,
   editingNode,
@@ -102,45 +217,6 @@ export function AssetCatalogTrefoilFields({
             </select>
           </div>
           <div>
-            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Arkitekturläge</label>
-            <select
-              value={editingNode.architectureState || ""}
-              onChange={e =>
-                onChangeEditingNode(prev => ({
-                  ...prev,
-                  architectureState: (e.target.value || undefined) as ArchitectureState | undefined
-                }))
-              }
-              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-            >
-              <option value="">– (Ej bedömt)</option>
-              {ARCHITECTURE_STATES.map(s => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">TIME-åtgärd</label>
-            <select
-              value={editingNode.portfolioAction || ""}
-              onChange={e =>
-                onChangeEditingNode(prev => ({
-                  ...prev,
-                  portfolioAction: (e.target.value || undefined) as TimeAction | undefined
-                }))
-              }
-              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-            >
-              <option value="">– (Ej bedömt)</option>
-              {TIME_ACTIONS.map(a => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-          </div>
-          <div>
             <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Driftstatus</label>
             <select
               value={editingNode.operationalState || ""}
@@ -159,6 +235,11 @@ export function AssetCatalogTrefoilFields({
             </select>
           </div>
         </div>
+
+        <CatalogLifecycleClassificationFields
+          editingNode={editingNode}
+          onChangeEditingNode={onChangeEditingNode}
+        />
 
         <div className="grid grid-cols-2 gap-2">
           <div>
