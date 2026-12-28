@@ -27,6 +27,7 @@ export type ApmLensTabId =
   | "matrices"
   | "stewardship"
   | "initiatives_zon4"
+  | "capabilities"
   | "product_domains"
   | "data_quality";
 
@@ -167,6 +168,36 @@ export const QUESTIONS: Partial<Record<ApmLensTabId, Question[]>> = {
       status: "Besvaras",
       title: "Vilka lösningsalternativ (scenarier) har vi under utredning?",
       description: "Jämför och utvärdera parallella lösningsalternativ sida vid sida."
+    }
+  ],
+  capabilities: [
+    {
+      id: "A4-01",
+      role: "Affärsarkitekt, Chefsarkitekt",
+      status: "Besvaras",
+      title: "Vilka förmågor (L1–L3) finns, hur ser mognadsgapet ut och vilka saknar realiserande objekt?",
+      description: "Förmågekarta L1–L3 längs CHILD_OF med uppåthärledd realisering (Applikation, Service, Komponent & valfri Produkt), avbrottskonsekvens och tregradig täckningsstatus."
+    },
+    {
+      id: "A4-02",
+      role: "Affärsarkitekt, Portföljarkitekt",
+      status: "Besvaras",
+      title: "Vilka förmågor löper utfasningsrisk när realiserande system står i Migrate/Eliminate?",
+      description: "Identifiera framtida förmågeluckor där samtliga realiserande livscykelobjekt befinner sig i avveckling eller migrering utan hållbar efterträdare."
+    },
+    {
+      id: "A4-03",
+      role: "Chefsarkitekt, Lösningsarkitekt",
+      status: "Besvaras",
+      title: "Hur fördelas förändringsdriven TIME & State per förmåga och vilka objekt är manuellt överstyrda?",
+      description: "Granska spårbar P1–P3-beräkning av TIME & State från Zon 4-initiativ, EOL, skjuvsömmar och mognadsgap, inklusive ⚡-markerade manuella överstyrningar."
+    },
+    {
+      id: "A4-04",
+      role: "Affärsarkitekt, Produktledning",
+      status: "Besvaras",
+      title: "Vilka förmågor har konsolideringspotential (≥2 applikationer) och hur ser teamansvaret ut?",
+      description: "Ringa in överlappande applikationer per förmåga och granska organisatoriskt Team-ägarskap (OWNED_BY / SUPPORTED_BY) separat från den tekniska TIME-stapeln."
     }
   ]
 };

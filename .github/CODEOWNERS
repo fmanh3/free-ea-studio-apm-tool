@@ -48,6 +48,7 @@
 /backend/src/routes/stewardshipAndLifecycleRoutes.ts @fmanh3
 /frontend/src/apm-lens/LifecycleHorizonView.tsx @fmanh3
 /frontend/src/apm-lens/lifecycle/ @fmanh3
+/frontend/src/apm-lens/capabilities/ @fmanh3
 /frontend/src/apm-lens/ComponentObsolescenceView.tsx @fmanh3
 /frontend/src/apm-lens/MatrixExplorerView.tsx @fmanh3
 /frontend/src/apm-lens/ProductDomainView.tsx @fmanh3

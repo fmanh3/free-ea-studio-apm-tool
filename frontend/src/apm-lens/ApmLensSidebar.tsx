@@ -1,5 +1,4 @@
 import {
-  AlertCircle,
   AlertTriangle,
   ClipboardList,
   Columns,
@@ -88,19 +87,6 @@ export function ApmLensSidebar({ activeTab, onSelectTab }: ApmLensSidebarProps) 
       </button>
 
       <button
-        onClick={() => onSelectTab("obsolescence")}
-        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-          activeTab === "obsolescence"
-            ? "bg-rose-600/20 text-rose-300 border border-rose-500/30 shadow-sm"
-            : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
-        }`}
-      >
-        <AlertCircle className="w-4 h-4 text-rose-400" />
-        <span className="flex-1 text-left font-bold text-rose-300">Föråldringsrisk (EOL)</span>
-        <span className="bg-rose-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">EOL</span>
-      </button>
-
-      <button
         onClick={() => onSelectTab("wardley", "SÖM-01")}
         className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
           activeTab === "wardley"
@@ -150,6 +136,19 @@ export function ApmLensSidebar({ activeTab, onSelectTab }: ApmLensSidebarProps) 
         <ClipboardList className="w-4 h-4 text-emerald-400" />
         <span className="flex-1 text-left font-bold text-emerald-300">Kända Brister &amp; Frågor</span>
         <span className="bg-emerald-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">Brister</span>
+      </button>
+
+      <button
+        onClick={() => onSelectTab("capabilities", "A4-01")}
+        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+          activeTab === "capabilities"
+            ? "bg-fuchsia-600/20 text-fuchsia-300 border border-fuchsia-500/30 shadow-sm"
+            : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+        }`}
+      >
+        <Layers className="w-4 h-4 text-fuchsia-400" />
+        <span className="flex-1 text-left font-bold text-fuchsia-300">Förmågekarta (A4)</span>
+        <span className="bg-fuchsia-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">A4</span>
       </button>
 
       <button

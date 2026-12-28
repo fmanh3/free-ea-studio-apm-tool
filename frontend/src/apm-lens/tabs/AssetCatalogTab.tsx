@@ -128,45 +128,76 @@ export function AssetCatalogTab({ onOpenEnrichModal }: { onOpenEnrichModal: () =
       console.error("Failed to persist node to backend", err);
     }
 
-    const existingOwnershipEdge = edges.find(
-      ed => ed.sourceId === targetNodeId && ed.type === "OWNED_BY"
-    );
-    if (savedNode.ownerTeamId) {
-      if (existingOwnershipEdge) {
-        if (existingOwnershipEdge.targetId !== savedNode.ownerTeamId) {
-          const updatedOwnershipEdge: EAEdge = {
-            ...existingOwnershipEdge,
-            targetId: savedNode.ownerTeamId
+    const syncSingleTargetEdge = (
+      edgeType: EAEdgeType,
+      nextTargetId: string | undefined,
+      idPrefix: string
+    ) => {
+      const existingEdge = edges.find(ed => ed.sourceId === targetNodeId && ed.type === edgeType);
+      if (nextTargetId) {
+        if (existingEdge) {
+          if (existingEdge.targetId !== nextTargetId) {
+            const updatedEdge: EAEdge = { ...existingEdge, targetId: nextTargetId };
+            setEdges(prev => prev.map(ed => (ed.id === existingEdge.id ? updatedEdge : ed)));
+            fetch(getApiUrl("/api/graph/edges"), {
+              method: "POST",
+              headers,
+              body: JSON.stringify(updatedEdge)
+            }).catch(err => console.error(`Failed to update ${edgeType} edge:`, err));
+          }
+        } else {
+          const createdEdge: EAEdge = {
+            id: `${idPrefix}-${targetNodeId}-${Date.now()}`,
+            sourceId: targetNodeId,
+            targetId: nextTargetId,
+            type: edgeType
           };
-          setEdges(prev =>
-            prev.map(ed => (ed.id === existingOwnershipEdge.id ? updatedOwnershipEdge : ed))
-          );
+          setEdges(prev => [...prev, createdEdge]);
           fetch(getApiUrl("/api/graph/edges"), {
             method: "POST",
             headers,
-            body: JSON.stringify(updatedOwnershipEdge)
-          }).catch(err => console.error("Failed to update ownership edge:", err));
+            body: JSON.stringify(createdEdge)
+          }).catch(err => console.error(`Failed to create ${edgeType} edge:`, err));
         }
-      } else {
-        const newOwnershipEdge: EAEdge = {
-          id: `edge-owned-${targetNodeId}-${Date.now()}`,
-          sourceId: targetNodeId,
-          targetId: savedNode.ownerTeamId,
-          type: "OWNED_BY"
-        };
-        setEdges(prev => [...prev, newOwnershipEdge]);
-        fetch(getApiUrl("/api/graph/edges"), {
-          method: "POST",
-          headers,
-          body: JSON.stringify(newOwnershipEdge)
-        }).catch(err => console.error("Failed to create ownership edge:", err));
+      } else if (existingEdge) {
+        setEdges(prev => prev.filter(ed => ed.id !== existingEdge.id));
+        fetch(getApiUrl(`/api/graph/edges/${existingEdge.id}`), {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` }
+        }).catch(err => console.error(`Failed to delete ${edgeType} edge:`, err));
       }
-    } else if (existingOwnershipEdge) {
-      setEdges(prev => prev.filter(ed => ed.id !== existingOwnershipEdge.id));
-      fetch(getApiUrl(`/api/graph/edges/${existingOwnershipEdge.id}`), {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` }
-      }).catch(err => console.error("Failed to delete ownership edge:", err));
+    };
+
+    syncSingleTargetEdge("OWNED_BY", savedNode.ownerTeamId, "edge-owned");
+
+    if (savedNode.type === "Formaga") {
+      syncSingleTargetEdge("CHILD_OF", savedNode.parentId, "edge-child");
+      syncSingleTargetEdge("BELONGS_TO_DOMAIN", savedNode.domainId, "edge-dom");
+
+      const parentLevel = savedNode.level ?? 1;
+      const syncChildLevels = (parentId: string, lvl: number, visited: Set<string>) => {
+        if (visited.has(parentId)) return;
+        visited.add(parentId);
+        const childLevel = Math.min(3, lvl + 1);
+        for (const candidate of nodes) {
+          if (candidate.type !== "Formaga") continue;
+          const isChild =
+            candidate.parentId === parentId ||
+            edges.some(ed => ed.type === "CHILD_OF" && ed.sourceId === candidate.id && ed.targetId === parentId);
+          if (!isChild) continue;
+          if (candidate.level !== childLevel) {
+            const updatedChild: EANode = { ...candidate, level: childLevel };
+            setNodes(prev => prev.map(n => (n.id === candidate.id ? updatedChild : n)));
+            fetch(getApiUrl("/api/graph/nodes"), {
+              method: "POST",
+              headers,
+              body: JSON.stringify(updatedChild)
+            }).catch(err => console.error("Failed to update child capability level:", err));
+          }
+          syncChildLevels(candidate.id, childLevel, visited);
+        }
+      };
+      syncChildLevels(savedNode.id, parentLevel, new Set());
     }
 
     setEditingNode(null);

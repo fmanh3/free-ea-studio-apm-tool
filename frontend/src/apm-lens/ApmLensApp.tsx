@@ -43,6 +43,9 @@ const DataQualityView = lazy(() =>
 const ObjectExplorerView = lazy(() =>
   import("./explorer/ObjectExplorerView").then(m => ({ default: m.ObjectExplorerView }))
 );
+const CapabilityMapView = lazy(() =>
+  import("./capabilities/CapabilityMapView").then(m => ({ default: m.CapabilityMapView }))
+);
 
 export type { EAObjectType, EANode, EAEdge };
 
@@ -219,8 +222,30 @@ function ApmLensWorkspace() {
               <InitiativesHubView nodes={data.nodes} onDataChanged={data.loadGraphData} />
             )}
             {data.activeTab === "product_domains" && <ProductDomainView onGraphUpdated={data.loadGraphData} />}
+            {data.activeTab === "capabilities" && <CapabilityMapView />}
             {data.activeTab === "data_quality" && (
-              <DataQualityView onNavigateTab={t => data.setActiveTab(t as ApmLensTabId)} />
+              <DataQualityView
+                onNavigateTab={t => {
+                  const nextTab = t as ApmLensTabId;
+                  const nextQuestions = QUESTIONS[nextTab];
+                  if (nextQuestions && nextQuestions.length > 0) {
+                    const currentUrlQ =
+                      typeof window !== "undefined"
+                        ? new URLSearchParams(window.location.search).get("question")
+                        : null;
+                    const matched = currentUrlQ && nextQuestions.find(q => q.id === currentUrlQ);
+                    data.setSelectedQuestion(matched ? matched.id : nextQuestions[0].id);
+                  }
+                  if (typeof window !== "undefined") {
+                    const url = new URL(window.location.href);
+                    if (url.searchParams.has("question")) {
+                      url.searchParams.delete("question");
+                      window.history.replaceState({}, "", url.toString());
+                    }
+                  }
+                  data.setActiveTab(nextTab);
+                }}
+              />
             )}
           </Suspense>
         </main>
