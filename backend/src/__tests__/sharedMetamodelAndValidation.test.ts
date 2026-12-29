@@ -8,15 +8,21 @@ import {
   APPLICATION_ROLES,
   APPLICATION_TYPES,
   CANONICAL_EDGE_TYPES,
+  CAPABILITY_CATEGORIES,
+  CAPABILITY_PERSPECTIVES,
   COMPONENT_TYPES,
   DELIVERY_MODELS,
   DEPLOY_MODELS,
   EA_OBJECT_TYPES,
   ENVIRONMENT_SCOPES,
   EVIDENCE_LEVELS,
+  EXCEPTION_DOMAINS,
+  EXCEPTION_STATUSES,
   LIFECYCLE_STATES,
   METAMODEL_VERSION,
   OPERATIONAL_STATES,
+  PROCESS_CATEGORIES,
+  QUALITY_EXCEPTION_SCOPES,
   SEMANTIC_CLASSIFICATION_STATUSES,
   SERVICE_KINDS,
   SERVICE_TIERS,
@@ -28,6 +34,7 @@ import {
   generateDecoupledLandscape,
   isAssessmentValueDto,
   isEvidenceSourceClassDto,
+  isTechnicalEANode,
   validateEAEdgePayload,
   validateEANodePayload,
   validateFieldLeverageEntryDto,
@@ -39,21 +46,41 @@ import {
 } from "../../../shared";
 import {
   DEFAULT_MIGRATIONS_DIR,
+  checkDatabaseReadiness,
   createPgliteDatabase,
   createRepositories,
   runPendingMigrations
 } from "../db";
 import { expandNodeFromApmGraph } from "../services/eaWorkspaceEngine";
 
-describe("Closed Shared Metamodel & Boundary Validation (#166, #313)", () => {
-  it("exposes METAMODEL_VERSION = 3, closed cloud-neutral Trefoil/LCM/Provenance scales and COMPOSED_OF", () => {
-    assert.equal(METAMODEL_VERSION, 3);
-    assert.equal(EA_OBJECT_TYPES.length, 11);
+describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () => {
+  it("exposes METAMODEL_VERSION = 4, 13 canonical object types, 44 edge types and v4 scales (#341)", () => {
+    assert.equal(METAMODEL_VERSION, 4);
+    assert.equal(EA_OBJECT_TYPES.length, 13);
+    assert.equal((EA_OBJECT_TYPES as readonly string[]).includes("Process"), true);
+    assert.equal((EA_OBJECT_TYPES as readonly string[]).includes("Avvikelse"), true);
     assert.equal((EA_OBJECT_TYPES as readonly string[]).includes("System"), false);
     assert.equal((EA_OBJECT_TYPES as readonly string[]).includes("Verksamhetsprodukt"), false);
+    assert.equal(CANONICAL_EDGE_TYPES.length, 44);
     assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("REALISES"), true);
     assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("COMPOSED_OF"), true);
+    assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("SUPPORTS_CAPABILITY"), true);
+    assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("USES_INFORMATION"), true);
+    assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("SUPPORTED_BY_TECH"), true);
+    assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("APPLIES_TO"), true);
+    assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("SERVICE_VENDOR"), true);
     assert.equal((CANONICAL_EDGE_TYPES as readonly string[]).includes("REALIZES"), false);
+    assert.deepEqual(CAPABILITY_PERSPECTIVES, ["Business", "Platform"]);
+    assert.deepEqual(CAPABILITY_CATEGORIES, ["Core", "Supporting", "Management"]);
+    assert.deepEqual(PROCESS_CATEGORIES, ["Core", "Supporting", "Management"]);
+    assert.deepEqual(EXCEPTION_DOMAINS, ["Architecture", "Security"]);
+    assert.deepEqual(EXCEPTION_STATUSES, ["Open", "InProgress", "Resolved", "AcceptedRisk"]);
+    assert.deepEqual(QUALITY_EXCEPTION_SCOPES, [
+      "MissingInformationLink",
+      "MissingComponentLink",
+      "MissingCapabilityLink",
+      "MissingDomainLink"
+    ]);
 
     assert.deepEqual(OPERATIONAL_STATES, ["Active", "Inactive", "Closed"]);
     assert.deepEqual(LIFECYCLE_STATES, ["Planned", "Live", "Sunset", "Retired"]);
@@ -599,7 +626,9 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313)", () => {
           })
         ]
       );
-      await migDb.query("DELETE FROM schema_migrations WHERE version = '0006_metamodel_v3_capability_lifecycle'");
+      await migDb.query(
+        "DELETE FROM schema_migrations WHERE version IN ('0006_metamodel_v3_capability_lifecycle', '0007_metamodel_v4_types_and_constraints')"
+      );
       await runPendingMigrations(migDb);
       const cleaned = await createRepositories(migDb).graph.getNodeById("app-corrupt-ovr");
       const cleanedRec = cleaned!.node as unknown as Record<string, unknown>;
@@ -613,7 +642,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313)", () => {
       const metaRes = await migDb.query<{ value: string }>(
         "SELECT value FROM system_metadata WHERE key = 'metamodel_version'"
       );
-      assert.equal(metaRes.rows[0]?.value, "3");
+      assert.equal(metaRes.rows[0]?.value, "4");
     } finally {
       await migDb.close();
     }
@@ -695,6 +724,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313)", () => {
     assert.equal(
       nodes.some(
         n =>
+          "actionManualOverride" in n &&
           n.actionManualOverride === true &&
           typeof n.lifecycleOverrideReason === "string" &&
           n.lifecycleOverrideReason.trim().length > 0
@@ -702,5 +732,171 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313)", () => {
       true,
       "Seed must include a realistic manual lifecycle override example"
     );
+  });
+
+  it("enforces discriminated EANode boundaries, validates Process/Avvikelse/Formaga VF-ITP/Information tri-state and persists v4 nodes/edges in PGlite (#341)", async () => {
+    const validProcess = validateEANodePayload({
+      id: "proc-1",
+      type: "Process",
+      name: "Kundonboarding & Orderflöde",
+      description: "Konceptuell värdeskapande affärsprocess (ej BPMN).",
+      code: "PROC-01",
+      processCategory: "Core",
+      domainId: "dom-0",
+      ownerPersonId: "person-1"
+    });
+    assert.equal(validProcess.valid, true);
+
+    const validException = validateEANodePayload({
+      id: "exc-1",
+      type: "Avvikelse",
+      name: "Tillfällig dispens från krypteringskrav i batchkö",
+      description: "Tidsbegränsad riskacceptans under mainframe-avveckling.",
+      code: "AVV-2026-01",
+      exceptionDomain: "Security",
+      severity: "High",
+      status: "AcceptedRisk",
+      expiresAt: "2027-06-30",
+      ownerTeamId: "team-3",
+      approvedByPersonId: "person-0",
+      decisionId: "dec-arch-1",
+      remediationPlan: "Ersätts av CloudPay händelseström.",
+      affectedObjectIds: ["app-4", "srv-3"]
+    });
+    assert.equal(validException.valid, true);
+
+    const validItpCap = validateEANodePayload({
+      id: "cap-itp-5",
+      type: "Formaga",
+      name: "Kortlivad mTLS-certifikatutfärdning (Workload Identity)",
+      description: "Plattformsförmåga på djup nivå 5.",
+      perspective: "Platform",
+      code: "ITP-04.2.1.1",
+      level: 5,
+      parentId: "cap-itp-4",
+      capabilityCategory: "Supporting",
+      strategicType: "Core_Operational",
+      criticality: "Critical",
+      maturityNow: 2,
+      maturityTarget: 4,
+      maturityNote: "Kräver SPIFFE/SPIRE-införande före NIS2-revision.",
+      isDraft: true
+    });
+    assert.equal(validItpCap.valid, true);
+
+    const validTriStateInfo = validateEANodePayload({
+      id: "info-tristate",
+      type: "Information",
+      name: "Kundinteraktionsloggar",
+      description: "Undermängd med delvis ej bedömda flaggor.",
+      parentInformationId: "info-0",
+      domain: "Kund & Digitala Kanaler",
+      gdpr: null,
+      article9Sensitive: null,
+      nis2Scope: false,
+      encryptionAtRest: null
+    });
+    assert.equal(validTriStateInfo.valid, true);
+    if (validTriStateInfo.valid && validTriStateInfo.value.type === "Information") {
+      assert.equal(validTriStateInfo.value.parentInformationId, "info-0");
+      assert.equal(validTriStateInfo.value.gdpr, null);
+      assert.equal(validTriStateInfo.value.article9Sensitive, null);
+      assert.equal(validTriStateInfo.value.nis2Scope, false);
+      assert.equal(validTriStateInfo.value.encryptionAtRest, null);
+      assert.equal(isTechnicalEANode(validTriStateInfo.value), false);
+    }
+
+    const validProduct = validateEANodePayload({
+      id: "prod-sv",
+      type: "Produkt",
+      name: "Sovereign Billing SaaS",
+      description: "Produkt med driftpartners",
+      vendorId: "vendor-0",
+      infraOwnerId: "vendor-5",
+      serviceVendorIds: ["vendor-5", "vendor-1"],
+      isCandidate: false
+    });
+    assert.equal(validProduct.valid, true);
+
+    // Discriminated type boundary rejections: governance objects cannot carry execution/LCM fields,
+    // and Produkt vs Leverantor cannot mix foreign type fields
+    for (const invalidNode of [
+      { id: "bad-person-lcm", type: "Person", name: "Alex", description: "", operationalState: "Active" },
+      { id: "bad-team-lcm", type: "Team", name: "T", description: "", lifecycleState: "Live" },
+      { id: "bad-info-tempo", type: "Information", name: "Info", description: "", tempo: 12 },
+      { id: "bad-info-debt", type: "Information", name: "Info", description: "", workState: "Planned" },
+      { id: "bad-proc-deploy", type: "Process", name: "P", description: "", deployModel: "ContainerApp" },
+      { id: "bad-proc-cat", type: "Process", name: "P", description: "", processCategory: "Unknown" },
+      { id: "bad-avv-debt", type: "Avvikelse", name: "A", description: "", techDebt: "High" },
+      { id: "bad-avv-dom", type: "Avvikelse", name: "A", description: "", exceptionDomain: "Legal" },
+      { id: "bad-avv-stat", type: "Avvikelse", name: "A", description: "", status: "Dismissed" },
+      { id: "bad-cap-persp", type: "Formaga", name: "C", description: "", perspective: "External" },
+      { id: "bad-cap-lvl", type: "Formaga", name: "C", description: "", level: 0 },
+      { id: "bad-prod-debt", type: "Produkt", name: "P", description: "", techDebt: "Low" },
+      { id: "bad-prod-org", type: "Produkt", name: "P", description: "", orgNumber: "556000-0001" },
+      { id: "bad-prod-vdom", type: "Produkt", name: "P", description: "", vendorDomain: "example.org" },
+      { id: "bad-ven-cat", type: "Leverantor", name: "V", description: "", productCategory: "SaaS_Application" },
+      { id: "bad-ven-sv", type: "Leverantor", name: "V", description: "", serviceVendorIds: ["vendor-5"] }
+    ]) {
+      const check = validateEANodePayload(invalidNode);
+      assert.equal(check.valid, false, `Expected '${invalidNode.id}' to be rejected by discriminated v4 validator`);
+    }
+
+    // Verify new canonical edge types
+    for (const edgeType of [
+      "SUPPORTS_CAPABILITY",
+      "USES_INFORMATION",
+      "SUPPORTED_BY_TECH",
+      "APPLIES_TO",
+      "SERVICE_VENDOR"
+    ] as const) {
+      assert.equal(
+        validateEAEdgePayload({ id: `e-${edgeType}`, sourceId: "n1", targetId: "n2", type: edgeType }).valid,
+        true
+      );
+    }
+
+    // PGlite behavioral persistence & readiness check after 0007 migration
+    const sqlDb = createPgliteDatabase(new PGlite());
+    try {
+      const mig = await runPendingMigrations(sqlDb);
+      assert.equal(mig.appliedVersions.includes("0007_metamodel_v4_types_and_constraints"), true);
+      const readiness = await checkDatabaseReadiness(sqlDb);
+      assert.equal(readiness.ready, true);
+      assert.equal(readiness.metamodelVersion, 4);
+
+      const repos = createRepositories(sqlDb);
+      if (validProcess.valid) await repos.graph.upsertNode(validProcess.value);
+      if (validException.valid) await repos.graph.upsertNode(validException.value);
+      if (validItpCap.valid) await repos.graph.upsertNode(validItpCap.value);
+      if (validTriStateInfo.valid) await repos.graph.upsertNode(validTriStateInfo.value);
+
+      await repos.graph.upsertEdge({
+        id: "e-proc-cap",
+        sourceId: "proc-1",
+        targetId: "cap-itp-5",
+        type: "SUPPORTS_CAPABILITY"
+      });
+      await repos.graph.upsertEdge({
+        id: "e-avv-info",
+        sourceId: "exc-1",
+        targetId: "info-tristate",
+        type: "APPLIES_TO"
+      });
+
+      const loadedProc = await repos.graph.getNodeById("proc-1");
+      assert.equal(loadedProc?.node.type, "Process");
+      const loadedExc = await repos.graph.getNodeById("exc-1");
+      assert.equal(loadedExc?.node.type, "Avvikelse");
+      const loadedInfo = await repos.graph.getNodeById("info-tristate");
+      assert.equal(loadedInfo?.node.type, "Information");
+      if (loadedInfo?.node.type === "Information") {
+        assert.equal(loadedInfo.node.gdpr, null);
+      }
+      const loadedEdge = await repos.graph.getEdgeById("e-proc-cap");
+      assert.equal(loadedEdge?.edge.type, "SUPPORTS_CAPABILITY");
+    } finally {
+      await sqlDb.close();
+    }
   });
 });

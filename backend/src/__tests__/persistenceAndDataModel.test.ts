@@ -63,7 +63,7 @@ describe("Data Model Disambiguation, PostgreSQL Graph Serialization & Seeded Pla
 
     assert.ok(vendors.length > 0);
     assert.ok(vendors.every(v => Boolean(v.vendorDomain) && v.domain === undefined));
-    assert.ok(infos.some(i => Boolean(i.domain) && i.vendorDomain === undefined));
+    assert.ok(infos.some(i => Boolean(i.domain) && !("vendorDomain" in i)));
 
     const legacyVendor: EANode = {
       id: "vendor-legacy",

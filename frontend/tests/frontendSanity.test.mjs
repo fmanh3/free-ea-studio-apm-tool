@@ -18,8 +18,8 @@ import {
 
 describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () => {
   it("consumes closed shared EAObjectType and CanonicalEdgeType excluding System, Verksamhetsprodukt and REALIZES", () => {
-    assert.equal(METAMODEL_VERSION, 3);
-    assert.equal(EA_OBJECT_TYPES.length, 11);
+    assert.equal(METAMODEL_VERSION, 4);
+    assert.equal(EA_OBJECT_TYPES.length, 13);
     assert.equal(EA_OBJECT_TYPES.includes("System"), false, "System must remain retired from EAObjectType");
     assert.equal(
       EA_OBJECT_TYPES.includes("Verksamhetsprodukt"),
@@ -28,8 +28,12 @@ describe("Frontend & Shared Metamodel Runtime Boundary Checks (#167, #177)", () 
     );
     assert.equal(EA_OBJECT_TYPES.includes("Produktomrade"), true);
     assert.equal(EA_OBJECT_TYPES.includes("Formaga"), true);
+    assert.equal(EA_OBJECT_TYPES.includes("Process"), true);
+    assert.equal(EA_OBJECT_TYPES.includes("Avvikelse"), true);
     assert.equal(EA_OBJECT_TYPES.includes("Leverantor"), true);
     assert.equal(EA_OBJECT_TYPES.includes("Information"), true);
+    assert.equal(CANONICAL_EDGE_TYPES.includes("SUPPORTS_CAPABILITY"), true);
+    assert.equal(CANONICAL_EDGE_TYPES.includes("APPLIES_TO"), true);
     assert.equal(CANONICAL_EDGE_TYPES.includes("REALISES"), true);
     assert.equal(CANONICAL_EDGE_TYPES.includes("REALIZES"), false);
     assert.equal(CANONICAL_EDGE_TYPES.includes("RELATES_TO"), false);
