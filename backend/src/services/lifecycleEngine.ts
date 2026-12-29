@@ -68,8 +68,6 @@ export interface LcmContractWarning {
   reason: string;
 }
 
-const LCM_WARNING_TYPES = new Set<LcmContractWarning["objectType"]>(["Applikation", "Service", "Komponent"]);
-
 /**
  * Kontrollerar LCM-kontrakt över Treklövern: Transition/Target bör inte samtidigt vara Active i produktionsdrift (#314).
  */

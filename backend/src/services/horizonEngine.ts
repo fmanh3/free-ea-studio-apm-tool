@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { EANode, EANodeByType, isTechnicalEANode } from "../types/coreTypes";
+import { EANodeByType, isTechnicalEANode } from "../types/coreTypes";
 import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { createPortfolioRepo, StoredHorizonSignalRecord } from "../db/repos/portfolioRepo";
