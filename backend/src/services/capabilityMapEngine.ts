@@ -2,6 +2,9 @@ import crypto from "crypto";
 import {
   ARCHITECTURE_STATES,
   TIME_ACTIONS,
+  isLifecycleEANode,
+  isTeamOwnedEANode,
+  isTechnicalEANode,
   validateEANodePayload,
   type ArchitectureState,
   type CalculatedObjectLifecycleDto,
@@ -13,6 +16,7 @@ import {
   type CapabilityTimeDistributionDto,
   type EAEdge,
   type EANode,
+  type EANodeByType,
   type TimeAction
 } from "../types/coreTypes";
 import { HttpDomainError, bindTransactionAsDatabase, type SqlDatabase, type SqlExecutor } from "../db/database";
@@ -44,8 +48,8 @@ export interface CapabilityLifecycleCalculationInput {
   replacementCandidates: readonly PortfolioReplacementCandidateRecord[];
   appLifecycleById?: ReadonlyMap<string, AppLifecycleEvaluation>;
   maxShearByNodeId?: ReadonlyMap<string, number>;
-  compById?: ReadonlyMap<string, EANode>;
-  capById?: ReadonlyMap<string, EANode>;
+  compById?: ReadonlyMap<string, EANodeByType<"Komponent">>;
+  capById?: ReadonlyMap<string, EANodeByType<"Formaga">>;
   refDate?: Date;
 }
 
@@ -66,7 +70,7 @@ export interface CapabilityMutationInput {
   parentId?: string | null;
   domainId?: string | null;
   strategicType?: string;
-  criticality?: EANode["criticality"];
+  criticality?: EANodeByType<"Formaga">["criticality"];
   downtimeImpactPerHourSek?: number;
   impactNote?: string;
   maturityNow?: number;
@@ -107,7 +111,11 @@ function resolveP1ChangeDecision(
   const reasonsChange: string[] = [];
   const reasonsIntroduce: string[] = [];
 
-  if (typeof node.decommissionTargetYear === "string" && node.decommissionTargetYear.trim().length > 0) {
+  if (
+    node.type === "Applikation" &&
+    typeof node.decommissionTargetYear === "string" &&
+    node.decommissionTargetYear.trim().length > 0
+  ) {
     reasonsDecom.push(`P1 (Avvecklingsår): Målsatt avveckling ${node.decommissionTargetYear.trim()}.`);
   }
 
@@ -133,7 +141,7 @@ function resolveP1ChangeDecision(
     return { action: "Eliminate", state: "Transition", reason: reasonsDecom[0] };
   }
   if (reasonsChange.length > 0) {
-    const highDebt = node.techDebt === "High" || node.techDebt === "Critical";
+    const highDebt = isTechnicalEANode(node) && (node.techDebt === "High" || node.techDebt === "Critical");
     return {
       action: highDebt ? "Migrate" : "Invest",
       state: "Transition",
@@ -153,7 +161,7 @@ function resolveP2RiskDecision(
   allEdges: readonly EAEdge[],
   replacementCandidates: readonly PortfolioReplacementCandidateRecord[],
   appLifecycleById: ReadonlyMap<string, AppLifecycleEvaluation>,
-  compById: ReadonlyMap<string, EANode>,
+  compById: ReadonlyMap<string, EANodeByType<"Komponent">>,
   refDate: Date
 ): { action: TimeAction; state: ArchitectureState; reason: string } | null {
   const openRep = replacementCandidates.find(
@@ -206,7 +214,7 @@ function resolveP2RiskDecision(
       ? node.owningApplicationId || node.exposedByAppId
       : undefined;
   const appEval = appEvalId ? appLifecycleById.get(appEvalId) : undefined;
-  const criticalDebt = node.techDebt === "Critical";
+  const criticalDebt = isTechnicalEANode(node) && node.techDebt === "Critical";
 
   if (holdComps.length > 0) {
     return {
@@ -232,11 +240,14 @@ function computeP3StructuralDecision(
   node: EANode,
   allEdges: readonly EAEdge[],
   maxShearByNodeId: ReadonlyMap<string, number>,
-  capById: ReadonlyMap<string, EANode>
+  capById: ReadonlyMap<string, EANodeByType<"Formaga">>
 ): { action: TimeAction; state: ArchitectureState; reason: string } {
   const maxShear = maxShearByNodeId.get(node.id) ?? 0;
-  const highDebt = node.techDebt === "High" || node.techDebt === "Critical";
-  const highCrit = node.criticality === "High" || node.criticality === "Critical";
+  const techDebt = isTechnicalEANode(node) ? node.techDebt : undefined;
+  const criticality =
+    isTechnicalEANode(node) || node.type === "Formaga" || node.type === "Produkt" ? node.criticality : undefined;
+  const highDebt = techDebt === "High" || techDebt === "Critical";
+  const highCrit = criticality === "High" || criticality === "Critical";
 
   if (maxShear > SEAM_BUDGET_S_MAX) {
     return {
@@ -249,24 +260,25 @@ function computeP3StructuralDecision(
     return {
       action: "Migrate",
       state: "Transition",
-      reason: `P3 (Skuld × Kritikalitet): ${node.techDebt} teknisk skuld på ${node.criticality}-kritiskt objekt.`
+      reason: `P3 (Skuld × Kritikalitet): ${techDebt} teknisk skuld på ${criticality}-kritiskt objekt.`
     };
   }
   if (highDebt) {
-    const retiring = node.criticality === "Low" && node.lifecycleState === "Sunset";
+    const retiring = criticality === "Low" && isTechnicalEANode(node) && node.lifecycleState === "Sunset";
     return {
       action: retiring ? "Eliminate" : "Migrate",
       state: "Transition",
-      reason: `P3 (Teknisk skuld): ${node.techDebt} teknisk skuld kräver modernisering.`
+      reason: `P3 (Teknisk skuld): ${techDebt} teknisk skuld kräver modernisering.`
     };
   }
 
   const targetState: ArchitectureState =
-    node.operationalState === "Inactive" || node.lifecycleState === "Planned" || node.isCandidate === true
+    (isTechnicalEANode(node) && (node.operationalState === "Inactive" || node.lifecycleState === "Planned")) ||
+    (node.type === "Produkt" && node.isCandidate === true)
       ? "Target"
       : "AsIs";
 
-  let differentiatingGapCap: EANode | undefined;
+  let differentiatingGapCap: EANodeByType<"Formaga"> | undefined;
   for (const edge of allEdges) {
     if (edge.type !== "REALISES" || edge.sourceId !== node.id) continue;
     const cap = capById.get(edge.targetId);
@@ -281,14 +293,14 @@ function computeP3StructuralDecision(
     }
   }
 
-  const lowOrUnsetDebt = node.techDebt === "Low" || !node.techDebt;
+  const lowOrUnsetDebt = techDebt === "Low" || !techDebt;
   if ((lowOrUnsetDebt && highCrit) || differentiatingGapCap) {
     return {
       action: "Invest",
       state: targetState,
       reason: differentiatingGapCap
         ? `P3 (Mognadsgap): Realiserar differentierande förmåga '${differentiatingGapCap.name}' (${differentiatingGapCap.maturityNow} -> ${differentiatingGapCap.maturityTarget}).`
-        : `P3 (Kärnobjekt): ${node.criticality} kritikalitet med låg teknisk skuld.`
+        : `P3 (Kärnobjekt): ${criticality} kritikalitet med låg teknisk skuld.`
     };
   }
 
@@ -308,9 +320,13 @@ export function calculateObjectLifecycleFromChangeNeeds(
 ): CalculatedObjectLifecycleDto {
   const refDate = input.refDate ?? new Date();
   const compById =
-    input.compById ?? new Map(input.allNodes.filter(n => n.type === "Komponent").map(c => [c.id, c]));
+    input.compById ??
+    new Map(
+      input.allNodes.filter((n): n is EANodeByType<"Komponent"> => n.type === "Komponent").map(c => [c.id, c])
+    );
   const capById =
-    input.capById ?? new Map(input.allNodes.filter(n => n.type === "Formaga").map(c => [c.id, c]));
+    input.capById ??
+    new Map(input.allNodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga").map(c => [c.id, c]));
   const maxShearByNodeId = input.maxShearByNodeId ?? buildMaxShearMap(input.allNodes, input.allEdges);
   const appLifecycleById =
     input.appLifecycleById ??
@@ -333,10 +349,11 @@ export function calculateObjectLifecycleFromChangeNeeds(
     ? input.node.type
     : "Applikation";
 
-  const storedAction = input.node.portfolioAction ?? null;
-  const storedState = input.node.architectureState ?? null;
-  const isActionOverridden = Boolean(input.node.actionManualOverride && storedAction);
-  const isStateOverridden = Boolean(input.node.stateManualOverride && storedState);
+  const lifecycleNode = isLifecycleEANode(input.node) ? input.node : null;
+  const storedAction = lifecycleNode?.portfolioAction ?? null;
+  const storedState = lifecycleNode?.architectureState ?? null;
+  const isActionOverridden = Boolean(lifecycleNode?.actionManualOverride && storedAction);
+  const isStateOverridden = Boolean(lifecycleNode?.stateManualOverride && storedState);
   const effectiveAction: TimeAction = isActionOverridden && storedAction ? storedAction : resolved.action;
   const effectiveState: ArchitectureState = isStateOverridden && storedState ? storedState : resolved.state;
 
@@ -354,9 +371,9 @@ export function calculateObjectLifecycleFromChangeNeeds(
     isActionOverridden,
     isStateOverridden,
     isOverridden: isActionOverridden || isStateOverridden,
-    overrideReason: input.node.lifecycleOverrideReason ?? null,
-    overrideBy: input.node.lifecycleOverrideBy ?? null,
-    overrideAt: input.node.lifecycleOverrideAt ?? null
+    overrideReason: lifecycleNode?.lifecycleOverrideReason ?? null,
+    overrideBy: lifecycleNode?.lifecycleOverrideBy ?? null,
+    overrideAt: lifecycleNode?.lifecycleOverrideAt ?? null
   };
 }
 
@@ -402,7 +419,10 @@ function determineCoverageStatus(realisers: readonly CapabilityRealiserDetailDto
   return hasSustainable ? "covered" : "phase_out_risk";
 }
 
-function buildCapabilityChildMap(capabilities: readonly EANode[], edges: readonly EAEdge[]): Map<string, Set<string>> {
+function buildCapabilityChildMap(
+  capabilities: readonly EANodeByType<"Formaga">[],
+  edges: readonly EAEdge[]
+): Map<string, Set<string>> {
   const capIds = new Set(capabilities.map(c => c.id));
   const childrenByParent = new Map<string, Set<string>>();
   const addLink = (parentId: string | undefined, childId: string): void => {
@@ -470,9 +490,9 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
   const replacementCandidates = options.replacementCandidates ?? [];
 
   const nodeById = new Map(nodes.map(n => [n.id, n]));
-  const capabilities = nodes.filter(n => n.type === "Formaga");
+  const capabilities = nodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga");
   const capById = new Map(capabilities.map(c => [c.id, c]));
-  const compById = new Map(nodes.filter(n => n.type === "Komponent").map(c => [c.id, c]));
+  const compById = new Map(nodes.filter((n): n is EANodeByType<"Komponent"> => n.type === "Komponent").map(c => [c.id, c]));
   const maxShearByNodeId = buildMaxShearMap(nodes, edges);
   const appLifecycles = evaluateAllAppsLifecycle(
     [...nodes],
@@ -510,7 +530,7 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
 
   const addTeamLink = (
     capId: string,
-    team: EANode,
+    team: EANodeByType<"Team">,
     relationType: CapabilityTeamLinkDto["relationType"],
     edgeId: string | null
   ): void => {
@@ -549,7 +569,8 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
       const src = nodeById.get(edge.sourceId);
       const tgt = nodeById.get(edge.targetId);
       if (!src || !tgt || tgt.type !== "Formaga") continue;
-      if (!isCapabilityRealisingObjectType(src.type) || src.isCandidate === true) continue;
+      if (!isCapabilityRealisingObjectType(src.type)) continue;
+      if (src.type === "Produkt" && src.isCandidate === true) continue;
       const list = directRealiserEdgesByCap.get(tgt.id) ?? [];
       list.push({ edge, obj: src });
       directRealiserEdgesByCap.set(tgt.id, list);
@@ -574,17 +595,21 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
     fromCap: EANode | null
   ): CapabilityRealiserDetailDto => {
     const lifecycle = getLifecycle(obj);
-    const ownerTeam = obj.ownerTeamId ? nodeById.get(obj.ownerTeamId) : undefined;
+    const ownerTeamId = isTeamOwnedEANode(obj) ? obj.ownerTeamId : undefined;
+    const ownerTeam = ownerTeamId ? nodeById.get(ownerTeamId) : undefined;
+    const criticality = isTechnicalEANode(obj) || obj.type === "Produkt" ? obj.criticality ?? null : null;
+    const techDebt = isTechnicalEANode(obj) ? obj.techDebt ?? null : null;
+    const annualTcoSek = obj.type === "Applikation" && typeof obj.annualTcoSek === "number" ? obj.annualTcoSek : null;
     return {
       ...lifecycle,
       edgeId,
       isInherited,
       inheritedFromCapabilityId: fromCap?.id ?? null,
       inheritedFromCapabilityName: fromCap?.name ?? null,
-      criticality: obj.criticality ?? null,
-      techDebt: obj.techDebt ?? null,
-      annualTcoSek: typeof obj.annualTcoSek === "number" ? obj.annualTcoSek : null,
-      ownerTeamId: obj.ownerTeamId ?? null,
+      criticality,
+      techDebt,
+      annualTcoSek,
+      ownerTeamId: ownerTeamId ?? null,
       ownerTeamName: ownerTeam?.name ?? null
     };
   };
@@ -760,7 +785,7 @@ export async function getCapabilityPortfolioMapInDb(
 
 function computeNodeDepthFromRoot(
   parentId: string | undefined,
-  capById: ReadonlyMap<string, EANode>
+  capById: ReadonlyMap<string, EANodeByType<"Formaga">>
 ): number {
   let depth = 1;
   let currId = parentId;
@@ -798,7 +823,7 @@ function computeSubtreeHeight(capId: string, childrenByParent: ReadonlyMap<strin
 
 async function syncCapabilityHierarchyAndDomainEdges(
   tx: SqlExecutor,
-  cap: EANode,
+  cap: EANodeByType<"Formaga">,
   existingEdges: readonly EAEdge[],
   txGraph: ReturnType<typeof createGraphRepo>
 ): Promise<void> {
@@ -840,7 +865,11 @@ async function syncCapabilityHierarchyAndDomainEdges(
   void tx;
 }
 
-function buildCapabilityNodePayload(base: EANode, input: CapabilityMutationInput, level: number): EANode {
+function buildCapabilityNodePayload(
+  base: EANodeByType<"Formaga">,
+  input: CapabilityMutationInput,
+  level: number
+): EANodeByType<"Formaga"> {
   const nextParentId = input.parentId === null ? undefined : input.parentId ?? base.parentId;
   const nextDomainId = input.domainId === null ? undefined : input.domainId ?? base.domainId;
   const nextOwnerId = input.businessOwnerPersonId === null ? undefined : input.businessOwnerPersonId ?? base.businessOwnerPersonId;
@@ -848,7 +877,7 @@ function buildCapabilityNodePayload(base: EANode, input: CapabilityMutationInput
   const nextSupportTeam =
     input.supportedByTeamId === null ? undefined : input.supportedByTeamId ?? base.supportedByTeamId;
 
-  const raw: EANode = {
+  const raw: EANodeByType<"Formaga"> = {
     ...base,
     name: input.name !== undefined ? String(input.name).trim() : base.name,
     description: input.description !== undefined ? String(input.description) : base.description,
@@ -877,6 +906,9 @@ function buildCapabilityNodePayload(base: EANode, input: CapabilityMutationInput
   if (!check.valid) {
     throw new HttpDomainError(400, check.errors.join(" "));
   }
+  if (check.value.type !== "Formaga") {
+    throw new HttpDomainError(400, "Ogiltig objekttyp för förmåga.");
+  }
   return check.value;
 }
 
@@ -891,7 +923,9 @@ export async function createCapabilityInDb(
     const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
     const txGraph = createGraphRepo(txDb);
     const graph = await txGraph.getGraph();
-    const capById = new Map(graph.nodes.filter(n => n.type === "Formaga").map(c => [c.id, c]));
+    const capById = new Map(
+      graph.nodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga").map(c => [c.id, c])
+    );
 
     const parentId = input.parentId || undefined;
     const computedLevel = computeNodeDepthFromRoot(parentId, capById);
@@ -904,7 +938,7 @@ export async function createCapabilityInDb(
       throw new HttpDomainError(409, `Förmåga '${id}' finns redan.`);
     }
 
-    const base: EANode = {
+    const base: EANodeByType<"Formaga"> = {
       id,
       type: "Formaga",
       name: String(input.name).trim(),
@@ -912,7 +946,8 @@ export async function createCapabilityInDb(
     };
     const nextNode = buildCapabilityNodePayload(base, input, computedLevel);
     const saved = await txGraph.upsertNode(nextNode);
-    await syncCapabilityHierarchyAndDomainEdges(tx, saved.node, [], txGraph);
+    const savedCap = saved.node.type === "Formaga" ? saved.node : nextNode;
+    await syncCapabilityHierarchyAndDomainEdges(tx, savedCap, [], txGraph);
     return { capability: saved.node };
   });
 }
@@ -931,7 +966,7 @@ export async function updateCapabilityInDb(
       throw new HttpDomainError(404, `Förmåga '${capabilityId}' hittades inte.`);
     }
 
-    const capNodes = graph.nodes.filter(n => n.type === "Formaga");
+    const capNodes = graph.nodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga");
     const capById = new Map(capNodes.map(c => [c.id, c]));
     const childrenByParent = buildCapabilityChildMap(capNodes, graph.edges);
 
@@ -955,7 +990,10 @@ export async function updateCapabilityInDb(
       buildCapabilityNodePayload(existing, input, newLevel)
     );
     const saved = await txGraph.upsertNode(updatedBase);
-    await syncCapabilityHierarchyAndDomainEdges(tx, saved.node, graph.edges, txGraph);
+    const savedCap = saved.node.type === "Formaga" ? saved.node : updatedBase;
+    if (savedCap.type === "Formaga") {
+      await syncCapabilityHierarchyAndDomainEdges(tx, savedCap, graph.edges, txGraph);
+    }
 
     // Uppdatera eventuella barnförmågors level rekursivt
     const syncChildrenLevel = async (parentId: string, parentLevel: number): Promise<void> => {
@@ -1177,7 +1215,15 @@ export async function overrideOrResetObjectLifecycleInDb(
       appLifecycleById
     });
 
-    const nextNode: EANode = { ...existing };
+    const lifecycleExisting = isLifecycleEANode(existing) ? existing : null;
+    if (!lifecycleExisting) {
+      throw new HttpDomainError(
+        400,
+        `Livscykelöverstyrning stöds för Applikation, Service, Komponent och Produkt (ej '${existing.type}').`
+      );
+    }
+
+    const nextNode: EANodeByType<"Applikation" | "Service" | "Komponent" | "Produkt"> = { ...lifecycleExisting } as EANodeByType<"Applikation" | "Service" | "Komponent" | "Produkt">;
     if (input.resetToCalculated) {
       nextNode.portfolioAction = baseCalc.calculatedAction;
       nextNode.architectureState = baseCalc.calculatedState;

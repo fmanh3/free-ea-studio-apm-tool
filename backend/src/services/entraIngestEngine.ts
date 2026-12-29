@@ -1,4 +1,9 @@
-import { EANode, GraphStoreAdapter, resolveVendorDomain } from "../types/coreTypes";
+import {
+  EANode,
+  EANodeByType,
+  GraphStoreAdapter,
+  resolveVendorDomain
+} from "../types/coreTypes";
 import { SqlDatabase } from "../db/database";
 import { buildStructuralProposalsBatch, submitStructuralProposalsBatchInDb } from "./proposalsEngine";
 
@@ -123,6 +128,9 @@ function normalizeDisplayName(raw: string): string {
 }
 
 export function deriveSsoStatusForNode(node: EANode): SsoStatusKind {
+  if (node.type !== "Applikation") {
+    return "Unlinked";
+  }
   if (node.ssoStatus === "VerifiedEntraSso" || node.ssoStatus === "RegisteredNoSso" || node.ssoStatus === "Unlinked") {
     if ((!node.entraAppIds || node.entraAppIds.length === 0) && node.ssoStatus !== "Unlinked") {
       return node.ssoStatus;
@@ -137,7 +145,7 @@ export function deriveSsoStatusForNode(node: EANode): SsoStatusKind {
 
 export function deriveSaasIam001EvidenceForObject(node: EANode, refDate: Date = new Date()): DerivedSaasIamEvidence {
   const ssoStatus = deriveSsoStatusForNode(node);
-  const ids = (node.entraAppIds || []).map(normalizeUuid).filter(Boolean);
+  const ids = (node.type === "Applikation" ? node.entraAppIds || [] : []).map(normalizeUuid).filter(Boolean);
   const today = refDate.toISOString().slice(0, 10);
 
   if (ssoStatus === "VerifiedEntraSso" && ids.length > 0) {
@@ -213,17 +221,21 @@ export function deriveSaasIam001EvidenceForObject(node: EANode, refDate: Date = 
 
 export function buildEntraSsoOverview(nodes: EANode[], refDate: Date = new Date()): EntraSsoOverviewReport {
   const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t.name]));
-  const targets = nodes.filter(n => n.type === "Applikation" || n.type === "Service");
+  const targets = nodes.filter(
+    (n): n is EANodeByType<"Applikation" | "Service"> => n.type === "Applikation" || n.type === "Service"
+  );
 
   const rows: EntraObjectComplianceRow[] = targets.map(node => {
-    const entraAppIds = (node.entraAppIds || []).map(normalizeUuid).filter(Boolean);
+    const entraAppIds = (node.type === "Applikation" ? node.entraAppIds || [] : []).map(normalizeUuid).filter(Boolean);
     const ssoStatus = deriveSsoStatusForNode(node);
     let daysToCredentialExpiry: number | undefined;
     let credentialExpiringSoon = false;
     let credentialExpired = false;
+    const credentialExpiryDate = node.type === "Applikation" ? node.credentialExpiryDate : undefined;
+    const accessOwnerTeamId = node.type === "Applikation" ? node.accessOwnerTeamId : undefined;
 
-    if (node.credentialExpiryDate) {
-      const parsed = new Date(node.credentialExpiryDate);
+    if (credentialExpiryDate) {
+      const parsed = new Date(credentialExpiryDate);
       if (!Number.isNaN(parsed.getTime())) {
         daysToCredentialExpiry = Math.round((parsed.getTime() - refDate.getTime()) / (86400 * 1000));
         credentialExpired = daysToCredentialExpiry < 0;
@@ -237,11 +249,11 @@ export function buildEntraSsoOverview(nodes: EANode[], refDate: Date = new Date(
       objectType: node.type,
       ownerTeamId: node.ownerTeamId,
       ownerTeamName: node.ownerTeamId ? teamMap.get(node.ownerTeamId) : undefined,
-      accessOwnerTeamId: node.accessOwnerTeamId,
-      accessOwnerTeamName: node.accessOwnerTeamId ? teamMap.get(node.accessOwnerTeamId) : undefined,
+      accessOwnerTeamId,
+      accessOwnerTeamName: accessOwnerTeamId ? teamMap.get(accessOwnerTeamId) : undefined,
       entraAppIds,
       ssoStatus,
-      credentialExpiryDate: node.credentialExpiryDate,
+      credentialExpiryDate,
       daysToCredentialExpiry,
       credentialExpiringSoon,
       credentialExpired,
@@ -276,7 +288,9 @@ export async function ingestEntraApplications(
   const agentSource = options?.agentSource || "Entra ID Ingest Agent";
   const { nodes, edges } = await store.getGraph();
 
-  const candidates = nodes.filter(n => n.type === "Applikation" || n.type === "Service");
+  const candidates = nodes.filter(
+    (n): n is EANodeByType<"Applikation" | "Service"> => n.type === "Applikation" || n.type === "Service"
+  );
   const vendorById = new Map(nodes.filter(n => n.type === "Leverantor").map(v => [v.id, v]));
   const productById = new Map(nodes.filter(n => n.type === "Produkt").map(p => [p.id, p]));
   const teams = nodes.filter(n => n.type === "Team");
@@ -296,7 +310,9 @@ export async function ingestEntraApplications(
     if (!appId || !raw.displayName) continue;
 
     // Step 1: Exact entraAppIds match
-    let hit = candidates.find(c => (c.entraAppIds || []).map(normalizeUuid).includes(appId));
+    let hit = candidates.find(
+      c => c.type === "Applikation" && (c.entraAppIds || []).map(normalizeUuid).includes(appId)
+    );
     let matchMethod: EntraIngestMatchRecord["matchMethod"] = "exact_entra_id";
 
     // Step 2: Domain + Product/Vendor match
@@ -322,7 +338,7 @@ export async function ingestEntraApplications(
       if (targetNorm.length >= 4) {
         hit = candidates.find(c => {
           if (normalizeDisplayName(c.name) === targetNorm) return true;
-          return (c.aliases || []).some(a => normalizeDisplayName(a) === targetNorm);
+          return c.type === "Applikation" && (c.aliases || []).some(a => normalizeDisplayName(a) === targetNorm);
         });
         if (hit) matchMethod = "normalized_name";
       }
@@ -330,13 +346,14 @@ export async function ingestEntraApplications(
 
     if (hit) {
       const previousSsoStatus = deriveSsoStatusForNode(hit);
-      const mergedIds = Array.from(new Set([...(hit.entraAppIds || []).map(normalizeUuid), appId])).filter(Boolean);
+      const prevIds = hit.type === "Applikation" ? hit.entraAppIds || [] : [];
+      const mergedIds = Array.from(new Set([...prevIds.map(normalizeUuid), appId])).filter(Boolean);
       const isSsoActive =
         raw.isEnabled !== false &&
         (raw.ssoMode === "OIDC" || raw.ssoMode === "SAML" || previousSsoStatus === "VerifiedEntraSso");
       const derivedSsoStatus: SsoStatusKind = isSsoActive ? "VerifiedEntraSso" : "RegisteredNoSso";
 
-      let inferredAccessTeam = hit.accessOwnerTeamId;
+      let inferredAccessTeam = hit.type === "Applikation" ? hit.accessOwnerTeamId : undefined;
       if (!inferredAccessTeam && raw.assignedGroups && raw.assignedGroups.length > 0) {
         for (const g of raw.assignedGroups) {
           const tId = groupToTeamId.get(g.toLowerCase());
@@ -348,20 +365,23 @@ export async function ingestEntraApplications(
       }
 
       // Keep earliest credentialExpiryDate so impending expiry is never masked
-      let nextExpiry = hit.credentialExpiryDate;
+      let nextExpiry = hit.type === "Applikation" ? hit.credentialExpiryDate : undefined;
       if (raw.credentialExpiryDate) {
         if (!nextExpiry || raw.credentialExpiryDate < nextExpiry) {
           nextExpiry = raw.credentialExpiryDate;
         }
       }
 
-      const updatedNode: EANode = {
-        ...hit,
-        entraAppIds: mergedIds,
-        ssoStatus: derivedSsoStatus,
-        accessOwnerTeamId: inferredAccessTeam,
-        credentialExpiryDate: nextExpiry
-      };
+      const updatedNode: EANode =
+        hit.type === "Applikation"
+          ? {
+              ...hit,
+              entraAppIds: mergedIds,
+              ssoStatus: derivedSsoStatus,
+              accessOwnerTeamId: inferredAccessTeam,
+              credentialExpiryDate: nextExpiry
+            }
+          : hit;
 
       if (!dryRun) {
         await store.upsertNode(updatedNode);

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { getApiUrl, getAuthHeaders, notifyIfUnauthorized } from "../apiClient";
 import type { ExplorerDeepLinkFilter } from "../useApmGraph";
+import { isCandidateEANode } from "../apmCoreTypes";
 import {
   ARCHITECTURE_STATES,
   COVERAGE_STATUS_META,
@@ -272,7 +273,7 @@ export function CapabilityInspectorPanel({
         .filter(
           n =>
             (n.type === "Applikation" || n.type === "Service" || n.type === "Komponent" || n.type === "Produkt") &&
-            n.isCandidate !== true
+            !isCandidateEANode(n)
         )
         .sort((a, b) => a.type.localeCompare(b.type, "sv") || a.name.localeCompare(b.name, "sv")),
     [allNodes]

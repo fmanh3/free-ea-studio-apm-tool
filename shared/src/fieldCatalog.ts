@@ -3,6 +3,8 @@ import {
   APPLICATION_TYPES,
   ARCHITECTURE_STATES,
   AVAILABILITY_LEVELS,
+  CAPABILITY_CATEGORIES,
+  CAPABILITY_PERSPECTIVES,
   COMPONENT_TYPES,
   CONFIDENTIALITY_LEVELS,
   CRITICALITY_LEVELS,
@@ -10,10 +12,13 @@ import {
   DEPLOY_MODELS,
   ENVIRONMENT_SCOPES,
   EVIDENCE_LEVELS,
+  EXCEPTION_DOMAINS,
+  EXCEPTION_STATUSES,
   INTEGRITY_LEVELS,
   LIFECYCLE_STATES,
   OPERATIONAL_STATES,
   ORGANISATION_TYPES,
+  PROCESS_CATEGORIES,
   SECURITY_CLASSIFICATIONS,
   SEMANTIC_CLASSIFICATION_STATUSES,
   SERVICE_KINDS,
@@ -26,7 +31,7 @@ import {
   TIME_ACTIONS,
   WORK_STATES,
   type CanonicalEdgeType,
-  type EANode,
+  type EANodeFieldName,
   type EAObjectType
 } from "./metamodel";
 
@@ -55,7 +60,7 @@ export interface FieldOptionItem {
 }
 
 export interface FieldCatalogEntry {
-  fieldName: keyof EANode & string;
+  fieldName: EANodeFieldName;
   label: string;
   section: FieldCatalogSection;
   valueType: FieldValueKind;
@@ -71,6 +76,8 @@ export const OBJECT_TYPE_LABELS: Record<EAObjectType, string> = {
   Service: "Service (Tjänstekontrakt)",
   Komponent: "Komponent (Byggsten)",
   Formaga: "Förmåga",
+  Process: "Process (Värdeflöde)",
+  Avvikelse: "Avvikelse (Dispens)",
   Produktomrade: "Produktområde (Domän)",
   Information: "Informationsobjekt",
   Integration: "Integration",
@@ -119,7 +126,12 @@ export const EDGE_TYPE_LABELS: Record<CanonicalEdgeType, string> = {
   EXPOSED_BY: "Exponeras av",
   HOLDS_ROLE: "Har roll",
   CHILD_OF: "Underordnad",
-  PARENT_OF: "Överordnad"
+  PARENT_OF: "Överordnad",
+  SUPPORTS_CAPABILITY: "Stödjer förmåga",
+  USES_INFORMATION: "Använder information",
+  SUPPORTED_BY_TECH: "Stöds av teknik",
+  APPLIES_TO: "Avser objekt",
+  SERVICE_VENDOR: "Drift-/tjänsteleverantör"
 };
 
 function makeOptions(
@@ -330,6 +342,35 @@ const ORG_TYPE_OPTIONS = makeOptions(ORGANISATION_TYPES, {
   Koncernintern: "Koncernintern",
   Offentlig: "Offentlig",
   Privat: "Privat"
+});
+
+const CAPABILITY_PERSPECTIVE_OPTIONS = makeOptions(CAPABILITY_PERSPECTIVES, {
+  Business: "Verksamhetsförmåga (VF)",
+  Platform: "IT-plattformsförmåga (ITP)"
+});
+
+const CAPABILITY_CATEGORY_OPTIONS = makeOptions(CAPABILITY_CATEGORIES, {
+  Core: "Kärnförmåga (Core)",
+  Supporting: "Stödfunktion (Supporting)",
+  Management: "Styrning (Management)"
+});
+
+const PROCESS_CATEGORY_OPTIONS = makeOptions(PROCESS_CATEGORIES, {
+  Core: "Kärnprocess (Core)",
+  Supporting: "Stödprocess (Supporting)",
+  Management: "Ledningsprocess (Management)"
+});
+
+const EXCEPTION_DOMAIN_OPTIONS = makeOptions(EXCEPTION_DOMAINS, {
+  Architecture: "Arkitekturdispens",
+  Security: "Säkerhetsdispens"
+});
+
+const EXCEPTION_STATUS_OPTIONS = makeOptions(EXCEPTION_STATUSES, {
+  Open: "Öppen",
+  InProgress: "Pågående åtgärd",
+  Resolved: "Löst / Åtgärdad",
+  AcceptedRisk: "Accepterad risk"
 });
 
 const BASE_IDENTITY_FIELDS: readonly FieldCatalogEntry[] = [
@@ -798,11 +839,41 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
   Formaga: [
     ...BASE_IDENTITY_FIELDS,
     {
+      fieldName: "code",
+      label: "Domänkod",
+      section: "Grunddata",
+      valueType: "string",
+      helpText: "Stabil domänkod (t.ex. VF-1.2 eller ITP-04)."
+    },
+    {
+      fieldName: "perspective",
+      label: "Kartperspektiv (VF / ITP)",
+      section: "Grunddata",
+      valueType: "enum",
+      options: CAPABILITY_PERSPECTIVE_OPTIONS,
+      helpText: "Skiljer verksamhetsförmågor (Business/VF) från plattformsförmågor (Platform/ITP)."
+    },
+    {
       fieldName: "level",
-      label: "Förmågenivå (1–3)",
+      label: "Förmågenivå (1..N)",
       section: "Grunddata",
       valueType: "number",
-      helpText: "Nivå i förmågekartan (L1 område, L2 kärnförmåga, L3 detalj)."
+      helpText: "Hierarkinivå i förmågekartan (L1 och nedåt utan låst övre gräns)."
+    },
+    {
+      fieldName: "capabilityCategory",
+      label: "Verksamhetskategori",
+      section: "Bedömning och klassificering",
+      valueType: "enum",
+      options: CAPABILITY_CATEGORY_OPTIONS,
+      helpText: "Ortogonal verksamhetsroll: Kärnförmåga, Stödfunktion eller Styrning."
+    },
+    {
+      fieldName: "isDraft",
+      label: "Utkast / Spekulativ",
+      section: "Grunddata",
+      valueType: "boolean",
+      helpText: "Markerar att förmågan är ett workshoputkast som ännu inte fastställts."
     },
     {
       fieldName: "parentId",
@@ -879,6 +950,13 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
       helpText: "Önskad målmognad."
     },
     {
+      fieldName: "maturityNote",
+      label: "Mognadsmotivering",
+      section: "Bedömning och klassificering",
+      valueType: "string",
+      helpText: "Förklarar varför mognadsgapet finns eller vad som krävs för målbilden."
+    },
+    {
       fieldName: "downtimeImpactPerHourSek",
       label: "Avbrottskonsekvens (SEK/h)",
       section: "Livscykel och drift",
@@ -891,6 +969,114 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
       section: "Livscykel och drift",
       valueType: "string",
       helpText: "Kvalitativ sammanfattning av verksamhetspåverkan vid avbrott."
+    },
+    ...PROVENANCE_FIELDS
+  ],
+  Process: [
+    ...BASE_IDENTITY_FIELDS,
+    {
+      fieldName: "code",
+      label: "Processkod",
+      section: "Grunddata",
+      valueType: "string",
+      helpText: "Kort spårningskod för värdeflöde eller process (t.ex. PROC-01)."
+    },
+    {
+      fieldName: "processCategory",
+      label: "Processkategori",
+      section: "Grunddata",
+      valueType: "enum",
+      options: PROCESS_CATEGORY_OPTIONS,
+      helpText: "Kärnprocess, Stödprocess eller Ledningsprocess (konceptuell — ej BPMN)."
+    },
+    {
+      fieldName: "parentProcessId",
+      label: "Överordnad process",
+      section: "Ägarskap och kontext",
+      valueType: "reference",
+      referenceTypes: ["Process"],
+      helpText: "Valfri överordnad process i processhierarkin."
+    },
+    {
+      fieldName: "domainId",
+      label: "Produktområde",
+      section: "Ägarskap och kontext",
+      valueType: "reference",
+      referenceTypes: ["Produktomrade"],
+      helpText: "Tillhörande produktområde."
+    },
+    {
+      fieldName: "ownerPersonId",
+      label: "Processägare",
+      section: "Ägarskap och kontext",
+      valueType: "reference",
+      referenceTypes: ["Person"],
+      helpText: "Ansvarig person för processen."
+    },
+    ...PROVENANCE_FIELDS
+  ],
+  Avvikelse: [
+    ...BASE_IDENTITY_FIELDS,
+    {
+      fieldName: "code",
+      label: "Dispens-ID",
+      section: "Grunddata",
+      valueType: "string",
+      helpText: "Spårbar referenskod för avvikelsen (t.ex. AVV-2026-01)."
+    },
+    {
+      fieldName: "exceptionDomain",
+      label: "Avvikelsedomän",
+      section: "Grunddata",
+      valueType: "enum",
+      options: EXCEPTION_DOMAIN_OPTIONS,
+      helpText: "Arkitekturdispens eller Säkerhetsdispens."
+    },
+    {
+      fieldName: "severity",
+      label: "Allvarlighetsgrad",
+      section: "Bedömning och klassificering",
+      valueType: "enum",
+      options: CRITICALITY_OPTIONS,
+      helpText: "Low | Medium | High | Critical."
+    },
+    {
+      fieldName: "status",
+      label: "Status",
+      section: "Livscykel och drift",
+      valueType: "enum",
+      options: EXCEPTION_STATUS_OPTIONS,
+      helpText: "Aktuellt läge i dispenslivscykeln."
+    },
+    {
+      fieldName: "expiresAt",
+      label: "Utgångsdatum",
+      section: "Livscykel och drift",
+      valueType: "string",
+      helpText: "Slutdatum för tidsbegränsad dispens (YYYY-MM-DD)."
+    },
+    {
+      fieldName: "ownerTeamId",
+      label: "Ansvarigt team",
+      section: "Ägarskap och kontext",
+      valueType: "reference",
+      referenceTypes: ["Team"],
+      helpText: "Team som ansvarar för åtgärdsplan."
+    },
+    {
+      fieldName: "approvedByPersonId",
+      label: "Godkänd av",
+      section: "Ägarskap och kontext",
+      valueType: "reference",
+      referenceTypes: ["Person"],
+      helpText: "Person som godkänt riskacceptans eller dispens."
+    },
+    {
+      fieldName: "remediationPlan",
+      label: "Åtgärdsplan",
+      section: "Livscykel och drift",
+      valueType: "string",
+      helpText: "Hur och när avvikelsen ska lösas."
     },
     ...PROVENANCE_FIELDS
   ],
@@ -938,6 +1124,14 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
   ],
   Information: [
     ...BASE_IDENTITY_FIELDS,
+    {
+      fieldName: "parentInformationId",
+      label: "Överordnad informationsdomän",
+      section: "Grunddata",
+      valueType: "reference",
+      referenceTypes: ["Information"],
+      helpText: "Möjliggör Informationsdomän -> Informationsmängd."
+    },
     {
       fieldName: "domain",
       label: "Informationsdomän",
@@ -1149,14 +1343,6 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
       valueType: "enum",
       options: CRITICALITY_OPTIONS,
       helpText: "Produktens kritikalitet för verksamheten."
-    },
-    {
-      fieldName: "techDebt",
-      label: "Teknisk skuld",
-      section: "Bedömning och klassificering",
-      valueType: "enum",
-      options: CRITICALITY_OPTIONS,
-      helpText: "Bedömd teknisk skuld för produkten."
     },
     {
       fieldName: "actionManualOverride",

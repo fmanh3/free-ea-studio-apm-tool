@@ -3,6 +3,7 @@ import type { PointerEvent } from "react";
 import { getApiUrl } from "../apiClient";
 import { useApmGraph } from "../useApmGraph";
 import { MapIcon, Search } from "../ApmIcons";
+import { isTechnicalEANode } from "../apmCoreTypes";
 import type { EANode, EAObjectType } from "../apmQuestionsCatalog";
 
 const WARDLEY_TYPES = ["ALL", "Formaga", "Applikation", "Service", "Information", "Komponent"] as const;
@@ -30,7 +31,9 @@ export function WardleyMapTab() {
             const src = nodes.find(n => n.id === edge.sourceId);
             const tgt = nodes.find(n => n.id === edge.targetId);
             if (!src || !tgt) return false;
-            const delta = Math.abs(Math.log10(src.tempo || 12) - Math.log10(tgt.tempo || 12));
+            const srcTempo = isTechnicalEANode(src) && src.tempo ? src.tempo : 12;
+            const tgtTempo = isTechnicalEANode(tgt) && tgt.tempo ? tgt.tempo : 12;
+            const delta = Math.abs(Math.log10(srcTempo) - Math.log10(tgtTempo));
             return (edge.coupling || 0.25) * delta > 0.35;
           });
           if (!hasRisk) return false;
@@ -42,10 +45,10 @@ export function WardleyMapTab() {
   const getNodePosition = useCallback(
     (node: EANode) => {
       if (dragOverrides[node.id]) return dragOverrides[node.id];
-      const tempo = node.tempo || 12;
+      const tempo = isTechnicalEANode(node) && node.tempo ? node.tempo : 12;
       const xStage = tempo <= 3 ? "Genesis" : tempo <= 12 ? "Product" : "Commodity";
       const sameBucket = filteredWardleyNodes.filter(n => {
-        const t = n.tempo || 12;
+        const t = isTechnicalEANode(n) && n.tempo ? n.tempo : 12;
         const xs = t <= 3 ? "Genesis" : t <= 12 ? "Product" : "Commodity";
         return xs === xStage && n.type === node.type;
       });
@@ -233,15 +236,17 @@ export function WardleyMapTab() {
                   <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[11px] space-y-1.5 text-slate-400">
                     <div className="flex justify-between">
                       <span>Evolutionstakt (Tempo):</span>
-                      <span className="font-mono text-purple-400 font-bold">&tau; = {node.tempo || 12} m&aring;nader</span>
+                      <span className="font-mono text-purple-400 font-bold">
+                        &tau; = {(isTechnicalEANode(node) && node.tempo) || 12} m&aring;nader
+                      </span>
                     </div>
-                    {node.criticality && (
+                    {(isTechnicalEANode(node) || node.type === "Formaga" || node.type === "Produkt") && node.criticality && (
                       <div className="flex justify-between">
                         <span>Verksamhetskritikalitet:</span>
                         <span className="font-bold text-white">{node.criticality}</span>
                       </div>
                     )}
-                    {node.techDebt && (
+                    {isTechnicalEANode(node) && node.techDebt && (
                       <div className="flex justify-between">
                         <span>Teknisk Skuld:</span>
                         <span className="font-bold text-slate-300">{node.techDebt}</span>
@@ -263,7 +268,9 @@ export function WardleyMapTab() {
 
                           const src = isSource ? node : partner;
                           const tgt = isSource ? partner : node;
-                          const delta = Math.abs(Math.log10(src.tempo || 12) - Math.log10(tgt.tempo || 12));
+                          const srcTempo = isTechnicalEANode(src) && src.tempo ? src.tempo : 12;
+                          const tgtTempo = isTechnicalEANode(tgt) && tgt.tempo ? tgt.tempo : 12;
+                          const delta = Math.abs(Math.log10(srcTempo) - Math.log10(tgtTempo));
                           const shear = Number(((edge.coupling || 0.1) * delta).toFixed(2));
                           const isCritical = shear > 0.35;
 

@@ -1,4 +1,4 @@
-import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import { EANode, EANodeByType, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
 
 export interface EnrichedIntegrationFlow {
   id: string;
@@ -35,7 +35,7 @@ export function analyzeIntegrationsAndExternalFlows(nodes: EANode[], edges: EAEd
   const flows: EnrichedIntegrationFlow[] = [];
 
   // 1. Explicit Integration nodes (Zon 2)
-  const integrationNodes = nodes.filter(n => n.type === "Integration");
+  const integrationNodes = nodes.filter((n): n is EANodeByType<"Integration"> => n.type === "Integration");
   for (const integ of integrationNodes) {
     const expEdge = edges.find(e => e.type === "EXPOSED_BY" && e.targetId === integ.id);
     const flowEdge = edges.find(e => e.type === "FLOWS_TO" && e.sourceId === integ.id);
@@ -45,13 +45,14 @@ export function analyzeIntegrationsAndExternalFlows(nodes: EANode[], edges: EAEd
     const transpInfos = edges
       .filter(e => e.type === "TRANSPORTS" && e.sourceId === integ.id)
       .map(e => nodeMap.get(e.targetId))
-      .filter((n): n is EANode => Boolean(n && n.type === "Information"));
+      .filter((n): n is EANodeByType<"Information"> => Boolean(n && n.type === "Information"));
 
     const viaIds = integ.viaComponentIds || [];
     const viaComponents = viaIds
       .map((cid, idx) => {
         const c = nodeMap.get(cid);
-        return c ? { order: idx + 1, id: c.id, name: c.name, componentType: c.componentType || "Middleware" } : null;
+        const componentType = c?.type === "Komponent" ? c.componentType || "Middleware" : "Middleware";
+        return c ? { order: idx + 1, id: c.id, name: c.name, componentType } : null;
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
 

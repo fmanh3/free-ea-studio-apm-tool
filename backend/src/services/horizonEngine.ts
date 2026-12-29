@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { EANode } from "../types/coreTypes";
+import { EANode, EANodeByType, isTechnicalEANode } from "../types/coreTypes";
 import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { createPortfolioRepo, StoredHorizonSignalRecord } from "../db/repos/portfolioRepo";
@@ -268,7 +268,7 @@ export async function runEcosystemHorizonScanInDb(
         }
       }
       for (const n of nodes) {
-        if (n.commercialProductId && intermediateIds.has(n.commercialProductId)) {
+        if (isTechnicalEANode(n) && n.commercialProductId && intermediateIds.has(n.commercialProductId)) {
           intermediateIds.add(n.id);
           if (n.type === "Applikation") affectedAppIds.add(n.id);
         }
@@ -284,7 +284,7 @@ export async function runEcosystemHorizonScanInDb(
 
     const affectedApps = Array.from(affectedAppIds)
       .map(id => nodeById.get(id))
-      .filter((n): n is EANode => Boolean(n));
+      .filter((n): n is EANodeByType<"Applikation"> => Boolean(n && n.type === "Applikation"));
 
     // 3. Find exposed Capabilities (Formaga) realized by affected applications
     const exposedCapMap = new Map<string, { id: string; name: string; downtimeImpactPerHourSek: number }>();

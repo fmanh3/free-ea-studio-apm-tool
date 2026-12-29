@@ -337,7 +337,7 @@ export function buildStructuralProposalsBatch(
     } else if (item.proposalKind === "Kandidat" && item.candidatePayload) {
       const cp = item.candidatePayload;
       const keyPart =
-        resolveVendorDomain(cp.vendorNode) ||
+        resolveVendorDomain(cp.vendorNode?.type === "Leverantor" ? cp.vendorNode : undefined) ||
         cp.productNode?.name?.toLowerCase().trim() ||
         cp.vendorNode?.name?.toLowerCase().trim() ||
         "cand";

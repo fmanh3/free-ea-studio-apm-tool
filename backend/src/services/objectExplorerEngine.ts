@@ -6,8 +6,12 @@ import {
   formatFieldDisplayValue,
   getFieldCatalogEntry,
   getFieldCatalogForType,
+  isDomainScopedEANode,
   isEAObjectType,
   isFieldValueEmpty,
+  isLifecycleEANode,
+  isTeamOwnedEANode,
+  isTechnicalEANode,
   type BulkSetFieldRequestDto,
   type BulkSetFieldResponseDto,
   type EAEdge,
@@ -132,18 +136,23 @@ export function searchExplorerObjects(
 
   const textMatched = nodes.filter(node => {
     if (!q) return true;
-    const ownerTeamName = node.ownerTeamId ? nodeMap.get(node.ownerTeamId)?.name ?? "" : "";
-    const domainName = node.domainId ? nodeMap.get(node.domainId)?.name ?? "" : "";
-    const productName = node.commercialProductId ? nodeMap.get(node.commercialProductId)?.name ?? "" : "";
-    const owningAppName = node.owningApplicationId ? nodeMap.get(node.owningApplicationId)?.name ?? "" : "";
+    const ownerTeamId = isTeamOwnedEANode(node) ? node.ownerTeamId : undefined;
+    const domainId = isDomainScopedEANode(node) ? node.domainId : undefined;
+    const commercialProductId = isTechnicalEANode(node) ? node.commercialProductId : undefined;
+    const owningApplicationId = node.type === "Service" ? node.owningApplicationId : undefined;
+    const vendorDomain = node.type === "Leverantor" ? node.vendorDomain ?? "" : "";
+    const ownerTeamName = ownerTeamId ? nodeMap.get(ownerTeamId)?.name ?? "" : "";
+    const domainName = domainId ? nodeMap.get(domainId)?.name ?? "" : "";
+    const productName = commercialProductId ? nodeMap.get(commercialProductId)?.name ?? "" : "";
+    const owningAppName = owningApplicationId ? nodeMap.get(owningApplicationId)?.name ?? "" : "";
     const neighborNames = Array.from(neighborsById.get(node.id) ?? []).join(" ");
-    const aliases = Array.isArray(node.aliases) ? node.aliases.join(" ") : "";
+    const aliases = node.type === "Applikation" && Array.isArray(node.aliases) ? node.aliases.join(" ") : "";
     const haystack = [
       node.id,
       node.name,
       node.description,
       node.externalKey ?? "",
-      node.vendorDomain ?? "",
+      vendorDomain,
       aliases,
       ownerTeamName,
       domainName,
@@ -177,8 +186,10 @@ export function searchExplorerObjects(
   const pageNodes = filtered.slice(start, start + pageSize);
 
   const items: ExplorerListItemDto[] = pageNodes.map(node => {
-    const ownerTeamName = node.ownerTeamId ? nodeMap.get(node.ownerTeamId)?.name : undefined;
-    const domainName = node.domainId ? nodeMap.get(node.domainId)?.name : undefined;
+    const ownerTeamId = isTeamOwnedEANode(node) ? node.ownerTeamId : undefined;
+    const domainId = isDomainScopedEANode(node) ? node.domainId : undefined;
+    const ownerTeamName = ownerTeamId ? nodeMap.get(ownerTeamId)?.name : undefined;
+    const domainName = domainId ? nodeMap.get(domainId)?.name : undefined;
     const derivedSec = TECHNICAL_DERIVED_SECURITY_TYPES.has(node.type)
       ? deriveTechnicalObjectSecurity(node.id, [...nodes], [...edges])
       : null;
@@ -197,18 +208,18 @@ export function searchExplorerObjects(
       name: node.name,
       description: node.description,
       externalKey: node.externalKey,
-      ownerTeamId: node.ownerTeamId,
+      ownerTeamId,
       ownerTeamName,
-      domainId: node.domainId,
+      domainId,
       domainName,
-      architectureState: node.architectureState,
-      portfolioAction: node.portfolioAction,
-      operationalState: node.operationalState,
-      lifecycleState: node.lifecycleState,
-      workState: node.workState,
-      deliveryModel: node.deliveryModel,
-      deployModel: node.deployModel,
-      technicalControl: node.technicalControl,
+      architectureState: isLifecycleEANode(node) ? node.architectureState : undefined,
+      portfolioAction: isLifecycleEANode(node) ? node.portfolioAction : undefined,
+      operationalState: isTechnicalEANode(node) ? node.operationalState : undefined,
+      lifecycleState: isTechnicalEANode(node) ? node.lifecycleState : undefined,
+      workState: isTechnicalEANode(node) ? node.workState : undefined,
+      deliveryModel: node.type === "Applikation" ? node.deliveryModel : undefined,
+      deployModel: node.type === "Applikation" ? node.deployModel : undefined,
+      technicalControl: node.type === "Applikation" ? node.technicalControl : undefined,
       sourceOfTruth: node.sourceOfTruth,
       evidenceLevel: node.evidenceLevel,
       confidence: node.confidence,

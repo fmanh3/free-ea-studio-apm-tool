@@ -1,5 +1,8 @@
 import { Router } from "express";
 import {
+  isCandidateEANode,
+  isLifecycleEANode,
+  isTechnicalEANode,
   type BulkSetFieldRequestDto,
   type ExplorerFieldCondition,
   validateEAEdgePayload,
@@ -123,7 +126,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
         const { nodes: gNodes } = await ctx.getActiveGraphData();
         const srcNode = gNodes.find(n => n.id === edge.sourceId);
         const tgtNode = gNodes.find(n => n.id === edge.targetId);
-        if (srcNode?.isCandidate || tgtNode?.isCandidate) {
+        if (isCandidateEANode(srcNode) || isCandidateEANode(tgtNode)) {
           return res.status(409).json({
             error: "Kandidatspärr (#112): Kandidatobjekt under utredning kan inte väljas i aktiva driftintegrationer förrän ett beslut har status Beslutat."
           });
@@ -201,7 +204,10 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
 
       let riskScore = 0;
       affectedNodes.forEach(item => {
-        const crit = item.criticality || "Medium";
+        const crit =
+          (isTechnicalEANode(item) || item.type === "Formaga" || item.type === "Produkt") && item.criticality
+            ? item.criticality
+            : "Medium";
         const weight = crit === "Critical" ? 10 : crit === "High" ? 6 : crit === "Medium" ? 3 : 1;
         const distanceFactor = item.distance === 1 ? 1.0 : item.distance === 2 ? 0.6 : 0.3;
         riskScore += weight * distanceFactor;
@@ -230,7 +236,13 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
       const { nodes: currentNodes, edges: currentEdges } = await ctx.getActiveGraphData();
 
       const nodesSummary = currentNodes
-        .map(n => `- ${n.name} (Typ: ${n.type}, Status: ${n.architectureState || "Ej bedömt"}, Kritikalitet: ${n.criticality || "Ej bedömt"}, Skuld: ${n.techDebt || "Ej bedömt"})`)
+        .map(n => {
+          const archState = isLifecycleEANode(n) ? n.architectureState : undefined;
+          const crit =
+            isTechnicalEANode(n) || n.type === "Formaga" || n.type === "Produkt" ? n.criticality : undefined;
+          const debt = isTechnicalEANode(n) ? n.techDebt : undefined;
+          return `- ${n.name} (Typ: ${n.type}, Status: ${archState || "Ej bedömt"}, Kritikalitet: ${crit || "Ej bedömt"}, Skuld: ${debt || "Ej bedömt"})`;
+        })
         .join("\n");
       const edgesSummary = currentEdges
         .map(e => {
@@ -271,7 +283,7 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
       } else if (lower.includes("blast") || lower.includes("konsekvens") || lower.includes("radie")) {
         responseText = "AURA: Enligt graf-analysen har kärnsystem med många POINT-TO-POINT-integrationer högst Blast Index. Förändringar i sådana nav bör först verifieras med Blast Radius-traversering och koordineras med ansvarigt ägarteam.";
       } else if (lower.includes("gdpr") || lower.includes("personuppgift")) {
-        const gdprCount = currentNodes.filter(n => Boolean(n.gdpr)).length;
+        const gdprCount = currentNodes.filter(n => n.type === "Information" && Boolean(n.gdpr)).length;
         responseText = `AURA: Det finns för närvarande ${gdprCount} informationsnoder i grafen som bär personuppgifter (GDPR-klassade). Kontrollera MASTERED_BY-kopplingarna i Dataklassning för att säkerställa entydig master och skyddsklassning.`;
       } else {
         responseText = `AURA: Det aktuella systemlandskapet innehåller totalt ${currentNodes.length} arkitekturtillgångar och ${currentEdges.length} relationer. Jag rekommenderar att granska scenariot för betalningskonsolidering samt utvärdera aktiva förslag i granskningskön för att sänka den tekniska skulden.`;

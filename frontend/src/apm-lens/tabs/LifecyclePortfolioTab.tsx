@@ -1,4 +1,6 @@
 import { AlertTriangle, Columns, Play } from "../ApmIcons";
+import { isLifecycleEANode } from "../apmCoreTypes";
+import type { EANodeByType } from "../apmCoreTypes";
 import type { ArchitectureState, EANode } from "../apmQuestionsCatalog";
 import { TechnicalObjectPortfolioView } from "../explorer/TechnicalObjectPortfolioView";
 
@@ -26,25 +28,25 @@ const BOARD_COLUMNS: Array<{
     state: "AsIs",
     label: "As-Is (Befintligt Bestånd)",
     dotClass: "bg-blue-500 animate-pulse",
-    matchNode: n => n.architectureState === "AsIs"
+    matchNode: n => isLifecycleEANode(n) && n.architectureState === "AsIs"
   },
   {
     state: "Transition",
     label: "Transition (Övergångsfas)",
     dotClass: "bg-amber-500 animate-pulse",
-    matchNode: n => n.architectureState === "Transition"
+    matchNode: n => isLifecycleEANode(n) && n.architectureState === "Transition"
   },
   {
     state: "Target",
     label: "Target (Målarkitektur)",
     dotClass: "bg-emerald-500 animate-pulse",
-    matchNode: n => n.architectureState === "Target"
+    matchNode: n => isLifecycleEANode(n) && n.architectureState === "Target"
   },
   {
     state: "UNASSESSED",
     label: "– (Ej bedömt)",
     dotClass: "bg-slate-500",
-    matchNode: n => !n.architectureState
+    matchNode: n => !isLifecycleEANode(n) || !n.architectureState
   }
 ];
 
@@ -76,7 +78,12 @@ export function LifecyclePortfolioTab({
                 <AlertTriangle className="w-3.5 h-3.5" /> KRITISK OUTRETT RISKZONE
               </span>
               <div className="space-y-2 max-h-[140px] overflow-y-auto">
-                {nodes.filter(n => n.type === "Applikation" && (n.techDebt === "Critical" || n.techDebt === "High")).map(sys => (
+                {nodes
+                  .filter(
+                    (n): n is EANodeByType<"Applikation"> =>
+                      n.type === "Applikation" && (n.techDebt === "Critical" || n.techDebt === "High")
+                  )
+                  .map(sys => (
                   <div key={sys.id} className="bg-slate-900 p-2.5 rounded-lg border border-rose-500/20 flex justify-between items-center">
                     <span className="text-xs font-bold text-white">{sys.name}</span>
                     <div className="flex gap-2">
@@ -191,9 +198,12 @@ export function LifecyclePortfolioTab({
           {lifecycleViewMode === "board" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {BOARD_COLUMNS.map(col => {
-                const items = nodes.filter(
-                  n => (n.type === "Applikation" || n.type === "Komponent") && col.matchNode(n) && (timeFilter === "ALL" || n.portfolioAction === timeFilter)
-                );
+                const items = nodes
+                  .filter(
+                    (n): n is EANodeByType<"Applikation" | "Komponent"> =>
+                      n.type === "Applikation" || n.type === "Komponent"
+                  )
+                  .filter(n => col.matchNode(n) && (timeFilter === "ALL" || n.portfolioAction === timeFilter));
                 return (
                   <div key={col.state} className="bg-slate-950/40 rounded-xl border border-slate-800/80 p-4 space-y-4">
                     <div className="flex justify-between items-center border-b border-slate-800 pb-2">
@@ -320,7 +330,11 @@ export function LifecyclePortfolioTab({
 
               <div className="space-y-2 max-h-[450px] overflow-y-auto pr-1">
                 {nodes
-                  .filter(n => (n.type === "Applikation" || n.type === "Komponent") && (timeFilter === "ALL" || n.portfolioAction === timeFilter))
+                  .filter(
+                    (n): n is EANodeByType<"Applikation" | "Komponent"> =>
+                      n.type === "Applikation" || n.type === "Komponent"
+                  )
+                  .filter(n => timeFilter === "ALL" || n.portfolioAction === timeFilter)
                   .map(n => {
                     const action = n.portfolioAction || null;
                     const state = n.architectureState || null;

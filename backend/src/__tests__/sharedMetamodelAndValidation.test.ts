@@ -449,6 +449,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
       assert.equal(teamMigrated.deliveryModel, undefined);
 
       const infoMigrated = (await legacyRepos.graph.getNodeById("info-legacy"))!.node;
+      if (infoMigrated.type !== "Information") assert.fail("Expected Information node");
       assert.equal(infoMigrated.security, "Confidential");
 
       const metaRes = await legacyDb.query<{ value: string }>(
@@ -697,10 +698,25 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
         .filter((n): n is EANode => Boolean(n));
       if (sources.length === 0) return false;
       const allMigrateOrEliminate = sources.every(
-        s => s.portfolioAction === "Migrate" || s.portfolioAction === "Eliminate"
+        s =>
+          (s.type === "Applikation" ||
+            s.type === "Service" ||
+            s.type === "Komponent" ||
+            s.type === "Integration" ||
+            s.type === "Formaga" ||
+            s.type === "Produkt") &&
+          (s.portfolioAction === "Migrate" || s.portfolioAction === "Eliminate")
       );
       const hasSustainableTarget = sources.some(
-        s => s.architectureState === "Target" && (s.portfolioAction === "Invest" || s.portfolioAction === "Tolerate")
+        s =>
+          (s.type === "Applikation" ||
+            s.type === "Service" ||
+            s.type === "Komponent" ||
+            s.type === "Integration" ||
+            s.type === "Formaga" ||
+            s.type === "Produkt") &&
+          s.architectureState === "Target" &&
+          (s.portfolioAction === "Invest" || s.portfolioAction === "Tolerate")
       );
       return allMigrateOrEliminate && !hasSustainableTarget;
     });

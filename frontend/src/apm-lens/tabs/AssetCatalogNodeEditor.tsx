@@ -7,7 +7,9 @@ import {
 } from "../apmCoreTypes";
 import type {
   ComponentType,
-  CriticalityLevel
+  CriticalityLevel,
+  EANodeByType,
+  EANodeDraft
 } from "../apmCoreTypes";
 import type {
   BlastRadiusReport,
@@ -23,8 +25,8 @@ interface AssetCatalogNodeEditorProps {
   nodes: EANode[];
   edges: EAEdge[];
   selectedCatalogType: EAObjectType;
-  editingNode: Partial<EANode> | null;
-  onChangeEditingNode: (updater: (prev: Partial<EANode> | null) => Partial<EANode> | null) => void;
+  editingNode: EANodeDraft | null;
+  onChangeEditingNode: (updater: (prev: EANodeDraft | null) => EANodeDraft | null) => void;
   onCancelEdit: () => void;
   onSaveNode: (e: React.FormEvent) => Promise<void>;
   selectedBlastRadiusNodeId: string | null;
@@ -38,12 +40,16 @@ const TREFOIL_TYPES = new Set<EAObjectType>(["Applikation", "Service", "Komponen
 const DERIVED_SECURITY_TYPES = new Set<EAObjectType>(["Applikation", "Service", "Komponent", "Integration"]);
 
 function buildCapabilityParentOptions(
-  editingNode: Partial<EANode>,
+  editingNode: EANodeDraft,
   nodes: EANode[],
   edges: EAEdge[]
-): { currentParentId: string; eligibleParents: EANode[]; capNodes: EANode[] } {
+): {
+  currentParentId: string;
+  eligibleParents: EANodeByType<"Formaga">[];
+  capNodes: EANodeByType<"Formaga">[];
+} {
   const capNodes = nodes
-    .filter(n => n.type === "Formaga")
+    .filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga")
     .sort((a, b) => a.name.localeCompare(b.name, "sv"));
   const capIds = new Set(capNodes.map(c => c.id));
   const childrenByParent = new Map<string, Set<string>>();

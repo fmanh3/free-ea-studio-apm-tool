@@ -1,9 +1,12 @@
 import {
+  ALLOWED_NODE_FIELDS_BY_TYPE,
   APPLICATION_ROLES,
   APPLICATION_TYPES,
   ARCHITECTURE_STATES,
   AVAILABILITY_LEVELS,
   CANONICAL_EDGE_TYPES,
+  CAPABILITY_CATEGORIES,
+  CAPABILITY_PERSPECTIVES,
   COMPONENT_TYPES,
   CONFIDENTIALITY_LEVELS,
   CRITICALITY_LEVELS,
@@ -12,10 +15,13 @@ import {
   EA_OBJECT_TYPES,
   ENVIRONMENT_SCOPES,
   EVIDENCE_LEVELS,
+  EXCEPTION_DOMAINS,
+  EXCEPTION_STATUSES,
   INTEGRITY_LEVELS,
   LIFECYCLE_STATES,
   OPERATIONAL_STATES,
   ORGANISATION_TYPES,
+  PROCESS_CATEGORIES,
   SECURITY_CLASSIFICATIONS,
   SEMANTIC_CLASSIFICATION_STATUSES,
   SERVICE_KINDS,
@@ -74,6 +80,11 @@ const INTEG_SET: ReadonlySet<string> = new Set(INTEGRITY_LEVELS);
 const AVAIL_SET: ReadonlySet<string> = new Set(AVAILABILITY_LEVELS);
 const SERVICE_TYPE_SET: ReadonlySet<string> = new Set(SERVICE_TYPES);
 const ORG_TYPE_SET: ReadonlySet<string> = new Set(ORGANISATION_TYPES);
+const CAP_PERSPECTIVE_SET: ReadonlySet<string> = new Set(CAPABILITY_PERSPECTIVES);
+const CAP_CATEGORY_SET: ReadonlySet<string> = new Set(CAPABILITY_CATEGORIES);
+const PROCESS_CATEGORY_SET: ReadonlySet<string> = new Set(PROCESS_CATEGORIES);
+const EXCEPTION_DOMAIN_SET: ReadonlySet<string> = new Set(EXCEPTION_DOMAINS);
+const EXCEPTION_STATUS_SET: ReadonlySet<string> = new Set(EXCEPTION_STATUSES);
 
 const RETIRED_V1_AND_CMDB_FIELDS = [
   "state",
@@ -175,12 +186,70 @@ export function validateEANodePayload(raw: unknown): ValidationResult<EANode> {
     errors.push("deliveryModel får endast anges på Applikation (ej Team eller andra objekttyper).");
   }
 
+  if (isEAObjectType(obj.type)) {
+    const allowedFields = ALLOWED_NODE_FIELDS_BY_TYPE[obj.type];
+    for (const [key, val] of Object.entries(obj)) {
+      if (val !== undefined && !allowedFields.has(key)) {
+        errors.push(`Fältet '${key}' är inte tillåtet på objekttypen '${obj.type}' (ADR 0027).`);
+      }
+    }
+  }
+
   if (obj.type !== "Information") {
     if (obj.security !== undefined && obj.security !== null && obj.security !== "") {
       errors.push("security får endast anges på Information; tekniska objekt härleder säkerhetsklassning automatiskt.");
     }
   } else {
     validateOptionalEnum(obj, "security", SECURITY_SET, errors);
+    for (const triFlag of [
+      "gdpr",
+      "article9Sensitive",
+      "nis2Scope",
+      "hasFreeTextFields",
+      "encryptionAtRest",
+      "encryptionInTransit",
+      "auditLoggingRequired"
+    ]) {
+      const flagVal = obj[triFlag];
+      if (flagVal !== undefined && flagVal !== null && typeof flagVal !== "boolean") {
+        errors.push(`${triFlag} på Information måste vara true, false eller null (ej bedömt).`);
+      }
+    }
+  }
+
+  if (obj.type === "Formaga") {
+    validateOptionalEnum(obj, "perspective", CAP_PERSPECTIVE_SET, errors);
+    validateOptionalEnum(obj, "capabilityCategory", CAP_CATEGORY_SET, errors);
+    if (obj.level !== undefined && obj.level !== null) {
+      if (typeof obj.level !== "number" || !Number.isInteger(obj.level) || obj.level < 1) {
+        errors.push("level på Formaga måste vara ett heltal >= 1.");
+      }
+    }
+    if (obj.isDraft !== undefined && obj.isDraft !== null && typeof obj.isDraft !== "boolean") {
+      errors.push("isDraft på Formaga måste vara en boolean.");
+    }
+    if (obj.maturityNote !== undefined && obj.maturityNote !== null && typeof obj.maturityNote !== "string") {
+      errors.push("maturityNote på Formaga måste vara en sträng.");
+    }
+  }
+
+  if (obj.type === "Process") {
+    validateOptionalEnum(obj, "processCategory", PROCESS_CATEGORY_SET, errors);
+  }
+
+  if (obj.type === "Avvikelse") {
+    validateOptionalEnum(obj, "exceptionDomain", EXCEPTION_DOMAIN_SET, errors);
+    validateOptionalEnum(obj, "severity", CRITICALITY_SET, errors);
+    validateOptionalEnum(obj, "status", EXCEPTION_STATUS_SET, errors);
+    if (obj.affectedObjectIds !== undefined && obj.affectedObjectIds !== null && !isStringArray(obj.affectedObjectIds)) {
+      errors.push("affectedObjectIds på Avvikelse måste vara en lista av objekt-ID:n.");
+    }
+  }
+
+  if (obj.type === "Produkt") {
+    if (obj.serviceVendorIds !== undefined && obj.serviceVendorIds !== null && !isStringArray(obj.serviceVendorIds)) {
+      errors.push("serviceVendorIds på Produkt måste vara en lista av leverantörs-ID:n.");
+    }
   }
 
   if (obj.confidence !== undefined && obj.confidence !== null) {

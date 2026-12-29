@@ -227,6 +227,8 @@ describe("APM Lens Domain Separation & Spreadsheet Sync (#252)", () => {
       ...DEFAULT_EXPORT_SELECTIONS,
       Produktomrade: false,
       Formaga: false,
+      Process: false,
+      Avvikelse: false,
       Applikation: false,
       Service: false,
       Komponent: false,
@@ -243,6 +245,8 @@ describe("APM Lens Domain Separation & Spreadsheet Sync (#252)", () => {
       ...DEFAULT_EXPORT_SELECTIONS,
       Produktomrade: true,
       Formaga: false,
+      Process: false,
+      Avvikelse: false,
       Applikation: true,
       Service: false,
       Komponent: false,
@@ -274,6 +278,10 @@ describe("APM Lens Domain Separation & Spreadsheet Sync (#252)", () => {
         rows: [{ ID: "cmp-1", Namn: "AuthLib", Beskrivning: "SDK", "GDPR-känsligt": "Ja" }]
       },
       {
+        name: "Information",
+        rows: [{ ID: "info-imp-1", Namn: "Kundprofil", Beskrivning: "PII", "GDPR-känsligt": "Ja" }]
+      },
+      {
         name: "Relationer",
         rows: [
           { ID: "e-real", "Källa (Source ID)": "cmp-1", "Mål (Target ID)": "dom-x", "Typ (Type)": "REALISES" },
@@ -282,7 +290,7 @@ describe("APM Lens Domain Separation & Spreadsheet Sync (#252)", () => {
       }
     ]);
 
-    assert.equal(parsed.importedNodes.length, 4);
+    assert.equal(parsed.importedNodes.length, 5);
     assert.equal(parsed.importedNodes[0].type, "Produktomrade");
     assert.equal(parsed.importedNodes[1].tempo, undefined);
     assert.equal(parsed.importedNodes[1].criticality, undefined);
@@ -294,7 +302,9 @@ describe("APM Lens Domain Separation & Spreadsheet Sync (#252)", () => {
     assert.equal(parsed.importedNodes[2].architectureState, "Transition");
     assert.equal(parsed.importedNodes[2].portfolioAction, "Migrate");
     assert.equal(parsed.importedNodes[3].tempo, undefined);
-    assert.equal(parsed.importedNodes[3].gdpr, true);
+    assert.equal(parsed.importedNodes[3].gdpr, undefined);
+    assert.equal(parsed.importedNodes[4].type, "Information");
+    assert.equal(parsed.importedNodes[4].gdpr, true);
     assert.equal(parsed.importedEdges.length, 2);
     assert.equal(parsed.importedEdges[0].type, "REALISES");
     assert.equal(parsed.importedEdges[1].type, "INTEGRATES");

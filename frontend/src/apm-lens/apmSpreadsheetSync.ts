@@ -10,7 +10,8 @@ import {
   TECHNICAL_CONTROLS,
   TIME_ACTIONS,
   WORK_STATES,
-  isCanonicalEdgeType
+  isCanonicalEdgeType,
+  isTechnicalEANode
 } from "./apmCoreTypes";
 import type {
   ArchitectureState,
@@ -34,6 +35,8 @@ import type { ParsedSpreadsheetSheet, SpreadsheetSheetInput } from "./spreadshee
 export const DEFAULT_EXPORT_SELECTIONS: Record<EAObjectType, boolean> = {
   Produktomrade: true,
   Formaga: true,
+  Process: true,
+  Avvikelse: true,
   Applikation: true,
   Service: true,
   Komponent: true,
@@ -48,6 +51,8 @@ export const DEFAULT_EXPORT_SELECTIONS: Record<EAObjectType, boolean> = {
 const PLURAL_SHEET_NAMES: Record<EAObjectType, string> = {
   Produktomrade: "Produktområden",
   Formaga: "Förmågor",
+  Process: "Processer",
+  Avvikelse: "Avvikelser",
   Applikation: "Applikationer",
   Service: "Services",
   Komponent: "Komponenter",
@@ -63,6 +68,8 @@ const SHEET_TO_TYPE_MAP: Record<string, EAObjectType> = {
   Produktområden: "Produktomrade",
   Domäner: "Produktomrade",
   Förmågor: "Formaga",
+  Processer: "Process",
+  Avvikelser: "Avvikelse",
   Applikationer: "Applikation",
   Services: "Service",
   Komponenter: "Komponent",
@@ -110,22 +117,28 @@ export function buildOdsExportSheets(
       ID: node.id,
       Namn: node.name,
       Beskrivning: node.description,
-      ...(node.tempo !== undefined && { "Tempo (Månader)": node.tempo }),
-      ...(node.criticality !== undefined && { Kritikalitet: node.criticality }),
-      ...(node.techDebt !== undefined && { "Teknisk Skuld": node.techDebt }),
-      ...(node.architectureState !== undefined && { Arkitekturläge: node.architectureState }),
-      ...(node.portfolioAction !== undefined && { "TIME-åtgärd": node.portfolioAction }),
-      ...(node.operationalState !== undefined && { Driftstatus: node.operationalState }),
-      ...(node.lifecycleState !== undefined && { Livscykelfas: node.lifecycleState }),
-      ...(node.workState !== undefined && { Förändringsstatus: node.workState }),
+      ...(isTechnicalEANode(node) && node.tempo !== undefined && { "Tempo (Månader)": node.tempo }),
+      ...((isTechnicalEANode(node) || node.type === "Formaga" || node.type === "Produkt") &&
+        node.criticality !== undefined && { Kritikalitet: node.criticality }),
+      ...(isTechnicalEANode(node) && node.techDebt !== undefined && { "Teknisk Skuld": node.techDebt }),
+      ...((isTechnicalEANode(node) || node.type === "Formaga" || node.type === "Produkt") &&
+        node.architectureState !== undefined && { Arkitekturläge: node.architectureState }),
+      ...((isTechnicalEANode(node) || node.type === "Formaga" || node.type === "Produkt") &&
+        node.portfolioAction !== undefined && { "TIME-åtgärd": node.portfolioAction }),
+      ...(isTechnicalEANode(node) && node.operationalState !== undefined && { Driftstatus: node.operationalState }),
+      ...(isTechnicalEANode(node) && node.lifecycleState !== undefined && { Livscykelfas: node.lifecycleState }),
+      ...(isTechnicalEANode(node) && node.workState !== undefined && { Förändringsstatus: node.workState }),
       ...(node.type === "Applikation" && node.deliveryModel !== undefined && { Leveransmodell: node.deliveryModel }),
       ...(node.type === "Applikation" && node.deployModel !== undefined && { Driftsättningsmodell: node.deployModel }),
       ...(node.type === "Applikation" && node.technicalControl !== undefined && { "Teknisk kontroll": node.technicalControl }),
       ...(node.type === "Komponent" && node.componentType !== undefined && { Komponenttyp: node.componentType }),
       ...(node.type === "Information" && node.security !== undefined && { Säkerhetsklass: node.security }),
-      ...(node.gdpr !== undefined && { "GDPR-känsligt": node.gdpr ? "Ja" : "Nej" }),
-      ...(node.slaAvailability !== undefined && { "SLA Tillgänglighet": node.slaAvailability }),
-      ...(node.contractUrl !== undefined && { "Avtals-Referens": node.contractUrl })
+      ...(node.type === "Information" &&
+        node.gdpr !== undefined &&
+        node.gdpr !== null && { "GDPR-känsligt": node.gdpr ? "Ja" : "Nej" }),
+      ...(node.type === "Produkt" && node.slaAvailability !== undefined && { "SLA Tillgänglighet": node.slaAvailability }),
+      ...((node.type === "Produkt" || node.type === "Leverantor") &&
+        node.contractUrl !== undefined && { "Avtals-Referens": node.contractUrl })
     }));
     sheets.push({ name: PLURAL_SHEET_NAMES[type], rows: flatRows });
   });
@@ -221,28 +234,36 @@ export function mapParsedSheetsToGraphPayload(parsedSheets: ParsedSpreadsheetShe
               )
             : undefined;
 
+        const isTechType =
+          type === "Applikation" || type === "Service" || type === "Komponent" || type === "Integration";
+        const supportsTime = isTechType || type === "Formaga" || type === "Produkt";
+
         importedNodes.push({
           id: row.ID || row.id || `node-imported-${Date.now()}-${rIdx}`,
           type,
           name,
           description: row.Beskrivning || row.description || row.Description || "",
-          ...(tempoValue !== undefined ? { tempo: tempoValue } : {}),
-          ...(criticalityValue !== undefined ? { criticality: criticalityValue } : {}),
-          ...(techDebtValue !== undefined ? { techDebt: techDebtValue } : {}),
-          ...(architectureStateValue !== undefined ? { architectureState: architectureStateValue } : {}),
-          ...(portfolioActionValue !== undefined ? { portfolioAction: portfolioActionValue } : {}),
-          ...(operationalStateValue !== undefined ? { operationalState: operationalStateValue } : {}),
-          ...(lifecycleStateValue !== undefined ? { lifecycleState: lifecycleStateValue } : {}),
-          ...(workStateValue !== undefined ? { workState: workStateValue } : {}),
+          ...(isTechType && tempoValue !== undefined ? { tempo: tempoValue } : {}),
+          ...(supportsTime && criticalityValue !== undefined ? { criticality: criticalityValue } : {}),
+          ...(isTechType && techDebtValue !== undefined ? { techDebt: techDebtValue } : {}),
+          ...(supportsTime && architectureStateValue !== undefined ? { architectureState: architectureStateValue } : {}),
+          ...(supportsTime && portfolioActionValue !== undefined ? { portfolioAction: portfolioActionValue } : {}),
+          ...(isTechType && operationalStateValue !== undefined ? { operationalState: operationalStateValue } : {}),
+          ...(isTechType && lifecycleStateValue !== undefined ? { lifecycleState: lifecycleStateValue } : {}),
+          ...(isTechType && workStateValue !== undefined ? { workState: workStateValue } : {}),
           ...(deliveryModelValue !== undefined ? { deliveryModel: deliveryModelValue } : {}),
           ...(deployModelValue !== undefined ? { deployModel: deployModelValue } : {}),
           ...(technicalControlValue !== undefined ? { technicalControl: technicalControlValue } : {}),
           ...(componentTypeValue !== undefined ? { componentType: componentTypeValue } : {}),
           ...(securityValue !== undefined ? { security: securityValue } : {}),
-          ...(row["GDPR-känsligt"] ? { gdpr: parseBooleanCell(row["GDPR-känsligt"]) } : {}),
-          ...(row["SLA Tillgänglighet"] ? { slaAvailability: String(row["SLA Tillgänglighet"]) } : {}),
-          ...(row["Avtals-Referens"] ? { contractUrl: String(row["Avtals-Referens"]) } : {})
-        });
+          ...(type === "Information" && row["GDPR-känsligt"] ? { gdpr: parseBooleanCell(row["GDPR-känsligt"]) } : {}),
+          ...(type === "Produkt" && row["SLA Tillgänglighet"]
+            ? { slaAvailability: String(row["SLA Tillgänglighet"]) }
+            : {}),
+          ...((type === "Produkt" || type === "Leverantor") && row["Avtals-Referens"]
+            ? { contractUrl: String(row["Avtals-Referens"]) }
+            : {})
+        } as EANode);
       });
       return;
     }

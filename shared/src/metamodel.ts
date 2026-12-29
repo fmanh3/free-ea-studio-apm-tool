@@ -1,20 +1,45 @@
-export const METAMODEL_VERSION = 3 as const;
+export const METAMODEL_VERSION = 4 as const;
 
 export const EA_OBJECT_TYPES = [
   "Produktomrade",
   "Formaga",
+  "Process",
+  "Information",
+  "Avvikelse",
   "Applikation",
   "Service",
   "Komponent",
   "Integration",
   "Produkt",
-  "Information",
-  "Team",
   "Leverantor",
+  "Team",
   "Person"
 ] as const;
 
 export type EAObjectType = (typeof EA_OBJECT_TYPES)[number];
+
+export const CAPABILITY_PERSPECTIVES = ["Business", "Platform"] as const;
+export type CapabilityPerspective = (typeof CAPABILITY_PERSPECTIVES)[number];
+
+export const CAPABILITY_CATEGORIES = ["Core", "Supporting", "Management"] as const;
+export type CapabilityCategory = (typeof CAPABILITY_CATEGORIES)[number];
+
+export const PROCESS_CATEGORIES = ["Core", "Supporting", "Management"] as const;
+export type ProcessCategory = (typeof PROCESS_CATEGORIES)[number];
+
+export const EXCEPTION_DOMAINS = ["Architecture", "Security"] as const;
+export type ExceptionDomain = (typeof EXCEPTION_DOMAINS)[number];
+
+export const EXCEPTION_STATUSES = ["Open", "InProgress", "Resolved", "AcceptedRisk"] as const;
+export type ExceptionStatus = (typeof EXCEPTION_STATUSES)[number];
+
+export const QUALITY_EXCEPTION_SCOPES = [
+  "MissingInformationLink",
+  "MissingComponentLink",
+  "MissingCapabilityLink",
+  "MissingDomainLink"
+] as const;
+export type QualityExceptionScope = (typeof QUALITY_EXCEPTION_SCOPES)[number];
 
 export const CRITICALITY_LEVELS = ["Low", "Medium", "High", "Critical"] as const;
 export type CriticalityLevel = (typeof CRITICALITY_LEVELS)[number];
@@ -217,245 +242,61 @@ export const CANONICAL_EDGE_TYPES = [
   "DEVELOPED_BY",
   "SECURED_BY",
   "INTEGRATED_BY",
-  "SUPPORTED_BY"
+  "SUPPORTED_BY",
+  "SUPPORTS_CAPABILITY",
+  "USES_INFORMATION",
+  "SUPPORTED_BY_TECH",
+  "APPLIES_TO",
+  "SERVICE_VENDOR"
 ] as const;
 
 export type CanonicalEdgeType = (typeof CANONICAL_EDGE_TYPES)[number];
 export type EAEdgeType = CanonicalEdgeType;
 
-/** Gemensam proveniens & synkbrygga mot CMDB/upptäcktskällor på alla EA-objekt (ADR 0025) */
-export interface ProvenanceFields {
-  externalKey?: string;
-  sourceOfTruth?: SourceOfTruth;
-  sourceRef?: string;
-  lastVerifiedAt?: string;
-  evidenceLevel?: EvidenceLevel;
-  confidence?: number;
-}
-
-/** Gemensamma 5 ortogonala LCM-axlar, förändringstakt & klassningsfält på Treklövern (ADR 0025) */
-export interface LifecycleAndClassificationFields {
-  tempo?: number; // Förändringstakt τ i månader (Stuart Brand Shearing Layers)
-  criticality?: CriticalityLevel;
-  techDebt?: CriticalityLevel;
-  architectureState?: ArchitectureState;
-  portfolioAction?: TimeAction;
-  operationalState?: OperationalState;
-  lifecycleState?: LifecycleState;
-  workState?: WorkState;
-  decisionRef?: string;
-  environmentScope?: EnvironmentScope[];
-  commercialProductId?: string;
-  actionManualOverride?: boolean;
-  stateManualOverride?: boolean;
-  lifecycleOverrideReason?: string;
-  lifecycleOverrideBy?: string;
-  lifecycleOverrideAt?: string;
-}
-
-/** Multi-team ansvarsroller (Issue #65) */
-export interface MultiTeamRoleFields {
-  ownerTeamId?: string;
-  developedByTeamId?: string;
-  operatedByTeamId?: string;
-  securedByTeamId?: string;
-  integratedByTeamId?: string;
-  supportedByTeamId?: string;
-}
-
-/** Produktområde / Domän (Beslut 1B - Issue #99 & Spår C #117) */
-export interface ProduktomradeFields {
-  parentDomainId?: string;
-  domainOwnerPersonId?: string;
-  cloudDomainTag?: string; // ex: "domain:payments-billing"
-  intentionallyCrossDomain?: boolean; // Medvetet områdesoberoende (t.ex. delad plattformskomponent, A8-08)
-}
-
-/** Team (Issue #61) */
-export interface TeamFields {
-  teamType?: "Stream-aligned" | "Platform" | "Enabling" | "Complicated-subsystem";
-  slackChannel?: string;
-  wikiUrl?: string;
-  costCenter?: string;
-  department?: string;
-  leadPersonId?: string;
-  productOwnerId?: string;
-  externalIds?: Record<string, string>;
-}
-
-/** Person (Issue #62) */
-export interface PersonFields {
-  email?: string;
-  roleTitle?: string;
-  employmentType?: "Anställd" | "Konsult" | "Partner";
-  entraId?: string;
-  githubUsername?: string;
-}
-
-/** Information (Issue #63) — äger informationsdomän `domain` och direkt säkerhetsklass `security` */
-export interface InformationFields {
-  gdpr?: boolean;
-  security?: SecurityClassification;
-  dataOwnerPersonId?: string;
-  domain?: string; // Informationsdomän / Subdomän. OBS: Leverantörs webbdomän lagras i vendorDomain!
-  formatType?: "Structured" | "SemiStructured" | "Unstructured";
-  confidentiality?: ConfidentialityLevel;
-  integrity?: IntegrityLevel;
-  availability?: AvailabilityLevel;
-  article9Sensitive?: boolean;
-  hasFreeTextFields?: boolean;
-  retentionRequirement?: string;
-  purgingCapability?: "Automated" | "Manual" | "NotSupported";
-  dataResidency?: "EU_EEA" | "ThirdCountry";
-  nis2Scope?: boolean;
-  rpoHours?: number;
-  rtoHours?: number;
-  encryptionAtRest?: boolean;
-  encryptionInTransit?: boolean;
-  auditLoggingRequired?: boolean;
-}
-
-/** Applikation & Styrprofil — frikopplad från CMDB-inventariefält (ADR 0025) */
-export interface ApplikationFields {
-  aliases?: string[];
-  domainId?: string; // Tillhörande Produktområde
-  systemOwnerPersonId?: string;
-  systemManagerPersonId?: string;
-  targetAvailabilitySlo?: string;
-  targetLatencyP99Ms?: number;
-  serviceWindow?: string;
-  decommissionTargetYear?: string;
-  annualTcoSek?: number;
-  documentationUrl?: string;
-  techDebtDescription?: string;
-  applicationType?: ApplicationType;
-  applicationRole?: ApplicationRole;
-  deliveryModel?: DeliveryModel;
-  deployModel?: DeployModel;
-  technicalControl?: TechnicalControl;
-  technicalVisibility?: TechnicalVisibility;
-  semanticClassificationStatus?: SemanticClassificationStatus;
-  classificationComment?: string;
-  entraAppIds?: string[];
-  accessOwnerTeamId?: string;
-  ssoStatus?: "VerifiedEntraSso" | "RegisteredNoSso" | "Unlinked";
-  credentialExpiryDate?: string;
-}
-
-/** Service / Kontrakt / Glidlager (Beslut 1A & ADR 0025) */
-export interface ServiceFields {
-  serviceType?: ServiceType;
-  serviceKind?: ServiceKind;
-  serviceTier?: ServiceTier;
-  sloClass?: SloClass;
-  owningApplicationId?: string;
-  contractRef?: string;
-  exposedByAppId?: string;
-}
-
-/** Integration (Issue #67 & #93) */
-export interface IntegrationFields {
-  protocol?: string;
-  integrationType?: string;
-  integrationPattern?: string;
-  dataFormat?: string;
-  version?: string;
-  hasBreakingChanges?: boolean;
-  couplingFactor?: number;
-  networkExposure?: string;
-  authMethod?: string;
-  avgThroughputRps?: number;
-  peakThroughputRps?: number;
-  initiation?: string;
-  implementedIn?: string;
-  viaComponentIds?: string[];
-}
-
-/** Komponent — logisk återanvändbar styrningsbyggsten (ADR 0006 reviderad & ADR 0025) */
-export interface KomponentFields {
-  componentType?: ComponentType;
-  vendorOrSource?: string;
-  endOfLifeDate?: string;
-  eolProductSlug?: string;
-  trackLifecycle?: boolean;
-  techRadarStatus?: string;
-  licenseType?: string;
-  hasKnownVulnerabilities?: boolean;
-  cveSeverityMax?: string;
-  sharedConsumerCount?: number;
-}
-
-/** Produkt & Leverantör (Issue #69, #93 & #112) — äger leverantörens webbdomän `vendorDomain` */
-export interface ProduktAndLeverantorFields {
-  vendorId?: string;
-  slaAvailability?: string;
-  contractUrl?: string;
-  externalContractRef?: string;
-  productCategory?: string;
-  licenseModel?: string;
-  supportTier?: string;
-  orgNumber?: string;
-  organisationType?: OrganisationType;
-  countryOfOrigin?: string;
-  supplierRiskLevel?: string;
-  dpaSigned?: boolean;
-  nis2Audited?: boolean;
-  isCandidate?: boolean;
-  legalName?: string;
-  vendorDomain?: string; // Normaliserad webbdomän för Leverantor — separerad från Information.domain
-  parentVendorId?: string;
-  infraOwnerId?: string;
-}
-
-/** Förmåga (Issue #71 & #99) */
-export interface FormagaFields {
-  level?: number; // 1, 2, 3
-  parentId?: string;
-  domainCategory?: string;
-  strategicType?: string;
-  maturityNow?: number;
-  maturityTarget?: number;
-  businessOwnerPersonId?: string;
-  downtimeImpactPerHourSek?: number;
-  impactNote?: string;
-}
-
-/** Kvalitetssigill & Förvaltning (Spår C - Issue #91) */
-export interface QualitySealFields {
-  confirmedAt?: string;
-  confirmedBy?: string;
-  needsReview?: boolean;
-  needsReviewReason?: string;
-  flaggedBy?: string;
-  flaggedAt?: string;
-}
-
-export interface EANode
-  extends ProvenanceFields,
-    LifecycleAndClassificationFields,
-    MultiTeamRoleFields,
-    ProduktomradeFields,
-    TeamFields,
-    PersonFields,
-    InformationFields,
-    ApplikationFields,
-    ServiceFields,
-    IntegrationFields,
-    KomponentFields,
-    ProduktAndLeverantorFields,
-    FormagaFields,
-    QualitySealFields {
-  id: string;
-  type: EAObjectType;
-  name: string;
-  description: string;
-}
+import type { EANode, InformationNode, LeverantorNode } from "./entities";
+export type {
+  ApplikationNode,
+  AvvikelseNode,
+  BaseEANodeFields,
+  DomainScopedEANode,
+  EANode,
+  EANodeByType,
+  EANodeDraft,
+  EANodeFieldName,
+  FormagaNode,
+  InformationNode,
+  IntegrationNode,
+  KomponentNode,
+  LeverantorNode,
+  LifecycleAndClassificationFields,
+  LifecycleEANode,
+  LifecycleOverrideFields,
+  MultiTeamRoleFields,
+  PersonNode,
+  ProcessNode,
+  ProduktNode,
+  ProduktomradeNode,
+  ProvenanceFields,
+  QualitySealFields,
+  ServiceNode,
+  TeamNode,
+  TeamOwnedEANode,
+  TechnicalEANode
+} from "./entities";
+export {
+  ALLOWED_NODE_FIELDS_BY_TYPE,
+  isCandidateEANode,
+  isDomainScopedEANode,
+  isLifecycleEANode,
+  isTeamOwnedEANode,
+  isTechnicalEANode
+} from "./entities";
 
 /**
  * Returnerar kanonisk webbdomän för en Leverantor med bakåtkompatibel fallback till äldre `domain`-fält.
  */
 export function resolveVendorDomain(
-  node: Pick<EANode, "vendorDomain" | "domain"> | undefined | null
+  node: Pick<LeverantorNode, "vendorDomain" | "domain"> | undefined | null
 ): string | undefined {
   if (!node) return undefined;
   return node.vendorDomain || node.domain;
@@ -539,7 +380,7 @@ export function deriveTechnicalObjectSecurity(
   edges: readonly EAEdge[]
 ): DerivedSecuritySummary {
   const nodeMap = new Map<string, EANode>(nodes.map(n => [n.id, n]));
-  const infoMap = new Map<string, EANode>();
+  const infoMap = new Map<string, InformationNode>();
   const integrationIds = new Set<string>();
 
   for (const e of edges) {

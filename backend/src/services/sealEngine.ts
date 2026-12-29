@@ -1,4 +1,10 @@
-import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import {
+  EANode,
+  EAEdge,
+  EANodeFieldName,
+  GraphStoreAdapter,
+  isTeamOwnedEANode
+} from "../types/coreTypes";
 import { bindTransactionAsDatabase, type SqlDatabase } from "../db/database";
 import { createGovernanceRepo } from "../db/repos/governanceRepo";
 import { createGraphRepo } from "../db/repos/graphRepo";
@@ -13,7 +19,7 @@ export type QualitySealStatus = "Bekräftad" | "Behöver kontroll" | "Ej bekräf
 
 export const SEAL_FRESHNESS_DAYS = 180;
 
-const MONITORED_SEAL_FIELDS: Array<keyof EANode> = [
+const MONITORED_SEAL_FIELDS: Array<EANodeFieldName> = [
   "tempo",
   "criticality",
   "techDebt",
@@ -52,14 +58,15 @@ export function computeNodeQualitySeal(
   lifecycleRisk?: TechnicalLifecycleRiskLevel,
   refDate: Date = new Date()
 ): NodeQualitySeal {
-  const ownerTeamName = node.ownerTeamId ? teamMap.get(node.ownerTeamId)?.name : undefined;
+  const ownerTeamId = isTeamOwnedEANode(node) ? node.ownerTeamId : undefined;
+  const ownerTeamName = ownerTeamId ? teamMap.get(ownerTeamId)?.name : undefined;
 
   if (node.needsReview) {
     return {
       nodeId: node.id,
       nodeName: node.name,
       nodeType: node.type,
-      ownerTeamId: node.ownerTeamId,
+      ownerTeamId,
       ownerTeamName,
       status: "Behöver kontroll",
       reason: node.needsReviewReason || "Flaggad för förvaltningskontroll",
@@ -74,7 +81,7 @@ export function computeNodeQualitySeal(
       nodeId: node.id,
       nodeName: node.name,
       nodeType: node.type,
-      ownerTeamId: node.ownerTeamId,
+      ownerTeamId,
       ownerTeamName,
       status: "Behöver kontroll",
       reason: "Sigill brutet automatiskt: Styrande komponentversion har passerat EOL",
@@ -93,7 +100,7 @@ export function computeNodeQualitySeal(
           nodeId: node.id,
           nodeName: node.name,
           nodeType: node.type,
-          ownerTeamId: node.ownerTeamId,
+          ownerTeamId,
           ownerTeamName,
           status: "Bekräftad",
           reason: `Bekräftad för ${days} dagar sedan av ${node.confirmedBy || "förvaltningsteam"}`,
@@ -107,7 +114,7 @@ export function computeNodeQualitySeal(
         nodeId: node.id,
         nodeName: node.name,
         nodeType: node.type,
-        ownerTeamId: node.ownerTeamId,
+        ownerTeamId,
         ownerTeamName,
         status: "Ej bekräftad",
         reason: `Bekräftelsen har löpt ut (${days} dagar > ${SEAL_FRESHNESS_DAYS} dagar)`,
@@ -123,7 +130,7 @@ export function computeNodeQualitySeal(
     nodeId: node.id,
     nodeName: node.name,
     nodeType: node.type,
-    ownerTeamId: node.ownerTeamId,
+    ownerTeamId,
     ownerTeamName,
     status: "Ej bekräftad",
     reason: "Saknar aktuell sigillbekräftelse från förvaltande team",
@@ -139,8 +146,11 @@ export function applySealGuardOnNodeUpdate(existing: EANode | undefined, incomin
   if (!existing || !existing.confirmedAt) return incoming;
 
   const changedFields: string[] = [];
+  const existingMap = new Map<string, unknown>(Object.entries(existing));
+  const incomingMap = new Map<string, unknown>(Object.entries(incoming));
   for (const field of MONITORED_SEAL_FIELDS) {
-    if (incoming[field] !== undefined && incoming[field] !== existing[field]) {
+    const nextVal = incomingMap.get(field);
+    if (nextVal !== undefined && nextVal !== existingMap.get(field)) {
       changedFields.push(String(field));
     }
   }
@@ -248,7 +258,11 @@ export function buildStewardshipAndQualitySummary(
   });
 
   const orphanObjects = relevantNodes
-    .filter(n => ["Applikation", "Service", "Komponent", "Produktomrade"].includes(n.type) && !n.ownerTeamId)
+    .filter(
+      n =>
+        (n.type === "Applikation" || n.type === "Service" || n.type === "Komponent" || n.type === "Produktomrade") &&
+        !n.ownerTeamId
+    )
     .map(n => ({ id: n.id, name: n.name, type: n.type }));
 
   return {

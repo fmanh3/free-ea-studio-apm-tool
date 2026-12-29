@@ -1,4 +1,5 @@
 import {
+  isCandidateEANode,
   type DataQualityReportDto,
   type EAEdge,
   type EANode,
@@ -849,7 +850,7 @@ export function buildDataQualityAndLeverageReport(
   return {
     generatedAt: new Date().toISOString(),
     thresholdPct: TACKNINGSGRANS_BESVARAS,
-    totalObjectsCount: nodes.filter(n => !n.isCandidate).length,
+    totalObjectsCount: nodes.filter(n => !isCandidateEANode(n)).length,
     contractViolationsCount: allMeasurements.filter(m => m.category === "Kontraktsbrott").length,
     decisionGapsCount: allMeasurements.filter(m => m.category === "Beslutsunderlag").length,
     trustGapsCount: allMeasurements.filter(m => m.category === "Tillit").length,

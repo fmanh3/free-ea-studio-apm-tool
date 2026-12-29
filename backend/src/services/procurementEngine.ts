@@ -332,7 +332,7 @@ export function getCorporateRootVendor(vendorId: string | undefined, vendorMap: 
   if (!vendorId) return undefined;
   const visited = new Set<string>();
   let current = vendorMap.get(vendorId);
-  while (current?.parentVendorId && !visited.has(current.id)) {
+  while (current?.type === "Leverantor" && current.parentVendorId && !visited.has(current.id)) {
     visited.add(current.id);
     const parent = vendorMap.get(current.parentVendorId);
     if (!parent) break;
@@ -941,7 +941,7 @@ export function applyProcurementGateDecision(
     const promoteIds = Array.from(new Set([opt.targetObjectId, opt.vendorId].filter(Boolean) as string[]));
     for (const id of promoteIds) {
       const n = nodeMap.get(id);
-      if (n?.isCandidate && !promotedSet.has(n.id)) {
+      if (n && (n.type === "Produkt" || n.type === "Leverantor") && n.isCandidate && !promotedSet.has(n.id)) {
         promotedNodes.push({
           ...n,
           isCandidate: false,
@@ -951,7 +951,7 @@ export function applyProcurementGateDecision(
       }
       if (n?.type === "Produkt" && n.vendorId) {
         const v = nodeMap.get(n.vendorId);
-        if (v?.isCandidate && !promotedSet.has(v.id)) {
+        if (v && (v.type === "Produkt" || v.type === "Leverantor") && v.isCandidate && !promotedSet.has(v.id)) {
           promotedNodes.push({
             ...v,
             isCandidate: false,

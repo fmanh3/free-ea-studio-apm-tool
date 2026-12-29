@@ -37,13 +37,13 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 
 ---
 
-## Beslutsregister (`0001`–`0026`)
+## Beslutsregister (`0001`–`0027`)
 
 | ADR | Titel | Status | Berör främst |
 |---|---|---|---|
 | [0001](0001-arkitekturbeslut-som-adr.md) | Vi dokumenterar arkitekturbeslut som ADR:er | Accepterat | Alla moduler |
 | [0002](0002-monorepo-och-modulara-paketgranser.md) | Monorepo med `shared/`, `backend/` och `frontend/` samt modulära gränser | Accepterat | Alla moduler |
-| [0003](0003-standardisering-pa-postgresql-och-jsonb.md) | Standardisering på PostgreSQL och JSONB som enda databas | Accepterat *(reviderad)* | Modul 1, 2, 3, 4, 5, 7 |
+| [0003](0003-standardisering-pa-postgresql-och-jsonb.md) | Standardisering på PostgreSQL som enda databas och målbild för diskreta tabeller | Accepterat *(reviderad)* | Modul 1, 2, 3, 4, 5, 7 |
 | [0004](0004-ingen-tyst-in-memory-fallback.md) | Ingen tyst in-memory-fallback i produktion | Accepterat | Modul 1, 3, 5, 6, 7 |
 | [0005](0005-realtidssamarbete-med-yjs.md) | Realtidssamarbete med Yjs CRDT, rum per sida & multi-instans | Accepterat *(skärpt)* | Modul 5, 7 |
 | [0006](0006-beslut-1a-platt-exekveringstreklover.md) | Beslut 1A: platt exekveringstreklöver (`Applikation`, `Service`, `Komponent`) | Accepterat *(reviderad)* | Modul 1, 2 |
@@ -67,3 +67,4 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 | [0024](0024-fleet-control-plane-ttl-och-sso-broker.md) | Fleet Control Plane, Throwaway-miljöer med TTL och Asymmetrisk Ed25519 SSO-Broker | Accepterat | Modul 7 |
 | [0025](0025-treklover-cmdb-grans-lcm-och-proveniens.md) | Uppstramad treklöver, CMDB-gräns, 5 LCM-axlar & proveniens (`METAMODEL_VERSION = 2`) | Accepterat | Modul 1, 2, 3, 6 |
 | [0026](0026-formagekarta-och-beraknad-time-livscykel.md) | Förmågekarta, täckningsanalys & förändringsdriven `TIME`-livscykel (`METAMODEL_VERSION = 3`) | Accepterat | Modul 1, 2, 3 |
+| [0027](0027-diskret-relationsmodell-cti-och-metamodell-v4.md) | Diskret relationsmodell (CTI), `Process`, `Avvikelse` & diskriminerad union (`METAMODEL_VERSION = 4`) | Accepterat | Alla moduler |

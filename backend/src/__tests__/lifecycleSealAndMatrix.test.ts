@@ -59,6 +59,7 @@ describe("Lifecycle Horizon, Quality Seals, Matrix Engine and Integration Flows"
   it("enforces 180-day quality seal freshness and automatic seal-breaker guard on field mutation", () => {
     const { nodes, edges } = generateDecoupledLandscape();
     const app0 = nodes.find(n => n.id === "app-0")!;
+    if (app0.type !== "Applikation") assert.fail("Expected Applikation node");
     const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t]));
 
     const freshSeal = computeNodeQualitySeal(app0, teamMap, "Aktivt stöd");

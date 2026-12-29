@@ -17,6 +17,7 @@ import type {
   CriticalityLevel,
   DeliveryModel,
   DeployModel,
+  EANodeDraft,
   LifecycleState,
   OperationalState,
   ServiceKind,
@@ -30,17 +31,17 @@ import type { EANode, EAObjectType, ServiceType } from "../apmQuestionsCatalog";
 
 interface AssetCatalogTrefoilFieldsProps {
   effectiveType: EAObjectType;
-  editingNode: Partial<EANode>;
+  editingNode: EANodeDraft;
   nodes: EANode[];
-  onChangeEditingNode: (updater: (prev: Partial<EANode> | null) => Partial<EANode> | null) => void;
+  onChangeEditingNode: (updater: (prev: EANodeDraft | null) => EANodeDraft | null) => void;
 }
 
 export function CatalogLifecycleOverrideBanner({
   editingNode,
   onChangeEditingNode
 }: {
-  editingNode: Partial<EANode>;
-  onChangeEditingNode: (updater: (prev: Partial<EANode> | null) => Partial<EANode> | null) => void;
+  editingNode: EANodeDraft;
+  onChangeEditingNode: (updater: (prev: EANodeDraft | null) => EANodeDraft | null) => void;
 }) {
   if (!editingNode.actionManualOverride && !editingNode.stateManualOverride) {
     return null;
@@ -92,8 +93,8 @@ export function CatalogLifecycleClassificationFields({
   editingNode,
   onChangeEditingNode
 }: {
-  editingNode: Partial<EANode>;
-  onChangeEditingNode: (updater: (prev: Partial<EANode> | null) => Partial<EANode> | null) => void;
+  editingNode: EANodeDraft;
+  onChangeEditingNode: (updater: (prev: EANodeDraft | null) => EANodeDraft | null) => void;
 }) {
   return (
     <>

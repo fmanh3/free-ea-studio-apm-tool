@@ -19,7 +19,7 @@ describe("Question Registry (>=50% Rule), Placeholder Detection & Leverage (#115
     assert.equal(blocked.question.status, "Blockerad");
     assert.ok(blocked.lasesUppTillsammansMed.some(s => s.id === "A5-08"));
 
-    const apps = nodes.filter(n => n.type === "Applikation" && !n.isCandidate);
+    const apps = nodes.filter(n => n.type === "Applikation");
     apps[0].decommissionTargetYear = "2028";
     const partial = getQuestionDetailById("A1-15", nodes, edges)!;
     assert.equal(partial.question.status, "Delvis");
@@ -31,9 +31,10 @@ describe("Question Registry (>=50% Rule), Placeholder Detection & Leverage (#115
     assert.equal(answered.question.status, "Besvaras");
   });
 
-  it("detects sham placeholder owners, ranks leverage actions, and serves all 11 EAObjectType templates", () => {
+  it("detects sham placeholder owners, ranks leverage actions, and serves all 13 EAObjectType templates", () => {
     const { nodes, edges } = generateDecoupledLandscape();
     const app0 = nodes.find(n => n.id === "app-0")!;
+    if (app0.type !== "Applikation") assert.fail("Expected Applikation node");
     app0.ownerTeamId = "TBD";
 
     const dq = buildDataQualityAndLeverageReport(nodes, edges);
@@ -41,7 +42,7 @@ describe("Question Registry (>=50% Rule), Placeholder Detection & Leverage (#115
     assert.ok(dq.leverageActionList[0].unlockedQuestionsCount >= 2);
 
     const templates = listObjectContractTemplates();
-    assert.equal(templates.length, 11);
+    assert.equal(templates.length, 13);
     assert.ok(getObjectContractTemplate("Applikation")?.fields.some(f => f.fieldName === "domainId"));
 
     const reg = buildQuestionRegistryReport(nodes, edges, { personas: ["A8"] });

@@ -205,6 +205,7 @@ describe("Epic 4 Del 1 (#174): Stateless Services, Session Revocation & ACID Tra
 
       // A. Field proposal ACID rollback & commit
       const beforeNode = (await repos.graph.getNodeById("app-0"))!.node;
+      if (beforeNode.type !== "Applikation") assert.fail("Expected Applikation node");
       const beforeSlo = beforeNode.targetAvailabilitySlo;
       const initialAuditCount = (await repos.governance.listAuditEvents()).length;
 
@@ -228,6 +229,7 @@ describe("Epic 4 Del 1 (#174): Stateless Services, Session Revocation & ACID Tra
       const afterRollbackProp = await repos.governance.getProposalById("prop-1");
       assert.equal(afterRollbackProp?.record.status, "pending");
       const afterRollbackNode = (await repos.graph.getNodeById("app-0"))!.node;
+      if (afterRollbackNode.type !== "Applikation") assert.fail("Expected Applikation node");
       assert.equal(afterRollbackNode.targetAvailabilitySlo, beforeSlo);
       const afterRollbackAuditCount = (await repos.governance.listAuditEvents()).length;
       assert.equal(afterRollbackAuditCount, initialAuditCount);
@@ -243,6 +245,7 @@ describe("Epic 4 Del 1 (#174): Stateless Services, Session Revocation & ACID Tra
       });
       assert.equal(committedField.status, "accepted");
       const committedNode = (await repos.graph.getNodeById("app-0"))!.node;
+      if (committedNode.type !== "Applikation") assert.fail("Expected Applikation node");
       assert.equal(committedNode.targetAvailabilitySlo, "99.99%");
       const committedSeal = await repos.governance.getQualitySeal("app-0");
       assert.equal(committedSeal?.status, "Bekräftad");

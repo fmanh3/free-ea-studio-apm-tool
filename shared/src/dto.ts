@@ -1,4 +1,10 @@
-import type { ArchitectureState, CriticalityLevel, EAObjectType, TimeAction } from "./metamodel";
+import type {
+  ArchitectureState,
+  CriticalityLevel,
+  EAObjectType,
+  QualityExceptionScope,
+  TimeAction
+} from "./metamodel";
 
 export type QuestionStatusDto = "Besvaras" | "Delvis" | "Blockerad" | "Inte byggd" | "Utanför modellen";
 
@@ -462,4 +468,15 @@ export interface CapabilityMapReportDto {
   overallTimeDistribution: CapabilityTimeDistributionDto;
   roots: CapabilityMapNodeDto[];
   flatCapabilities: CapabilityMapNodeDto[];
+}
+
+export interface QualityExceptionDto {
+  id: string;
+  objectId: string;
+  objectType: EAObjectType;
+  exceptionScope: QualityExceptionScope;
+  reason: string;
+  registeredBy: string;
+  registeredAt: string;
+  reviewBy?: string | null;
 }

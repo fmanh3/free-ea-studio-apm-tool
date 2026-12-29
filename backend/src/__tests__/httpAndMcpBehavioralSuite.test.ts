@@ -292,10 +292,19 @@ async function runFullHttpAndMcpBehavioralSuite(sqlDb: SqlDatabase): Promise<voi
     });
     assert.equal(nodeSave.status, 200);
 
-    const candNodeSave = await apiJson(baseUrl, "POST", "/api/graph/nodes", token, {
-      id: "app-cand-1",
+    const invalidAppCand = await apiJson(baseUrl, "POST", "/api/graph/nodes", token, {
+      id: "app-cand-invalid",
       type: "Applikation",
-      name: "Candidate App",
+      name: "Invalid Candidate App",
+      description: "isCandidate tillhör enbart Produkt/Leverantör i v4",
+      isCandidate: true
+    });
+    assert.equal(invalidAppCand.status, 400);
+
+    const candNodeSave = await apiJson(baseUrl, "POST", "/api/graph/nodes", token, {
+      id: "prod-cand-behav-1",
+      type: "Produkt",
+      name: "Candidate Product",
       description: "Kandidat",
       isCandidate: true
     });
@@ -304,7 +313,7 @@ async function runFullHttpAndMcpBehavioralSuite(sqlDb: SqlDatabase): Promise<voi
     const candBlock = await apiJson(baseUrl, "POST", "/api/graph/edges", token, {
       id: "edge-cand-block",
       sourceId: "app-behav-1",
-      targetId: "app-cand-1",
+      targetId: "prod-cand-behav-1",
       type: "INTEGRATES"
     });
     assert.equal(candBlock.status, 409);

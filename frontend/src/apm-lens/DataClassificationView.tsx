@@ -10,7 +10,7 @@ export interface GraphNodeRef {
   name: string;
   description?: string;
   security?: string;
-  gdpr?: boolean;
+  gdpr?: boolean | null;
   ownerTeamId?: string;
 }
 
@@ -21,7 +21,7 @@ export interface GraphEdgeRef {
   type: string;
 }
 
-function normalizeSecurityLevel(raw?: string, gdpr?: boolean): SecurityLevel | null {
+function normalizeSecurityLevel(raw?: string, gdpr?: boolean | null): SecurityLevel | null {
   if (gdpr && (!raw || raw.toLowerCase().includes("restricted"))) return "Restricted";
   const lower = (raw || "").toLowerCase();
   if (lower.includes("restricted") || lower === "c4" || lower === "c3" || lower === "k4") return "Restricted";

@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { EANode, EAEdge } from "../types/coreTypes";
+import { EANode, EAEdge, isTechnicalEANode } from "../types/coreTypes";
 
 export type LocalChangeStatus = "Oförändrad" | "Införs" | "Förändras" | "Avvecklas";
 
@@ -687,8 +687,11 @@ export function expandNodeFromApmGraph(
         description: item.apmNode.description || "",
         reference: item.apmNode.id,
         apmId: item.apmNode.id,
-        tempo: item.apmNode.tempo,
-        criticality: item.apmNode.criticality,
+        tempo: isTechnicalEANode(item.apmNode) ? item.apmNode.tempo : undefined,
+        criticality:
+          isTechnicalEANode(item.apmNode) || item.apmNode.type === "Formaga" || item.apmNode.type === "Produkt"
+            ? item.apmNode.criticality
+            : undefined,
         tint: "default"
       }
     });
