@@ -3,7 +3,11 @@ import { EANodeByType, isTechnicalEANode } from "../types/coreTypes";
 import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { createPortfolioRepo, StoredHorizonSignalRecord } from "../db/repos/portfolioRepo";
-import { syncEndOfLifeProducts, buildLifecycleHorizonReport } from "./lifecycleEngine";
+import {
+  buildLifecycleHorizonReport,
+  resolveBindingObjectId,
+  syncEndOfLifeProducts
+} from "./lifecycleEngine";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
 import { findOtherInitiativesTouchingObject, listInitiativesRecordsInDb } from "./initiativesEngine";
 import { submitStructuralProposalsBatchInDb } from "./proposalsEngine";
@@ -185,7 +189,7 @@ export async function runEcosystemHorizonScanInDb(
 
   const { nodes, edges } = await graphRepo.getGraph();
   const existingVersions = await portfolioRepo.listComponentVersions();
-  const existingBindings = await portfolioRepo.listReplacements();
+  const existingBindings = await portfolioRepo.listObjectComponentVersions();
 
   const eolSync = await syncEndOfLifeProducts(nodes, undefined, existingVersions);
   if (eolSync.updatedCount > 0) {
@@ -278,7 +282,8 @@ export async function runEcosystemHorizonScanInDb(
     // Also check lifecycle bindings for matched components
     for (const b of lifecycle.bindings) {
       if (matchedIds.has(b.componentId)) {
-        affectedAppIds.add(b.appId);
+        const boundId = resolveBindingObjectId(b);
+        if (boundId) affectedAppIds.add(boundId);
       }
     }
 

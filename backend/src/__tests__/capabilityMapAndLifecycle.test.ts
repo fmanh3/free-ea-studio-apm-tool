@@ -352,12 +352,14 @@ describe("Epic #300 Del 2 (#302): Change-Driven TIME/State Engine, L3->L1 Rollup
           method: "POST",
           headers: authHeaders,
           body: JSON.stringify({
-            name: "Otillåten L4 Förmåga",
-            description: "Ska avvisas",
+            name: "Ny L4 Förmåga",
+            description: "Fördjupad lövförmåga L4",
             parentId: createdL3.capability.id
           })
         });
-        assert.equal(createL4Res.status, 400);
+        assert.equal(createL4Res.status, 201);
+        const createdL4 = (await createL4Res.json()) as { capability: { id: string; level: number } };
+        assert.equal(createdL4.capability.level, 4);
 
         const selfCycleRes = await fetch(`${baseUrl}/api/capabilities/${createdL1.capability.id}`, {
           method: "PUT",
@@ -409,6 +411,11 @@ describe("Epic #300 Del 2 (#302): Change-Driven TIME/State Engine, L3->L1 Rollup
         });
         assert.equal(deleteParentFirstRes.status, 400);
 
+        assert.equal(
+          (await fetch(`${baseUrl}/api/capabilities/${createdL4.capability.id}`, { method: "DELETE", headers: authHeaders }))
+            .status,
+          200
+        );
         assert.equal(
           (await fetch(`${baseUrl}/api/capabilities/${createdL3.capability.id}`, { method: "DELETE", headers: authHeaders }))
             .status,

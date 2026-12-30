@@ -1,9 +1,9 @@
 export type TechnicalLifecycleRiskLevel =
   | "Utgången (EOL)"
   | "Inom 6 mån"
+  | "Okänd"
   | "Inom 12 mån"
   | "Inom 24 mån"
-  | "Okänd version"
   | "Aktivt stöd"
   | "Ej spårad";
 
@@ -110,7 +110,7 @@ export function getTimeBadgeClasses(action: string): string {
 export function getRiskBadgeClasses(risk: TechnicalLifecycleRiskLevel): string {
   if (risk === "Utgången (EOL)") return "bg-rose-950/90 text-rose-300 border-rose-500/70";
   if (risk === "Inom 6 mån") return "bg-amber-950/90 text-amber-300 border-amber-500/70";
-  if (risk === "Okänd version") return "bg-amber-950/70 text-amber-200 border-amber-500/50 border-dashed";
+  if (risk === "Okänd") return "bg-amber-950/70 text-amber-200 border-amber-500/50 border-dashed";
   if (risk === "Inom 12 mån") return "bg-sky-950/80 text-sky-300 border-sky-500/60";
   if (risk === "Inom 24 mån") return "bg-purple-950/70 text-purple-300 border-purple-500/50";
   if (risk === "Aktivt stöd") return "bg-emerald-950/80 text-emerald-300 border-emerald-500/60";
@@ -118,9 +118,9 @@ export function getRiskBadgeClasses(risk: TechnicalLifecycleRiskLevel): string {
 }
 
 export function classifyVersionEolLabel(eolDate?: string): TechnicalLifecycleRiskLevel {
-  if (!eolDate) return "Okänd version";
+  if (!eolDate) return "Okänd";
   const parsed = new Date(eolDate);
-  if (Number.isNaN(parsed.getTime())) return "Okänd version";
+  if (Number.isNaN(parsed.getTime())) return "Okänd";
   const diffDays = Math.round((parsed.getTime() - Date.now()) / (1000 * 3600 * 24));
   if (diffDays < 0) return "Utgången (EOL)";
   if (diffDays <= 183) return "Inom 6 mån";

@@ -1,4 +1,4 @@
-import { EANode, EAEdge } from "../types/coreTypes";
+import { type CapabilityPerspective, EANode, type EANodeByType, EAEdge } from "../types/coreTypes";
 
 export const CAPABILITY_REALISING_OBJECT_TYPES = [
   "Applikation",
@@ -27,6 +27,9 @@ export interface CapabilityRealiserEntry {
 export interface CapabilityCoverageSummary {
   capabilityId: string;
   name: string;
+  code: string | null;
+  perspective: CapabilityPerspective;
+  isDraft: boolean;
   level: number;
   parentId?: string;
   criticality: string;
@@ -40,39 +43,86 @@ export interface CapabilityCoverageSummary {
   isUncovered: boolean;
 }
 
+export function buildCapabilityHierarchyMaps(
+  capabilities: readonly EANodeByType<"Formaga">[],
+  edges: readonly EAEdge[]
+): {
+  capById: Map<string, EANodeByType<"Formaga">>;
+  parentById: Map<string, string>;
+  childrenByParent: Map<string, Set<string>>;
+} {
+  const capById = new Map(capabilities.map(c => [c.id, c]));
+  const parentById = new Map<string, string>();
+  const childrenByParent = new Map<string, Set<string>>();
+
+  const addLink = (parentId: string | undefined, childId: string): void => {
+    if (!parentId || parentId === childId || !capById.has(parentId) || !capById.has(childId)) return;
+    if (!parentById.has(childId)) parentById.set(childId, parentId);
+    const set = childrenByParent.get(parentId) ?? new Set<string>();
+    set.add(childId);
+    childrenByParent.set(parentId, set);
+  };
+
+  for (const cap of capabilities) addLink(cap.parentId, cap.id);
+  for (const edge of edges) {
+    if (edge.type === "CHILD_OF") addLink(edge.targetId, edge.sourceId);
+    else if (edge.type === "PARENT_OF") addLink(edge.sourceId, edge.targetId);
+  }
+
+  return { capById, parentById, childrenByParent };
+}
+
+export function computeDynamicCapabilityLevels(
+  capabilities: readonly EANodeByType<"Formaga">[],
+  edges: readonly EAEdge[]
+): Map<string, number> {
+  const { capById, parentById } = buildCapabilityHierarchyMaps(capabilities, edges);
+  const levels = new Map<string, number>();
+
+  for (const cap of capabilities) {
+    let currId = cap.id;
+    let hops = 0;
+    const visited = new Set<string>();
+    let rootNode: EANodeByType<"Formaga"> | undefined = cap;
+
+    while (currId && !visited.has(currId)) {
+      visited.add(currId);
+      const nextParentId = parentById.get(currId);
+      if (!nextParentId || !capById.has(nextParentId)) {
+        rootNode = capById.get(currId);
+        break;
+      }
+      hops += 1;
+      currId = nextParentId;
+      rootNode = capById.get(currId);
+    }
+
+    const rootBase =
+      rootNode && typeof rootNode.level === "number" && Number.isInteger(rootNode.level) && rootNode.level >= 1
+        ? rootNode.level
+        : 1;
+    levels.set(cap.id, rootBase + hops);
+  }
+
+  return levels;
+}
+
 /**
- * Beräknar förmågerealisering (REALISES) med automatisk uppåthärledning längs CHILD_OF (L3 -> L2 -> L1).
+ * Beräknar förmågerealisering (REALISES) med automatisk uppåthärledning längs CHILD_OF (godtyckligt djup 1..N).
  * Eliminerar behovet av dubbla REALISES-kanter på föräldraförmågor.
  */
-export function computeCapabilityCoverage(nodes: EANode[], edges: EAEdge[]): CapabilityCoverageSummary[] {
-  const capabilities = nodes.filter(n => n.type === "Formaga");
+export function computeCapabilityCoverage(
+  nodes: EANode[],
+  edges: EAEdge[],
+  filter?: { perspective?: CapabilityPerspective }
+): CapabilityCoverageSummary[] {
+  const allCapabilities = nodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga");
+  const capabilities = filter?.perspective
+    ? allCapabilities.filter(c => (c.perspective ?? "Business") === filter.perspective)
+    : allCapabilities;
   const nodeMap = new Map(nodes.map(n => [n.id, n]));
-
-  // Map parentId -> child capability IDs (both via node.parentId and CHILD_OF edges)
-  const childrenByParent = new Map<string, Set<string>>();
-  for (const cap of capabilities) {
-    if (cap.parentId) {
-      if (!childrenByParent.has(cap.parentId)) childrenByParent.set(cap.parentId, new Set());
-      childrenByParent.get(cap.parentId)!.add(cap.id);
-    }
-  }
-  for (const edge of edges) {
-    if (edge.type === "CHILD_OF") {
-      const child = nodeMap.get(edge.sourceId);
-      const parent = nodeMap.get(edge.targetId);
-      if (child?.type === "Formaga" && parent?.type === "Formaga") {
-        if (!childrenByParent.has(parent.id)) childrenByParent.set(parent.id, new Set());
-        childrenByParent.get(parent.id)!.add(child.id);
-      }
-    } else if (edge.type === "PARENT_OF") {
-      const parent = nodeMap.get(edge.sourceId);
-      const child = nodeMap.get(edge.targetId);
-      if (child?.type === "Formaga" && parent?.type === "Formaga") {
-        if (!childrenByParent.has(parent.id)) childrenByParent.set(parent.id, new Set());
-        childrenByParent.get(parent.id)!.add(child.id);
-      }
-    }
-  }
+  const { childrenByParent } = buildCapabilityHierarchyMaps(allCapabilities, edges);
+  const levelById = computeDynamicCapabilityLevels(allCapabilities, edges);
 
   // Direct REALISES edges: source (Applikation | Service | Komponent | Produkt) -[REALISES]-> target (Formaga)
   const directByCap = new Map<string, CapabilityRealiserEntry[]>();
@@ -140,7 +190,10 @@ export function computeCapabilityCoverage(nodes: EANode[], edges: EAEdge[]): Cap
     return {
       capabilityId: cap.id,
       name: cap.name,
-      level: cap.level ?? 1,
+      code: cap.code ?? null,
+      perspective: cap.perspective ?? "Business",
+      isDraft: Boolean(cap.isDraft),
+      level: levelById.get(cap.id) ?? cap.level ?? 1,
       parentId: cap.parentId,
       criticality: cap.criticality || "Medium",
       downtimeImpactPerHourSek: cap.downtimeImpactPerHourSek ?? 0,

@@ -43,6 +43,7 @@ export {
   isTechnicalEANode,
   resolveEdgeContract,
   resolveEdgeMove,
+  resolveInformationTreeEffectiveSecurity,
   resolveVendorDomain
 } from "./metamodel";
 
@@ -111,6 +112,7 @@ export type {
   TechnicalEANode,
   TechnicalVisibility,
   TimeAction,
+  TreeInformationSecuritySummary,
   WorkState
 } from "./metamodel";
 
@@ -143,6 +145,7 @@ export type {
   CapabilityRealiserDetailDto,
   CapabilityTeamLinkDto,
   CapabilityTimeDistributionDto,
+  CapabilityUnmappedFindingDto,
   ComponentBreakdownHygieneDto,
   DataQualityCategoryDto,
   DataQualityReportDto,
@@ -151,6 +154,9 @@ export type {
   ExplorerListItemDto,
   ExplorerSearchResponseDto,
   FieldLeverageEntryDto,
+  InformationHierarchyNodeDto,
+  InformationHierarchyReportDto,
+  InformationTriStateFlagName,
   KnownQualityExceptionDto,
   LeverageRecommendationDto,
   ObjectDetailAttributeDto,
@@ -166,6 +172,7 @@ export type {
   QuestionSummaryDto,
   RelationReviewState,
   StewardshipDispensationDto,
+  TechnicalLifecycleRiskLevelDto,
   TechnicalPortfolioCapabilityRefDto,
   TechnicalPortfolioItemDto,
   TechnicalPortfolioRefDto,

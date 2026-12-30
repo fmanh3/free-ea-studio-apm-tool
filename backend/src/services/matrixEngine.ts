@@ -233,15 +233,16 @@ export function buildCrossMatrix(
       options.bindings
     );
     for (const ev of lifecycleEvals) {
+      if (ev.objectType !== "Applikation") continue;
       for (const det of ev.details) {
         const tone =
           det.riskLevel === "Utgången (EOL)" ? "rose" :
-          det.riskLevel === "Inom 6 mån" || det.riskLevel === "Okänd version" ? "amber" :
+          det.riskLevel === "Inom 6 mån" || det.riskLevel === "Okänd" ? "amber" :
           det.riskLevel === "Inom 12 mån" ? "sky" : "emerald";
         rawCells.push({
           rowId: ev.appId,
           colId: det.componentId,
-          value: det.riskLevel === "Okänd version" ? "? Okänd ver." : det.versionLabel,
+          value: det.riskLevel === "Okänd" ? "? Okänd ver." : det.versionLabel,
           badgeTone: tone,
           detail: `${det.riskLevel}${det.eolDate ? ` (EOL: ${det.eolDate})` : ""}`
         });

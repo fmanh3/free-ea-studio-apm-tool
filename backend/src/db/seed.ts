@@ -327,6 +327,12 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
       const landscape = generateDecoupledLandscape();
       await graphRepo.upsertNodesBatch(landscape.nodes);
       await graphRepo.upsertEdgesBatch(landscape.edges);
+      await graphRepo.upsertUnmappedCapabilityFinding({
+        id: "finding-seed-itp-3",
+        capabilityId: "cap-seed-itp-3",
+        unmappedSourceName: "Schema Registry Workshop-utkast",
+        note: "Identifierat behov i plattformsworkshop; målapplikation/komponent ej kopplad ännu."
+      });
       if (await isTableEmpty(txDb, "quality_seals")) {
         for (const node of landscape.nodes) {
           if (node.confirmedAt || node.needsReview) {
@@ -355,7 +361,14 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
     }
     if (await isTableEmpty(txDb, "object_component_versions")) {
       for (const binding of createDefaultAppVersionBindings()) {
-        await portfolioRepo.upsertReplacement(binding);
+        await portfolioRepo.upsertObjectComponentVersion({
+          id: binding.id,
+          objectId: binding.objectId ?? binding.appId ?? "",
+          objectType: binding.objectType,
+          componentId: binding.componentId,
+          versionId: binding.versionId,
+          notes: binding.notes
+        });
       }
     }
     if (await isTableEmpty(txDb, "horizon_signals")) {

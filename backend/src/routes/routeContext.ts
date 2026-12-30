@@ -66,6 +66,14 @@ export function resolveRouteErrorStatus(err: unknown, fallback = 500): number {
   ) {
     return (err as { statusCode: number }).statusCode;
   }
+  if (
+    err &&
+    typeof err === "object" &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "23505"
+  ) {
+    return 409;
+  }
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes("hittades inte")) return 404;
   return fallback;

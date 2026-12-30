@@ -1,9 +1,11 @@
 import { Router } from "express";
 import {
+  CAPABILITY_PERSPECTIVES,
   isCandidateEANode,
   isLifecycleEANode,
   isTechnicalEANode,
   type BulkSetFieldRequestDto,
+  type CapabilityPerspective,
   type ExplorerFieldCondition,
   validateEAEdgePayload,
   validateEANodePayload
@@ -60,10 +62,18 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/capabilities/coverage", async (_req, res) => {
+  router.get("/api/capabilities/coverage", async (req, res) => {
     try {
+      const perspectiveRaw = typeof req.query.perspective === "string" ? req.query.perspective.trim() : undefined;
+      if (perspectiveRaw && !(CAPABILITY_PERSPECTIVES as readonly string[]).includes(perspectiveRaw)) {
+        return res.status(400).json({ error: `Ogiltigt förmågeperspektiv '${perspectiveRaw}'.` });
+      }
       const { nodes, edges } = await ctx.getActiveGraphData();
-      const coverage = computeCapabilityCoverage(nodes, edges);
+      const coverage = computeCapabilityCoverage(
+        nodes,
+        edges,
+        perspectiveRaw ? { perspective: perspectiveRaw as CapabilityPerspective } : undefined
+      );
       res.json({ coverage });
     } catch (err: unknown) {
       sendRouteError(res, err, "GET /api/capabilities/coverage");

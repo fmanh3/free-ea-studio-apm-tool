@@ -245,7 +245,7 @@ export function evaluatePageLens(
             ? "imminent"
             : risk.riskLevel === "Inom 12 mån" || risk.riskLevel === "Inom 24 mån"
             ? "approaching"
-            : risk.riskLevel === "Okänd version"
+            : risk.riskLevel === "Okänd"
             ? "unknown_version"
             : "healthy";
         assignStyle(
