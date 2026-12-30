@@ -31,13 +31,13 @@
     "express-rate-limit": "^8.7.6",
     "lib0": "^0.2.102",
     "pg": "^8.23.1",
-    "ws": "^8.23.3",
+    "ws": "^8.23.4",
     "y-protocols": "^1.0.5",
     "y-websocket": "^3.1.0",
     "yjs": "^13.6.33"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite": "^0.6.4",
     "@types/cors": "^2.8.17",
     "@types/dagre": "^0.7.54",
     "@types/express": "^5.0.6",
@@ -45,6 +45,6 @@
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "tsx": "^4.19.4",
-    "typescript": "~7.0.2"
+    "typescript": "~7.1.2"
   }
 }
