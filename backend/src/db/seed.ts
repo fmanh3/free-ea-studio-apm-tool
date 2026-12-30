@@ -499,7 +499,12 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
       const b1 = seedBoards.find(b => b.id === "board-1");
       if (b1 && workflowBoard?.pages) {
         b1.name = "6. Upphandlingsflöde & Make-vs-Buy (Hypotes till Beslut)";
-        b1.pages = structuredClone(workflowBoard.pages);
+        b1.pages = workflowBoard.pages.map((p, idx) => {
+          const cloned = structuredClone(p) as Record<string, unknown>;
+          const rawId = typeof cloned.id === "string" && cloned.id ? cloned.id : `page-${idx + 1}`;
+          cloned.id = `b1-${rawId}`;
+          return cloned;
+        });
       }
 
       for (const b of seedBoards) {

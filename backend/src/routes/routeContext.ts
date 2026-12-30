@@ -70,7 +70,9 @@ export function resolveRouteErrorStatus(err: unknown, fallback = 500): number {
     err &&
     typeof err === "object" &&
     "code" in err &&
-    (err as { code?: unknown }).code === "23505"
+    ((err as { code?: unknown }).code === "23505" ||
+      (err as { code?: unknown }).code === "23503" ||
+      (err as { code?: unknown }).code === "23001")
   ) {
     return 409;
   }

@@ -6,7 +6,7 @@ import {
   createFieldProposalInDb
 } from "../../services/proposalsEngine";
 import { DatabaseUnavailableError } from "../../db";
-import { resolveEdgeContract } from "../../types/coreTypes";
+import { resolveCanvasNodeApmObjectId, resolveEdgeContract } from "../../types/coreTypes";
 import {
   getActiveBoards,
   resolveBoardAndPage,
@@ -117,16 +117,16 @@ export const guidesAndModelHandlers: Record<string, McpToolHandler> = {
 
     const apmIdToNodeMap = new Map<string, WorkspaceCanvasNode>();
     (page.nodes || []).forEach(n => {
-      const ref = n.data?.reference || n.data?.apmId;
-      if (ref) apmIdToNodeMap.set(String(ref), n);
+      const ref = resolveCanvasNodeApmObjectId(n);
+      if (ref) apmIdToNodeMap.set(ref, n);
     });
 
     const drawnPairs = new Set<string>();
     (page.edges || []).forEach(e => {
       const src = (page.nodes || []).find(n => n.id === e.source);
       const tgt = (page.nodes || []).find(n => n.id === e.target);
-      const srcRef = src?.data?.reference || src?.data?.apmId;
-      const tgtRef = tgt?.data?.reference || tgt?.data?.apmId;
+      const srcRef = resolveCanvasNodeApmObjectId(src);
+      const tgtRef = resolveCanvasNodeApmObjectId(tgt);
       if (srcRef && tgtRef) drawnPairs.add(`${srcRef}->${tgtRef}`);
     });
 

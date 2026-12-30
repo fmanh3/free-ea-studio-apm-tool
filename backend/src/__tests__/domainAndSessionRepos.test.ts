@@ -322,7 +322,7 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
   assert.equal((await repos.transformation.listMarketSoundings("proc-1")).length, 1);
 
   // -------------------------------------------------------------------------
-  // 3. workspaceRepo: folders + boards (409 + binary BYTEA yjs_state) + page_versions
+  // 3. workspaceRepo: folders + boards (409) + board_pages + page_versions
   // -------------------------------------------------------------------------
   await repos.workspace.upsertFolder({
     id: "fld-1",
@@ -347,11 +347,35 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
     OptimisticLockConflictError
   );
 
-  const yjsBytes = new Uint8Array([1, 2, 3, 250, 251, 255]);
-  assert.equal(await repos.workspace.saveBoardYjsState("brd-1", yjsBytes), true);
-  const loadedBytes = await repos.workspace.loadBoardYjsState("brd-1");
-  assert.ok(loadedBytes);
-  assert.deepEqual(Array.from(loadedBytes), Array.from(yjsBytes));
+  const pages = await repos.workspace.listPagesForBoard("brd-1");
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0].id, "pg-1");
+  assert.equal(pages[0].architectureState, "Target");
+  assert.equal(pages[0].reviewStatus, "Draft");
+  assert.equal(pages[0].revision, 1);
+
+  const updatedPage = await repos.workspace.upsertBoardPage(
+    {
+      id: "pg-1",
+      boardId: "brd-1",
+      name: "Nuläge uppdaterad",
+      architectureState: "AsIs",
+      reviewStatus: "InReview",
+      nodes: [{ id: "n1", type: "appNode", position: { x: 10, y: 20 }, data: { label: "Kärnsystem" } }],
+      edges: []
+    },
+    { expectedRevision: 1 }
+  );
+  assert.equal(updatedPage.revision, 2);
+
+  await assert.rejects(
+    () =>
+      repos.workspace.upsertBoardPage(
+        { id: "pg-1", boardId: "brd-1", name: "Stale page" },
+        { expectedRevision: 1 }
+      ),
+    OptimisticLockConflictError
+  );
 
   await repos.workspace.savePageVersionSnapshot({
     id: "pv-1",

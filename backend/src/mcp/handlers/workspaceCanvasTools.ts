@@ -1,6 +1,10 @@
 import { generateCanvasSvg } from "../../canvasRenderer";
 import { createRepositories } from "../../db";
 import {
+  normalizePageReviewStatus,
+  resolveCanvasNodeApmObjectId
+} from "../../types/coreTypes";
+import {
   applyPageVersionSnapshotToPage,
   buildPageVersionSnapshot,
   compareBoardPages,
@@ -52,10 +56,10 @@ export const workspaceCanvasHandlers: Record<string, McpToolHandler> = {
     const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
 
     const nodeSummary = (page.nodes || [])
-      .map(
-        n =>
-          `• [${n.type || "node"}] ${n.data?.label || "Namnlös"} ${n.data?.reference ? "(APM-knuten: " + n.data.reference + ")" : ""}`
-      )
+      .map(n => {
+        const ref = resolveCanvasNodeApmObjectId(n);
+        return `• [${n.type || "node"}] ${n.data?.label || "Namnlös"} ${ref ? "(APM-knuten: " + ref + ")" : ""}`;
+      })
       .join("\n");
     const edgeSummary = (page.edges || [])
       .map(e => `• ${e.source} -> ${e.target} (${e.data?.relationType || "association"}${e.data?.label ? ": " + e.data.label : ""})`)
@@ -151,7 +155,7 @@ export const workspaceCanvasHandlers: Record<string, McpToolHandler> = {
         kind: n.type || "application",
         name: String(n.data?.label || n.id),
         description: typeof n.data?.description === "string" ? n.data.description : undefined,
-        apm: typeof n.data?.reference === "string" ? n.data.reference : undefined,
+        apm: resolveCanvasNodeApmObjectId(n),
         color: typeof n.data?.color === "string" ? n.data.color : undefined,
         width: typeof (n.width || n.style?.width) === "number" ? Number(n.width || n.style?.width) : undefined,
         height: typeof (n.height || n.style?.height) === "number" ? Number(n.height || n.style?.height) : undefined
@@ -366,7 +370,7 @@ export const workspaceCanvasHandlers: Record<string, McpToolHandler> = {
   delete_items: async (args, context) => {
     const activeBoards = await getActiveBoards(context);
     const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
-    if (page.reviewStatus === "reviewed") {
+    if (normalizePageReviewStatus(page.reviewStatus) === "Approved") {
       throw new Error(`Fliken '${page.name}' är fastställd/låst och kan inte ändras.`);
     }
     if (

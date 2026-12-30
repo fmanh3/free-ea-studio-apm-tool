@@ -73,24 +73,14 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
   router.get("/api/boards", async (req, res) => {
     const { searchElement } = req.query;
     try {
-      const listToProcess = await createWorkspaceRepo(ctx.requireDb()).listBoards();
-      let filtered = listToProcess;
-      if (searchElement) {
-        const query = String(searchElement).toLowerCase();
-        filtered = listToProcess.filter(b => {
-          const pages = Array.isArray(b.pages) ? (b.pages as BoardPageRecord[]) : [];
-          return pages.some(p =>
-            (p.nodes || []).some(n => String(n.data?.label || "").toLowerCase().includes(query))
-          );
-        });
-      }
-
+      const query = typeof searchElement === "string" ? searchElement : undefined;
+      const summaries = await createWorkspaceRepo(ctx.requireDb()).searchBoardSummaries(query);
       res.json(
-        filtered.map(b => ({
+        summaries.map(b => ({
           id: b.id,
           name: b.name,
-          folderId: b.folderId ?? null,
-          pageCount: Array.isArray(b.pages) ? b.pages.length : 0,
+          folderId: b.folderId,
+          pageCount: b.pageCount,
           revision: b.revision
         }))
       );

@@ -1,7 +1,15 @@
 import crypto from "crypto";
-import { EANode, EAEdge, isTechnicalEANode } from "../types/coreTypes";
+import {
+  type LocalChangeStatus,
+  EANode,
+  EAEdge,
+  isContainerCanvasNodeKind,
+  normalizeStudioArchitectureState,
+  normalizeStudioCanvasNode,
+  resolveCanvasNodeApmObjectId
+} from "../types/coreTypes";
 
-export type LocalChangeStatus = "Oförändrad" | "Införs" | "Förändras" | "Avvecklas";
+export type { LocalChangeStatus };
 
 export interface PageCompareNodeCell {
   present: boolean;
@@ -87,13 +95,12 @@ export interface WorkspaceCanvasNode {
   height?: number;
   style?: Record<string, unknown>;
   data?: {
+    apmObjectId?: string;
     reference?: string;
     apmId?: string;
     label?: string;
     description?: string;
     changeStatus?: string;
-    tempo?: number;
-    criticality?: string;
     tint?: string;
     [key: string]: unknown;
   };
@@ -167,18 +174,12 @@ export interface PageDiffResult {
 }
 
 function isContainer(type?: string): boolean {
-  return (
-    type === "swimlaneNode" ||
-    type === "swimlane" ||
-    type === "groupNode" ||
-    type === "group" ||
-    type === "stickyNode"
-  );
+  return isContainerCanvasNodeKind(type);
 }
 
 function canonicalKeyForNode(n: WorkspaceCanvasNode): string {
-  const ref = n.data?.reference || n.data?.apmId;
-  if (ref) return `apm:${String(ref).trim()}`;
+  const ref = resolveCanvasNodeApmObjectId(n);
+  if (ref) return `apm:${ref}`;
   const normName = String(n.data?.label || n.name || n.id || "")
     .trim()
     .toLowerCase();
@@ -248,11 +249,12 @@ export function compareBoardPages(
 
     for (const n of pNodes) {
       const key = canonicalKeyForNode(n);
+      const resolvedApmId = resolveCanvasNodeApmObjectId(n);
       if (!nodeBuckets.has(key)) {
         nodeBuckets.set(key, {
           displayName: n.data?.label || n.name || n.id,
           objectType: String(n.type || "node").replace(/Node$/, ""),
-          apmId: n.data?.reference || n.data?.apmId,
+          apmId: resolvedApmId,
           cells: {}
         });
       }
@@ -263,9 +265,7 @@ export function compareBoardPages(
         label: n.data?.label || n.name,
         type: n.type,
         changeStatus: (n.data?.changeStatus as LocalChangeStatus) || "Oförändrad",
-        replacesTarget: replacesBySourceNodeId.get(n.id),
-        tempo: n.data?.tempo,
-        criticality: n.data?.criticality
+        replacesTarget: replacesBySourceNodeId.get(n.id)
       };
     }
 
@@ -355,7 +355,7 @@ export function compareBoardPages(
     comparedPages: selectedPages.map(p => ({
       id: p.id,
       name: p.name,
-      architectureState: p.architectureState || "target",
+      architectureState: normalizeStudioArchitectureState(p.architectureState),
       nodesCount: (p.nodes || []).filter(n => !isContainer(n.type)).length,
       edgesCount: (p.edges || []).length
     })),
@@ -389,7 +389,7 @@ export function buildWorkspaceCatalogIndex(
         const key = canonicalKeyForNode(node);
         const name = String(node.data?.label || node.name || node.id);
         const objectType = String(node.type || "node").replace(/Node$/, "");
-        const apmId = node.data?.reference || node.data?.apmId;
+        const apmId = resolveCanvasNodeApmObjectId(node);
 
         if (!index.has(key)) {
           index.set(key, {
@@ -409,7 +409,7 @@ export function buildWorkspaceCatalogIndex(
           boardName: board.name,
           pageId: page.id,
           pageName: page.name,
-          architectureState: page.architectureState || "target",
+          architectureState: normalizeStudioArchitectureState(page.architectureState),
           nodeId: node.id,
           changeStatus: node.data?.changeStatus
         });
@@ -445,11 +445,11 @@ export function createNextStatePage(
     throw new Error(`Källfliken '${sourcePageId}' hittades inte.`);
   }
 
-  const currState = srcPage.architectureState || "current";
-  const nextState: "current" | "transition" | "target" =
-    currState === "current" ? "transition" : "target";
+  const currState = normalizeStudioArchitectureState(srcPage.architectureState, "AsIs");
+  const nextState: "AsIs" | "Transition" | "Target" =
+    currState === "AsIs" ? "Transition" : "Target";
   const stateLabel =
-    nextState === "transition" ? "Omställning" : currState === "target" ? "Alternativ Målbild" : "Målbild";
+    nextState === "Transition" ? "Omställning" : currState === "Target" ? "Alternativ Målbild" : "Målbild";
 
   const newPageId = `page-${crypto.randomUUID().split("-")[0]}`;
   const idMap = new Map<string, string>();
@@ -470,7 +470,7 @@ export function createNextStatePage(
         ? "Oförändrad"
         : prevStatus;
 
-    clonedNodes.push({
+    const normalizedClone = normalizeStudioCanvasNode({
       ...JSON.parse(JSON.stringify(n)),
       id: nextNodeId,
       data: {
@@ -478,6 +478,7 @@ export function createNextStatePage(
         changeStatus: nextChangeStatus
       }
     });
+    clonedNodes.push(normalizedClone as WorkspaceCanvasNode);
   }
 
   const clonedEdges: WorkspaceCanvasEdge[] = [];
@@ -500,7 +501,7 @@ export function createNextStatePage(
     id: newPageId,
     name: options?.customName || `${srcPage.name.replace(/\s*\((Nuläge|Omställning|Målbild)\)$/i, "")} (${stateLabel})`,
     architectureState: nextState,
-    reviewStatus: "draft",
+    reviewStatus: "Draft",
     defaultLens: srcPage.defaultLens || "standard",
     revision: 1,
     nodes: clonedNodes,
@@ -729,13 +730,7 @@ export function expandNodeFromApmGraph(
       data: {
         label: item.apmNode.name,
         description: item.apmNode.description || "",
-        reference: item.apmNode.id,
-        apmId: item.apmNode.id,
-        tempo: isTechnicalEANode(item.apmNode) ? item.apmNode.tempo : undefined,
-        criticality:
-          isTechnicalEANode(item.apmNode) || item.apmNode.type === "Formaga" || item.apmNode.type === "Produkt"
-            ? item.apmNode.criticality
-            : undefined,
+        apmObjectId: item.apmNode.id,
         tint: "default"
       }
     });

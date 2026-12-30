@@ -4,7 +4,8 @@ import {
   deriveTechnicalObjectSecurity,
   isDomainScopedEANode,
   isLifecycleEANode,
-  isTechnicalEANode
+  isTechnicalEANode,
+  resolveCanvasNodeApmObjectId
 } from "../types/coreTypes";
 import { buildLifecycleHorizonReport, AppLifecycleEvaluation, ComponentVersionRecord, AppComponentVersionBinding } from "./lifecycleEngine";
 import { computeNodeQualitySeal } from "./sealEngine";
@@ -85,6 +86,7 @@ interface LensCanvasNodeInput {
   type?: string;
   name?: string;
   data?: {
+    apmObjectId?: string;
     reference?: string;
     apmId?: string;
     label?: string;
@@ -103,7 +105,7 @@ interface LensCanvasEdgeInput {
 }
 
 function resolveApmNode(canvasNode: LensCanvasNodeInput, graphNodes: EANode[]): EANode | undefined {
-  const ref = canvasNode.data?.reference || canvasNode.data?.apmId;
+  const ref = resolveCanvasNodeApmObjectId(canvasNode);
   if (ref) {
     const byId = graphNodes.find(g => g.id === ref);
     if (byId) return byId;

@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { normalizePageReviewStatus, normalizeStudioArchitectureState } from "../../../shared";
 import { AutoLayout, AutoLayoutOptions } from "./autoLayout";
 import { LayoutValidator, LayoutValidationResult } from "./layoutValidator";
 import { routeCanvasEdges, placeEdgeLabels } from "../services/canvasRouting";
@@ -224,13 +225,13 @@ export class SpecBuilder {
         name: spec.page.name,
         nodes: [],
         edges: [],
-        architectureState: spec.page.architectureState || "target",
-        reviewStatus: spec.page.reviewStatus || "draft"
+        architectureState: normalizeStudioArchitectureState(spec.page.architectureState, "Target"),
+        reviewStatus: normalizePageReviewStatus(spec.page.reviewStatus, "Draft")
       };
       boardPages.push(page);
     } else {
-      // If page is reviewed/locked, prevent overwrite unless explicitly changed
-      if (page.reviewStatus === "reviewed") {
+      // If page is approved/locked, prevent overwrite unless explicitly changed
+      if (normalizePageReviewStatus(page.reviewStatus) === "Approved") {
         throw new Error(`Fliken '${page.name}' är fastställd (granskad/låst) och kan inte modifieras av agenter.`);
       }
       if (
@@ -243,8 +244,12 @@ export class SpecBuilder {
         );
       }
       if (!spec.dryRun) {
-        if (spec.page.architectureState) page.architectureState = spec.page.architectureState;
-        if (spec.page.reviewStatus) page.reviewStatus = spec.page.reviewStatus;
+        if (spec.page.architectureState) {
+          page.architectureState = normalizeStudioArchitectureState(spec.page.architectureState, "Target");
+        }
+        if (spec.page.reviewStatus) {
+          page.reviewStatus = normalizePageReviewStatus(spec.page.reviewStatus, "Draft");
+        }
       }
     }
 
@@ -337,8 +342,6 @@ export class SpecBuilder {
       const apmMatch = n.apm && options?.apmNodes
         ? options.apmNodes.find(a => a.id === n.apm)
         : undefined;
-      const derivedTempo = n.tempo ?? apmMatch?.tempo ?? (n.apm === "sys-1" ? 1 : n.apm === "sys-2" ? 24 : n.apm === "sys-3" ? 60 : n.apm === "sys-4" ? 12 : undefined);
-      const derivedCrit = n.criticality ?? apmMatch?.criticality ?? (n.apm === "sys-2" ? "Critical" : n.apm === "sys-1" ? "High" : undefined);
 
       generatedNodes.push({
         id: nodeId,
@@ -347,9 +350,7 @@ export class SpecBuilder {
         data: {
           label: n.name,
           description: n.description || apmMatch?.description || "",
-          reference: n.apm || undefined,
-          tempo: derivedTempo,
-          criticality: derivedCrit,
+          apmObjectId: n.apm || undefined,
           color: n.color || undefined,
           tint: n.color ? "custom" : "default",
           changeStatus: n.changeStatus || undefined,

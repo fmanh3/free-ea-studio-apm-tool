@@ -490,10 +490,12 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
     );
 
     assert.equal(result.spawnedNodes.length, 2);
-    const spawnedApp = result.spawnedNodes.find(n => n.data?.reference === "app-1");
-    const spawnedSvc = result.spawnedNodes.find(n => n.data?.reference === "srv-1");
+    const spawnedApp = result.spawnedNodes.find(n => n.data?.apmObjectId === "app-1");
+    const spawnedSvc = result.spawnedNodes.find(n => n.data?.apmObjectId === "srv-1");
     assert.equal(spawnedApp?.type, "appNode");
     assert.equal(spawnedSvc?.type, "appServiceNode");
+    assert.equal(spawnedApp?.data?.reference, undefined);
+    assert.equal(spawnedApp?.data?.tempo, undefined);
     assert.equal(result.spawnedEdges.length, 2);
     assert.equal(result.spawnedEdges.every(e => e.data?.relationType === "realizes"), true);
   });
