@@ -49,7 +49,8 @@ import {
   checkDatabaseReadiness,
   createPgliteDatabase,
   createRepositories,
-  runPendingMigrations
+  runPendingMigrations,
+  seedDatabase
 } from "../db";
 import { expandNodeFromApmGraph } from "../services/eaWorkspaceEngine";
 
@@ -421,6 +422,15 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
       const secondMig = await runPendingMigrations(legacyDb, { migrationsDir: preV2Dir });
       assert.deepEqual(secondMig.appliedVersions, []);
 
+      for (const f of [
+        "0006_metamodel_v3_capability_lifecycle.sql",
+        "0007_metamodel_v4_types_and_constraints.sql",
+        "0008_discrete_entity_schema_v4.sql"
+      ]) {
+        await fs.copyFile(path.join(DEFAULT_MIGRATIONS_DIR, f), path.join(preV2Dir, f));
+      }
+      await runPendingMigrations(legacyDb, { migrationsDir: preV2Dir });
+
       const legacyRepos = createRepositories(legacyDb);
       const migratedNodes = await legacyRepos.graph.listNodes();
       for (const rec of migratedNodes) {
@@ -455,7 +465,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
       const metaRes = await legacyDb.query<{ value: string }>(
         "SELECT value FROM system_metadata WHERE key = 'metamodel_version'"
       );
-      assert.equal(metaRes.rows[0]?.value, "2");
+      assert.equal(metaRes.rows[0]?.value, "4");
     } finally {
       await legacyDb.close();
       await fs.rm(preV2Dir, { recursive: true, force: true });
@@ -605,13 +615,20 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
       assert.equal(check.valid, false, `Expected invalid override payload to fail: ${badOverridePayload.id}`);
     }
 
-    // Migration 0006 idempotency + bad JSONB type cleanup + metamodel_version = '3'
+    // Migration 0006 idempotency + bad JSONB type cleanup + forward migration through 0008
+    const preV3Dir = await fs.mkdtemp(path.join(os.tmpdir(), "free-apm-v3-mig-"));
     const migDb = createPgliteDatabase(new PGlite());
     try {
-      const firstRun = await runPendingMigrations(migDb);
-      assert.equal(firstRun.appliedVersions.includes("0006_metamodel_v3_capability_lifecycle"), true);
-      const secondRun = await runPendingMigrations(migDb);
-      assert.deepEqual(secondRun.appliedVersions, []);
+      for (const f of [
+        "0001_initial_schema.sql",
+        "0002_yjs_room_updates.sql",
+        "0003_ws_tickets.sql",
+        "0004_broker_ticket_nonces.sql",
+        "0005_metamodel_v2_trefoil_lcm_and_provenance.sql"
+      ]) {
+        await fs.copyFile(path.join(DEFAULT_MIGRATIONS_DIR, f), path.join(preV3Dir, f));
+      }
+      await runPendingMigrations(migDb, { migrationsDir: preV3Dir });
 
       await migDb.query(
         `INSERT INTO ea_nodes (id, type, name, description, props)
@@ -627,10 +644,29 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
           })
         ]
       );
-      await migDb.query(
-        "DELETE FROM schema_migrations WHERE version IN ('0006_metamodel_v3_capability_lifecycle', '0007_metamodel_v4_types_and_constraints')"
+
+      await fs.copyFile(
+        path.join(DEFAULT_MIGRATIONS_DIR, "0006_metamodel_v3_capability_lifecycle.sql"),
+        path.join(preV3Dir, "0006_metamodel_v3_capability_lifecycle.sql")
       );
-      await runPendingMigrations(migDb);
+      const firstRun = await runPendingMigrations(migDb, { migrationsDir: preV3Dir });
+      assert.deepEqual(firstRun.appliedVersions, ["0006_metamodel_v3_capability_lifecycle"]);
+      const secondRun = await runPendingMigrations(migDb, { migrationsDir: preV3Dir });
+      assert.deepEqual(secondRun.appliedVersions, []);
+
+      const v3MetaRes = await migDb.query<{ value: string }>(
+        "SELECT value FROM system_metadata WHERE key = 'metamodel_version'"
+      );
+      assert.equal(v3MetaRes.rows[0]?.value, "3");
+
+      for (const f of [
+        "0007_metamodel_v4_types_and_constraints.sql",
+        "0008_discrete_entity_schema_v4.sql"
+      ]) {
+        await fs.copyFile(path.join(DEFAULT_MIGRATIONS_DIR, f), path.join(preV3Dir, f));
+      }
+      await runPendingMigrations(migDb, { migrationsDir: preV3Dir });
+
       const cleaned = await createRepositories(migDb).graph.getNodeById("app-corrupt-ovr");
       const cleanedRec = cleaned!.node as unknown as Record<string, unknown>;
       assert.equal(cleanedRec.actionManualOverride, undefined);
@@ -646,6 +682,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
       assert.equal(metaRes.rows[0]?.value, "4");
     } finally {
       await migDb.close();
+      await fs.rm(preV3Dir, { recursive: true, force: true });
     }
 
     // Seed landscape assertions (#301): uncovered, phase_out_risk, Produkt REALISES, Team link, override example
@@ -872,16 +909,27 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
       );
     }
 
-    // PGlite behavioral persistence & readiness check after 0007 migration
+    // PGlite behavioral persistence & readiness check after 0007 + 0008 CTI migration
     const sqlDb = createPgliteDatabase(new PGlite());
     try {
       const mig = await runPendingMigrations(sqlDb);
       assert.equal(mig.appliedVersions.includes("0007_metamodel_v4_types_and_constraints"), true);
+      assert.equal(mig.appliedVersions.includes("0008_discrete_entity_schema_v4"), true);
       const readiness = await checkDatabaseReadiness(sqlDb);
       assert.equal(readiness.ready, true);
       assert.equal(readiness.metamodelVersion, 4);
 
+      await seedDatabase(sqlDb);
       const repos = createRepositories(sqlDb);
+      await repos.graph.upsertNode({
+        id: "cap-itp-4",
+        type: "Formaga",
+        name: "Plattformsidentitet L4",
+        description: "L4 ITP-förälder för nivå 5-test",
+        perspective: "Platform",
+        code: "ITP-04.2.1",
+        level: 4
+      });
       if (validProcess.valid) await repos.graph.upsertNode(validProcess.value);
       if (validException.valid) await repos.graph.upsertNode(validException.value);
       if (validItpCap.valid) await repos.graph.upsertNode(validItpCap.value);

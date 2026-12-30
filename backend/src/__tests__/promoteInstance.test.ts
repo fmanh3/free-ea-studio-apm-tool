@@ -234,7 +234,7 @@ test("executePromotion exports pre-deploy .json.gz snapshot on populated DB, upl
     const gzBytes = await fs.readFile(result.backupFilePath);
     const decoded = decodeSnapshotBuffer(gzBytes);
     assert.equal(decoded.manifest.sourceInstanceId, "prod");
-    assert.equal(decoded.tables.ea_nodes.length > 0, true);
+    assert.equal(decoded.tables.ea_objects.length > 0, true);
 
     const gcsUpload = calls.find(c => c.bin === "gcloud" && c.args[0] === "storage" && c.args[1] === "cp");
     assert.ok(gcsUpload, "Expected gcloud storage cp invocation for pre-deploy snapshot");

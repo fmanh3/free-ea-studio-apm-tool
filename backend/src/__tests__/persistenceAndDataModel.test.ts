@@ -25,6 +25,20 @@ describe("Data Model Disambiguation, PostgreSQL Graph Serialization & Seeded Pla
         name: "Betalorder",
         description: "Test info"
       });
+      await repos.graph.upsertNodesBatch([
+        {
+          id: "comp-1",
+          type: "Komponent",
+          name: "Kafka Broker",
+          description: "Test component 1"
+        },
+        {
+          id: "comp-2",
+          type: "Komponent",
+          name: "Schema Registry",
+          description: "Test component 2"
+        }
+      ]);
 
       const originalEdge: EAEdge = {
         id: "edge-sla-1",
