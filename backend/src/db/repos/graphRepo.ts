@@ -1,4 +1,6 @@
+import crypto from "crypto";
 import {
+  type CapabilityPerspective,
   type EAEdge,
   type EANode,
   type EAObjectType,
@@ -7,7 +9,7 @@ import {
   validateEAEdgePayload,
   validateEANodePayload
 } from "../../types/coreTypes";
-import { type SqlDatabase, parseJsonColumn, toIsoTimestamp } from "../database";
+import { HttpDomainError, type SqlDatabase, parseJsonColumn, toIsoTimestamp } from "../database";
 import {
   type RawEdgeViewRow,
   V_EA_EDGES_SELECT,
@@ -23,9 +25,21 @@ export type { VersionedNodeRecord, VersionedEdgeRecord };
 export interface CapabilityRollupRow {
   capabilityId: string;
   capabilityName: string;
+  code: string | null;
+  perspective: CapabilityPerspective;
+  isDraft: boolean;
   level: number;
   directRealisingIds: string[];
   rolledUpRealisingIds: string[];
+  unmappedFindingsCount: number;
+}
+
+export interface UnmappedCapabilityFindingRecord {
+  id: string;
+  capabilityId: string;
+  unmappedSourceName: string;
+  note: string | null;
+  updatedAt: string;
 }
 
 export interface BlastRadiusResult {
@@ -256,61 +270,202 @@ export function createGraphRepo(db: SqlDatabase) {
       return (result.rowCount ?? 0) > 0;
     },
 
+    async listUnmappedCapabilityFindings(filter?: { capabilityId?: string }): Promise<UnmappedCapabilityFindingRecord[]> {
+      const result = filter?.capabilityId
+        ? await db.query<{
+            id: string;
+            capability_id: string;
+            unmapped_source_name: string;
+            note: string | null;
+            updated_at: unknown;
+          }>(
+            `SELECT id, capability_id, unmapped_source_name, note, updated_at
+             FROM capability_realisations
+             WHERE realiser_id IS NULL AND unmapped_source_name IS NOT NULL AND capability_id = $1
+             ORDER BY updated_at DESC, id ASC`,
+            [filter.capabilityId]
+          )
+        : await db.query<{
+            id: string;
+            capability_id: string;
+            unmapped_source_name: string;
+            note: string | null;
+            updated_at: unknown;
+          }>(
+            `SELECT id, capability_id, unmapped_source_name, note, updated_at
+             FROM capability_realisations
+             WHERE realiser_id IS NULL AND unmapped_source_name IS NOT NULL
+             ORDER BY updated_at DESC, id ASC`
+          );
+      return result.rows.map(row => ({
+        id: row.id,
+        capabilityId: row.capability_id,
+        unmappedSourceName: row.unmapped_source_name,
+        note: row.note ?? null,
+        updatedAt: toIsoTimestamp(row.updated_at)
+      }));
+    },
+
+    async upsertUnmappedCapabilityFinding(input: {
+      id?: string;
+      capabilityId: string;
+      unmappedSourceName: string;
+      note?: string | null;
+    }): Promise<UnmappedCapabilityFindingRecord> {
+      const sourceName = String(input.unmappedSourceName || "").trim();
+      if (!sourceName) {
+        throw new HttpDomainError(400, "unmappedSourceName krävs för omappat workshopfynd.");
+      }
+      const capCheck = await db.query<{ id: string }>(
+        "SELECT id FROM capabilities WHERE id = $1",
+        [input.capabilityId]
+      );
+      if (capCheck.rows.length === 0) {
+        throw new HttpDomainError(404, `Förmåga '${input.capabilityId}' hittades inte.`);
+      }
+      const id =
+        input.id && input.id.trim().length > 0
+          ? input.id.trim()
+          : `finding-${crypto.randomUUID().slice(0, 10)}`;
+      const note = typeof input.note === "string" && input.note.trim().length > 0 ? input.note.trim() : null;
+      const res = await db.query<{
+        id: string;
+        capability_id: string;
+        unmapped_source_name: string;
+        note: string | null;
+        updated_at: unknown;
+      }>(
+        `INSERT INTO capability_realisations (
+           id, capability_id, realiser_id, realiser_type, unmapped_source_name, note, revision, updated_at
+         )
+         VALUES ($1, $2, NULL, NULL, $3, $4, 1, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           capability_id = EXCLUDED.capability_id,
+           realiser_id = NULL,
+           realiser_type = NULL,
+           unmapped_source_name = EXCLUDED.unmapped_source_name,
+           note = EXCLUDED.note,
+           revision = capability_realisations.revision + 1,
+           updated_at = NOW()
+         RETURNING id, capability_id, unmapped_source_name, note, updated_at`,
+        [id, input.capabilityId, sourceName, note]
+      );
+      const row = res.rows[0];
+      return {
+        id: row.id,
+        capabilityId: row.capability_id,
+        unmappedSourceName: row.unmapped_source_name,
+        note: row.note ?? null,
+        updatedAt: toIsoTimestamp(row.updated_at)
+      };
+    },
+
+    async deleteUnmappedCapabilityFinding(id: string): Promise<boolean> {
+      const result = await db.query(
+        "DELETE FROM capability_realisations WHERE id = $1 AND realiser_id IS NULL",
+        [id]
+      );
+      return (result.rowCount ?? 0) > 0;
+    },
+
     /**
      * WITH RECURSIVE rollup propagating direct Applikation/Service/Komponent/Produkt REALISES edges
      * upward through Formaga hierarchy at arbitrary depth (L1..LN) with cycle prevention.
      */
-    async queryCapabilityRealisationRollup(): Promise<CapabilityRollupRow[]> {
+    async queryCapabilityRealisationRollup(filter?: {
+      perspective?: CapabilityPerspective;
+    }): Promise<CapabilityRollupRow[]> {
+      const params: unknown[] = [];
+      const whereClause = filter?.perspective
+        ? (params.push(filter.perspective), "WHERE COALESCE(cap.perspective, 'Business') = $1")
+        : "";
       const result = await db.query<{
         capability_id: string;
         capability_name: string;
+        code: string | null;
+        perspective: CapabilityPerspective;
+        is_draft: boolean | null;
         level: number;
         direct_realising_ids: unknown;
         rolled_up_realising_ids: unknown;
-      }>(`
-        WITH RECURSIVE cap_ancestors AS (
-          SELECT c.id AS descendant_id, c.id AS ancestor_id, ARRAY[c.id]::TEXT[] AS visited
-          FROM capabilities c
-          UNION ALL
-          SELECT ca.descendant_id, p.parent_id AS ancestor_id, ca.visited || p.parent_id
-          FROM cap_ancestors ca
-          JOIN capabilities p ON p.id = ca.ancestor_id
-          WHERE p.parent_id IS NOT NULL
-            AND NOT (p.parent_id = ANY(ca.visited))
-        ),
-        direct_realisations AS (
-          SELECT cr.capability_id, cr.realiser_id
-          FROM capability_realisations cr
-          WHERE cr.realiser_id IS NOT NULL
-        )
-        SELECT
-          cap.id AS capability_id,
-          obj.name AS capability_name,
-          COALESCE(cap.level, 1) AS level,
-          COALESCE(
-            (SELECT jsonb_agg(DISTINCT dr.realiser_id ORDER BY dr.realiser_id)
-             FROM direct_realisations dr
-             WHERE dr.capability_id = cap.id),
-            '[]'::jsonb
-          ) AS direct_realising_ids,
-          COALESCE(
-            (SELECT jsonb_agg(DISTINCT dr.realiser_id ORDER BY dr.realiser_id)
-             FROM cap_ancestors ca
-             JOIN direct_realisations dr ON dr.capability_id = ca.descendant_id
-             WHERE ca.ancestor_id = cap.id),
-            '[]'::jsonb
-          ) AS rolled_up_realising_ids
-        FROM capabilities cap
-        JOIN ea_objects obj ON obj.id = cap.id
-        ORDER BY COALESCE(cap.level, 1) ASC, cap.id ASC
-      `);
+        unmapped_findings_count: number;
+      }>(
+        `WITH RECURSIVE cap_depths AS (
+           SELECT
+             c.id,
+             CASE WHEN c.parent_id IS NULL THEN GREATEST(COALESCE(c.level, 1), 1) ELSE 1 END AS depth,
+             ARRAY[c.id]::TEXT[] AS visited
+           FROM capabilities c
+           WHERE c.parent_id IS NULL
+              OR NOT EXISTS (SELECT 1 FROM capabilities p WHERE p.id = c.parent_id)
+           UNION ALL
+           SELECT
+             ch.id,
+             d.depth + 1 AS depth,
+             d.visited || ch.id
+           FROM cap_depths d
+           JOIN capabilities ch ON ch.parent_id = d.id
+           WHERE NOT (ch.id = ANY(d.visited))
+         ),
+         cap_ancestors AS (
+           SELECT c.id AS descendant_id, c.id AS ancestor_id, ARRAY[c.id]::TEXT[] AS visited
+           FROM capabilities c
+           UNION ALL
+           SELECT ca.descendant_id, p.parent_id AS ancestor_id, ca.visited || p.parent_id
+           FROM cap_ancestors ca
+           JOIN capabilities p ON p.id = ca.ancestor_id
+           WHERE p.parent_id IS NOT NULL
+             AND NOT (p.parent_id = ANY(ca.visited))
+         ),
+         direct_realisations AS (
+           SELECT cr.capability_id, cr.realiser_id
+           FROM capability_realisations cr
+           WHERE cr.realiser_id IS NOT NULL
+         )
+         SELECT
+           cap.id AS capability_id,
+           obj.name AS capability_name,
+           cap.code,
+           COALESCE(cap.perspective, 'Business')::text AS perspective,
+           COALESCE(cap.is_draft, FALSE) AS is_draft,
+           COALESCE(cd.depth, cap.level, 1) AS level,
+           COALESCE(
+             (SELECT jsonb_agg(DISTINCT dr.realiser_id ORDER BY dr.realiser_id)
+              FROM direct_realisations dr
+              WHERE dr.capability_id = cap.id),
+             '[]'::jsonb
+           ) AS direct_realising_ids,
+           COALESCE(
+             (SELECT jsonb_agg(DISTINCT dr.realiser_id ORDER BY dr.realiser_id)
+              FROM cap_ancestors ca
+              JOIN direct_realisations dr ON dr.capability_id = ca.descendant_id
+              WHERE ca.ancestor_id = cap.id),
+             '[]'::jsonb
+           ) AS rolled_up_realising_ids,
+           (SELECT COUNT(*)::int
+            FROM cap_ancestors ca
+            JOIN capability_realisations cr ON cr.capability_id = ca.descendant_id
+            WHERE ca.ancestor_id = cap.id
+              AND cr.realiser_id IS NULL
+              AND cr.unmapped_source_name IS NOT NULL) AS unmapped_findings_count
+         FROM capabilities cap
+         JOIN ea_objects obj ON obj.id = cap.id
+         LEFT JOIN cap_depths cd ON cd.id = cap.id
+         ${whereClause}
+         ORDER BY COALESCE(cd.depth, cap.level, 1) ASC, cap.id ASC`,
+        params
+      );
 
       return result.rows.map((row) => ({
         capabilityId: row.capability_id,
         capabilityName: row.capability_name,
+        code: row.code ?? null,
+        perspective: row.perspective === "Platform" ? "Platform" : "Business",
+        isDraft: Boolean(row.is_draft),
         level: Number(row.level),
         directRealisingIds: parseJsonColumn<string[]>(row.direct_realising_ids, []),
-        rolledUpRealisingIds: parseJsonColumn<string[]>(row.rolled_up_realising_ids, [])
+        rolledUpRealisingIds: parseJsonColumn<string[]>(row.rolled_up_realising_ids, []),
+        unmappedFindingsCount: Number(row.unmapped_findings_count ?? 0)
       }));
     },
 

@@ -438,6 +438,27 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     }
   },
   {
+    name: "get_capability_map",
+    description: "Hämta förmågekarta (L1..LN) med perspektivfiltrering (Business/VF vs Platform/ITP), täckningsstatus, omappade workshopfynd och P1–P3 beräknad TIME-fördelning.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        perspective: { type: "string", enum: ["Business", "Platform"], description: "Filtrera på VF (Business) eller ITP (Platform)" },
+        domainId: { type: "string", description: "Valfritt Produktområde-ID" },
+        level: { type: "number", description: "Valfri hierarkinivå (1..N)" },
+        capabilityCategory: { type: "string", enum: ["Core", "Supporting", "Management"] },
+        isDraft: { type: "boolean" },
+        coverageStatus: { type: "string", enum: ["covered", "phase_out_risk", "uncovered"] },
+        q: { type: "string" }
+      }
+    }
+  },
+  {
+    name: "get_lifecycle_horizon",
+    description: "Hämta 24-månaders teknisk livscykelhorisont över Applikation och Service med EOL-kvartal, LCM-varningar och Okänd-versionsluckor.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
     name: "sync_component_eol",
     description: "Synkronisera livscykeldatum för Komponentversioner mot endoflife.date (med offline-fallback).",
     inputSchema: {

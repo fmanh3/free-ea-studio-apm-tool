@@ -14,7 +14,8 @@ import type {
   CapabilityMapReportDto,
   CapabilityRealiserDetailDto,
   CapabilityTeamLinkDto,
-  CapabilityTimeDistributionDto
+  CapabilityTimeDistributionDto,
+  CapabilityUnmappedFindingDto
 } from "../sharedDtoTypes";
 
 export { ARCHITECTURE_STATES, CRITICALITY_LEVELS, TIME_ACTIONS };
@@ -27,6 +28,7 @@ export type {
   CapabilityRealiserDetailDto,
   CapabilityTeamLinkDto,
   CapabilityTimeDistributionDto,
+  CapabilityUnmappedFindingDto,
   CriticalityLevel,
   EANode,
   TimeAction
@@ -143,10 +145,6 @@ export function getEligibleParentCapabilities(
   editingNode: CapabilityMapNodeDto | null
 ): CapabilityMapNodeDto[] {
   const excludedIds = editingNode ? collectSubtreeCapabilityIds(editingNode) : new Set<string>();
-  const subtreeHeight = editingNode ? computeCapabilitySubtreeHeight(editingNode) : 1;
 
-  return allFlat.filter(candidate => {
-    if (excludedIds.has(candidate.id)) return false;
-    return candidate.level + subtreeHeight <= 3;
-  });
+  return allFlat.filter(candidate => !excludedIds.has(candidate.id));
 }

@@ -37,11 +37,19 @@ import {
   getHorizonAlertsSnapshotInDb,
   runEcosystemHorizonScanInDb
 } from "../services/horizonEngine";
-import { isCapabilityCoverageStatusDto } from "../types/coreTypes";
+import {
+  CAPABILITY_CATEGORIES,
+  CAPABILITY_PERSPECTIVES,
+  isCapabilityCoverageStatusDto,
+  type CapabilityCategory,
+  type CapabilityPerspective
+} from "../types/coreTypes";
 import {
   type CapabilityLinkInput,
+  addUnmappedCapabilityFindingInDb,
   createCapabilityInDb,
   deleteCapabilityInDb,
+  deleteUnmappedCapabilityFindingInDb,
   getCapabilityPortfolioMapInDb,
   linkObjectToCapabilityInDb,
   overrideOrResetObjectLifecycleInDb,
@@ -60,7 +68,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       const { nodes, edges } = await ctx.getActiveGraphData();
       const [versions, bindings] = await Promise.all([
         portfolioRepo.listComponentVersions(),
-        portfolioRepo.listReplacements()
+        portfolioRepo.listObjectComponentVersions()
       ]);
       const preset = (typeof req.query.preset === "string" ? req.query.preset : "app_x_capability") as MatrixPresetId;
       const rowType = typeof req.query.rowType === "string" ? req.query.rowType : undefined;
@@ -90,7 +98,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       const [{ nodes, edges }, versions, bindings] = await Promise.all([
         ctx.getActiveGraphData(),
         portfolioRepo.listComponentVersions(),
-        portfolioRepo.listReplacements()
+        portfolioRepo.listObjectComponentVersions()
       ]);
       res.json(buildLifecycleHorizonReport(nodes, edges, new Date(), versions, bindings));
     } catch (err: unknown) {
@@ -131,21 +139,90 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
+  router.get("/api/lifecycle/bindings", async (req, res) => {
+    try {
+      const portfolioRepo = createPortfolioRepo(ctx.requireDb());
+      const objectId =
+        typeof req.query.objectId === "string" && req.query.objectId.trim()
+          ? req.query.objectId.trim()
+          : typeof req.query.appId === "string" && req.query.appId.trim()
+          ? req.query.appId.trim()
+          : undefined;
+      const objectType =
+        req.query.objectType === "Applikation" || req.query.objectType === "Service"
+          ? req.query.objectType
+          : undefined;
+      const componentId =
+        typeof req.query.componentId === "string" && req.query.componentId.trim()
+          ? req.query.componentId.trim()
+          : undefined;
+      res.json(await portfolioRepo.listObjectComponentVersions({ objectId, objectType, componentId }));
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.post("/api/lifecycle/bindings", async (req, res) => {
     try {
-      const { appId, componentId, versionId, notes } = req.body || {};
-      if (!appId || !componentId) {
-        return res.status(400).json({ error: "appId och componentId krävs." });
+      const body = (req.body || {}) as {
+        id?: string;
+        appId?: string;
+        objectId?: string;
+        objectType?: "Applikation" | "Service";
+        componentId?: string;
+        versionId?: string;
+        notes?: string;
+      };
+      const targetId = String(body.objectId || body.appId || "").trim();
+      const componentId = String(body.componentId || "").trim();
+      if (!targetId || !componentId) {
+        return res.status(400).json({ error: "objectId (eller appId) och componentId krävs." });
       }
-      const portfolioRepo = createPortfolioRepo(ctx.requireDb());
+      if (body.objectType !== undefined && body.objectType !== "Applikation" && body.objectType !== "Service") {
+        return res.status(400).json({ error: "objectType måste vara 'Applikation' eller 'Service'." });
+      }
+      const db = ctx.requireDb();
+      const portfolioRepo = createPortfolioRepo(db);
+      const graphRepo = createGraphRepo(db);
+      const targetNode = await graphRepo.getNodeById(targetId);
+      if (!targetNode) {
+        return res.status(404).json({ error: `Objekt '${targetId}' hittades inte.` });
+      }
+      if (targetNode.node.type !== "Applikation" && targetNode.node.type !== "Service") {
+        return res.status(400).json({
+          error: `Endast Applikation eller Service kan bindas till komponentversion (ej '${targetNode.node.type}').`
+        });
+      }
+      const resolvedType = body.objectType ?? targetNode.node.type;
       const record = buildAppVersionBindingRecord(
-        String(appId),
-        String(componentId),
-        versionId ? String(versionId) : undefined,
-        notes
+        targetId,
+        componentId,
+        body.versionId ? String(body.versionId) : undefined,
+        body.notes,
+        body.id,
+        resolvedType
       );
-      const saved = await portfolioRepo.upsertReplacement(record);
+      const saved = await portfolioRepo.upsertObjectComponentVersion({
+        id: record.id,
+        objectId: targetId,
+        objectType: resolvedType,
+        componentId,
+        versionId: record.versionId,
+        notes: record.notes
+      });
       res.json(saved);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete("/api/lifecycle/bindings/:id", async (req, res) => {
+    try {
+      const deleted = await createPortfolioRepo(ctx.requireDb()).deleteObjectComponentVersion(req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ error: `Versionsbindning '${req.params.id}' hittades inte.` });
+      }
+      res.json({ success: true, deletedId: req.params.id });
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -157,7 +234,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       const [{ nodes, edges }, versions, bindings] = await Promise.all([
         ctx.getActiveGraphData(),
         portfolioRepo.listComponentVersions(),
-        portfolioRepo.listReplacements()
+        portfolioRepo.listObjectComponentVersions()
       ]);
       const teamId = typeof req.query.teamId === "string" ? req.query.teamId : undefined;
       res.json(buildStewardshipAndQualitySummary(nodes, edges, teamId, { versions, bindings }));
@@ -354,13 +431,33 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     try {
       const db = ctx.requireDb();
       const levelRaw = req.query.level !== undefined ? Number(req.query.level) : undefined;
+      if (levelRaw !== undefined && (!Number.isInteger(levelRaw) || levelRaw < 1)) {
+        return res.status(400).json({ error: `Ogiltig förmågenivå '${String(req.query.level)}' (måste vara heltal >= 1).` });
+      }
+      const perspectiveRaw = typeof req.query.perspective === "string" ? req.query.perspective.trim() : undefined;
+      if (perspectiveRaw && !(CAPABILITY_PERSPECTIVES as readonly string[]).includes(perspectiveRaw)) {
+        return res.status(400).json({ error: `Ogiltigt förmågeperspektiv '${perspectiveRaw}'.` });
+      }
+      const categoryRaw = typeof req.query.capabilityCategory === "string" ? req.query.capabilityCategory.trim() : undefined;
+      if (categoryRaw && !(CAPABILITY_CATEGORIES as readonly string[]).includes(categoryRaw)) {
+        return res.status(400).json({ error: `Ogiltig förmågekategori '${categoryRaw}'.` });
+      }
       const coverageRaw = typeof req.query.coverageStatus === "string" ? req.query.coverageStatus : undefined;
       if (coverageRaw !== undefined && !isCapabilityCoverageStatusDto(coverageRaw)) {
         return res.status(400).json({ error: `Ogiltig täckningsstatus '${coverageRaw}'.` });
       }
+      const isDraftFilter =
+        req.query.isDraft === "true" || req.query.isDraft === "1"
+          ? true
+          : req.query.isDraft === "false" || req.query.isDraft === "0"
+          ? false
+          : undefined;
       const report = await getCapabilityPortfolioMapInDb(db, {
         domainId: typeof req.query.domainId === "string" && req.query.domainId.trim() ? req.query.domainId.trim() : undefined,
-        level: levelRaw && [1, 2, 3].includes(levelRaw) ? levelRaw : undefined,
+        level: levelRaw,
+        perspective: perspectiveRaw as CapabilityPerspective | undefined,
+        capabilityCategory: categoryRaw as CapabilityCategory | undefined,
+        isDraft: isDraftFilter,
         coverageStatus: coverageRaw,
         strategicType:
           typeof req.query.strategicType === "string" && req.query.strategicType.trim()
@@ -404,7 +501,19 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
 
   router.post("/api/capabilities/:id/links", async (req, res) => {
     try {
-      const body = (req.body || {}) as Partial<CapabilityLinkInput>;
+      const body = (req.body || {}) as Partial<CapabilityLinkInput> & {
+        id?: string;
+        unmappedSourceName?: string;
+        note?: string;
+      };
+      if (!body.objectId && body.unmappedSourceName) {
+        const result = await addUnmappedCapabilityFindingInDb(ctx.requireDb(), req.params.id, {
+          id: body.id,
+          unmappedSourceName: String(body.unmappedSourceName),
+          note: body.note ?? null
+        });
+        return res.status(201).json(result);
+      }
       const result = await linkObjectToCapabilityInDb(ctx.requireDb(), req.params.id, {
         objectId: String(body.objectId || ""),
         relationType: (body.relationType || "REALISES") as CapabilityLinkInput["relationType"]
@@ -412,6 +521,44 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
       res.status(201).json(result);
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/capabilities/:id/links");
+    }
+  });
+
+  router.get("/api/capabilities/:id/unmapped-findings", async (req, res) => {
+    try {
+      const findings = await createGraphRepo(ctx.requireDb()).listUnmappedCapabilityFindings({
+        capabilityId: req.params.id
+      });
+      res.json({ findings });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/capabilities/:id/unmapped-findings");
+    }
+  });
+
+  router.post("/api/capabilities/:id/unmapped-findings", async (req, res) => {
+    try {
+      const body = (req.body || {}) as { id?: string; unmappedSourceName?: string; note?: string | null };
+      const result = await addUnmappedCapabilityFindingInDb(ctx.requireDb(), req.params.id, {
+        id: body.id,
+        unmappedSourceName: String(body.unmappedSourceName || ""),
+        note: body.note ?? null
+      });
+      res.status(201).json(result);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/capabilities/:id/unmapped-findings");
+    }
+  });
+
+  router.delete("/api/capabilities/:id/unmapped-findings/:findingId", async (req, res) => {
+    try {
+      const result = await deleteUnmappedCapabilityFindingInDb(
+        ctx.requireDb(),
+        req.params.id,
+        req.params.findingId
+      );
+      res.json({ success: true, ...result });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "DELETE /api/capabilities/:id/unmapped-findings/:findingId");
     }
   });
 

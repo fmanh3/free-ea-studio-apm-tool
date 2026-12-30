@@ -370,8 +370,130 @@ const RANK_TO_CONF: Record<number, ConfidentialityLevel> = {
   4: "K4"
 };
 
+export interface TreeInformationSecuritySummary {
+  effectiveSecurity: SecurityClassification | null;
+  effectiveConfidentiality: ConfidentialityLevel | null;
+  handlesGdpr: boolean;
+  hasArticle9: boolean;
+  treeInfoIds: string[];
+}
+
+function buildInformationHierarchyMaps(
+  nodes: readonly EANode[],
+  edges: readonly EAEdge[]
+): {
+  infoById: Map<string, InformationNode>;
+  parentByInfoId: Map<string, string>;
+  childrenByInfoId: Map<string, Set<string>>;
+} {
+  const infoById = new Map<string, InformationNode>();
+  for (const n of nodes) {
+    if (n.type === "Information") infoById.set(n.id, n);
+  }
+
+  const parentByInfoId = new Map<string, string>();
+  const childrenByInfoId = new Map<string, Set<string>>();
+  const addLink = (childId: string, parentId: string): void => {
+    if (!childId || !parentId || childId === parentId) return;
+    if (!infoById.has(childId) || !infoById.has(parentId)) return;
+    if (!parentByInfoId.has(childId)) {
+      parentByInfoId.set(childId, parentId);
+    }
+    const set = childrenByInfoId.get(parentId) ?? new Set<string>();
+    set.add(childId);
+    childrenByInfoId.set(parentId, set);
+  };
+
+  for (const info of infoById.values()) {
+    if (info.parentInformationId) addLink(info.id, info.parentInformationId);
+  }
+  for (const e of edges) {
+    if (e.type === "CHILD_OF") addLink(e.sourceId, e.targetId);
+    else if (e.type === "PARENT_OF") addLink(e.targetId, e.sourceId);
+  }
+
+  return { infoById, parentByInfoId, childrenByInfoId };
+}
+
+function collectVerticalInformationTreeIds(
+  rootInfoId: string,
+  parentByInfoId: ReadonlyMap<string, string>,
+  childrenByInfoId: ReadonlyMap<string, ReadonlySet<string>>
+): string[] {
+  const treeIds = new Set<string>([rootInfoId]);
+
+  let curr = parentByInfoId.get(rootInfoId);
+  while (curr && !treeIds.has(curr)) {
+    treeIds.add(curr);
+    curr = parentByInfoId.get(curr);
+  }
+
+  const queue = [rootInfoId];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    for (const childId of childrenByInfoId.get(id) ?? []) {
+      if (!treeIds.has(childId)) {
+        treeIds.add(childId);
+        queue.push(childId);
+      }
+    }
+  }
+
+  return Array.from(treeIds);
+}
+
 /**
- * Härleder säkerhetsklassning (high-water-mark) för ett tekniskt objekt strikt från kopplade Information-noder.
+ * Beräknar effektiv säkerhetsklassning för en Information-nod längs hela Information-trädet:
+ * ärver miniminivå uppifrån föräldradomän och lyfter till high-water-mark från underliggande informationsmängder.
+ */
+export function resolveInformationTreeEffectiveSecurity(
+  infoId: string,
+  nodes: readonly EANode[],
+  edges: readonly EAEdge[]
+): TreeInformationSecuritySummary {
+  const { infoById, parentByInfoId, childrenByInfoId } = buildInformationHierarchyMaps(nodes, edges);
+  if (!infoById.has(infoId)) {
+    return {
+      effectiveSecurity: null,
+      effectiveConfidentiality: null,
+      handlesGdpr: false,
+      hasArticle9: false,
+      treeInfoIds: []
+    };
+  }
+
+  const treeInfoIds = collectVerticalInformationTreeIds(infoId, parentByInfoId, childrenByInfoId);
+  let maxRank = 0;
+  let handlesGdpr = false;
+  let hasArticle9 = false;
+
+  for (const id of treeInfoIds) {
+    const inf = infoById.get(id);
+    if (!inf) continue;
+    if (inf.gdpr === true) handlesGdpr = true;
+    if (inf.article9Sensitive === true) hasArticle9 = true;
+    const secRank = inf.security && inf.security in SECURITY_RANK ? SECURITY_RANK[inf.security] : 0;
+    const confRank =
+      inf.confidentiality && inf.confidentiality in CONF_LEVEL_RANK
+        ? CONF_LEVEL_RANK[inf.confidentiality]
+        : 0;
+    const gdprFloor = inf.gdpr === true ? 3 : 0;
+    const art9Floor = inf.article9Sensitive === true ? 4 : 0;
+    maxRank = Math.max(maxRank, secRank, confRank, gdprFloor, art9Floor);
+  }
+
+  return {
+    effectiveSecurity: maxRank > 0 ? RANK_TO_SECURITY[maxRank] : null,
+    effectiveConfidentiality: maxRank > 0 ? RANK_TO_CONF[maxRank] : null,
+    handlesGdpr,
+    hasArticle9,
+    treeInfoIds: treeInfoIds.sort((a, b) => a.localeCompare(b, "en"))
+  };
+}
+
+/**
+ * Härleder säkerhetsklassning (high-water-mark) för ett tekniskt objekt strikt från kopplade Information-noder
+ * inklusive Information-hierarkin (föräldradomän -> informationsmängd).
  * Returnerar null vid avsaknad av informationskoppling (aldrig uppfunnen Public/K1, ADR 0025).
  */
 export function deriveTechnicalObjectSecurity(
@@ -426,16 +548,18 @@ export function deriveTechnicalObjectSecurity(
   let hasArticle9 = false;
 
   for (const inf of linkedInfos) {
-    if (inf.gdpr) handlesGdpr = true;
-    if (inf.article9Sensitive) hasArticle9 = true;
-    const secRank = inf.security && inf.security in SECURITY_RANK ? SECURITY_RANK[inf.security] : 0;
-    const confRank =
-      inf.confidentiality && inf.confidentiality in CONF_LEVEL_RANK
-        ? CONF_LEVEL_RANK[inf.confidentiality]
+    const treeSummary = resolveInformationTreeEffectiveSecurity(inf.id, nodes, edges);
+    if (treeSummary.handlesGdpr) handlesGdpr = true;
+    if (treeSummary.hasArticle9) hasArticle9 = true;
+    const secRank =
+      treeSummary.effectiveSecurity && treeSummary.effectiveSecurity in SECURITY_RANK
+        ? SECURITY_RANK[treeSummary.effectiveSecurity]
         : 0;
-    const gdprFloor = inf.gdpr ? 3 : 0;
-    const art9Floor = inf.article9Sensitive ? 4 : 0;
-    maxRank = Math.max(maxRank, secRank, confRank, gdprFloor, art9Floor);
+    const confRank =
+      treeSummary.effectiveConfidentiality && treeSummary.effectiveConfidentiality in CONF_LEVEL_RANK
+        ? CONF_LEVEL_RANK[treeSummary.effectiveConfidentiality]
+        : 0;
+    maxRank = Math.max(maxRank, secRank, confRank);
   }
 
   return {

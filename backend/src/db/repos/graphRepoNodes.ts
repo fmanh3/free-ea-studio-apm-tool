@@ -1,5 +1,5 @@
 import type { EANode, EAObjectType, EvidenceLevel, SourceOfTruth } from "../../types/coreTypes";
-import { OptimisticLockConflictError, type SqlExecutor, toIsoTimestamp } from "../database";
+import { HttpDomainError, OptimisticLockConflictError, type SqlExecutor, toIsoTimestamp } from "../database";
 
 export interface VersionedNodeRecord {
   node: EANode;
@@ -612,6 +612,89 @@ export async function loadNodesByIds(
   return baseRes.rows.map((base) => hydrateCombinedObjectRow(base, entityRowsById.get(base.id), collections));
 }
 
+export const HIERARCHY_SPEC_BY_TYPE: Partial<
+  Record<EAObjectType, { table: string; col: string; prop: string; label: string }>
+> = {
+  Produktomrade: { table: "product_domains", col: "parent_domain_id", prop: "parentDomainId", label: "produktområdeshierarkin" },
+  Formaga: { table: "capabilities", col: "parent_id", prop: "parentId", label: "förmågehierarkin" },
+  Process: { table: "processes", col: "parent_process_id", prop: "parentProcessId", label: "processhierarkin" },
+  Information: { table: "information_assets", col: "parent_information_id", prop: "parentInformationId", label: "informationshierarkin" },
+  Leverantor: { table: "vendors", col: "parent_vendor_id", prop: "parentVendorId", label: "leverantörshierarkin" }
+};
+
+export async function assertNoHierarchyCycleInTx(
+  tx: SqlExecutor,
+  objectType: EAObjectType,
+  nodeId: string,
+  nextParentId: string | null | undefined,
+  batchTypeById?: ReadonlyMap<string, EAObjectType>
+): Promise<void> {
+  if (!nextParentId) return;
+  const spec = HIERARCHY_SPEC_BY_TYPE[objectType];
+  if (!spec) return;
+
+  if (nextParentId === nodeId) {
+    throw new HttpDomainError(
+      409,
+      `Cykel upptäckt i ${spec.label}: objekt '${nodeId}' kan inte vara förälder till sig själv.`
+    );
+  }
+
+  const res = await tx.query<{ id: string }>(
+    `WITH RECURSIVE ancestors AS (
+       SELECT id, ${spec.col} AS parent_id, ARRAY[id]::TEXT[] AS visited
+       FROM ${spec.table}
+       WHERE id = $1
+       UNION ALL
+       SELECT p.id, p.${spec.col} AS parent_id, a.visited || p.id
+       FROM ancestors a
+       JOIN ${spec.table} p ON p.id = a.parent_id
+       WHERE a.parent_id IS NOT NULL
+         AND NOT (p.id = ANY(a.visited))
+     )
+     SELECT id FROM ancestors`,
+    [nextParentId]
+  );
+
+  if (res.rows.length === 0 && batchTypeById?.get(nextParentId) === objectType) {
+    return;
+  }
+
+  if (res.rows.some(r => r.id === nodeId)) {
+    throw new HttpDomainError(
+      409,
+      `Cykel upptäckt i ${spec.label}: '${nodeId}' kan inte flyttas under sin egen avkomma '${nextParentId}'.`
+    );
+  }
+}
+
+export async function syncCapabilityLevelsInTx(tx: SqlExecutor): Promise<void> {
+  await tx.query(
+    `WITH RECURSIVE cap_depths AS (
+       SELECT
+         c.id,
+         CASE WHEN c.parent_id IS NULL THEN GREATEST(COALESCE(c.level, 1), 1) ELSE 1 END AS depth,
+         ARRAY[c.id]::TEXT[] AS visited
+       FROM capabilities c
+       WHERE c.parent_id IS NULL
+          OR NOT EXISTS (SELECT 1 FROM capabilities p WHERE p.id = c.parent_id)
+       UNION ALL
+       SELECT
+         ch.id,
+         d.depth + 1 AS depth,
+         d.visited || ch.id
+       FROM cap_depths d
+       JOIN capabilities ch ON ch.parent_id = d.id
+       WHERE NOT (ch.id = ANY(d.visited))
+     )
+     UPDATE capabilities cap
+     SET level = cd.depth
+     FROM cap_depths cd
+     WHERE cap.id = cd.id
+       AND cap.level IS DISTINCT FROM cd.depth`
+  );
+}
+
 export async function upsertValidatedNodeInTx(
   tx: SqlExecutor,
   node: EANode,
@@ -638,6 +721,13 @@ export async function upsertValidatedNodeInTx(
     throw new Error(
       `CTI-typfel: objekt '${node.id}' är redan registrerat som '${currentRow.object_type}' och kan inte bytas till '${node.type}'.`
     );
+  }
+
+  const hierarchySpec = HIERARCHY_SPEC_BY_TYPE[node.type];
+  if (hierarchySpec) {
+    const rawParent = (node as unknown as Record<string, unknown>)[hierarchySpec.prop];
+    const nextParentId = typeof rawParent === "string" && rawParent.trim().length > 0 ? rawParent.trim() : undefined;
+    await assertNoHierarchyCycleInTx(tx, node.type, node.id, nextParentId, batchTypeById);
   }
 
   const spec = ENTITY_SPEC_BY_TYPE[node.type];
@@ -749,6 +839,10 @@ export async function upsertValidatedNodeInTx(
   let entityRes = await tx.query<Record<string, unknown>>(entitySql, params);
   if (entityRes.rows.length === 0) {
     entityRes = await tx.query<Record<string, unknown>>(`SELECT * FROM ${spec.tableName} WHERE id = $1`, [node.id]);
+  }
+  if (node.type === "Formaga") {
+    await syncCapabilityLevelsInTx(tx);
+    entityRes = await tx.query<Record<string, unknown>>(`SELECT * FROM capabilities WHERE id = $1`, [node.id]);
   }
 
   // Sync discrete child collections & scalar team roles

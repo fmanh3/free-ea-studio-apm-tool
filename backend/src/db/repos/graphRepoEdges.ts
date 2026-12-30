@@ -5,7 +5,13 @@ import {
   resolveEdgeMove
 } from "../../types/coreTypes";
 import { OptimisticLockConflictError, type SqlExecutor, toIsoTimestamp } from "../database";
-import { ENTITY_SPEC_BY_TYPE, parseTextArray } from "./graphRepoNodes";
+import {
+  ENTITY_SPEC_BY_TYPE,
+  HIERARCHY_SPEC_BY_TYPE,
+  assertNoHierarchyCycleInTx,
+  parseTextArray,
+  syncCapabilityLevelsInTx
+} from "./graphRepoNodes";
 
 export interface VersionedEdgeRecord {
   edge: EAEdge;
@@ -83,14 +89,6 @@ const DOMAIN_SCOPED_TABLE_BY_TYPE: Partial<Record<EAObjectType, string>> = {
   Formaga: "capabilities",
   Process: "processes",
   Team: "teams"
-};
-
-const HIERARCHY_COL_BY_TYPE: Partial<Record<EAObjectType, { table: string; col: string }>> = {
-  Produktomrade: { table: "product_domains", col: "parent_domain_id" },
-  Formaga: { table: "capabilities", col: "parent_id" },
-  Process: { table: "processes", col: "parent_process_id" },
-  Information: { table: "information_assets", col: "parent_information_id" },
-  Leverantor: { table: "vendors", col: "parent_vendor_id" }
 };
 
 const TECHNICAL_TABLE_BY_TYPE: Partial<Record<EAObjectType, string>> = {
@@ -236,14 +234,21 @@ export async function upsertValidatedEdgeInTx(
     }
   }
 
+  if (edge.type === "CHILD_OF" && sourceType === targetType) {
+    await assertNoHierarchyCycleInTx(tx, sourceType, edge.sourceId, edge.targetId);
+  }
+
   if (edge.type === "CHILD_OF" && sourceType === targetType && hasScalarOnlyMeta) {
-    const h = HIERARCHY_COL_BY_TYPE[sourceType];
+    const h = HIERARCHY_SPEC_BY_TYPE[sourceType];
     if (h) {
       await tx.query(`UPDATE ${h.table} SET ${h.col} = $2, parent_edge_id = $3 WHERE id = $1`, [
         edge.sourceId,
         edge.targetId,
         edge.id
       ]);
+      if (sourceType === "Formaga") {
+        await syncCapabilityLevelsInTx(tx);
+      }
       await tx.query("UPDATE ea_objects SET revision = revision + 1, updated_at = NOW() WHERE id = $1", [
         edge.sourceId
       ]);
@@ -634,12 +639,16 @@ export async function deleteEdgeInTx(tx: SqlExecutor, id: string): Promise<boole
       ]);
     }
   } else if (hit.origin_table === "scalar_parent") {
-    const h = HIERARCHY_COL_BY_TYPE[srcType];
+    const h = HIERARCHY_SPEC_BY_TYPE[srcType];
     if (h) {
       await tx.query(`UPDATE ${h.table} SET ${h.col} = NULL, parent_edge_id = NULL WHERE id = $1 AND ${h.col} = $2`, [
         hit.source_id,
         hit.target_id
       ]);
+      if (srcType === "Formaga") {
+        await tx.query("UPDATE capabilities SET level = 1 WHERE id = $1 AND parent_id IS NULL", [hit.source_id]);
+        await syncCapabilityLevelsInTx(tx);
+      }
     }
   } else if (hit.origin_table === "scalar_commercial") {
     const tbl = TECHNICAL_TABLE_BY_TYPE[srcType];

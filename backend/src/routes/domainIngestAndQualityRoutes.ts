@@ -20,6 +20,7 @@ import {
 import { listInitiativesRecordsInDb } from "../services/initiativesEngine";
 import { loadLifecycleVersionsAndBindingsInDb } from "../services/lifecycleEngine";
 import {
+  buildInformationHierarchyReport,
   getObjectContractTemplate,
   listObjectContractTemplates
 } from "../services/dataQualityEngine";
@@ -150,6 +151,15 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
         return res.status(404).json({ error: `Fråge-ID '${req.params.id}' finns inte i katalogen.` });
       }
       res.json(detail);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/information/hierarchy", async (_req, res) => {
+    try {
+      const { nodes, edges } = await ctx.getActiveGraphData();
+      res.json(buildInformationHierarchyReport(nodes, edges));
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }

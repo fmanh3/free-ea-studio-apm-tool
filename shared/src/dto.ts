@@ -1,8 +1,12 @@
 import type {
   ArchitectureState,
+  CapabilityCategory,
+  CapabilityPerspective,
+  ConfidentialityLevel,
   CriticalityLevel,
   EAObjectType,
   QualityExceptionScope,
+  SecurityClassification,
   TimeAction
 } from "./metamodel";
 
@@ -154,6 +158,11 @@ export interface DataQualityReportDto {
   leverageActionList: FieldLeverageEntryDto[];
   allFieldMeasurements: FieldLeverageEntryDto[];
   templatesCount: number;
+  informationHierarchy?: {
+    totalNodes: number;
+    unassessedTriStateCount: number;
+    nodesWithUnassessedFlagsCount: number;
+  };
 }
 
 export interface VendorConcentrationWarningDto {
@@ -374,6 +383,15 @@ export interface WsTicketResponseDto {
 
 export type CapabilityCoverageStatusDto = "covered" | "phase_out_risk" | "uncovered";
 
+export type TechnicalLifecycleRiskLevelDto =
+  | "Utgången (EOL)"
+  | "Inom 6 mån"
+  | "Okänd"
+  | "Inom 12 mån"
+  | "Inom 24 mån"
+  | "Aktivt stöd"
+  | "Ej spårad";
+
 export interface CalculatedObjectLifecycleDto {
   objectId: string;
   objectName: string;
@@ -391,6 +409,7 @@ export interface CalculatedObjectLifecycleDto {
   overrideReason: string | null;
   overrideBy: string | null;
   overrideAt: string | null;
+  technicalLifecycleRisk?: TechnicalLifecycleRiskLevelDto | null;
 }
 
 export interface CapabilityTimeDistributionDto {
@@ -418,6 +437,17 @@ export interface CapabilityRealiserDetailDto extends CalculatedObjectLifecycleDt
   ownerTeamName: string | null;
 }
 
+export interface CapabilityUnmappedFindingDto {
+  id: string;
+  capabilityId: string;
+  unmappedSourceName: string;
+  note: string | null;
+  isInherited: boolean;
+  inheritedFromCapabilityId: string | null;
+  inheritedFromCapabilityName: string | null;
+  updatedAt?: string;
+}
+
 export interface CapabilityTeamLinkDto {
   teamId: string;
   teamName: string;
@@ -433,7 +463,10 @@ export interface CapabilityMapNodeDto {
   id: string;
   name: string;
   description: string;
-  level: 1 | 2 | 3;
+  code: string | null;
+  perspective: CapabilityPerspective;
+  capabilityCategory: CapabilityCategory | null;
+  level: number;
   parentId: string | null;
   domainId: string | null;
   domainName: string | null;
@@ -442,6 +475,8 @@ export interface CapabilityMapNodeDto {
   maturityNow: number | null;
   maturityTarget: number | null;
   maturityGap: number;
+  maturityNote: string | null;
+  isDraft: boolean;
   downtimeImpactPerHourSek: number | null;
   impactNote: string | null;
   businessOwnerPersonId: string | null;
@@ -454,6 +489,8 @@ export interface CapabilityMapNodeDto {
   consolidationCandidate: boolean;
   timeDistribution: CapabilityTimeDistributionDto;
   realisers: CapabilityRealiserDetailDto[];
+  unmappedFindings: CapabilityUnmappedFindingDto[];
+  unmappedFindingsCount: number;
   teams: CapabilityTeamLinkDto[];
   children: CapabilityMapNodeDto[];
 }
@@ -461,6 +498,10 @@ export interface CapabilityMapNodeDto {
 export interface CapabilityMapReportDto {
   generatedAt: string;
   totalCapabilities: number;
+  businessCapabilitiesCount: number;
+  platformCapabilitiesCount: number;
+  draftCount: number;
+  unmappedFindingsCount: number;
   coveredCount: number;
   phaseOutRiskCount: number;
   uncoveredCount: number;
@@ -469,6 +510,44 @@ export interface CapabilityMapReportDto {
   overallTimeDistribution: CapabilityTimeDistributionDto;
   roots: CapabilityMapNodeDto[];
   flatCapabilities: CapabilityMapNodeDto[];
+}
+
+export type InformationTriStateFlagName =
+  | "gdpr"
+  | "article9Sensitive"
+  | "nis2Scope"
+  | "hasFreeTextFields"
+  | "encryptionAtRest"
+  | "encryptionInTransit"
+  | "auditLoggingRequired";
+
+export interface InformationHierarchyNodeDto {
+  id: string;
+  name: string;
+  description: string;
+  parentInformationId: string | null;
+  level: number;
+  domain: string | null;
+  ownSecurity: SecurityClassification | null;
+  ownConfidentiality: ConfidentialityLevel | null;
+  effectiveSecurity: SecurityClassification | null;
+  effectiveConfidentiality: ConfidentialityLevel | null;
+  effectiveGdpr: boolean;
+  effectiveArticle9: boolean;
+  triStateFlags: Record<InformationTriStateFlagName, boolean | null>;
+  unassessedTriStateFlags: InformationTriStateFlagName[];
+  children: InformationHierarchyNodeDto[];
+}
+
+export interface InformationHierarchyReportDto {
+  generatedAt: string;
+  totalNodes: number;
+  rootCount: number;
+  maxDepth: number;
+  unassessedTriStateCount: number;
+  nodesWithUnassessedFlagsCount: number;
+  roots: InformationHierarchyNodeDto[];
+  flatNodes: InformationHierarchyNodeDto[];
 }
 
 export interface QualityExceptionDto {

@@ -67,7 +67,6 @@ function CapabilityCardHeader({
           </div>
         </button>
 
-        {node.level < 3 && (
           <button
             type="button"
             onClick={() => onStartCreateSubCapability(node)}
@@ -75,7 +74,6 @@ function CapabilityCardHeader({
           >
             + Underförmåga
           </button>
-        )}
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">

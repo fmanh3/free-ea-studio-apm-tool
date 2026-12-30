@@ -191,7 +191,7 @@ export const workspaceCanvasHandlers: Record<string, McpToolHandler> = {
         ? await Promise.all([
             repos.transformation.listInitiatives().then(list => list.map(i => i.record)),
             repos.portfolio.listComponentVersions(),
-            repos.portfolio.listReplacements()
+            repos.portfolio.listObjectComponentVersions()
           ])
         : [undefined, undefined, undefined];
       lensEvaluation = evaluatePageLens(page.nodes || [], page.edges || [], graph.nodes, graph.edges, {
@@ -244,7 +244,7 @@ export const workspaceCanvasHandlers: Record<string, McpToolHandler> = {
       ? await Promise.all([
           repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
           repos.portfolio.listComponentVersions(),
-          repos.portfolio.listReplacements()
+          repos.portfolio.listObjectComponentVersions()
         ])
       : [undefined, undefined, undefined];
     const evalRes = evaluatePageLens(page.nodes || [], page.edges || [], graph.nodes, graph.edges, {

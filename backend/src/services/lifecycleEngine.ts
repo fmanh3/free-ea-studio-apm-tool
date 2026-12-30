@@ -1,15 +1,14 @@
-import { EANode, EANodeByType, EAEdge, TimeAction } from "../types/coreTypes";
+import {
+  EANode,
+  EANodeByType,
+  EAEdge,
+  TimeAction,
+  type TechnicalLifecycleRiskLevelDto
+} from "../types/coreTypes";
 import type { SqlDatabase } from "../db/database";
 import { createPortfolioRepo } from "../db/repos/portfolioRepo";
 
-export type TechnicalLifecycleRiskLevel =
-  | "Utgången (EOL)"
-  | "Inom 6 mån"
-  | "Inom 12 mån"
-  | "Inom 24 mån"
-  | "Okänd version"
-  | "Aktivt stöd"
-  | "Ej spårad";
+export type TechnicalLifecycleRiskLevel = TechnicalLifecycleRiskLevelDto;
 
 export interface ComponentVersionRecord {
   id: string;
@@ -28,10 +27,20 @@ export interface ComponentVersionRecord {
 
 export interface AppComponentVersionBinding {
   id: string;
-  appId: string;
+  appId?: string;
+  objectId?: string;
+  objectType?: "Applikation" | "Service";
   componentId: string;
-  versionId?: string; // undefined = Okänd version (lucka!) på livscykelspårad komponent
+  versionId?: string; // undefined = Okänd (lucka!) på livscykelspårad komponent
   notes?: string;
+}
+
+export type ObjectComponentVersionBinding = AppComponentVersionBinding;
+
+export function resolveBindingObjectId(
+  binding: Pick<AppComponentVersionBinding, "objectId" | "appId">
+): string {
+  return binding.objectId || binding.appId || "";
 }
 
 export interface AppLifecycleComponentDetail {
@@ -45,6 +54,9 @@ export interface AppLifecycleComponentDetail {
 }
 
 export interface AppLifecycleEvaluation {
+  objectId: string;
+  objectName: string;
+  objectType: "Applikation" | "Service";
   appId: string;
   appName: string;
   portfolioAction: TimeAction | null;
@@ -95,7 +107,7 @@ export function evaluateLcmContractWarnings(nodes: readonly EANode[]): LcmContra
 const RISK_RANK: Record<TechnicalLifecycleRiskLevel, number> = {
   "Utgången (EOL)": 6,
   "Inom 6 mån": 5,
-  "Okänd version": 4,
+  "Okänd": 4,
   "Inom 12 mån": 3,
   "Inom 24 mån": 2,
   "Aktivt stöd": 1,
@@ -202,6 +214,19 @@ const DEFAULT_COMPONENT_VERSIONS: ComponentVersionRecord[] = [
     lastSyncedAt: "2026-03-01T08:00:00.000Z"
   },
   {
+    id: "cver-kafka-39",
+    componentId: "comp-1",
+    componentName: "Kafka Event Broker",
+    eolProductSlug: "apache-kafka",
+    versionCycle: "3.9",
+    fullVersion: "3.9.0",
+    releaseDate: "2024-11-05",
+    eolDate: "2029-11-05",
+    lts: true,
+    source: "endoflife.date",
+    lastSyncedAt: "2026-03-01T08:00:00.000Z"
+  },
+  {
     id: "cver-kafka-36",
     componentId: "comp-1",
     componentName: "Kafka Event Broker",
@@ -256,15 +281,16 @@ const DEFAULT_COMPONENT_VERSIONS: ComponentVersionRecord[] = [
 ];
 
 const DEFAULT_APP_VERSION_BINDINGS: AppComponentVersionBinding[] = [
-  { id: "bind-app0-pg", appId: "app-0", componentId: "comp-0", versionId: "cver-pg-16" },
-  { id: "bind-app0-sdk", appId: "app-0", componentId: "comp-2", versionId: "cver-node-18", notes: "Äldre SDK-gren i webbportalen (EOL passerad -> TIME att se över!)" },
-  { id: "bind-app1-pg", appId: "app-1", componentId: "comp-0", versionId: undefined, notes: "Databasversion ej verifierad i CMDB (Okänd version-lucka)" },
-  { id: "bind-app2-kafka", appId: "app-2", componentId: "comp-1", versionId: "cver-kafka-36" },
-  { id: "bind-app3-db2", appId: "app-3", componentId: "comp-3", versionId: "cver-db2-12" },
-  { id: "bind-app4-db2", appId: "app-4", componentId: "comp-3", versionId: "cver-db2-12" },
-  { id: "bind-app5-kafka", appId: "app-5", componentId: "comp-1", versionId: undefined, notes: "Klientbiblioteksversion okänd" },
-  { id: "bind-app6-sdk", appId: "app-6", componentId: "comp-2", versionId: "cver-node-22" },
-  { id: "bind-app7-pg", appId: "app-7", componentId: "comp-0", versionId: "cver-pg-16" }
+  { id: "bind-app0-pg", appId: "app-0", objectId: "app-0", objectType: "Applikation", componentId: "comp-0", versionId: "cver-pg-16" },
+  { id: "bind-app0-sdk", appId: "app-0", objectId: "app-0", objectType: "Applikation", componentId: "comp-2", versionId: "cver-node-18", notes: "Äldre SDK-gren i webbportalen (EOL passerad -> TIME att se över!)" },
+  { id: "bind-app1-pg", appId: "app-1", objectId: "app-1", objectType: "Applikation", componentId: "comp-0", versionId: undefined, notes: "Databasversion ej verifierad i CMDB (Okänd-lucka)" },
+  { id: "bind-app2-kafka", appId: "app-2", objectId: "app-2", objectType: "Applikation", componentId: "comp-1", versionId: "cver-kafka-36" },
+  { id: "bind-app3-db2", appId: "app-3", objectId: "app-3", objectType: "Applikation", componentId: "comp-3", versionId: "cver-db2-12" },
+  { id: "bind-app4-db2", appId: "app-4", objectId: "app-4", objectType: "Applikation", componentId: "comp-3", versionId: "cver-db2-12" },
+  { id: "bind-app5-kafka", appId: "app-5", objectId: "app-5", objectType: "Applikation", componentId: "comp-1", versionId: "cver-kafka-39" },
+  { id: "bind-app6-sdk", appId: "app-6", objectId: "app-6", objectType: "Applikation", componentId: "comp-2", versionId: "cver-node-22" },
+  { id: "bind-app7-pg", appId: "app-7", objectId: "app-7", objectType: "Applikation", componentId: "comp-0", versionId: "cver-pg-16" },
+  { id: "bind-srv3-pg", appId: "srv-3", objectId: "srv-3", objectType: "Service", componentId: "comp-0", versionId: undefined, notes: "Tjänst använder PostgreSQL-klient utan angiven körd version (Okänd)" }
 ];
 
 export function createDefaultComponentVersions(): ComponentVersionRecord[] {
@@ -296,15 +322,18 @@ export function buildComponentVersionRecord(
 }
 
 export function buildAppVersionBindingRecord(
-  appId: string,
+  objectId: string,
   componentId: string,
   versionId?: string,
   notes?: string,
-  existingId?: string
+  existingId?: string,
+  objectType?: "Applikation" | "Service"
 ): AppComponentVersionBinding {
   return {
-    id: existingId || `bind-${appId}-${componentId}`,
-    appId,
+    id: existingId || `bind-${objectId}-${componentId}`,
+    appId: objectId,
+    objectId,
+    ...(objectType ? { objectType } : {}),
     componentId,
     versionId: versionId || undefined,
     notes
@@ -312,9 +341,9 @@ export function buildAppVersionBindingRecord(
 }
 
 export function classifyEolDateRisk(eolDate?: string, refDate: Date = new Date()): { riskLevel: TechnicalLifecycleRiskLevel; daysToEol?: number } {
-  if (!eolDate) return { riskLevel: "Okänd version" };
+  if (!eolDate) return { riskLevel: "Okänd" };
   const parsed = new Date(eolDate);
-  if (Number.isNaN(parsed.getTime())) return { riskLevel: "Okänd version" };
+  if (Number.isNaN(parsed.getTime())) return { riskLevel: "Okänd" };
   const diffDays = Math.round((parsed.getTime() - refDate.getTime()) / (1000 * 3600 * 24));
   if (diffDays < 0) return { riskLevel: "Utgången (EOL)", daysToEol: diffDays };
   if (diffDays <= 183) return { riskLevel: "Inom 6 mån", daysToEol: diffDays };
@@ -330,20 +359,23 @@ export function evaluateAllAppsLifecycle(
   versions: readonly ComponentVersionRecord[] = DEFAULT_COMPONENT_VERSIONS,
   bindings: readonly AppComponentVersionBinding[] = DEFAULT_APP_VERSION_BINDINGS
 ): AppLifecycleEvaluation[] {
-  const apps = nodes.filter(n => n.type === "Applikation");
+  const techObjects = nodes.filter(
+    (n): n is EANodeByType<"Applikation" | "Service"> =>
+      n.type === "Applikation" || n.type === "Service"
+  );
   const compMap = new Map(nodes.filter(n => n.type === "Komponent").map(c => [c.id, c]));
   const verMap = new Map(versions.map(v => [v.id, v]));
 
-  return apps.map(app => {
-    // Collect all component dependencies for this app (DEPENDS_ON, COMPOSED_OF, RUNS_ON_VERSION and explicit bindings)
+  return techObjects.map(obj => {
+    // Collect all component dependencies for this Applikation/Service (DEPENDS_ON, COMPOSED_OF, RUNS_ON_VERSION and explicit bindings)
     const depCompIds = new Set<string>();
     for (const e of edges) {
-      if ((e.type === "DEPENDS_ON" || e.type === "COMPOSED_OF" || e.type === "RUNS_ON_VERSION") && e.sourceId === app.id && compMap.has(e.targetId)) {
+      if ((e.type === "DEPENDS_ON" || e.type === "COMPOSED_OF" || e.type === "RUNS_ON_VERSION") && e.sourceId === obj.id && compMap.has(e.targetId)) {
         depCompIds.add(e.targetId);
       }
     }
     for (const b of bindings) {
-      if (b.appId === app.id && compMap.has(b.componentId)) {
+      if (resolveBindingObjectId(b) === obj.id && compMap.has(b.componentId)) {
         depCompIds.add(b.componentId);
       }
     }
@@ -361,7 +393,7 @@ export function evaluateAllAppsLifecycle(
         continue;
       }
 
-      const binding = bindings.find(b => b.appId === app.id && b.componentId === compId);
+      const binding = bindings.find(b => resolveBindingObjectId(b) === obj.id && b.componentId === compId);
       const ver = binding?.versionId ? verMap.get(binding.versionId) : undefined;
 
       if (!ver) {
@@ -369,7 +401,7 @@ export function evaluateAllAppsLifecycle(
           componentId: comp.id,
           componentName: comp.name,
           versionLabel: "Okänd version (Lucka)",
-          riskLevel: "Okänd version"
+          riskLevel: "Okänd"
         });
       } else {
         const { riskLevel, daysToEol } = classifyEolDateRisk(ver.eolDate, refDate);
@@ -388,18 +420,21 @@ export function evaluateAllAppsLifecycle(
     details.sort((a, b) => RISK_RANK[b.riskLevel] - RISK_RANK[a.riskLevel]);
     const worst = details[0];
     const overallRisk: TechnicalLifecycleRiskLevel = worst ? worst.riskLevel : "Aktivt stöd";
-    const portfolioAction = app.portfolioAction ?? null;
+    const portfolioAction = obj.portfolioAction ?? null;
     const timeAction = portfolioAction || "Ej bedömt";
     const timeMismatchWarning =
       (portfolioAction === "Invest" || portfolioAction === "Tolerate") &&
       (overallRisk === "Utgången (EOL)" || overallRisk === "Inom 6 mån");
 
     return {
-      appId: app.id,
-      appName: app.name,
+      objectId: obj.id,
+      objectName: obj.name,
+      objectType: obj.type,
+      appId: obj.id,
+      appName: obj.name,
       portfolioAction,
       timeAction,
-      criticality: app.criticality || "Ej bedömt",
+      criticality: obj.criticality || "Ej bedömt",
       riskLevel: overallRisk,
       riskRank: RISK_RANK[overallRisk],
       governingComponent: worst?.componentName,
@@ -410,6 +445,8 @@ export function evaluateAllAppsLifecycle(
     };
   });
 }
+
+export const evaluateTechnicalObjectsLifecycle = evaluateAllAppsLifecycle;
 
 export async function syncEndOfLifeProducts(
   nodes: EANode[],
@@ -516,7 +553,7 @@ export function buildLifecycleHorizonReport(
       componentName: string;
       fullVersion: string;
       eolDate: string;
-      affectedApps: Array<{ id: string; name: string; action: string }>;
+      affectedApps: Array<{ id: string; name: string; objectType?: "Applikation" | "Service"; action: string }>;
     }>;
   }> = [];
 
@@ -540,20 +577,22 @@ export function buildLifecycleHorizonReport(
     componentName: string;
     fullVersion: string;
     eolDate: string;
-    affectedApps: Array<{ id: string; name: string; action: string }>;
+    affectedApps: Array<{ id: string; name: string; objectType?: "Applikation" | "Service"; action: string }>;
   }> = [];
 
-  const appMap = new Map(
-    nodes.filter((n): n is EANodeByType<"Applikation"> => n.type === "Applikation").map(a => [a.id, a])
+  const techObjMap = new Map(
+    nodes
+      .filter((n): n is EANodeByType<"Applikation" | "Service"> => n.type === "Applikation" || n.type === "Service")
+      .map(a => [a.id, a])
   );
 
   for (const ver of versions) {
     if (!ver.eolDate) continue;
     const affectedApps = bindings
       .filter(b => b.versionId === ver.id)
-      .map(b => appMap.get(b.appId))
-      .filter((a): a is EANodeByType<"Applikation"> => Boolean(a))
-      .map(a => ({ id: a.id, name: a.name, action: a.portfolioAction || "Ej bedömt" }));
+      .map(b => techObjMap.get(resolveBindingObjectId(b)))
+      .filter((a): a is EANodeByType<"Applikation" | "Service"> => Boolean(a))
+      .map(a => ({ id: a.id, name: a.name, objectType: a.type, action: a.portfolioAction || "Ej bedömt" }));
 
     if (ver.eolDate < quarters[0].startDate) {
       alreadyExpired.push({
@@ -580,8 +619,11 @@ export function buildLifecycleHorizonReport(
 
   const unknownVersionGaps = appEvaluations.flatMap(ev =>
     ev.details
-      .filter(d => d.riskLevel === "Okänd version")
+      .filter(d => d.riskLevel === "Okänd")
       .map(d => ({
+        objectId: ev.objectId,
+        objectName: ev.objectName,
+        objectType: ev.objectType,
         appId: ev.appId,
         appName: ev.appName,
         componentId: d.componentId,
@@ -611,7 +653,7 @@ export async function loadLifecycleVersionsAndBindingsInDb(sqlDb: SqlDatabase): 
   const repo = createPortfolioRepo(sqlDb);
   const [versions, bindings] = await Promise.all([
     repo.listComponentVersions(),
-    repo.listReplacements()
+    repo.listObjectComponentVersions()
   ]);
   return { versions, bindings };
 }

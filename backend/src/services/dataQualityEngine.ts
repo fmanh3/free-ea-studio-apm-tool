@@ -2,6 +2,7 @@ import crypto from "crypto";
 import {
   isCandidateEANode,
   isDomainScopedEANode,
+  resolveInformationTreeEffectiveSecurity,
   resolveVendorDomain,
   type ComponentBreakdownHygieneDto,
   type DataQualityCategoryDto,
@@ -11,6 +12,9 @@ import {
   type EANodeDraft,
   type EANodeFieldName,
   type EAObjectType,
+  type InformationHierarchyNodeDto,
+  type InformationHierarchyReportDto,
+  type InformationTriStateFlagName,
   type KnownQualityExceptionDto,
   type PlaceholderOwnerAnomalyDto,
   type QualityExceptionDto,
@@ -209,16 +213,22 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
   },
   Formaga: {
     objectType: "Formaga",
-    displayName: "Förmåga (L1–L3)",
+    displayName: "Förmåga (L1–LN)",
     zone: "Zon 1 (Affär & Förmågekarta)",
     cardinalityNotes: [
-      "Nivå L1–L3 via parentId / CHILD_OF (täckning och risk ärvs uppåt L3 → L1)",
-      "Realiseras direkt av Applikation och/eller Service via REALISES (0..N)"
+      "Godtyckligt träd-djup 1..N via parentId / CHILD_OF (täckning och risk ärvs uppåt LN → L1)",
+      "Separerar perspektiv Business (VF) vs Platform (ITP) samt stöder unika koder och omappade workshopfynd",
+      "Realiseras direkt av Applikation, Service, Komponent och/eller Produkt via REALISES (0..N)"
     ],
     fields: [
-      { fieldName: "name", label: "Namn", isMust: true, description: "Verksamhetsförmågans namn" },
-      { fieldName: "level", label: "Nivå (1–3)", isMust: true, description: "Hierarkinivå i förmågekartan" },
+      { fieldName: "name", label: "Namn", isMust: true, description: "Verksamhets- eller plattformsförmågans namn" },
+      { fieldName: "level", label: "Nivå (1–N)", isMust: true, description: "Dynamisk hierarkinivå i förmågekartan" },
       { fieldName: "criticality", label: "Verksamhetskritikalitet", isMust: true, description: "Low | Medium | High | Critical" },
+      { fieldName: "perspective", label: "Perspektiv", isMust: false, description: "Business (VF) | Platform (ITP)" },
+      { fieldName: "code", label: "Förmågekod", isMust: false, description: "Unik domänkod (t.ex. VF-1.2 eller ITP-04)" },
+      { fieldName: "capabilityCategory", label: "Förmågekategori", isMust: false, description: "Core | Supporting | Management" },
+      { fieldName: "isDraft", label: "Utkast", isMust: false, description: "Markerar utkast före fastställd karta" },
+      { fieldName: "maturityNote", label: "Mognadsnotering", isMust: false, description: "Motivering och gap-anteckning" },
       { fieldName: "downtimeImpactPerHourSek", label: "Avbrottskonsekvens (SEK/h)", isMust: false, description: "Affärskostnad vid avbrott" },
       { fieldName: "maturityNow", label: "Mognad nuläge (1–5)", isMust: false, description: "Nuvarande förmågemognad" },
       { fieldName: "maturityTarget", label: "Mognad målbild (1–5)", isMust: false, description: "Önskad målmognad" }
@@ -228,6 +238,9 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       type: "Formaga",
       name: "SEPA / ISO 20022 Betalningsclearing",
       description: "Förmåga att cleara realtidsbetalningar enligt ISO 20022.",
+      code: "VF-02.1.1",
+      perspective: "Business",
+      capabilityCategory: "Core",
       level: 3,
       parentId: "cap-11",
       strategicType: "Differentiating",
@@ -424,15 +437,18 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
   },
   Information: {
     objectType: "Information",
-    displayName: "Informationsdomän",
+    displayName: "Informationsdomän / Informationsmängd",
     zone: "Zon 3 (Data, Masterskap & GDPR)",
     cardinalityNotes: [
+      "Stöder hierarki via parentInformationId (Informationsdomän → Informationsmängd) med säkerhetshärledning längs trädet",
+      "Känslighetsflaggor använder trevärdeslogik: true | false | null (ej bedömt, maskeras aldrig som false)",
       "Kvalificeras med Skapar (Master) / Läser / Ändrar på kopplingar från Applikation/Service"
     ],
     fields: [
       { fieldName: "name", label: "Namn", isMust: true, description: "Informationsdomänens namn" },
       { fieldName: "confidentiality", label: "Konfidentialitet (K1–K4)", isMust: true, description: "Styr high-water-mark" },
-      { fieldName: "gdpr", label: "Personuppgifter (GDPR)", isMust: true, description: "true | false" },
+      { fieldName: "gdpr", label: "Personuppgifter (GDPR)", isMust: true, description: "true | false | null (ej bedömt)" },
+      { fieldName: "parentInformationId", label: "Överordnad informationsdomän", isMust: false, description: "0..1-pekar till överordnad Information" },
       { fieldName: "dataOwnerPersonId", label: "Informationsägare", isMust: false, description: "Utpekad informationsägare" },
       ...PROVENANCE_CONTRACT_FIELDS
     ],
@@ -1055,4 +1071,114 @@ export function getObjectContractTemplate(objectType: string): ObjectTypeContrac
     k => k.toLowerCase() === String(objectType || "").toLowerCase()
   ) as EAObjectType | undefined;
   return key ? OBJECT_TYPE_CONTRACTS[key] : undefined;
+}
+
+const INFO_TRI_STATE_FLAGS: readonly InformationTriStateFlagName[] = [
+  "gdpr",
+  "article9Sensitive",
+  "nis2Scope",
+  "hasFreeTextFields",
+  "encryptionAtRest",
+  "encryptionInTransit",
+  "auditLoggingRequired"
+];
+
+/**
+ * Bygger komplett Information-hierarki (Informationsdomän -> Informationsmängd) med
+ * effektiv skyddsklassning längs hela trädet och trevärdesstatus (true | false | null = ej bedömt).
+ */
+export function buildInformationHierarchyReport(
+  nodes: readonly EANode[],
+  edges: readonly EAEdge[],
+  refDate: Date = new Date()
+): InformationHierarchyReportDto {
+  const infoNodes = nodes.filter((n): n is EANodeByType<"Information"> => n.type === "Information");
+  const infoById = new Map(infoNodes.map(n => [n.id, n]));
+
+  const parentById = new Map<string, string>();
+  const registerParent = (childId: string, parentId: string | undefined): void => {
+    if (!parentId || childId === parentId || !infoById.has(childId) || !infoById.has(parentId)) return;
+    if (!parentById.has(childId)) parentById.set(childId, parentId);
+  };
+
+  for (const inf of infoNodes) registerParent(inf.id, inf.parentInformationId);
+  for (const e of edges) {
+    if (e.type === "CHILD_OF") registerParent(e.sourceId, e.targetId);
+    else if (e.type === "PARENT_OF") registerParent(e.targetId, e.sourceId);
+  }
+
+  const dtoById = new Map<string, InformationHierarchyNodeDto>();
+  let unassessedTriStateCount = 0;
+  let nodesWithUnassessedFlagsCount = 0;
+  let maxDepth = 0;
+
+  for (const inf of infoNodes) {
+    let level = 1;
+    let currParent = parentById.get(inf.id);
+    const visited = new Set<string>([inf.id]);
+    while (currParent && !visited.has(currParent) && infoById.has(currParent)) {
+      visited.add(currParent);
+      level += 1;
+      currParent = parentById.get(currParent);
+    }
+    if (level > maxDepth) maxDepth = level;
+
+    const infRecord = inf as unknown as Record<string, unknown>;
+    const triStateFlags = {} as Record<InformationTriStateFlagName, boolean | null>;
+    const unassessedTriStateFlags: InformationTriStateFlagName[] = [];
+
+    for (const flag of INFO_TRI_STATE_FLAGS) {
+      const raw = infRecord[flag];
+      const val = typeof raw === "boolean" ? raw : null;
+      triStateFlags[flag] = val;
+      if (val === null) {
+        unassessedTriStateFlags.push(flag);
+      }
+    }
+
+    if (unassessedTriStateFlags.length > 0) {
+      nodesWithUnassessedFlagsCount += 1;
+      unassessedTriStateCount += unassessedTriStateFlags.length;
+    }
+
+    const eff = resolveInformationTreeEffectiveSecurity(inf.id, nodes, edges);
+    dtoById.set(inf.id, {
+      id: inf.id,
+      name: inf.name,
+      description: inf.description || "",
+      parentInformationId: parentById.get(inf.id) ?? null,
+      level,
+      domain: inf.domain ?? null,
+      ownSecurity: inf.security ?? null,
+      ownConfidentiality: inf.confidentiality ?? null,
+      effectiveSecurity: eff.effectiveSecurity,
+      effectiveConfidentiality: eff.effectiveConfidentiality,
+      effectiveGdpr: eff.handlesGdpr,
+      effectiveArticle9: eff.hasArticle9,
+      triStateFlags,
+      unassessedTriStateFlags,
+      children: []
+    });
+  }
+
+  const flatNodes = Array.from(dtoById.values()).sort(
+    (a, b) => a.level - b.level || a.name.localeCompare(b.name, "sv")
+  );
+  const roots: InformationHierarchyNodeDto[] = [];
+  for (const dto of flatNodes) {
+    const parentDto = dto.parentInformationId ? dtoById.get(dto.parentInformationId) : undefined;
+    if (parentDto) parentDto.children.push(dto);
+    else roots.push(dto);
+  }
+
+  return {
+    generatedAt: refDate.toISOString(),
+    totalNodes: flatNodes.length,
+    rootCount: roots.length,
+    maxDepth,
+    unassessedTriStateCount,
+    nodesWithUnassessedFlagsCount,
+    roots,
+    flatNodes
+  };
 }

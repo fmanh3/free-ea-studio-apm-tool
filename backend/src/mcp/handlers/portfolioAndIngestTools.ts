@@ -1,4 +1,6 @@
 import { createRepositories, createSqlGraphStoreAdapter } from "../../db";
+import { buildCapabilityPortfolioMap } from "../../services/capabilityMapEngine";
+import { buildInformationHierarchyReport } from "../../services/dataQualityEngine";
 import {
   buildEntraSsoOverview,
   ingestEntraApplications,
@@ -23,7 +25,12 @@ import {
   type CloudRuntimeSpecInput,
   type ManifestArtifactInput
 } from "../../services/versionDiscoveryEngine";
-import type { EANode, GraphStoreAdapter } from "../../types/coreTypes";
+import type {
+  CapabilityCategory,
+  CapabilityPerspective,
+  EANode,
+  GraphStoreAdapter
+} from "../../types/coreTypes";
 import { requireMcpSqlDb, resolveMcpGraph, type McpContext, type McpToolHandler } from "../mcpContext";
 
 function resolveIngestAdapter(
@@ -50,7 +57,7 @@ export const portfolioAndIngestHandlers: Record<string, McpToolHandler> = {
     const graph = await resolveMcpGraph(context);
     const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
     const [versions, bindings] = repos
-      ? await Promise.all([repos.portfolio.listComponentVersions(), repos.portfolio.listReplacements()])
+      ? await Promise.all([repos.portfolio.listComponentVersions(), repos.portfolio.listObjectComponentVersions()])
       : [undefined, undefined];
     const matrix = buildCrossMatrix(graph.nodes, graph.edges, {
       preset: (args.preset || "app_x_capability") as MatrixPresetId,
@@ -69,7 +76,7 @@ export const portfolioAndIngestHandlers: Record<string, McpToolHandler> = {
     const graph = await resolveMcpGraph(context);
     const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
     const [versions, bindings] = repos
-      ? await Promise.all([repos.portfolio.listComponentVersions(), repos.portfolio.listReplacements()])
+      ? await Promise.all([repos.portfolio.listComponentVersions(), repos.portfolio.listObjectComponentVersions()])
       : [undefined, undefined];
     const stewardship = buildStewardshipAndQualitySummary(graph.nodes, graph.edges, args.teamId, {
       versions,
@@ -81,6 +88,7 @@ export const portfolioAndIngestHandlers: Record<string, McpToolHandler> = {
       versions,
       bindings
     });
+    const infoHierarchy = buildInformationHierarchyReport(graph.nodes, graph.edges);
     const integrations = analyzeIntegrationsAndExternalFlows(graph.nodes, graph.edges);
 
     return JSON.stringify(
@@ -96,6 +104,8 @@ export const portfolioAndIngestHandlers: Record<string, McpToolHandler> = {
         lifecycleGaps: {
           unknownVersionGaps: lifecycle.unknownVersionGaps,
           timeToReview: lifecycle.timeToReview.map(t => ({
+            objectId: t.objectId,
+            objectType: t.objectType,
             appId: t.appId,
             appName: t.appName,
             timeAction: t.timeAction,
@@ -103,6 +113,11 @@ export const portfolioAndIngestHandlers: Record<string, McpToolHandler> = {
             governingComponent: t.governingComponent
           })),
           alreadyExpiredCount: lifecycle.alreadyExpired.length
+        },
+        informationHierarchy: {
+          totalNodes: infoHierarchy.totalNodes,
+          unassessedTriStateCount: infoHierarchy.unassessedTriStateCount,
+          nodesWithUnassessedFlagsCount: infoHierarchy.nodesWithUnassessedFlagsCount
         },
         informationMasterAnomalies: infoMatrix.anomalies,
         externalPersonalDataFlows: integrations.externalPersonalDataFlows.map(f => ({
@@ -115,6 +130,63 @@ export const portfolioAndIngestHandlers: Record<string, McpToolHandler> = {
       null,
       2
     );
+  },
+
+  get_capability_map: async (args, context) => {
+    const graph = await resolveMcpGraph(context);
+    const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+    const [initiatives, replacementCandidates, versions, bindings, unmappedFindings] = repos
+      ? await Promise.all([
+          repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
+          repos.portfolio.listReplacementCandidates(),
+          repos.portfolio.listComponentVersions(),
+          repos.portfolio.listObjectComponentVersions(),
+          repos.graph.listUnmappedCapabilityFindings()
+        ])
+      : [undefined, undefined, undefined, undefined, undefined];
+    const levelNum = typeof args.level === "number" && Number.isInteger(args.level) && args.level >= 1 ? args.level : undefined;
+    const report = buildCapabilityPortfolioMap({
+      nodes: graph.nodes,
+      edges: graph.edges,
+      initiatives,
+      replacementCandidates,
+      versions,
+      bindings,
+      unmappedFindings,
+      filters: {
+        domainId: typeof args.domainId === "string" ? args.domainId : undefined,
+        level: levelNum,
+        perspective:
+          args.perspective === "Business" || args.perspective === "Platform"
+            ? (args.perspective as CapabilityPerspective)
+            : undefined,
+        capabilityCategory:
+          args.capabilityCategory === "Core" ||
+          args.capabilityCategory === "Supporting" ||
+          args.capabilityCategory === "Management"
+            ? (args.capabilityCategory as CapabilityCategory)
+            : undefined,
+        isDraft: typeof args.isDraft === "boolean" ? args.isDraft : undefined,
+        coverageStatus:
+          args.coverageStatus === "covered" ||
+          args.coverageStatus === "phase_out_risk" ||
+          args.coverageStatus === "uncovered"
+            ? args.coverageStatus
+            : undefined,
+        q: typeof args.q === "string" ? args.q : undefined
+      }
+    });
+    return JSON.stringify(report, null, 2);
+  },
+
+  get_lifecycle_horizon: async (_args, context) => {
+    const graph = await resolveMcpGraph(context);
+    const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+    const [versions, bindings] = repos
+      ? await Promise.all([repos.portfolio.listComponentVersions(), repos.portfolio.listObjectComponentVersions()])
+      : [undefined, undefined];
+    const report = buildLifecycleHorizonReport(graph.nodes, graph.edges, new Date(), versions, bindings);
+    return JSON.stringify(report, null, 2);
   },
 
   sync_component_eol: async (args, context) => {
@@ -178,7 +250,7 @@ export const portfolioAndIngestHandlers: Record<string, McpToolHandler> = {
       ? await Promise.all([
           repos.transformation.listInitiatives().then(l => l.map(i => i.record)),
           repos.portfolio.listComponentVersions(),
-          repos.portfolio.listReplacements()
+          repos.portfolio.listObjectComponentVersions()
         ])
       : [undefined, undefined, undefined];
     const res = buildProductDomainPortfolio(graph.nodes, graph.edges, {

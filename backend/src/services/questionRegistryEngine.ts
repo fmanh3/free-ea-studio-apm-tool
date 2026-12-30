@@ -11,6 +11,7 @@ import {
   type TechnicalRelationReviewDto
 } from "../types/coreTypes";
 import {
+  buildInformationHierarchyReport,
   computeTrustProfileByObjectType,
   DEFAULT_KNOWN_QUALITY_EXCEPTIONS,
   detectPlaceholderOwners,
@@ -854,6 +855,8 @@ export function buildDataQualityAndLeverageReport(
     qualityExceptions
   );
 
+  const infoHierarchy = buildInformationHierarchyReport(nodes, edges, options.refDate);
+
   return {
     generatedAt: new Date().toISOString(),
     thresholdPct: TACKNINGSGRANS_BESVARAS,
@@ -872,6 +875,11 @@ export function buildDataQualityAndLeverageReport(
     priorityActions,
     leverageActionList,
     allFieldMeasurements: allMeasurements,
-    templatesCount: listObjectContractTemplates().length
+    templatesCount: listObjectContractTemplates().length,
+    informationHierarchy: {
+      totalNodes: infoHierarchy.totalNodes,
+      unassessedTriStateCount: infoHierarchy.unassessedTriStateCount,
+      nodesWithUnassessedFlagsCount: infoHierarchy.nodesWithUnassessedFlagsCount
+    }
   };
 }

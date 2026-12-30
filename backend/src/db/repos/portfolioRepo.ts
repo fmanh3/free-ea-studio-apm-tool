@@ -389,9 +389,29 @@ export function createPortfolioRepo(db: SqlDatabase) {
     },
 
     async upsertObjectComponentVersion(
-      input: Omit<ObjectComponentVersionRecord, "updatedAt">
+      input: Omit<ObjectComponentVersionRecord, "updatedAt" | "objectType"> & {
+        objectType?: "Applikation" | "Service";
+      }
     ): Promise<ObjectComponentVersionRecord> {
-      return upsertObjectComponentVersionWithExecutor(db, input);
+      let resolvedType = input.objectType;
+      if (!resolvedType) {
+        const objRes = await db.query<{ object_type: string }>(
+          "SELECT object_type FROM ea_objects WHERE id = $1",
+          [input.objectId]
+        );
+        const foundType = objRes.rows[0]?.object_type;
+        if (foundType === "Applikation" || foundType === "Service") {
+          resolvedType = foundType;
+        } else {
+          throw new Error(
+            `Objekt '${input.objectId}' måste vara av typen Applikation eller Service för versionsbindning.`
+          );
+        }
+      }
+      return upsertObjectComponentVersionWithExecutor(db, {
+        ...input,
+        objectType: resolvedType
+      });
     },
 
     async deleteObjectComponentVersion(id: string): Promise<boolean> {
@@ -410,18 +430,19 @@ export function createPortfolioRepo(db: SqlDatabase) {
         replacementTargetId?: string;
       }
     ): Promise<ReplacementRecord> {
+      const targetObjectId = binding.objectId || binding.appId || "";
       let objectType = binding.objectType;
       if (!objectType) {
         const objRes = await db.query<{ object_type: string }>(
           "SELECT object_type FROM ea_objects WHERE id = $1",
-          [binding.appId]
+          [targetObjectId]
         );
         const foundType = objRes.rows[0]?.object_type;
         objectType = foundType === "Service" ? "Service" : "Applikation";
       }
       const saved = await upsertObjectComponentVersionWithExecutor(db, {
         id: binding.id,
-        objectId: binding.appId,
+        objectId: targetObjectId,
         objectType,
         componentId: binding.componentId,
         versionId: binding.versionId,

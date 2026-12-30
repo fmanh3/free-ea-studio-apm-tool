@@ -3,6 +3,8 @@ import type {
   ApplicationType,
   ArchitectureState,
   AvailabilityLevel,
+  CapabilityCategory,
+  CapabilityPerspective,
   ComponentType,
   ConfidentialityLevel,
   CriticalityLevel,
@@ -135,10 +137,13 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     });
   });
 
-  // 4. Förmågor L1-L3 (Zon 1 - Beslut 1B: bär kritikalitet & avbrottskonsekvens direkt, uppåthärledning L3->L1)
+  // 4. Förmågor L1-LN (Zon 1 - VF/Business & ITP/Platform, obegränsat djup 1..N, ADR 0027)
   const formagor: Array<{
     id: string;
     name: string;
+    code: string;
+    perspective: CapabilityPerspective;
+    capabilityCategory: CapabilityCategory;
     level: number;
     parent?: string;
     type: string;
@@ -148,29 +153,40 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     now: number;
     tgt: number;
     ownerTeam?: string;
+    isDraft?: boolean;
+    maturityNote?: string;
+    realisedBy?: string;
   }> = [
-    // L1
-    { id: "cap-0", name: "Kundrelationer & Självbetjäning", level: 1, type: "Core_Operational", crit: "High", impactSek: 250000, dom: "dom-0", now: 3, tgt: 5 },
-    { id: "cap-1", name: "Fakturering & Betalning", level: 1, type: "Core_Operational", crit: "Critical", impactSek: 500000, dom: "dom-1", now: 3, tgt: 5, ownerTeam: "team-1" },
-    { id: "cap-2", name: "Supply Chain & Orderflöde", level: 1, type: "Core_Operational", crit: "High", impactSek: 150000, dom: "dom-2", now: 3, tgt: 4 },
-    { id: "cap-3", name: "Finansiell Redovisning & Bokslut", level: 1, type: "Core_Operational", crit: "Critical", impactSek: 300000, dom: "dom-3", now: 2, tgt: 4 },
-    { id: "cap-4", name: "Digital Plattform & Identitet", level: 1, type: "Core_Operational", crit: "Critical", impactSek: 400000, dom: "dom-4", now: 4, tgt: 5 },
-    // L2
-    { id: "cap-10", name: "Kreditbedömning & Kundonboarding", level: 2, parent: "cap-0", type: "Differentiating", crit: "High", impactSek: 220000, dom: "dom-0", now: 3, tgt: 5 },
-    { id: "cap-11", name: "Realtidsbetalningar", level: 2, parent: "cap-1", type: "Differentiating", crit: "Critical", impactSek: 500000, dom: "dom-1", now: 4, tgt: 5 },
-    { id: "cap-12", name: "Automatiserad Fakturering", level: 2, parent: "cap-1", type: "Core_Operational", crit: "High", impactSek: 240000, dom: "dom-1", now: 2, tgt: 4 },
-    { id: "cap-13", name: "Identitets- & Åtkomsthantering (IAM)", level: 2, parent: "cap-4", type: "Core_Operational", crit: "Critical", impactSek: 400000, dom: "dom-4", now: 4, tgt: 5 },
-    { id: "cap-14", name: "Automatiserad Klimat- & Hållbarhetsrapportering (CSRD)", level: 2, parent: "cap-3", type: "Differentiating", crit: "High", impactSek: 120000, dom: "dom-3", now: 1, tgt: 4 },
-    // L3 (visar uppåthärledning L3 -> L2 -> L1)
-    { id: "cap-20", name: "BankID- & OIDC-autentisering", level: 3, parent: "cap-13", type: "Core_Operational", crit: "Critical", impactSek: 400000, dom: "dom-4", now: 4, tgt: 5 },
-    { id: "cap-21", name: "SEPA / ISO 20022 Betalningsclearing", level: 3, parent: "cap-11", type: "Differentiating", crit: "Critical", impactSek: 500000, dom: "dom-1", now: 3, tgt: 5 }
+    // VF (Business) L1
+    { id: "cap-0", name: "Kundrelationer & Självbetjäning", code: "VF-01", perspective: "Business", capabilityCategory: "Core", level: 1, type: "Core_Operational", crit: "High", impactSek: 250000, dom: "dom-0", now: 3, tgt: 5 },
+    { id: "cap-1", name: "Fakturering & Betalning", code: "VF-02", perspective: "Business", capabilityCategory: "Core", level: 1, type: "Core_Operational", crit: "Critical", impactSek: 500000, dom: "dom-1", now: 3, tgt: 5, ownerTeam: "team-1" },
+    { id: "cap-2", name: "Supply Chain & Orderflöde", code: "VF-03", perspective: "Business", capabilityCategory: "Core", level: 1, type: "Core_Operational", crit: "High", impactSek: 150000, dom: "dom-2", now: 3, tgt: 4 },
+    { id: "cap-3", name: "Finansiell Redovisning & Bokslut", code: "VF-04", perspective: "Business", capabilityCategory: "Supporting", level: 1, type: "Core_Operational", crit: "Critical", impactSek: 300000, dom: "dom-3", now: 2, tgt: 4 },
+    { id: "cap-4", name: "Digital Plattform & Identitet", code: "VF-05", perspective: "Business", capabilityCategory: "Supporting", level: 1, type: "Core_Operational", crit: "Critical", impactSek: 400000, dom: "dom-4", now: 4, tgt: 5 },
+    // VF L2
+    { id: "cap-10", name: "Kreditbedömning & Kundonboarding", code: "VF-01.1", perspective: "Business", capabilityCategory: "Core", level: 2, parent: "cap-0", type: "Differentiating", crit: "High", impactSek: 220000, dom: "dom-0", now: 3, tgt: 5 },
+    { id: "cap-11", name: "Realtidsbetalningar", code: "VF-02.1", perspective: "Business", capabilityCategory: "Core", level: 2, parent: "cap-1", type: "Differentiating", crit: "Critical", impactSek: 500000, dom: "dom-1", now: 4, tgt: 5 },
+    { id: "cap-12", name: "Automatiserad Fakturering", code: "VF-02.2", perspective: "Business", capabilityCategory: "Core", level: 2, parent: "cap-1", type: "Core_Operational", crit: "High", impactSek: 240000, dom: "dom-1", now: 2, tgt: 4 },
+    { id: "cap-13", name: "Identitets- & Åtkomsthantering (IAM)", code: "VF-05.1", perspective: "Business", capabilityCategory: "Supporting", level: 2, parent: "cap-4", type: "Core_Operational", crit: "Critical", impactSek: 400000, dom: "dom-4", now: 4, tgt: 5 },
+    { id: "cap-14", name: "Automatiserad Klimat- & Hållbarhetsrapportering (CSRD)", code: "VF-04.1", perspective: "Business", capabilityCategory: "Management", level: 2, parent: "cap-3", type: "Differentiating", crit: "High", impactSek: 120000, dom: "dom-3", now: 1, tgt: 4 },
+    // VF L3–L4 (visar uppåthärledning L4 -> L3 -> L2 -> L1)
+    { id: "cap-20", name: "BankID- & OIDC-autentisering", code: "VF-05.1.1", perspective: "Business", capabilityCategory: "Supporting", level: 3, parent: "cap-13", type: "Core_Operational", crit: "Critical", impactSek: 400000, dom: "dom-4", now: 4, tgt: 5 },
+    { id: "cap-21", name: "SEPA / ISO 20022 Betalningsclearing", code: "VF-02.1.1", perspective: "Business", capabilityCategory: "Core", level: 3, parent: "cap-11", type: "Differentiating", crit: "Critical", impactSek: 500000, dom: "dom-1", now: 3, tgt: 5 },
+    { id: "cap-seed-vf-l4", name: "ISO 20022 Clearing-kvittens & Avstämning", code: "VF-02.1.1.1", perspective: "Business", capabilityCategory: "Core", level: 4, parent: "cap-21", type: "Differentiating", crit: "Critical", impactSek: 500000, dom: "dom-1", now: 3, tgt: 5, realisedBy: "srv-1" },
+    // ITP (Platform) L1–L3
+    { id: "cap-seed-itp-1", name: "Molnplattform, Händelser & Observabilitet", code: "ITP-SEED-01", perspective: "Platform", capabilityCategory: "Supporting", level: 1, type: "Core_Operational", crit: "Critical", impactSek: 350000, dom: "dom-4", now: 3, tgt: 5, ownerTeam: "team-6" },
+    { id: "cap-seed-itp-2", name: "Händelseförmedling & Streaming", code: "ITP-SEED-01.1", perspective: "Platform", capabilityCategory: "Supporting", level: 2, parent: "cap-seed-itp-1", type: "Core_Operational", crit: "High", impactSek: 300000, dom: "dom-4", now: 4, tgt: 5, ownerTeam: "team-6", realisedBy: "comp-1" },
+    { id: "cap-seed-itp-3", name: "Automatisk Dead-Letter-återspelning (Schema Registry)", code: "ITP-SEED-01.1.1", perspective: "Platform", capabilityCategory: "Supporting", level: 3, parent: "cap-seed-itp-2", type: "Core_Operational", crit: "High", impactSek: 200000, dom: "dom-4", now: 2, tgt: 4, ownerTeam: "team-6", isDraft: true, maturityNote: "Utkast från plattformsworkshop — väntar på observabilitetsval." }
   ];
   formagor.forEach(f => {
     seedNodes.push({
       id: f.id,
       type: "Formaga",
       name: f.name,
-      description: `Verksamhetsförmåga (Nivå L${f.level}) med direkt avbrottskonsekvens och mognadsmätning.`,
+      description: `${f.perspective === "Platform" ? "Plattformsförmåga (ITP)" : "Verksamhetsförmåga (VF)"} nivå L${f.level} med direkt avbrottskonsekvens och mognadsmätning.`,
+      code: f.code,
+      perspective: f.perspective,
+      capabilityCategory: f.capabilityCategory,
       level: f.level,
       parentId: f.parent,
       strategicType: f.type,
@@ -179,6 +195,8 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       impactNote: `Avbrott påverkar ${f.name.toLowerCase()} med ca ${(f.impactSek / 1000).toFixed(0)} kSEK/h.`,
       maturityNow: f.now,
       maturityTarget: f.tgt,
+      ...(f.maturityNote ? { maturityNote: f.maturityNote } : {}),
+      ...(f.isDraft !== undefined ? { isDraft: f.isDraft } : {}),
       businessOwnerPersonId: "person-2",
       domainId: f.dom,
       ...(f.ownerTeam ? { ownerTeamId: f.ownerTeam } : {})
@@ -191,6 +209,9 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     }
     if (f.ownerTeam) {
       seedEdges.push({ id: `edge-${f.id}-owned-${f.ownerTeam}`, sourceId: f.id, targetId: f.ownerTeam, type: "OWNED_BY" });
+    }
+    if (f.realisedBy) {
+      seedEdges.push({ id: `edge-${f.realisedBy}-realises-${f.id}`, sourceId: f.realisedBy, targetId: f.id, type: "REALISES" });
     }
   });
 
@@ -528,6 +549,14 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       });
     });
   });
+  seedEdges.push({
+    id: "edge-srv-3-comp-0",
+    sourceId: "srv-3",
+    targetId: "comp-0",
+    type: "DEPENDS_ON",
+    coupling: 0.20,
+    kontrakt: "Använder databasdrivrutin utan verifierad körd komponentversion (Okänd)"
+  });
 
   // 9. Informationsobjekt (Zon 3 - S/L/Ä kvalificering förberedd)
   const informationNodes: Array<{
@@ -596,6 +625,29 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       seedEdges.push({ id: `edge-${info.comp}-persist-${info.id}`, sourceId: info.comp, targetId: info.id, type: "PERSISTS" });
     }
   });
+  seedNodes.push({
+    id: "info-seed-4",
+    type: "Information",
+    name: "Kundsamtycken & Preferenser",
+    description: "Underliggande informationsmängd under Customer Profiles där känslighetsflaggor delvis är ej bedömda (null).",
+    parentInformationId: "info-0",
+    domain: "Kund & Digitala Kanaler",
+    gdpr: true,
+    article9Sensitive: null,
+    nis2Scope: null,
+    hasFreeTextFields: null,
+    auditLoggingRequired: null,
+    security: "Confidential",
+    confidentiality: "K3",
+    dataOwnerPersonId: "person-2",
+    sourceOfTruth: "APM",
+    evidenceLevel: "Declared",
+    confidence: 85
+  });
+  seedEdges.push(
+    { id: "edge-info-seed-4-child-info-0", sourceId: "info-seed-4", targetId: "info-0", type: "CHILD_OF" },
+    { id: "edge-app-0-reads-info-seed-4", sourceId: "app-0", targetId: "info-seed-4", type: "READS", reads: true }
+  );
 
   // 10. Personer / Styrroller (Zon 1)
   const people = [

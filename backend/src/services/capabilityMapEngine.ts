@@ -8,21 +8,30 @@ import {
   validateEANodePayload,
   type ArchitectureState,
   type CalculatedObjectLifecycleDto,
+  type CapabilityCategory,
   type CapabilityCoverageStatusDto,
   type CapabilityMapNodeDto,
   type CapabilityMapReportDto,
+  type CapabilityPerspective,
   type CapabilityRealiserDetailDto,
   type CapabilityTeamLinkDto,
   type CapabilityTimeDistributionDto,
+  type CapabilityUnmappedFindingDto,
   type EAEdge,
   type EANode,
   type EANodeByType,
+  type TechnicalLifecycleRiskLevelDto,
   type TimeAction
 } from "../types/coreTypes";
 import { HttpDomainError, bindTransactionAsDatabase, type SqlDatabase, type SqlExecutor } from "../db/database";
-import { createGraphRepo } from "../db/repos/graphRepo";
+import { createGraphRepo, type UnmappedCapabilityFindingRecord } from "../db/repos/graphRepo";
 import { createPortfolioRepo, type PortfolioReplacementCandidateRecord } from "../db/repos/portfolioRepo";
-import { isCapabilityRealisingObjectType, type CapabilityRealisingObjectType } from "./capabilityRealisation";
+import {
+  buildCapabilityHierarchyMaps,
+  computeDynamicCapabilityLevels,
+  isCapabilityRealisingObjectType,
+  type CapabilityRealisingObjectType
+} from "./capabilityRealisation";
 import { deriveImpactLage, listInitiativesRecordsInDb, type InitiativeRecord } from "./initiativesEngine";
 import {
   classifyEolDateRisk,
@@ -56,6 +65,9 @@ export interface CapabilityLifecycleCalculationInput {
 export interface CapabilityMapFilterParams {
   domainId?: string;
   level?: number;
+  perspective?: CapabilityPerspective;
+  capabilityCategory?: CapabilityCategory;
+  isDraft?: boolean;
   coverageStatus?: CapabilityCoverageStatusDto;
   strategicType?: string;
   q?: string;
@@ -66,6 +78,9 @@ export interface CapabilityMutationInput {
   id?: string;
   name?: string;
   description?: string;
+  code?: string | null;
+  perspective?: CapabilityPerspective;
+  capabilityCategory?: CapabilityCategory | null;
   level?: number;
   parentId?: string | null;
   domainId?: string | null;
@@ -75,9 +90,17 @@ export interface CapabilityMutationInput {
   impactNote?: string;
   maturityNow?: number;
   maturityTarget?: number;
+  maturityNote?: string | null;
+  isDraft?: boolean | null;
   businessOwnerPersonId?: string | null;
   ownerTeamId?: string | null;
   supportedByTeamId?: string | null;
+}
+
+export interface UnmappedFindingMutationInput {
+  id?: string;
+  unmappedSourceName: string;
+  note?: string | null;
 }
 
 export interface CapabilityLinkInput {
@@ -207,13 +230,17 @@ function resolveP2RiskDecision(
     }
   }
 
-  const appEvalId =
+  const directEval = appLifecycleById.get(node.id);
+  const appEval =
     node.type === "Applikation"
-      ? node.id
+      ? directEval
       : node.type === "Service"
-      ? node.owningApplicationId || node.exposedByAppId
+      ? directEval && directEval.details.length > 0
+        ? directEval
+        : node.owningApplicationId || node.exposedByAppId
+        ? appLifecycleById.get(node.owningApplicationId || node.exposedByAppId!) ?? directEval
+        : directEval
       : undefined;
-  const appEval = appEvalId ? appLifecycleById.get(appEvalId) : undefined;
   const criticalDebt = isTechnicalEANode(node) && node.techDebt === "Critical";
 
   if (holdComps.length > 0) {
@@ -230,6 +257,14 @@ function resolveP2RiskDecision(
       action: passed && criticalDebt ? "Eliminate" : "Migrate",
       state: "Transition",
       reason: `P2 (EOL-risk): ${appEval.riskLevel} via ${appEval.governingComponent || "komponent"} (${appEval.governingVersion || "okänd version"}).`
+    };
+  }
+
+  if (appEval && appEval.riskLevel === "Okänd") {
+    return {
+      action: "Migrate",
+      state: "Transition",
+      reason: `P2 (Okänd versionsrisk): Körd version saknas för livscykelspårad komponent '${appEval.governingComponent || "komponent"}' — verifiera version.`
     };
   }
 
@@ -357,6 +392,26 @@ export function calculateObjectLifecycleFromChangeNeeds(
   const effectiveAction: TimeAction = isActionOverridden && storedAction ? storedAction : resolved.action;
   const effectiveState: ArchitectureState = isStateOverridden && storedState ? storedState : resolved.state;
 
+  let technicalLifecycleRisk: TechnicalLifecycleRiskLevelDto | null = null;
+  if (input.node.type === "Komponent") {
+    technicalLifecycleRisk =
+      input.node.trackLifecycle === false
+        ? "Ej spårad"
+        : input.node.endOfLifeDate
+        ? classifyEolDateRisk(input.node.endOfLifeDate, refDate).riskLevel
+        : null;
+  } else if (input.node.type === "Applikation") {
+    technicalLifecycleRisk = appLifecycleById.get(input.node.id)?.riskLevel ?? null;
+  } else if (input.node.type === "Service") {
+    const directSvcEval = appLifecycleById.get(input.node.id);
+    if (directSvcEval && directSvcEval.details.length > 0) {
+      technicalLifecycleRisk = directSvcEval.riskLevel;
+    } else {
+      const parentAppId = input.node.owningApplicationId || input.node.exposedByAppId;
+      technicalLifecycleRisk = parentAppId ? appLifecycleById.get(parentAppId)?.riskLevel ?? null : null;
+    }
+  }
+
   return {
     objectId: input.node.id,
     objectName: input.node.name,
@@ -373,7 +428,8 @@ export function calculateObjectLifecycleFromChangeNeeds(
     isOverridden: isActionOverridden || isStateOverridden,
     overrideReason: lifecycleNode?.lifecycleOverrideReason ?? null,
     overrideBy: lifecycleNode?.lifecycleOverrideBy ?? null,
-    overrideAt: lifecycleNode?.lifecycleOverrideAt ?? null
+    overrideAt: lifecycleNode?.lifecycleOverrideAt ?? null,
+    technicalLifecycleRisk
   };
 }
 
@@ -419,27 +475,6 @@ function determineCoverageStatus(realisers: readonly CapabilityRealiserDetailDto
   return hasSustainable ? "covered" : "phase_out_risk";
 }
 
-function buildCapabilityChildMap(
-  capabilities: readonly EANodeByType<"Formaga">[],
-  edges: readonly EAEdge[]
-): Map<string, Set<string>> {
-  const capIds = new Set(capabilities.map(c => c.id));
-  const childrenByParent = new Map<string, Set<string>>();
-  const addLink = (parentId: string | undefined, childId: string): void => {
-    if (!parentId || parentId === childId || !capIds.has(parentId) || !capIds.has(childId)) return;
-    const set = childrenByParent.get(parentId) ?? new Set<string>();
-    set.add(childId);
-    childrenByParent.set(parentId, set);
-  };
-
-  for (const cap of capabilities) addLink(cap.parentId, cap.id);
-  for (const edge of edges) {
-    if (edge.type === "CHILD_OF") addLink(edge.targetId, edge.sourceId);
-    else if (edge.type === "PARENT_OF") addLink(edge.sourceId, edge.targetId);
-  }
-  return childrenByParent;
-}
-
 function collectDescendantsBfs(capId: string, childrenByParent: ReadonlyMap<string, Set<string>>): string[] {
   const visited = new Set<string>([capId]);
   const queue = [capId];
@@ -461,12 +496,15 @@ function matchesCapabilityFilter(node: CapabilityMapNodeDto, filters?: Capabilit
   if (!filters) return true;
   if (filters.domainId && node.domainId !== filters.domainId) return false;
   if (filters.level && node.level !== filters.level) return false;
+  if (filters.perspective && node.perspective !== filters.perspective) return false;
+  if (filters.capabilityCategory && node.capabilityCategory !== filters.capabilityCategory) return false;
+  if (filters.isDraft !== undefined && node.isDraft !== filters.isDraft) return false;
   if (filters.coverageStatus && node.coverageStatus !== filters.coverageStatus) return false;
   if (filters.strategicType && node.strategicType !== filters.strategicType) return false;
   if (filters.onlyOverridden && node.timeDistribution.overriddenCount === 0) return false;
   if (filters.q && filters.q.trim().length > 0) {
     const qLower = filters.q.trim().toLowerCase();
-    const hay = `${node.name} ${node.description} ${node.domainName || ""} ${node.realisers.map(r => r.objectName).join(" ")}`.toLowerCase();
+    const hay = `${node.name} ${node.code || ""} ${node.description} ${node.domainName || ""} ${node.realisers.map(r => r.objectName).join(" ")} ${node.unmappedFindings.map(f => f.unmappedSourceName).join(" ")}`.toLowerCase();
     if (!hay.includes(qLower)) return false;
   }
   return true;
@@ -479,6 +517,7 @@ export interface BuildCapabilityMapOptions {
   replacementCandidates?: readonly PortfolioReplacementCandidateRecord[];
   versions?: readonly ComponentVersionRecord[];
   bindings?: readonly AppComponentVersionBinding[];
+  unmappedFindings?: readonly UnmappedCapabilityFindingRecord[];
   filters?: CapabilityMapFilterParams;
   refDate?: Date;
 }
@@ -488,6 +527,7 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
   const refDate = options.refDate ?? new Date();
   const initiatives = options.initiatives ?? [];
   const replacementCandidates = options.replacementCandidates ?? [];
+  const rawUnmappedFindings = options.unmappedFindings ?? [];
 
   const nodeById = new Map(nodes.map(n => [n.id, n]));
   const capabilities = nodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga");
@@ -586,7 +626,14 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
     }
   }
 
-  const childrenByParent = buildCapabilityChildMap(capabilities, edges);
+  const { childrenByParent } = buildCapabilityHierarchyMaps(capabilities, edges);
+  const dynamicLevelById = computeDynamicCapabilityLevels(capabilities, edges);
+  const directUnmappedByCap = new Map<string, UnmappedCapabilityFindingRecord[]>();
+  for (const finding of rawUnmappedFindings) {
+    const list = directUnmappedByCap.get(finding.capabilityId) ?? [];
+    list.push(finding);
+    directUnmappedByCap.set(finding.capabilityId, list);
+  }
 
   const toRealiserDetail = (
     obj: EANode,
@@ -631,6 +678,17 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
 
     const teams: CapabilityTeamLinkDto[] = [...(directTeamsByCap.get(cap.id) ?? [])];
     const seenInheritedTeams = new Set(teams.map(t => `${t.teamId}:${t.relationType}`));
+    const unmappedFindings: CapabilityUnmappedFindingDto[] = (directUnmappedByCap.get(cap.id) ?? []).map(f => ({
+      id: f.id,
+      capabilityId: f.capabilityId,
+      unmappedSourceName: f.unmappedSourceName,
+      note: f.note,
+      isInherited: false,
+      inheritedFromCapabilityId: null,
+      inheritedFromCapabilityName: null,
+      updatedAt: f.updatedAt
+    }));
+    const seenUnmappedIds = new Set(unmappedFindings.map(f => f.id));
 
     for (const descId of collectDescendantsBfs(cap.id, childrenByParent)) {
       const descCap = capById.get(descId) ?? null;
@@ -651,6 +709,20 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
           inheritedFromCapabilityName: descCap?.name ?? null
         });
       }
+      for (const finding of directUnmappedByCap.get(descId) ?? []) {
+        if (seenUnmappedIds.has(finding.id)) continue;
+        seenUnmappedIds.add(finding.id);
+        unmappedFindings.push({
+          id: finding.id,
+          capabilityId: finding.capabilityId,
+          unmappedSourceName: finding.unmappedSourceName,
+          note: finding.note,
+          isInherited: true,
+          inheritedFromCapabilityId: descCap?.id ?? null,
+          inheritedFromCapabilityName: descCap?.name ?? null,
+          updatedAt: finding.updatedAt
+        });
+      }
     }
 
     const domainNode = cap.domainId ? nodeById.get(cap.domainId) : undefined;
@@ -660,13 +732,15 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
     const maturityGap =
       maturityNow !== null && maturityTarget !== null ? Math.max(0, maturityTarget - maturityNow) : 0;
     const realisingAppCount = realisers.filter(r => r.objectType === "Applikation").length;
-    const levelRaw = cap.level ?? (cap.parentId ? 2 : 1);
-    const level: 1 | 2 | 3 = levelRaw === 3 ? 3 : levelRaw === 2 ? 2 : 1;
+    const level = dynamicLevelById.get(cap.id) ?? cap.level ?? 1;
 
     mapNodeById.set(cap.id, {
       id: cap.id,
       name: cap.name,
       description: cap.description || "",
+      code: cap.code ?? null,
+      perspective: cap.perspective ?? "Business",
+      capabilityCategory: cap.capabilityCategory ?? null,
       level,
       parentId: cap.parentId ?? null,
       domainId: cap.domainId ?? null,
@@ -676,6 +750,8 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
       maturityNow,
       maturityTarget,
       maturityGap,
+      maturityNote: cap.maturityNote ?? null,
+      isDraft: Boolean(cap.isDraft),
       downtimeImpactPerHourSek:
         typeof cap.downtimeImpactPerHourSek === "number" ? cap.downtimeImpactPerHourSek : null,
       impactNote: cap.impactNote ?? null,
@@ -689,6 +765,8 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
       consolidationCandidate: realisingAppCount >= 2,
       timeDistribution: buildTimeDistribution(realisers),
       realisers,
+      unmappedFindings,
+      unmappedFindingsCount: unmappedFindings.length,
       teams,
       children: []
     });
@@ -699,6 +777,9 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
     filters &&
       (filters.domainId ||
         filters.level ||
+        filters.perspective ||
+        filters.capabilityCategory ||
+        filters.isDraft !== undefined ||
         filters.coverageStatus ||
         filters.strategicType ||
         filters.onlyOverridden ||
@@ -737,9 +818,13 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
 
   const flatCapabilities = sortedNodes.filter(dto => matchingIds.has(dto.id));
   const uniqueVisibleRealisers = new Map<string, CalculatedObjectLifecycleDto>();
+  const uniqueUnmappedIds = new Set<string>();
   for (const capDto of flatCapabilities) {
     for (const r of capDto.realisers) {
       if (!uniqueVisibleRealisers.has(r.objectId)) uniqueVisibleRealisers.set(r.objectId, r);
+    }
+    for (const f of capDto.unmappedFindings) {
+      uniqueUnmappedIds.add(f.id);
     }
   }
   const uniqueList = Array.from(uniqueVisibleRealisers.values());
@@ -747,6 +832,10 @@ export function buildCapabilityPortfolioMap(options: BuildCapabilityMapOptions):
   return {
     generatedAt: refDate.toISOString(),
     totalCapabilities: flatCapabilities.length,
+    businessCapabilitiesCount: flatCapabilities.filter(c => c.perspective === "Business").length,
+    platformCapabilitiesCount: flatCapabilities.filter(c => c.perspective === "Platform").length,
+    draftCount: flatCapabilities.filter(c => c.isDraft).length,
+    unmappedFindingsCount: uniqueUnmappedIds.size,
     coveredCount: flatCapabilities.filter(c => c.coverageStatus === "covered").length,
     phaseOutRiskCount: flatCapabilities.filter(c => c.coverageStatus === "phase_out_risk").length,
     uncoveredCount: flatCapabilities.filter(c => c.coverageStatus === "uncovered").length,
@@ -764,13 +853,15 @@ export async function getCapabilityPortfolioMapInDb(
 ): Promise<CapabilityMapReportDto> {
   const graphRepo = createGraphRepo(sqlDb);
   const portfolioRepo = createPortfolioRepo(sqlDb);
-  const [{ nodes, edges }, initiatives, replacementCandidates, versions, bindings] = await Promise.all([
-    graphRepo.getGraph(),
-    listInitiativesRecordsInDb(sqlDb),
-    portfolioRepo.listReplacementCandidates(),
-    portfolioRepo.listComponentVersions(),
-    portfolioRepo.listReplacements()
-  ]);
+  const [{ nodes, edges }, initiatives, replacementCandidates, versions, bindings, unmappedFindings] =
+    await Promise.all([
+      graphRepo.getGraph(),
+      listInitiativesRecordsInDb(sqlDb),
+      portfolioRepo.listReplacementCandidates(),
+      portfolioRepo.listComponentVersions(),
+      portfolioRepo.listObjectComponentVersions(),
+      graphRepo.listUnmappedCapabilityFindings()
+    ]);
 
   return buildCapabilityPortfolioMap({
     nodes,
@@ -779,6 +870,7 @@ export async function getCapabilityPortfolioMapInDb(
     replacementCandidates,
     versions,
     bindings,
+    unmappedFindings,
     filters
   });
 }
@@ -805,20 +897,18 @@ function computeNodeDepthFromRoot(
   return depth;
 }
 
-function computeSubtreeHeight(capId: string, childrenByParent: ReadonlyMap<string, Set<string>>): number {
-  const visited = new Set<string>();
-  const measure = (id: string): number => {
-    if (visited.has(id)) return 1;
-    visited.add(id);
-    const children = childrenByParent.get(id);
-    if (!children || children.size === 0) return 1;
-    let maxChild = 0;
-    for (const childId of children) {
-      maxChild = Math.max(maxChild, measure(childId));
+function assertUniqueCapabilityCode(
+  code: string | undefined,
+  currentId: string | undefined,
+  capById: ReadonlyMap<string, EANodeByType<"Formaga">>
+): void {
+  const trimmed = typeof code === "string" ? code.trim() : "";
+  if (!trimmed) return;
+  for (const cap of capById.values()) {
+    if (cap.id !== currentId && (cap.code || "").trim() === trimmed) {
+      throw new HttpDomainError(409, `Förmågekod '${trimmed}' används redan av '${cap.name}'.`);
     }
-    return 1 + maxChild;
-  };
-  return measure(capId);
+  }
 }
 
 async function syncCapabilityHierarchyAndDomainEdges(
@@ -868,7 +958,8 @@ async function syncCapabilityHierarchyAndDomainEdges(
 function buildCapabilityNodePayload(
   base: EANodeByType<"Formaga">,
   input: CapabilityMutationInput,
-  level: number
+  level: number,
+  resolvedPerspective?: CapabilityPerspective
 ): EANodeByType<"Formaga"> {
   const nextParentId = input.parentId === null ? undefined : input.parentId ?? base.parentId;
   const nextDomainId = input.domainId === null ? undefined : input.domainId ?? base.domainId;
@@ -876,11 +967,30 @@ function buildCapabilityNodePayload(
   const nextOwnerTeam = input.ownerTeamId === null ? undefined : input.ownerTeamId ?? base.ownerTeamId;
   const nextSupportTeam =
     input.supportedByTeamId === null ? undefined : input.supportedByTeamId ?? base.supportedByTeamId;
+  const nextCode =
+    input.code === null
+      ? undefined
+      : input.code !== undefined
+      ? input.code.trim() || undefined
+      : base.code;
+  const nextCategory =
+    input.capabilityCategory === null
+      ? undefined
+      : input.capabilityCategory ?? base.capabilityCategory;
+  const nextMaturityNote =
+    input.maturityNote === null
+      ? undefined
+      : input.maturityNote !== undefined
+      ? input.maturityNote.trim() || undefined
+      : base.maturityNote;
+  const nextIsDraft =
+    input.isDraft === null ? undefined : input.isDraft !== undefined ? input.isDraft : base.isDraft;
 
   const raw: EANodeByType<"Formaga"> = {
     ...base,
     name: input.name !== undefined ? String(input.name).trim() : base.name,
     description: input.description !== undefined ? String(input.description) : base.description,
+    perspective: resolvedPerspective ?? input.perspective ?? base.perspective ?? "Business",
     level,
     ...(input.strategicType !== undefined ? { strategicType: input.strategicType } : {}),
     ...(input.criticality !== undefined ? { criticality: input.criticality } : {}),
@@ -901,6 +1011,14 @@ function buildCapabilityNodePayload(
   else delete raw.ownerTeamId;
   if (nextSupportTeam) raw.supportedByTeamId = nextSupportTeam;
   else delete raw.supportedByTeamId;
+  if (nextCode) raw.code = nextCode;
+  else delete raw.code;
+  if (nextCategory) raw.capabilityCategory = nextCategory;
+  else delete raw.capabilityCategory;
+  if (nextMaturityNote) raw.maturityNote = nextMaturityNote;
+  else delete raw.maturityNote;
+  if (nextIsDraft !== undefined) raw.isDraft = nextIsDraft;
+  else delete raw.isDraft;
 
   const check = validateEANodePayload(raw);
   if (!check.valid) {
@@ -928,15 +1046,22 @@ export async function createCapabilityInDb(
     );
 
     const parentId = input.parentId || undefined;
+    const parent = parentId ? capById.get(parentId) : undefined;
     const computedLevel = computeNodeDepthFromRoot(parentId, capById);
-    if (computedLevel > 3) {
-      throw new HttpDomainError(400, "Maxdjup i förmågekartan är 3 nivåer (L1–L3).");
+    const resolvedPerspective: CapabilityPerspective =
+      input.perspective ?? (parent?.perspective ?? "Business");
+    if (parent && (parent.perspective ?? "Business") !== resolvedPerspective) {
+      throw new HttpDomainError(
+        400,
+        `Underförmåga måste dela perspektiv (${parent.perspective ?? "Business"}) med sin föräldraförmåga.`
+      );
     }
 
     const id = input.id && input.id.trim().length > 0 ? input.id.trim() : `cap-${crypto.randomUUID().slice(0, 8)}`;
     if (capById.has(id)) {
       throw new HttpDomainError(409, `Förmåga '${id}' finns redan.`);
     }
+    assertUniqueCapabilityCode(input.code ?? undefined, id, capById);
 
     const base: EANodeByType<"Formaga"> = {
       id,
@@ -944,7 +1069,7 @@ export async function createCapabilityInDb(
       name: String(input.name).trim(),
       description: input.description ?? ""
     };
-    const nextNode = buildCapabilityNodePayload(base, input, computedLevel);
+    const nextNode = buildCapabilityNodePayload(base, input, computedLevel, resolvedPerspective);
     const saved = await txGraph.upsertNode(nextNode);
     const savedCap = saved.node.type === "Formaga" ? saved.node : nextNode;
     await syncCapabilityHierarchyAndDomainEdges(tx, savedCap, [], txGraph);
@@ -968,7 +1093,7 @@ export async function updateCapabilityInDb(
 
     const capNodes = graph.nodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga");
     const capById = new Map(capNodes.map(c => [c.id, c]));
-    const childrenByParent = buildCapabilityChildMap(capNodes, graph.edges);
+    const { childrenByParent } = buildCapabilityHierarchyMaps(capNodes, graph.edges);
 
     const nextParentId = input.parentId === null ? undefined : input.parentId ?? existing.parentId;
     if (nextParentId === capabilityId) {
@@ -980,34 +1105,25 @@ export async function updateCapabilityInDb(
     }
 
     const newLevel = computeNodeDepthFromRoot(nextParentId, capById);
-    const subtreeHeight = computeSubtreeHeight(capabilityId, childrenByParent);
-    if (newLevel + subtreeHeight - 1 > 3) {
-      throw new HttpDomainError(400, "Flytten överskrider maxdjupet på 3 nivåer (L1–L3).");
+    const parent = nextParentId ? capById.get(nextParentId) : undefined;
+    const resolvedPerspective = input.perspective ?? existing.perspective ?? parent?.perspective ?? "Business";
+    if (parent && (parent.perspective ?? "Business") !== resolvedPerspective) {
+      throw new HttpDomainError(
+        400,
+        `Underförmåga måste dela perspektiv (${parent.perspective ?? "Business"}) med sin föräldraförmåga.`
+      );
     }
+    assertUniqueCapabilityCode(input.code === null ? undefined : input.code ?? existing.code, capabilityId, capById);
 
     const updatedBase = applySealGuardOnNodeUpdate(
       existing,
-      buildCapabilityNodePayload(existing, input, newLevel)
+      buildCapabilityNodePayload(existing, input, newLevel, resolvedPerspective)
     );
     const saved = await txGraph.upsertNode(updatedBase);
     const savedCap = saved.node.type === "Formaga" ? saved.node : updatedBase;
     if (savedCap.type === "Formaga") {
       await syncCapabilityHierarchyAndDomainEdges(tx, savedCap, graph.edges, txGraph);
     }
-
-    // Uppdatera eventuella barnförmågors level rekursivt
-    const syncChildrenLevel = async (parentId: string, parentLevel: number): Promise<void> => {
-      for (const childId of childrenByParent.get(parentId) ?? []) {
-        const child = capById.get(childId);
-        if (!child) continue;
-        const nextChildLevel = parentLevel + 1;
-        if (child.level !== nextChildLevel) {
-          await txGraph.upsertNode({ ...child, level: nextChildLevel });
-        }
-        await syncChildrenLevel(childId, nextChildLevel);
-      }
-    };
-    await syncChildrenLevel(saved.node.id, newLevel);
 
     return { capability: saved.node };
   });
@@ -1026,8 +1142,8 @@ export async function deleteCapabilityInDb(
       throw new HttpDomainError(404, `Förmåga '${capabilityId}' hittades inte.`);
     }
 
-    const capNodes = graph.nodes.filter(n => n.type === "Formaga");
-    const childrenByParent = buildCapabilityChildMap(capNodes, graph.edges);
+    const capNodes = graph.nodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga");
+    const { childrenByParent } = buildCapabilityHierarchyMaps(capNodes, graph.edges);
     if ((childrenByParent.get(capabilityId)?.size ?? 0) > 0) {
       throw new HttpDomainError(
         400,
@@ -1113,6 +1229,37 @@ export async function linkObjectToCapabilityInDb(
   });
 }
 
+export async function addUnmappedCapabilityFindingInDb(
+  sqlDb: SqlDatabase,
+  capabilityId: string,
+  input: UnmappedFindingMutationInput
+): Promise<{ finding: UnmappedCapabilityFindingRecord }> {
+  const repo = createGraphRepo(sqlDb);
+  const finding = await repo.upsertUnmappedCapabilityFinding({
+    id: input.id,
+    capabilityId,
+    unmappedSourceName: input.unmappedSourceName,
+    note: input.note
+  });
+  return { finding };
+}
+
+export async function deleteUnmappedCapabilityFindingInDb(
+  sqlDb: SqlDatabase,
+  capabilityId: string,
+  findingId: string
+): Promise<{ deletedId: string }> {
+  const repo = createGraphRepo(sqlDb);
+  const existing = (await repo.listUnmappedCapabilityFindings({ capabilityId })).find(
+    f => f.id === findingId
+  );
+  if (!existing) {
+    throw new HttpDomainError(404, `Omappat workshopfynd '${findingId}' hittades inte på förmåga '${capabilityId}'.`);
+  }
+  await repo.deleteUnmappedCapabilityFinding(findingId);
+  return { deletedId: findingId };
+}
+
 export async function unlinkEdgeFromCapabilityInDb(
   sqlDb: SqlDatabase,
   capabilityId: string,
@@ -1123,6 +1270,10 @@ export async function unlinkEdgeFromCapabilityInDb(
     const txGraph = createGraphRepo(txDb);
     const edgeRec = await txGraph.getEdgeById(edgeId);
     if (!edgeRec) {
+      const deletedFinding = await txGraph.deleteUnmappedCapabilityFinding(edgeId);
+      if (deletedFinding) {
+        return { deletedEdgeId: edgeId };
+      }
       throw new HttpDomainError(404, `Koppling '${edgeId}' hittades inte.`);
     }
     const e = edgeRec.edge;
@@ -1188,7 +1339,7 @@ export async function overrideOrResetObjectLifecycleInDb(
       listInitiativesRecordsInDb(txDb),
       portfolioRepo.listReplacementCandidates(),
       portfolioRepo.listComponentVersions(),
-      portfolioRepo.listReplacements()
+      portfolioRepo.listObjectComponentVersions()
     ]);
 
     const existing = nodes.find(n => n.id === objectId);
