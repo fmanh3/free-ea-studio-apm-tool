@@ -40,7 +40,7 @@ En grundlig datamodellsgranskning visade att denna struktur skapar tre onödiga 
 ## Genomförande (Stegvis i Epic M1, M2, S och M3)
 
 1. **Del M1.1 (denna PR):** `ADR 0027`, reviderad `ADR 0003`, `shared/src/entities.ts` (diskriminerad `EANode`-union), `METAMODEL_VERSION = 4`, uppdaterad validering/fältkatalog samt `0007_metamodel_v4_types_and_constraints.sql` som synkar `ea_nodes`/`ea_edges`-`CHECK`-constraints och `metamodel_version = '4'` enligt [ADR 0016](0016-metamodellversionering-och-migreringar.md).
-2. **Del M1.2–M1.3:** Full CTI-tabellmigrering i PostgreSQL (`ea_objects` + 13 entitetstabeller + relationstabeller + `quality_exceptions` + vyer `v_ea_objects`/`v_ea_edges`), `portableSnapshot` v2 och UI-exponering för `Process`, `Avvikelse` och `quality_exceptions`.
+2. **Del M1.2–M1.3:** Full CTI-tabellmigrering i PostgreSQL via `0008_discrete_entity_schema_v4.sql` (`ea_objects` + 13 entitetstabeller + relationstabeller + `quality_exceptions` + vyer `v_ea_objects`/`v_ea_edges`), `portableSnapshot` v2 och UI-exponering för `Process`, `Avvikelse` och `quality_exceptions`.
 3. **Epic M2, Epic S & Epic M3:** Rekursiv förmågekarta (`VF`/`ITP`, `1..N`), `Okänd`-livscykelrisk, normaliserade `board_pages`/`board_page_elements` i EA Studio samt normaliserad Zon 4-modell före IAM/RBAC (`ADR 0028`).
 
 ## Konsekvenser

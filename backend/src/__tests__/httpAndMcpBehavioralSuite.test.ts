@@ -388,6 +388,16 @@ async function runFullHttpAndMcpBehavioralSuite(sqlDb: SqlDatabase): Promise<voi
     assert.equal((await apiJson(baseUrl, "GET", "/api/matrix?preset=app-info", token)).status, 200);
     assert.equal((await apiJson(baseUrl, "GET", "/api/lifecycle/horizon", token)).status, 200);
     assert.equal(
+      (await apiJson(baseUrl, "POST", "/api/graph/nodes", token, {
+        id: "comp-pg",
+        type: "Komponent",
+        name: "PostgreSQL Test",
+        description: "DB-komponent för livscykelbindning",
+        componentType: "PlatformService"
+      })).status,
+      200
+    );
+    assert.equal(
       (await apiJson(baseUrl, "POST", "/api/lifecycle/versions", token, { componentId: "comp-pg", versionCycle: "17" })).status,
       200
     );

@@ -1,3 +1,8 @@
+import type {
+  EAObjectType,
+  QualityExceptionDto,
+  QualityExceptionScope
+} from "../../types/coreTypes";
 import type { FieldProposalRecord, StructuralProposalRecord } from "../../services/proposalsEngine";
 import type { QualitySealStatus } from "../../services/sealEngine";
 import {
@@ -143,6 +148,30 @@ function hydrateQualitySealRow(row: RawQualitySealRow): QualitySealRecord {
   if (row.flagged_by !== null) rec.flaggedBy = row.flagged_by;
   if (row.flagged_at !== null) rec.flaggedAt = toIsoTimestamp(row.flagged_at);
   return rec;
+}
+
+interface RawQualityExceptionRow extends Record<string, unknown> {
+  id: string;
+  object_id: string;
+  object_type: EAObjectType;
+  exception_scope: QualityExceptionScope;
+  reason: string;
+  registered_by: string;
+  registered_at: unknown;
+  review_by: string | null;
+}
+
+function hydrateQualityExceptionRow(row: RawQualityExceptionRow): QualityExceptionDto {
+  return {
+    id: row.id,
+    objectId: row.object_id,
+    objectType: row.object_type,
+    exceptionScope: row.exception_scope,
+    reason: row.reason,
+    registeredBy: row.registered_by,
+    registeredAt: toIsoTimestamp(row.registered_at),
+    reviewBy: row.review_by ?? null
+  };
 }
 
 export function createGovernanceRepo(db: SqlDatabase) {
@@ -554,6 +583,112 @@ export function createGovernanceRepo(db: SqlDatabase) {
         [nodeId, flaggedBy, reason]
       );
       return result.rows[0] ? hydrateQualitySealRow(result.rows[0]) : null;
+    },
+
+    async listQualityExceptions(filter?: {
+      objectId?: string;
+      objectType?: EAObjectType;
+      exceptionScope?: QualityExceptionScope;
+    }): Promise<QualityExceptionDto[]> {
+      const clauses: string[] = [];
+      const params: unknown[] = [];
+      if (filter?.objectId) {
+        params.push(filter.objectId);
+        clauses.push(`object_id = $${params.length}`);
+      }
+      if (filter?.objectType) {
+        params.push(filter.objectType);
+        clauses.push(`object_type = $${params.length}`);
+      }
+      if (filter?.exceptionScope) {
+        params.push(filter.exceptionScope);
+        clauses.push(`exception_scope = $${params.length}`);
+      }
+      const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+      const result = await db.query<RawQualityExceptionRow>(
+        `SELECT id, object_id, object_type, exception_scope, reason, registered_by, registered_at, review_by
+         FROM quality_exceptions
+         ${whereSql}
+         ORDER BY registered_at DESC, id ASC`,
+        params
+      );
+      return result.rows.map(hydrateQualityExceptionRow);
+    },
+
+    async getQualityExceptionById(id: string): Promise<QualityExceptionDto | null> {
+      const result = await db.query<RawQualityExceptionRow>(
+        `SELECT id, object_id, object_type, exception_scope, reason, registered_by, registered_at, review_by
+         FROM quality_exceptions
+         WHERE id = $1`,
+        [id]
+      );
+      return result.rows[0] ? hydrateQualityExceptionRow(result.rows[0]) : null;
+    },
+
+    async upsertQualityException(
+      input: Omit<QualityExceptionDto, "registeredAt"> & { registeredAt?: string }
+    ): Promise<QualityExceptionDto> {
+      return db.withTransaction(async (tx) => {
+        const existing = await tx.query<{ id: string }>(
+          "SELECT id FROM quality_exceptions WHERE id = $1 OR (object_id = $2 AND exception_scope = $3)",
+          [input.id, input.objectId, input.exceptionScope]
+        );
+        if (existing.rows.length > 1) {
+          await tx.query("DELETE FROM quality_exceptions WHERE id = ANY($1::text[])", [
+            existing.rows.slice(1).map((r) => r.id)
+          ]);
+        }
+        if (existing.rows[0]) {
+          const updated = await tx.query<RawQualityExceptionRow>(
+            `UPDATE quality_exceptions
+             SET id = $2,
+                 object_id = $3,
+                 object_type = $4,
+                 exception_scope = $5,
+                 reason = $6,
+                 registered_by = $7,
+                 registered_at = COALESCE($8::timestamptz, NOW()),
+                 review_by = $9
+             WHERE id = $1
+             RETURNING id, object_id, object_type, exception_scope, reason, registered_by, registered_at, review_by`,
+            [
+              existing.rows[0].id,
+              input.id,
+              input.objectId,
+              input.objectType,
+              input.exceptionScope,
+              input.reason,
+              input.registeredBy,
+              input.registeredAt ?? null,
+              input.reviewBy ?? null
+            ]
+          );
+          return hydrateQualityExceptionRow(updated.rows[0]);
+        }
+        const inserted = await tx.query<RawQualityExceptionRow>(
+          `INSERT INTO quality_exceptions (
+             id, object_id, object_type, exception_scope, reason, registered_by, registered_at, review_by
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::timestamptz, NOW()), $8)
+           RETURNING id, object_id, object_type, exception_scope, reason, registered_by, registered_at, review_by`,
+          [
+            input.id,
+            input.objectId,
+            input.objectType,
+            input.exceptionScope,
+            input.reason,
+            input.registeredBy,
+            input.registeredAt ?? null,
+            input.reviewBy ?? null
+          ]
+        );
+        return hydrateQualityExceptionRow(inserted.rows[0]);
+      });
+    },
+
+    async deleteQualityException(id: string): Promise<boolean> {
+      const result = await db.query("DELETE FROM quality_exceptions WHERE id = $1", [id]);
+      return (result.rowCount ?? 0) > 0;
     }
   };
 }

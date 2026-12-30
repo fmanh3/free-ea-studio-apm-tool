@@ -125,13 +125,18 @@ describe("Epic 4 Del 2 (#175): Explicit 503 Fail-Closed & Explicit db:seed", () 
     const sqlDb = createPgliteDatabase(new PGlite());
     await runPendingMigrations(sqlDb);
 
-    const beforeNodes = await sqlDb.query<{ count: string }>("SELECT COUNT(*)::text AS count FROM ea_nodes");
+    const beforeNodes = await sqlDb.query<{ count: string }>("SELECT COUNT(*)::text AS count FROM ea_objects");
     assert.equal(Number(beforeNodes.rows[0].count), 0, "Freshly migrated DB should start empty without implicit seeding");
 
     await seedDatabase(sqlDb);
     const tables = [
-      "ea_nodes",
-      "ea_edges",
+      "ea_objects",
+      "applications",
+      "capabilities",
+      "architecture_relations",
+      "capability_realisations",
+      "object_component_versions",
+      "replacement_analyses",
       "proposals",
       "initiatives",
       "procurements",

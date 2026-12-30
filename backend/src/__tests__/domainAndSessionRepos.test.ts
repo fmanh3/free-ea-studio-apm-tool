@@ -95,7 +95,7 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
     /append-only/
   );
 
-  // Quality seals linked to ea_nodes with ON DELETE CASCADE
+  // Quality seals & quality_exceptions linked to ea_objects with ON DELETE CASCADE
   await repos.graph.upsertNode({
     id: "app-seal-test",
     type: "Applikation",
@@ -121,8 +121,67 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
   assert.equal(broken.status, "Behöver kontroll");
   assert.equal(broken.needsReview, true);
 
+  // Epistemic quality_exceptions CRUD + CHECK/UNIQUE/FK + ON DELETE CASCADE
+  const qeSaved = await repos.governance.upsertQualityException({
+    id: "qe-1",
+    objectId: "app-seal-test",
+    objectType: "Applikation",
+    exceptionScope: "MissingInformationLink",
+    reason: "Utredd statisk portal utan verksamhetsinformation.",
+    registeredBy: "anna@example.org",
+    reviewBy: "2027-06-30"
+  });
+  assert.equal(qeSaved.id, "qe-1");
+  assert.equal(qeSaved.exceptionScope, "MissingInformationLink");
+  assert.equal(
+    (await repos.governance.listQualityExceptions({ objectId: "app-seal-test" })).length,
+    1
+  );
+  assert.equal((await repos.governance.getQualityExceptionById("qe-1"))?.objectId, "app-seal-test");
+
+  await assert.rejects(() =>
+    db.query(
+      `INSERT INTO quality_exceptions (id, object_id, object_type, exception_scope, reason, registered_by)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      ["qe-short", "app-seal-test", "Applikation", "MissingComponentLink", "kort", "anna@example.org"]
+    )
+  );
+  await assert.rejects(() =>
+    db.query(
+      `INSERT INTO quality_exceptions (id, object_id, object_type, exception_scope, reason, registered_by)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      ["qe-bad-fk", "app-seal-test", "Service", "MissingComponentLink", "Giltig motivering men fel typ", "anna@example.org"]
+    )
+  );
+  await assert.rejects(() =>
+    db.query(
+      `INSERT INTO quality_exceptions (id, object_id, object_type, exception_scope, reason, registered_by)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      ["qe-dup", "app-seal-test", "Applikation", "MissingInformationLink", "Dubblett för samma scope", "anna@example.org"]
+    )
+  );
+
   await repos.graph.deleteNode("app-seal-test");
   assert.equal(await repos.governance.getQualitySeal("app-seal-test"), null);
+  assert.equal(await repos.governance.getQualityExceptionById("qe-1"), null);
+
+  await repos.graph.upsertNode({
+    id: "app-qe-del",
+    type: "Applikation",
+    name: "Delete QE App",
+    description: "Explicit delete check"
+  });
+  await repos.governance.upsertQualityException({
+    id: "qe-del-1",
+    objectId: "app-qe-del",
+    objectType: "Applikation",
+    exceptionScope: "MissingDomainLink",
+    reason: "Korsdomänbaserad teknisk hjälpapplikation.",
+    registeredBy: "anna@example.org"
+  });
+  assert.equal(await repos.governance.deleteQualityException("qe-del-1"), true);
+  assert.equal(await repos.governance.getQualityExceptionById("qe-del-1"), null);
+  await repos.graph.deleteNode("app-qe-del");
 
   // -------------------------------------------------------------------------
   // 2. transformationRepo: initiatives + impacts + scenarios + libraries + procurements + assessments + soundings

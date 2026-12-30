@@ -33,12 +33,14 @@ export {
   type BlastRadiusResult,
   type CapabilityRollupRow,
   type GraphRepo,
+  type UpsertTechnicalRelationReviewInput,
   type VersionedEdgeRecord,
   type VersionedNodeRecord
 } from "./repos/graphRepo";
 
 export {
   createPortfolioRepo,
+  type ObjectComponentVersionRecord,
   type PortfolioObsolescenceRecord,
   type PortfolioRepo,
   type PortfolioReplacementCandidateRecord,
@@ -104,6 +106,7 @@ export {
 } from "./seed";
 
 export {
+  LEGACY_SNAPSHOT_FORMAT_V1,
   SNAPSHOT_EXCLUDED_TABLES,
   SNAPSHOT_FORMAT,
   SNAPSHOT_TABLE_SPECS,

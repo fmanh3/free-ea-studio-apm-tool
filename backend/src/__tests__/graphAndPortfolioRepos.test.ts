@@ -33,7 +33,7 @@ async function runGraphAndPortfolioSuite(db: SqlDatabase): Promise<void> {
   await assert.rejects(
     () =>
       db.query(
-        "INSERT INTO ea_nodes (id, type, name, description) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO ea_objects (id, object_type, name, description) VALUES ($1, $2, $3, $4)",
         ["sql-bad-node", "Verksamhetsprodukt", "Legacy", "Retired"]
       )
   );
@@ -89,6 +89,20 @@ async function runGraphAndPortfolioSuite(db: SqlDatabase): Promise<void> {
     description: "Supplier",
     vendorDomain: "nordicsaas.se"
   };
+  const compKafka: EANode = {
+    id: "comp-kafka",
+    type: "Komponent",
+    name: "Kafka Broker",
+    description: "Event backbone",
+    componentType: "PlatformService"
+  };
+  const compPg: EANode = {
+    id: "comp-pg",
+    type: "Komponent",
+    name: "PostgreSQL",
+    description: "Relational engine",
+    componentType: "PlatformService"
+  };
   const appLeafHop4: EANode = {
     id: "app-hop4",
     type: "Applikation",
@@ -110,6 +124,8 @@ async function runGraphAndPortfolioSuite(db: SqlDatabase): Promise<void> {
     svcApi,
     infoLedger,
     vendorNordic,
+    compKafka,
+    compPg,
     appLeafHop4,
     appBeyondHop3
   ]);
@@ -143,8 +159,14 @@ async function runGraphAndPortfolioSuite(db: SqlDatabase): Promise<void> {
   // 3. Edge CHECK constraint, S/L/A + viaComponentIds, and edge 409 optimistic locking
   await assert.rejects(() =>
     db.query(
-      "INSERT INTO ea_edges (id, source_id, target_id, type) VALUES ($1, $2, $3, $4)",
-      ["sql-bad-edge", "app-billing", "cap-l3", "REALIZES"]
+      "INSERT INTO architecture_relations (id, source_id, source_type, target_id, target_type, relation_type) VALUES ($1, $2, $3, $4, $5, $6)",
+      ["sql-bad-edge", "app-billing", "Applikation", "cap-l3", "Formaga", "REALIZES"]
+    )
+  );
+  await assert.rejects(() =>
+    db.query(
+      "INSERT INTO capability_realisations (id, capability_id, realiser_id, realiser_type) VALUES ($1, $2, $3, $4)",
+      ["sql-bad-type-fk", "cap-l3", "app-billing", "Service"]
     )
   );
 
@@ -270,6 +292,130 @@ async function runGraphAndPortfolioSuite(db: SqlDatabase): Promise<void> {
   assert.ok(acked);
   assert.equal(acked.alertStatus, "acknowledged");
   assert.equal(acked.acknowledgedBy, "Chefsarkitekt");
+
+  // 8. CTI schema verification: retired tables dropped, discrete tables + views exist with ZERO jsonb columns
+  for (const retiredTable of ["ea_nodes", "ea_edges", "replacements", "portfolio_replacement_candidates"]) {
+    const regRes = await db.query<{ reg: string | null }>("SELECT to_regclass($1) AS reg", [retiredTable]);
+    assert.equal(regRes.rows[0]?.reg, null, `Retired table '${retiredTable}' must be dropped by 0008`);
+  }
+  for (const activeObj of [
+    "ea_objects",
+    "persons",
+    "teams",
+    "vendors",
+    "products",
+    "product_domains",
+    "capabilities",
+    "processes",
+    "information_assets",
+    "architecture_exceptions",
+    "applications",
+    "services",
+    "components",
+    "integrations",
+    "capability_realisations",
+    "process_links",
+    "information_handlings",
+    "object_team_roles",
+    "team_memberships",
+    "architecture_relations",
+    "object_component_versions",
+    "replacement_analyses",
+    "quality_exceptions",
+    "v_ea_objects",
+    "v_ea_edges"
+  ]) {
+    const regRes = await db.query<{ reg: string | null }>("SELECT to_regclass($1) AS reg", [activeObj]);
+    assert.ok(regRes.rows[0]?.reg, `Expected CTI table/view '${activeObj}' to exist`);
+  }
+  const jsonbRes = await db.query<{ table_name: string; column_name: string }>(
+    `SELECT table_name, column_name
+     FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND udt_name = 'jsonb'
+       AND table_name IN (
+         'ea_objects', 'persons', 'teams', 'vendors', 'products', 'product_domains',
+         'capabilities', 'processes', 'information_assets', 'architecture_exceptions',
+         'applications', 'services', 'components', 'integrations',
+         'capability_realisations', 'process_links', 'information_handlings',
+         'object_team_roles', 'team_memberships', 'architecture_relations',
+         'object_component_versions', 'replacement_analyses', 'portfolio_obsolescence',
+         'horizon_signals', 'quality_exceptions'
+       )`
+  );
+  assert.deepEqual(jsonbRes.rows, [], "Core CTI entity, relation & portfolio tables must have zero JSONB columns");
+
+  // 9. Parent delete protection (ON DELETE NO ACTION DEFERRABLE)
+  await assert.rejects(() => graphRepo.deleteNode("cap-l1"));
+
+  // 10. Single-source-of-truth projection & edge sync + L1..L5 capability rollup + Service component version
+  await graphRepo.upsertNodesBatch([
+    { id: "dom-cti", type: "Produktomrade", name: "CTI Domän", description: "Domän" },
+    { id: "vend-sv", type: "Leverantor", name: "Driftpartner AB", description: "Driftpartner" },
+    { id: "prod-cti", type: "Produkt", name: "Billing SaaS", description: "Produkt", vendorId: "vend-nordic", serviceVendorIds: ["vend-sv"] },
+    { id: "cap-l4", type: "Formaga", name: "Korttokenisering L4", description: "L4", level: 4, parentId: "cap-l3" },
+    { id: "cap-l5", type: "Formaga", name: "HSM Nyckelrotation L5", description: "L5", level: 5, parentId: "cap-l4" },
+    { id: "avv-cti", type: "Avvikelse", name: "Dispens CTI", description: "Dispens", exceptionDomain: "Security", severity: "Medium", status: "AcceptedRisk", affectedObjectIds: ["app-billing", "svc-api"] }
+  ]);
+  await graphRepo.upsertEdge({
+    id: "e-app-cap5",
+    sourceId: "app-billing",
+    targetId: "cap-l5",
+    type: "REALISES"
+  });
+
+  // Setting domainId via upsertNode projects a single BELONGS_TO_DOMAIN edge; deleting clears domainId
+  await graphRepo.upsertNode({ ...appBilling, domainId: "dom-cti" });
+  const domEdges = await graphRepo.listEdges({ type: "BELONGS_TO_DOMAIN", nodeId: "app-billing" });
+  assert.equal(domEdges.length, 1);
+  assert.equal(domEdges[0].edge.targetId, "dom-cti");
+  await graphRepo.deleteEdge(domEdges[0].edge.id);
+  const reloadedApp = await graphRepo.getNodeById("app-billing");
+  assert.equal(reloadedApp?.node.type, "Applikation");
+  if (reloadedApp?.node.type === "Applikation") {
+    assert.equal(reloadedApp.node.domainId, undefined);
+  }
+
+  // upsertEdge CHILD_OF updates Formaga.parentId -> enables L5 -> L4 -> L3 -> L2 -> L1 rollup
+  const rollupDeep = await graphRepo.queryCapabilityRealisationRollup();
+  const deepMap = new Map(rollupDeep.map((r) => [r.capabilityId, r]));
+  assert.deepEqual(deepMap.get("cap-l5")?.directRealisingIds, ["app-billing"]);
+  assert.deepEqual(deepMap.get("cap-l4")?.rolledUpRealisingIds, ["app-billing"]);
+  assert.deepEqual(deepMap.get("cap-l1")?.rolledUpRealisingIds, ["app-billing", "svc-api"]);
+
+  // SERVICE_VENDOR and APPLIES_TO projections match Produkt.serviceVendorIds & Avvikelse.affectedObjectIds
+  const svEdges = await graphRepo.listEdges({ type: "SERVICE_VENDOR", nodeId: "prod-cti" });
+  assert.equal(svEdges.length, 1);
+  assert.equal(svEdges[0].edge.targetId, "vend-sv");
+  const appliesEdges = await graphRepo.listEdges({ type: "APPLIES_TO", nodeId: "avv-cti" });
+  assert.equal(appliesEdges.length, 2);
+
+  // object_component_versions supports both Applikation and Service + replacement_analyses CRUD
+  const svcBinding = await portfolioRepo.upsertObjectComponentVersion({
+    id: "ocv-svc-1",
+    objectId: "svc-api",
+    objectType: "Service",
+    componentId: "comp-kafka",
+    notes: "Payment API runs on Kafka component"
+  });
+  assert.equal(svcBinding.objectType, "Service");
+  const svcBindings = await portfolioRepo.listObjectComponentVersions({ objectId: "svc-api" });
+  assert.equal(svcBindings.length, 1);
+  await portfolioRepo.deleteObjectComponentVersion("ocv-svc-1");
+  assert.equal((await portfolioRepo.listObjectComponentVersions({ objectId: "svc-api" })).length, 0);
+
+  await portfolioRepo.upsertReplacementCandidate({
+    id: "ra-cti-1",
+    targetId: "app-billing",
+    name: "CloudPay",
+    domain: "CTI Domän",
+    currentCost: 1500,
+    targetCost: 900,
+    status: "Analyseras",
+    rationale: "CTI replacement analysis test"
+  });
+  const analyses = await portfolioRepo.listReplacementCandidates();
+  assert.equal(analyses.some((a) => a.id === "ra-cti-1" && a.targetId === "app-billing"), true);
 }
 
 describe("Epic 3 Del 2: Graph & Portfolio PostgreSQL Repos (#172)", () => {
