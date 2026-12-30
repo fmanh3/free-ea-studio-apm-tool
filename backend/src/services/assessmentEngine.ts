@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { EANode } from "../types/coreTypes";
-import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
+import { HttpDomainError, SqlDatabase, bindTransactionAsDatabase } from "../db/database";
 import { createTransformationRepo } from "../db/repos/transformationRepo";
 import { deriveSaasIam001EvidenceForObject } from "./entraIngestEngine";
 import { createDefaultInitiatives, InitiativeRecord } from "./initiativesEngine";
@@ -10,6 +10,7 @@ import {
   evaluateProcurementConflictGuard,
   ProcurementRecord
 } from "./procurementEngine";
+import type { CustomRequirementRecord, RequirementLibraryVersion } from "./requirementsEngine";
 
 import type {
   AssessmentEvidenceItem,
@@ -409,6 +410,45 @@ function buildAssessmentsWithEntraIamEvidence(
       });
     }
   }
+
+  for (const rev of proc.reviewedObjects) {
+    if (proc.valDecision.options.some(o => o.targetObjectId === rev.objectId)) continue;
+    const targetNode = nodeMap.get(rev.objectId);
+    if (!targetNode || (targetNode.type !== "Applikation" && targetNode.type !== "Service")) continue;
+    const existing = working.find(
+      a => a.procurementId === proc.id && a.reviewedObjectId === rev.objectId && a.requirementId === iamReq.id
+    );
+    if (!existing) {
+      const derived = deriveSaasIam001EvidenceForObject(targetNode);
+      working.push({
+        id: `ass-entra-rev-${rev.objectId}-${iamReq.id}`,
+        procurementId: proc.id,
+        decisionId: proc.valDecision.id,
+        optionId: "",
+        reviewedObjectId: rev.objectId,
+        requirementId: iamReq.id,
+        varde: derived.varde,
+        lage: "Föreslaget",
+        motivering: "Automatiskt härledd ur Entra ID-koppling för internt prövningsobjekt.",
+        bedomdAv: "Entra ID Ingest",
+        bedomdAt: new Date().toISOString(),
+        nyaBelaggEfterBekraftelse: 0,
+        belagg: [
+          {
+            id: `bel-entra-rev-${rev.objectId}`,
+            varde: derived.varde,
+            kalla: derived.kalla,
+            citat: derived.citat,
+            datum: derived.datum,
+            konfidens: derived.konfidens,
+            ursprung: "EntraIngest",
+            kallklass: "Oberoende",
+            registeredAt: new Date().toISOString()
+          }
+        ]
+      });
+    }
+  }
   return working;
 }
 
@@ -459,32 +499,82 @@ export function buildDecisionComparisonMatrix(
   explicitProcurementId?: string,
   procurements: readonly ProcurementRecord[] = createDefaultProcurements(),
   assessments: readonly StoredCellAssessment[] = DEFAULT_ASSESSMENTS,
-  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives()
+  initiatives: readonly InitiativeRecord[] = createDefaultInitiatives(),
+  libraryVersions: readonly RequirementLibraryVersion[] = [],
+  customRequirements: readonly CustomRequirementRecord[] = []
 ) {
   const { proc, decision } = findProcurementAndDecision(decisionOrProcId, explicitProcurementId, procurements);
   const effectiveAssessments = buildAssessmentsWithEntraIamEvidence(proc, nodes, assessments);
 
   const guard = evaluateProcurementConflictGuard(proc, initiatives);
 
-  // Place Reference option first (#114, P11)
+  const versionMatch =
+    libraryVersions.find(v => v.versionNumber === proc.libraryVersionNumber) ??
+    libraryVersions[libraryVersions.length - 1];
+  const libReqByKey = new Map((versionMatch?.requirements ?? []).map(r => [r.id, r]));
+  const customReqByKey = new Map(customRequirements.map(c => [c.id, c]));
+
+  // Place Reference option first (#114, P11), then candidate options, then standalone reviewedObjects
   const orderedOptions = [...decision.options].sort((a, b) => {
     if (Boolean(a.isReference) !== Boolean(b.isReference)) return a.isReference ? -1 : 1;
     return 0;
   });
-  const refOpt = orderedOptions.find(o => o.isReference);
+  const optionColumns = orderedOptions.map(opt => ({
+    columnKind: "option" as const,
+    id: opt.id,
+    name: opt.name,
+    deliveryForm: opt.deliveryForm,
+    isRecommended: Boolean(opt.isRecommended),
+    conflictAffected: Boolean(opt.conflictAffected),
+    isReference: Boolean(opt.isReference),
+    reviewedObjectId: undefined as string | undefined,
+    objectType: undefined as string | undefined
+  }));
+  const standaloneReviewedColumns = proc.reviewedObjects
+    .filter(rev => !decision.options.some(o => o.targetObjectId === rev.objectId))
+    .map(rev => ({
+      columnKind: "reviewedObject" as const,
+      id: rev.objectId,
+      name: rev.objectName,
+      deliveryForm: "Egen drift" as const,
+      isRecommended: false,
+      conflictAffected: guard.conflictDeclared,
+      isReference: false,
+      reviewedObjectId: rev.objectId as string | undefined,
+      objectType: rev.objectType as string | undefined
+    }));
+  const orderedColumns = [...optionColumns, ...standaloneReviewedColumns];
+  const refOpt = orderedColumns.find(o => o.isReference);
 
-  const getCellRecord = (optionId: string, reqId: string) =>
-    effectiveAssessments.find(
-      a => a.procurementId === proc.id && a.optionId === optionId && a.requirementId === reqId
+  const getCellRecordForColumn = (
+    col: (typeof orderedColumns)[number],
+    reqId: string
+  ): StoredCellAssessment | undefined => {
+    if (col.columnKind === "reviewedObject" && col.reviewedObjectId) {
+      return effectiveAssessments.find(
+        a =>
+          a.procurementId === proc.id &&
+          a.reviewedObjectId === col.reviewedObjectId &&
+          a.requirementId === reqId
+      );
+    }
+    return effectiveAssessments.find(
+      a => a.procurementId === proc.id && a.optionId === col.id && a.requirementId === reqId
     );
+  };
 
   // Build rows × cells
   const rows = proc.requirements.map(req => {
-    const refCell = refOpt ? getCellRecord(refOpt.id, req.id) : undefined;
+    const libMeta = req.key ? libReqByKey.get(req.key) : undefined;
+    const customMeta = req.key ? customReqByKey.get(req.key) : undefined;
+    const weight = req.weight ?? libMeta?.weight ?? customMeta?.weight;
+    const planDependency = req.planDependency ?? libMeta?.planDependency ?? customMeta?.planDependency;
+
+    const refCell = refOpt ? getCellRecordForColumn(refOpt, req.id) : undefined;
     const refRank = refCell ? VALUE_RANK[refCell.varde] ?? null : null;
 
-    const cells = orderedOptions.map(opt => {
-      const rec = getCellRecord(opt.id, req.id);
+    const cells = orderedColumns.map(col => {
+      const rec = getCellRecordForColumn(col, req.id);
       const varde: AssessmentValue = rec?.varde || "Ej bedömt";
       const belagg = rec?.belagg || [];
       const belaggVarden = Array.from(new Set(belagg.map(b => b.varde)));
@@ -493,7 +583,7 @@ export function buildDecisionComparisonMatrix(
       const kallklasser = Array.from(new Set(belagg.map(b => b.kallklass)));
 
       let motReferens: "Bättre" | "Sämre" | "Lika" | null = null;
-      if (refOpt && opt.id !== refOpt.id) {
+      if (refOpt && col.id !== refOpt.id) {
         const myRank = VALUE_RANK[varde] ?? null;
         if (refRank !== null && myRank !== null) {
           motReferens = myRank > refRank ? "Bättre" : myRank < refRank ? "Sämre" : "Lika";
@@ -513,7 +603,8 @@ export function buildDecisionComparisonMatrix(
       }));
 
       return {
-        optionId: opt.id,
+        optionId: col.columnKind === "reviewedObject" ? "" : col.id,
+        ...(col.reviewedObjectId ? { reviewedObjectId: col.reviewedObjectId } : {}),
         assessmentId: rec?.id,
         varde,
         value: varde,
@@ -559,6 +650,8 @@ export function buildDecisionComparisonMatrix(
       catalogTyp: req.catalogTyp,
       typChanged: req.typChanged,
       typMotivering: req.typMotivering,
+      ...(weight !== undefined ? { weight } : {}),
+      ...(planDependency ? { planDependency } : {}),
       requirementText: req.requirementText,
       isDriver: req.isDriver,
       acceptanceCriterion: req.acceptanceCriterion,
@@ -567,7 +660,7 @@ export function buildDecisionComparisonMatrix(
   });
 
   // Build column summaries
-  const alternatives = orderedOptions.map(opt => {
+  const alternatives = orderedColumns.map(col => {
     let uppfyllt = 0;
     let delvis = 0;
     let ejUppfyllt = 0;
@@ -590,7 +683,11 @@ export function buildDecisionComparisonMatrix(
     let ejJamforbara = 0;
 
     for (const row of rows) {
-      const cell = row.cells.find(c => c.optionId === opt.id)!;
+      const cell = row.cells.find(c =>
+        col.columnKind === "reviewedObject"
+          ? c.reviewedObjectId === col.reviewedObjectId
+          : !c.reviewedObjectId && c.optionId === col.id
+      )!;
       if (cell.varde === "Uppfyllt") uppfyllt++;
       else if (cell.varde === "Delvis") delvis++;
       else if (cell.varde === "Ej uppfyllt") ejUppfyllt++;
@@ -621,7 +718,7 @@ export function buildDecisionComparisonMatrix(
         kallklasser[b.kallklass] = (kallklasser[b.kallklass] || 0) + 1;
       }
 
-      if (refOpt && opt.id !== refOpt.id) {
+      if (refOpt && col.id !== refOpt.id) {
         if (cell.motReferens === "Bättre") battre++;
         else if (cell.motReferens === "Sämre") samre++;
         else if (cell.motReferens === "Lika") lika++;
@@ -637,19 +734,22 @@ export function buildDecisionComparisonMatrix(
             .join(" · ");
 
     return {
-      id: opt.id,
-      name: opt.name,
-      deliveryForm: opt.deliveryForm,
-      isRecommended: Boolean(opt.isRecommended),
-      conflictAffected: Boolean(opt.conflictAffected),
-      isReference: Boolean(opt.isReference),
+      columnKind: col.columnKind,
+      ...(col.reviewedObjectId ? { reviewedObjectId: col.reviewedObjectId } : {}),
+      ...(col.objectType ? { objectType: col.objectType } : {}),
+      id: col.id,
+      name: col.name,
+      deliveryForm: col.deliveryForm,
+      isRecommended: col.isRecommended,
+      conflictAffected: col.conflictAffected,
+      isReference: col.isReference,
       sourceClassSummary: kallklassSummary,
       kallklassSummary,
       vsReference:
-        refOpt && opt.id !== refOpt.id
+        refOpt && col.id !== refOpt.id
           ? { better: battre, worse: samre, equal: lika, incomparable: ejJamforbara }
           : null,
-      motReferens: refOpt && opt.id !== refOpt.id ? { battre, samre, lika, ejJamforbara } : null,
+      motReferens: refOpt && col.id !== refOpt.id ? { battre, samre, lika, ejJamforbara } : null,
       summary: {
         fulfilled: uppfyllt,
         partial: delvis,
@@ -775,7 +875,8 @@ export function buildDecisionComparisonMatrix(
 export interface SubmitDecisionAssessmentsInput {
   decisionOrProcId: string;
   procurementId?: string;
-  optionId: string;
+  optionId?: string;
+  reviewedObjectId?: string;
   actor?: string;
   dryRun?: boolean;
   rows: Array<{
@@ -849,8 +950,28 @@ export function applyDecisionAssessmentsSubmission(
     behollnaBekraftade: string[];
   };
 } {
-  // Enforce P23 Self-Assessment Guard (throws statusCode = 409 if blocked!)
-  assertOptionScoringAllowed(proc, input.optionId, initiatives);
+  const optId = input.optionId?.trim() || "";
+  const revObjId = input.reviewedObjectId?.trim() || "";
+  if (Boolean(optId) === Boolean(revObjId)) {
+    throw new HttpDomainError(400, "Ange exakt ett bedömningsmål: optionId ELLER reviewedObjectId (XOR).");
+  }
+
+  if (optId) {
+    // Enforce P23 Self-Assessment Guard (throws statusCode = 409 if blocked!)
+    assertOptionScoringAllowed(proc, optId, initiatives);
+  } else {
+    const revExists = proc.reviewedObjects.some(r => r.objectId === revObjId);
+    if (!revExists) {
+      throw new HttpDomainError(404, `Internt prövningsobjekt '${revObjId}' finns inte i upphandling '${proc.id}'.`);
+    }
+    const guard = evaluateProcurementConflictGuard(proc, initiatives);
+    if (guard.selfAssessmentBlocked) {
+      throw new HttpDomainError(
+        409,
+        `Självbedömningsspärr (P23): Upphandling '${proc.title}' har deklarerat jäv och kravurvalet är ännu inte Granskat.`
+      );
+    }
+  }
 
   const dryRun = Boolean(input.dryRun);
   const actor = input.actor || "Granskare";
@@ -870,9 +991,10 @@ export function applyDecisionAssessmentsSubmission(
       : proc.requirements.find(x => x.key === r.key || x.title === r.key);
     if (!req) continue;
 
-    const existing = existingAssessments.find(
-      a => a.procurementId === proc.id && a.optionId === input.optionId && a.requirementId === req.id
-    );
+    const existing = existingAssessments.find(a => {
+      if (a.procurementId !== proc.id || a.requirementId !== req.id) return false;
+      return revObjId ? a.reviewedObjectId === revObjId : a.optionId === optId;
+    });
 
     const effectiveVarde = r.varde ?? r.value;
     const effectiveMotivering = r.motivering ?? r.rationale;
@@ -923,7 +1045,8 @@ export function applyDecisionAssessmentsSubmission(
       id: existing?.id || `ass-${crypto.randomUUID().split("-")[0]}`,
       procurementId: proc.id,
       decisionId: decision.id,
-      optionId: input.optionId,
+      optionId: optId,
+      ...(revObjId ? { reviewedObjectId: revObjId } : {}),
       requirementId: req.id,
       varde: effectiveVarde || existing?.varde || incomingEvidence[0]?.varde || "Okänt",
       lage: nextLage,
@@ -1000,5 +1123,45 @@ export async function submitDecisionAssessmentsInDb(
       }
     }
     return result.summary;
+  });
+}
+
+export async function deleteAssessmentEvidenceInDb(
+  sqlDb: SqlDatabase,
+  assessmentId: string,
+  evidenceId: string
+): Promise<{ deleted: true; assessmentId: string; evidenceId: string; remainingEvidenceCount: number }> {
+  return sqlDb.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const meta = await txDb.query<{ procurement_id: string }>(
+      `SELECT procurement_id FROM assessments WHERE id = $1`,
+      [assessmentId]
+    );
+    const procurementId = meta.rows[0]?.procurement_id;
+    if (!procurementId) {
+      throw new HttpDomainError(404, `Bedömning '${assessmentId}' hittades inte.`);
+    }
+    const repo = createTransformationRepo(txDb);
+    const entries = await repo.listAssessmentsForProcurement(procurementId);
+    const target = entries.find(e => e.record.id === assessmentId);
+    if (!target) {
+      throw new HttpDomainError(404, `Bedömning '${assessmentId}' hittades inte.`);
+    }
+    const remaining = target.record.belagg.filter(b => b.id !== evidenceId);
+    if (remaining.length === target.record.belagg.length) {
+      throw new HttpDomainError(404, `Belägg '${evidenceId}' hittades inte på bedömning '${assessmentId}'.`);
+    }
+    const nextRecord: StoredCellAssessment = {
+      ...target.record,
+      belagg: remaining,
+      nyaBelaggEfterBekraftelse: Math.max(0, (target.record.nyaBelaggEfterBekraftelse ?? 0) - 1)
+    };
+    await repo.upsertAssessment(nextRecord, { expectedRevision: target.revision });
+    return {
+      deleted: true,
+      assessmentId,
+      evidenceId,
+      remainingEvidenceCount: remaining.length
+    };
   });
 }

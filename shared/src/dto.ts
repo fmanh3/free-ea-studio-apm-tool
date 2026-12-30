@@ -521,6 +521,20 @@ export type InformationTriStateFlagName =
   | "encryptionInTransit"
   | "auditLoggingRequired";
 
+export interface PlannedMastershipTransitionDto {
+  informationId: string;
+  initiativeId: string;
+  initiativeName: string;
+  stepId?: string;
+  stepTitle?: string;
+  targetDate?: string;
+  objectId: string;
+  objectName: string;
+  objectType: string;
+  changeType: string;
+  lage: "Gäller" | "Villkorad";
+}
+
 export interface InformationHierarchyNodeDto {
   id: string;
   name: string;
@@ -536,6 +550,7 @@ export interface InformationHierarchyNodeDto {
   effectiveArticle9: boolean;
   triStateFlags: Record<InformationTriStateFlagName, boolean | null>;
   unassessedTriStateFlags: InformationTriStateFlagName[];
+  plannedMastershipTransitions?: PlannedMastershipTransitionDto[];
   children: InformationHierarchyNodeDto[];
 }
 
@@ -546,6 +561,7 @@ export interface InformationHierarchyReportDto {
   maxDepth: number;
   unassessedTriStateCount: number;
   nodesWithUnassessedFlagsCount: number;
+  plannedMastershipTransitionCount?: number;
   roots: InformationHierarchyNodeDto[];
   flatNodes: InformationHierarchyNodeDto[];
 }

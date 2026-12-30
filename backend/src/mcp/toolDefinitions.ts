@@ -749,8 +749,11 @@ export const MCP_TOOLS: McpToolDefinition[] = [
               objectType: { type: "string" },
               changeType: { type: "string", enum: ["Införs", "Förändras", "Avvecklas", "Tar över", "Ej påverkad"] },
               changeCategories: { type: "array", items: { type: "string" } },
+              stepId: { type: "string" },
               optionIds: { type: "array", items: { type: "string" } },
               replacesObjectId: { type: "string" },
+              hasMastershipChange: { type: "boolean" },
+              informationId: { type: "string" },
               rationale: { type: "string" }
             },
             required: ["objectId", "objectName", "changeType"]
@@ -758,6 +761,77 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         }
       },
       required: ["initiativeId", "impacts"]
+    }
+  },
+  {
+    name: "propose_initiative_impact",
+    description: "Föreslå en enskild påverkansrad (inkl. stepId, hasMastershipChange & informationId för masterskapsbyte) till granskningskön (dryRun=true som standard).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        initiativeId: { type: "string" },
+        objectId: { type: "string" },
+        objectName: { type: "string" },
+        objectType: { type: "string" },
+        changeType: { type: "string", enum: ["Införs", "Förändras", "Avvecklas", "Tar över", "Ej påverkad"] },
+        changeCategories: { type: "array", items: { type: "string" } },
+        stepId: { type: "string" },
+        optionIds: { type: "array", items: { type: "string" } },
+        replacesObjectId: { type: "string" },
+        hasMastershipChange: { type: "boolean" },
+        informationId: { type: "string" },
+        rationale: { type: "string" },
+        batchTitle: { type: "string" },
+        dryRun: { type: "boolean", description: "Standard true" }
+      },
+      required: ["initiativeId", "objectId", "changeType"]
+    }
+  },
+  {
+    name: "list_decisions",
+    description: "Lista enhetliga beslut (Architecture, Scenario, Initiative, ProcurementGoNoGo, ProcurementSelection) med alternativ, polymorfa objectLinks, dokumentlänkar och koncentrationsvarningar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scope: {
+          type: "string",
+          enum: ["Architecture", "Scenario", "Initiative", "ProcurementGoNoGo", "ProcurementSelection"]
+        },
+        initiativeId: { type: "string" }
+      }
+    }
+  },
+  {
+    name: "get_decision",
+    description: "Hämta ett enhetligt beslut med fullständig alternativlista, objektlänkar, dokumentlänkar och länkade initiativ.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" }
+      },
+      required: ["id"]
+    }
+  },
+  {
+    name: "list_initiative_steps",
+    description: "Lista övergångssteg (InitiativeStepRecord) för ett initiativ i kronologisk sortOrder inkl. ev. EA Studio-sidlänk.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        initiativeId: { type: "string" }
+      },
+      required: ["initiativeId"]
+    }
+  },
+  {
+    name: "list_document_links",
+    description: "Lista externa http(s)-dokumentlänkar (Behovsanalys, RFI, Svar, Rapport, Ovrigt) filtrerat per initiativ eller beslut.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        initiativeId: { type: "string" },
+        decisionId: { type: "string" }
+      }
     }
   },
   {
@@ -794,6 +868,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
               typeOverrideRationale: { type: "string" },
               typ: { type: "string", enum: ["Skall", "Bör", "Redogör"], description: "Bakåtkompatibelt alias för requirementType" },
               typMotivering: { type: "string", description: "Bakåtkompatibelt alias för typeOverrideRationale" },
+              weight: { type: "number", description: "Kravvikt 1–5" },
+              planDependency: { type: "string", enum: ["Included", "AddOn", "Unknown"] },
               isDriver: { type: "boolean" },
               acceptanceCriterion: { type: "string" },
               rationale: { type: "string" }
@@ -892,12 +968,13 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: "submit_decision_assessment",
-    description: "Registrera eller föreslå kravbedömningar med strukturerade belägg och källklass för ett alternativ. Respekterar bekräftelseskydd (skriver aldrig över Bekräftat utan bekrafta/confirm=true) och P23-jävsspärr.",
+    description: "Registrera eller föreslå kravbedömningar med strukturerade belägg och källklass för ett alternativ (optionId) eller ett fristående internt prövningsobjekt (reviewedObjectId). Respekterar bekräftelseskydd och P23-jävsspärr (dryRun=true som standard).",
     inputSchema: {
       type: "object",
       properties: {
         decisionOrProcId: { type: "string" },
         optionId: { type: "string" },
+        reviewedObjectId: { type: "string", description: "Fristående internt prövningsobjekt (XOR med optionId)" },
         actor: { type: "string" },
         dryRun: { type: "boolean", description: "Standard true" },
         rows: {
@@ -921,7 +998,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
           }
         }
       },
-      required: ["decisionOrProcId", "optionId", "rows"]
+      required: ["decisionOrProcId", "rows"]
     }
   },
 

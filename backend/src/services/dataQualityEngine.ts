@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import type { PlannedMastershipTransitionDto } from "../../../shared";
 import {
   isCandidateEANode,
   isDomainScopedEANode,
@@ -1090,10 +1091,17 @@ const INFO_TRI_STATE_FLAGS: readonly InformationTriStateFlagName[] = [
 export function buildInformationHierarchyReport(
   nodes: readonly EANode[],
   edges: readonly EAEdge[],
-  refDate: Date = new Date()
-): InformationHierarchyReportDto {
+  refDate: Date = new Date(),
+  plannedTransitions: readonly PlannedMastershipTransitionDto[] = []
+): InformationHierarchyReportDto & { nodes: InformationHierarchyNodeDto[] } {
   const infoNodes = nodes.filter((n): n is EANodeByType<"Information"> => n.type === "Information");
   const infoById = new Map(infoNodes.map(n => [n.id, n]));
+  const transitionsByInfoId = new Map<string, PlannedMastershipTransitionDto[]>();
+  for (const tr of plannedTransitions) {
+    const arr = transitionsByInfoId.get(tr.informationId) ?? [];
+    arr.push(tr);
+    transitionsByInfoId.set(tr.informationId, arr);
+  }
 
   const parentById = new Map<string, string>();
   const registerParent = (childId: string, parentId: string | undefined): void => {
@@ -1157,6 +1165,7 @@ export function buildInformationHierarchyReport(
       effectiveArticle9: eff.hasArticle9,
       triStateFlags,
       unassessedTriStateFlags,
+      plannedMastershipTransitions: transitionsByInfoId.get(inf.id) ?? [],
       children: []
     });
   }
@@ -1178,7 +1187,9 @@ export function buildInformationHierarchyReport(
     maxDepth,
     unassessedTriStateCount,
     nodesWithUnassessedFlagsCount,
+    plannedMastershipTransitionCount: plannedTransitions.length,
     roots,
-    flatNodes
+    flatNodes,
+    nodes: flatNodes
   };
 }

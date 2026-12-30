@@ -229,6 +229,8 @@ export interface DecisionRecord {
   capabilityIds?: string[];
   criteria?: DecisionCriterionRecord[];
   options: DecisionOptionRecord[];
+  linkedInitiativeIds?: string[];
+  documentLinks?: DocumentLinkRecord[];
 }
 
 export interface ScenarioAlternativeView {
@@ -322,6 +324,8 @@ export interface FrozenBaselineItem {
   title: string;
   requirementText: string;
   mustOrShould: RequirementSharpness;
+  weight?: 1 | 2 | 3 | 4 | 5;
+  planDependency?: RequirementPlanDependency;
   rationaleOrOrigin: string;
 }
 
@@ -441,6 +445,8 @@ export interface ProcurementRequirementItem {
   typ: ProcurementReqType;
   typChanged: boolean;
   typMotivering?: string;
+  weight?: 1 | 2 | 3 | 4 | 5;
+  planDependency?: RequirementPlanDependency;
   comment?: string;
   isDriver: boolean;
   acceptanceCriterion?: string;

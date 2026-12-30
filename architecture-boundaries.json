@@ -177,6 +177,7 @@
       "description": "proposalsEngine.ts (Modul 3) får inte importera Modul 4-motorer (initiativesEngine, procurementEngine, assessmentEngine, requirementsEngine, transformationProposalEffects).",
       "fromPrefixes": ["backend/src/services/proposalsEngine.ts"],
       "forbidTargetPrefixes": [
+        "backend/src/services/decisionsEngine",
         "backend/src/services/initiativesEngine",
         "backend/src/services/requirementsEngine",
         "backend/src/services/procurementEngine",
@@ -188,6 +189,7 @@
       "id": "domain-4-transformation-repos",
       "description": "Modul 4 (Initiativ, krav & upphandling) får endast importera transformationRepo (+ graphRepo), inte Modul 2/3/5/7-repositories eller db-paraplyet.",
       "fromPrefixes": [
+        "backend/src/services/decisionsEngine.ts",
         "backend/src/services/initiativesEngine.ts",
         "backend/src/services/requirementsEngine.ts",
         "backend/src/services/procurementEngine.ts",

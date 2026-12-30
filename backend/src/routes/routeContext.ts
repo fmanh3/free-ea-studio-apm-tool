@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import type { PlannedMastershipTransitionDto } from "../../../shared";
 import type { LlmProvider } from "../adapters/llmProvider";
 import type { SqlDatabase } from "../db/database";
 import type {
@@ -53,6 +54,7 @@ export interface DomainRouteContext {
   createProposalRecord: (input: CreateFieldProposalInput) => Promise<FieldProposalRecord>;
   resolveAlsoAffectedLookup?: SubmitStructuralBatchInput["resolveAlsoAffectedLookup"];
   applyDomainProposalInTx?: ApplyDomainProposalInTx;
+  getPlannedMastershipTransitions?: () => Promise<PlannedMastershipTransitionDto[]>;
   pushPageUpdateToYjs?: PushPageUpdateToYjs;
   llmProvider: LlmProvider;
 }

@@ -12,6 +12,7 @@ import {
 } from "./services/proposalsEngine";
 import {
   applyApprovedTransformationProposalInTx,
+  resolvePlannedMastershipTransitionsInDb,
   resolveTransformationAlsoAffectedLookup
 } from "./services/transformationProposalEffects";
 import {
@@ -277,6 +278,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     createProposalRecord,
     resolveAlsoAffectedLookup: resolveTransformationAlsoAffectedLookup,
     applyDomainProposalInTx: applyApprovedTransformationProposalInTx,
+    getPlannedMastershipTransitions: () => resolvePlannedMastershipTransitionsInDb(requireDb()),
     pushPageUpdateToYjs,
     llmProvider
   };

@@ -1,11 +1,21 @@
 import { Router } from "express";
+import type { DecisionScope } from "../../../shared";
 import { createTransformationRepo } from "../db/repos/transformationRepo";
 import {
   buildDecisionComparisonMatrix,
+  deleteAssessmentEvidenceInDb,
   setDecisionReferenceOptionInDb,
   submitDecisionAssessmentsInDb
 } from "../services/assessmentEngine";
 import {
+  decideOrReopenDecisionInDb,
+  deleteDecisionInDb,
+  getEnrichedDecisionInDb,
+  listEnrichedDecisionsInDb,
+  upsertDecisionWithLinksInDb
+} from "../services/decisionsEngine";
+import {
+  addReviewedObjectToProcurementInDb,
   getProcurementDetail,
   listProcurements,
   proposeMarketCandidateInDb,
@@ -19,7 +29,7 @@ import {
 } from "../services/procurementEngine";
 import { createApiRateLimiter } from "../services/securityEngine";
 import { generateProcurementRfiXlsx } from "../services/xlsxExporter";
-import { type DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
+import { type AuthenticatedRequest, type DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
 
 /**
  * Modul 4B: Upphandlingar, kravurval, kandidatsondering, evidensbedömning & RFI-export (Zon 4).
@@ -52,13 +62,39 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements", async (req, res) => {
+  router.post("/api/procurements", async (req: AuthenticatedRequest, res) => {
     try {
-      const { id, initiativeId, title, type, description, actor } = req.body || {};
+      const { id, initiativeId, title, type, description, actor, reviewedObjects } = req.body || {};
       if (!initiativeId || !title) {
         return res.status(400).json({ error: "initiativeId och title krävs." });
       }
-      res.json(await upsertProcurementInDb(ctx.requireDb(), { id, initiativeId, title, type, description, actor }));
+      res.json(
+        await upsertProcurementInDb(ctx.requireDb(), {
+          id,
+          initiativeId,
+          title,
+          type,
+          description,
+          actor: actor || req.user?.name || "Arkitekt",
+          reviewedObjects
+        })
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/procurements/:id/reviewed-objects", async (req: AuthenticatedRequest, res) => {
+    try {
+      const { objectId, triggerReason, actor } = req.body || {};
+      if (!objectId) return res.status(400).json({ error: "objectId krävs." });
+      res.json(
+        await addReviewedObjectToProcurementInDb(ctx.requireDb(), req.params.id, {
+          objectId: String(objectId),
+          triggerReason,
+          actor: actor || req.user?.name || "Arkitekt"
+        })
+      );
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -107,10 +143,39 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements/:id/version-choice", async (req, res) => {
+  router.post("/api/procurements/:id/version-choice", async (req: AuthenticatedRequest, res) => {
     try {
-      const { choice, rationale, actor = "Arkitekt" } = req.body || {};
-      res.json(await resolveProcurementVersionChoiceInDb(ctx.requireDb(), req.params.id, choice, rationale, actor));
+      const { choice, action, targetVersionNumber, rationale = "", actor } = req.body || {};
+      const resolvedChoice = (action ?? choice) === "stay" ? "stay" : "follow";
+      res.json(
+        await resolveProcurementVersionChoiceInDb(
+          ctx.requireDb(),
+          req.params.id,
+          resolvedChoice,
+          rationale,
+          actor || req.user?.name || "Arkitekt",
+          targetVersionNumber !== undefined ? Number(targetVersionNumber) : undefined
+        )
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/procurements/:id/version-decision", async (req: AuthenticatedRequest, res) => {
+    try {
+      const { choice, action, targetVersionNumber, rationale = "", actor } = req.body || {};
+      const resolvedChoice = (action ?? choice) === "stay" ? "stay" : "follow";
+      res.json(
+        await resolveProcurementVersionChoiceInDb(
+          ctx.requireDb(),
+          req.params.id,
+          resolvedChoice,
+          rationale,
+          actor || req.user?.name || "Arkitekt",
+          targetVersionNumber !== undefined ? Number(targetVersionNumber) : undefined
+        )
+      );
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -171,13 +236,82 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
+  router.get("/api/decisions", async (req, res) => {
+    try {
+      const scope = typeof req.query.scope === "string" ? (req.query.scope as DecisionScope) : undefined;
+      const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
+      const items = await listEnrichedDecisionsInDb(ctx.requireDb(), { scope, initiativeId });
+      res.json({
+        decisions: items.map(i => i.decision),
+        items
+      });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/decisions/:id", async (req, res) => {
+    try {
+      const detail = await getEnrichedDecisionInDb(ctx.requireDb(), req.params.id);
+      if (!detail) return res.status(404).json({ error: `Beslut '${req.params.id}' hittades inte.` });
+      res.json(detail);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/decisions", async (req, res) => {
+    try {
+      const result = await upsertDecisionWithLinksInDb(ctx.requireDb(), req.body || {});
+      res.json(result);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.put("/api/decisions/:id", async (req, res) => {
+    try {
+      const result = await upsertDecisionWithLinksInDb(ctx.requireDb(), {
+        ...req.body,
+        id: req.params.id
+      });
+      res.json(result);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/decisions/:id/decide", async (req: AuthenticatedRequest, res) => {
+    try {
+      const result = await decideOrReopenDecisionInDb(ctx.requireDb(), req.params.id, {
+        ...req.body,
+        decidedBy: req.body?.decidedBy || req.user?.name || "Arkitekturbeslut"
+      });
+      res.json(result);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete("/api/decisions/:id", async (req, res) => {
+    try {
+      const deleted = await deleteDecisionInDb(ctx.requireDb(), req.params.id);
+      if (!deleted) return res.status(404).json({ error: `Beslut '${req.params.id}' hittades inte.` });
+      res.json({ deleted: true, id: req.params.id });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.get("/api/decisions/:id/assessments", async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
-      const [{ nodes }, procs, inits] = await Promise.all([
+      const [{ nodes }, procs, inits, versions, customReqs] = await Promise.all([
         ctx.getActiveGraphData(),
         transRepo.listProcurements(),
-        transRepo.listInitiatives()
+        transRepo.listInitiatives(),
+        transRepo.listRequirementLibraryVersions(),
+        transRepo.listCustomRequirements()
       ]);
       const procurementId = typeof req.query.procurementId === "string" ? req.query.procurementId : undefined;
       const procList = procs.map(p => p.record);
@@ -200,7 +334,9 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
           procurementId,
           procList,
           assessments.map(a => a.record),
-          inits.map(i => i.record)
+          inits.map(i => i.record),
+          versions,
+          customReqs
         )
       );
     } catch (err: unknown) {
@@ -208,21 +344,36 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/decisions/:id/assessments", async (req, res) => {
+  router.post("/api/decisions/:id/assessments", async (req: AuthenticatedRequest, res) => {
     try {
-      const { optionId, rows = [], actor, dryRun, procurementId } = req.body || {};
-      if (!optionId) {
-        return res.status(400).json({ error: "optionId krävs för kravbedömning." });
+      const { optionId, reviewedObjectId, rows = [], actor, dryRun, procurementId } = req.body || {};
+      if (!optionId && !reviewedObjectId) {
+        return res.status(400).json({ error: "Antingen optionId eller reviewedObjectId krävs för kravbedömning." });
       }
       res.json(
         await submitDecisionAssessmentsInDb(ctx.requireDb(), {
           decisionOrProcId: req.params.id,
           procurementId,
           optionId,
-          actor,
+          reviewedObjectId,
+          actor: actor || req.user?.name || "Granskare",
           dryRun: Boolean(dryRun),
           rows
         })
+      );
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete("/api/assessments/:assessmentId/evidences/:evidenceId", async (req, res) => {
+    try {
+      res.json(
+        await deleteAssessmentEvidenceInDb(
+          ctx.requireDb(),
+          req.params.assessmentId,
+          req.params.evidenceId
+        )
       );
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });

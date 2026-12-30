@@ -486,7 +486,7 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
       }
     }
 
-    // 5. Transformation: initiatives, scenarios, requirement library, custom requirements, procurements, assessments
+    // 5. Transformation: initiatives, scenarios, standalone decisions, requirement library, custom requirements, procurements, assessments, document links
     if (await isTableEmpty(txDb, "initiatives")) {
       for (const init of createDefaultInitiatives()) {
         await transformationRepo.upsertInitiative(init);
@@ -496,6 +496,57 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
       for (const sc of createDefaultScenarios()) {
         await transformationRepo.upsertScenario(sc);
       }
+    }
+    if (!(await transformationRepo.getDecisionById("dec-arch-seed-1"))) {
+      await transformationRepo.upsertDecision({
+        id: "dec-arch-seed-1",
+        title: "Kanalkonsolidering för händelsebuss & glidlager",
+        question: "Skall intern faktura- och clearingtrafik konsolideras på delad Kafka-buss och versionerat gRPC-glidlager?",
+        decisionScope: "Architecture",
+        status: "Utredning",
+        capabilityIds: ["cap-21"],
+        options: [
+          {
+            id: "opt-arch-seed-kafka",
+            name: "Gemensam händelsebuss (Kafka) + gRPC-glidlager",
+            deliveryForm: "Egen drift",
+            summary: "Minskar punkt-till-punkt-kopplingar och håller skjuvningen under S_max.",
+            targetObjectId: "comp-1",
+            isRecommended: true,
+            objectLinks: [
+              { objectId: "comp-1", objectType: "Komponent", roleNote: "Händelseförmedling" },
+              { objectId: "srv-1", objectType: "Service", roleNote: "Glidlagerkontrakt" }
+            ]
+          },
+          {
+            id: "opt-arch-seed-direct",
+            name: "Behåll direkt anropad integrationskö (Nuläge)",
+            deliveryForm: "On-prem",
+            summary: "Lägre initial insats men fortsatt hög skjuvning mot stordatorn.",
+            isReference: true
+          }
+        ]
+      });
+    }
+    if (await isTableEmpty(txDb, "document_links")) {
+      await transformationRepo.upsertDocumentLink({
+        id: "doc-seed-slag1-behov",
+        title: "Behovsanalys – Klyv & Avveckla Mainframe Billing",
+        documentKind: "Behovsanalys",
+        url: "https://docs.example.org/initiatives/init-slag-1/behovsanalys",
+        initiativeId: "init-slag-1",
+        addedBy: "Sam Exempel",
+        addedAt: "2026-03-01T09:00:00.000Z"
+      });
+      await transformationRepo.upsertDocumentLink({
+        id: "doc-seed-arch-1",
+        title: "ADR-utkast: Kanalkonsolidering händelsebuss",
+        documentKind: "Rapport",
+        url: "https://docs.example.org/adr/dec-arch-seed-1",
+        decisionId: "dec-arch-seed-1",
+        addedBy: "Kim Exempel",
+        addedAt: "2026-03-05T10:30:00.000Z"
+      });
     }
     if (await isTableEmpty(txDb, "requirement_library_versions")) {
       for (const ver of createDefaultRequirementLibraryVersions()) {

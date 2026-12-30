@@ -10,17 +10,23 @@ import {
   getInitiativeById,
   getInitiativeCapabilityOverlap,
   listInitiatives,
-  previewOrFreezeRequirementBaseline
+  previewOrFreezeRequirementBaseline,
+  validateAndNormalizeImpactInput,
+  validateDocumentLinkInput,
+  validateInitiativeStepInput,
+  validateScopeAnchorIds
 } from "../services/initiativesEngine";
 import { buildP24ReviewProposalForImpactRow } from "../services/procurementEngine";
 import { submitStructuralProposalsBatchInDb } from "../services/proposalsEngine";
 import {
   buildCustomRequirementRecord,
   compareRequirementVersions,
+  type CustomRequirementStatus,
   type DeliveryForm,
   getRequirementsForVersion,
   listRequirementLibraryVersions,
-  prepareImportedRequirementLibraryVersion
+  prepareImportedRequirementLibraryVersion,
+  transitionCustomRequirementLifecycleInDb
 } from "../services/requirementsEngine";
 import { createApiRateLimiter } from "../services/securityEngine";
 import {
@@ -51,8 +57,34 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/initiatives", async (_req, res) => {
     try {
-      const entries = await createTransformationRepo(ctx.requireDb()).listInitiatives();
-      res.json(listInitiatives(undefined, entries.map(e => e.record)));
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const [entries, decEntries] = await Promise.all([
+        transRepo.listInitiatives(),
+        transRepo.listDecisions()
+      ]);
+      const decMap = new Map(decEntries.map(d => [d.record.id, d.record]));
+      res.json(listInitiatives(undefined, entries.map(e => e.record), decMap));
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/initiatives/hotspots", async (_req, res) => {
+    try {
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const [{ nodes, edges }, initEntries, decEntries] = await Promise.all([
+        ctx.getActiveGraphData(),
+        transRepo.listInitiatives(),
+        transRepo.listDecisions()
+      ]);
+      const decMap = new Map(decEntries.map(d => [d.record.id, d.record]));
+      const hotspots = detectPortfolioIntersections(
+        nodes,
+        edges,
+        initEntries.map(e => e.record),
+        decMap
+      );
+      res.json({ hotspots, intersections: hotspots });
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -60,25 +92,186 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.get("/api/initiatives/:id", async (req, res) => {
     try {
-      const entries = await createTransformationRepo(ctx.requireDb()).listInitiatives();
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const [entries, decEntries] = await Promise.all([
+        transRepo.listInitiatives(),
+        transRepo.listDecisions()
+      ]);
+      const decMap = new Map(decEntries.map(d => [d.record.id, d.record]));
       const optId = typeof req.query.optionId === "string" ? req.query.optionId : undefined;
-      res.json(getInitiativeById(req.params.id, optId, entries.map(e => e.record)));
+      res.json(getInitiativeById(req.params.id, optId, entries.map(e => e.record), decMap));
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.post("/api/initiatives", async (req, res) => {
+  const handleUpsertInitiative = async (
+    req: AuthenticatedRequest,
+    res: import("express").Response,
+    pathId?: string
+  ) => {
     try {
-      if (!req.body?.name) return res.status(400).json({ error: "name krävs." });
+      const body = req.body || {};
+      if (!body.name && !pathId) return res.status(400).json({ error: "name krävs." });
       const transRepo = createTransformationRepo(ctx.requireDb());
-      const existing = req.body?.id ? await transRepo.getInitiativeById(String(req.body.id)) : null;
-      const next = buildUpsertedInitiativeRecord(req.body, existing?.record);
+      const targetId = pathId || (body.id ? String(body.id) : undefined);
+      const [{ nodes }, existing] = await Promise.all([
+        ctx.getActiveGraphData(),
+        targetId ? transRepo.getInitiativeById(targetId) : Promise.resolve(null)
+      ]);
+      if (pathId && !existing) {
+        return res.status(404).json({ error: `Initiativ '${pathId}' hittades inte.` });
+      }
+      const nodesById = new Map(nodes.map(n => [n.id, n]));
+      if (body.scopeAnchorIds !== undefined) {
+        body.scopeAnchorIds = validateScopeAnchorIds(body.scopeAnchorIds, nodesById);
+      }
+      const next = buildUpsertedInitiativeRecord(
+        { ...body, name: body.name || existing?.record.name || "", ...(pathId ? { id: pathId } : {}) },
+        existing?.record
+      );
+      validateScopeAnchorIds(next.scopeAnchorIds, nodesById);
+      if (Array.isArray(body.impacts)) {
+        next.impacts = body.impacts.map((imp: Parameters<typeof validateAndNormalizeImpactInput>[1]) => {
+          const norm = validateAndNormalizeImpactInput(next, imp, nodesById);
+          return applyInitiativeImpactToRecord(next, norm).row;
+        });
+      }
       const saved = await transRepo.upsertInitiative(
         next,
         existing ? { expectedRevision: existing.revision } : undefined
       );
       res.json(saved.record);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  router.post("/api/initiatives", (req, res) => handleUpsertInitiative(req, res));
+  router.put("/api/initiatives/:id", (req, res) => handleUpsertInitiative(req, res, req.params.id));
+
+  router.get("/api/initiatives/:id/steps", async (req, res) => {
+    try {
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const init = await transRepo.getInitiativeById(req.params.id);
+      if (!init) return res.status(404).json({ error: `Initiativ '${req.params.id}' hittades inte.` });
+      const steps = await transRepo.listInitiativeSteps(req.params.id);
+      res.json({ steps });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/initiatives/:id/steps", async (req, res) => {
+    try {
+      const db = ctx.requireDb();
+      const transRepo = createTransformationRepo(db);
+      const init = await transRepo.getInitiativeById(req.params.id);
+      if (!init) return res.status(404).json({ error: `Initiativ '${req.params.id}' hittades inte.` });
+      const existingSteps = await transRepo.listInitiativeSteps(req.params.id);
+      const existing = req.body?.id ? existingSteps.find(s => s.id === String(req.body.id)) : undefined;
+      const step = validateInitiativeStepInput(req.params.id, req.body || {}, existing);
+      if (step.eaBoardPageId) {
+        const pageRes = await db.query<{ id: string }>(
+          `SELECT id FROM board_pages WHERE id = $1`,
+          [step.eaBoardPageId]
+        );
+        if (pageRes.rows.length === 0) {
+          return res.status(400).json({
+            error: `EA Studio-sida '${step.eaBoardPageId}' hittades inte.`
+          });
+        }
+      }
+      const saved = await transRepo.upsertInitiativeStep(step);
+      res.json(saved);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.put("/api/initiatives/:id/steps/:stepId", async (req, res) => {
+    try {
+      const db = ctx.requireDb();
+      const transRepo = createTransformationRepo(db);
+      const existingSteps = await transRepo.listInitiativeSteps(req.params.id);
+      const existing = existingSteps.find(s => s.id === req.params.stepId);
+      if (!existing) {
+        return res.status(404).json({ error: `Steg '${req.params.stepId}' hittades inte på initiativ '${req.params.id}'.` });
+      }
+      const step = validateInitiativeStepInput(req.params.id, req.body || {}, existing);
+      if (step.eaBoardPageId) {
+        const pageRes = await db.query<{ id: string }>(
+          `SELECT id FROM board_pages WHERE id = $1`,
+          [step.eaBoardPageId]
+        );
+        if (pageRes.rows.length === 0) {
+          return res.status(400).json({
+            error: `EA Studio-sida '${step.eaBoardPageId}' hittades inte.`
+          });
+        }
+      }
+      const saved = await transRepo.upsertInitiativeStep(step);
+      res.json(saved);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete("/api/initiatives/:id/steps/:stepId", async (req, res) => {
+    try {
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const steps = await transRepo.listInitiativeSteps(req.params.id);
+      if (!steps.some(s => s.id === req.params.stepId)) {
+        return res.status(404).json({ error: `Steg '${req.params.stepId}' hittades inte på initiativ '${req.params.id}'.` });
+      }
+      const deleted = await transRepo.deleteInitiativeStep(req.params.stepId);
+      res.json({ deleted, stepId: req.params.stepId });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/document-links", async (req, res) => {
+    try {
+      const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
+      const decisionId = typeof req.query.decisionId === "string" ? req.query.decisionId : undefined;
+      const documentLinks = await createTransformationRepo(ctx.requireDb()).listDocumentLinks({
+        initiativeId,
+        decisionId
+      });
+      res.json({ documentLinks });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/document-links", async (req: AuthenticatedRequest, res) => {
+    try {
+      const link = validateDocumentLinkInput({
+        ...req.body,
+        addedBy: req.body?.addedBy || req.user?.name || "Arkitekt"
+      });
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      if (link.initiativeId) {
+        const init = await transRepo.getInitiativeById(link.initiativeId);
+        if (!init) return res.status(404).json({ error: `Initiativ '${link.initiativeId}' hittades inte.` });
+      }
+      if (link.decisionId) {
+        const dec = await transRepo.getDecisionById(link.decisionId);
+        if (!dec) return res.status(404).json({ error: `Beslut '${link.decisionId}' hittades inte.` });
+      }
+      const saved = await transRepo.upsertDocumentLink(link);
+      res.json(saved);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.delete("/api/document-links/:id", async (req, res) => {
+    try {
+      const deleted = await createTransformationRepo(ctx.requireDb()).deleteDocumentLink(req.params.id);
+      if (!deleted) return res.status(404).json({ error: `Dokumentlänk '${req.params.id}' hittades inte.` });
+      res.json({ deleted: true, id: req.params.id });
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -134,6 +327,8 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
         return res.status(400).json({ error: "objectId, objectName och changeType krävs." });
       }
       const db = ctx.requireDb();
+      const { nodes } = await ctx.getActiveGraphData();
+      const nodesById = new Map(nodes.map(n => [n.id, n]));
       const row = await db.withTransaction(async tx => {
         const txDb = bindTransactionAsDatabase(tx, db.dialect);
         const transRepo = createTransformationRepo(txDb);
@@ -141,13 +336,21 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
         const existing = await transRepo.getInitiativeById(req.params.id);
         if (!existing) throw new Error(`Initiativ '${req.params.id}' hittades inte.`);
 
-        const { updatedInitiative, row: impactRow } = applyInitiativeImpactToRecord(existing.record, {
-          ...req.body,
-          objectId: String(objectId),
-          objectName: String(objectName),
-          objectType: objectType || "Applikation",
-          changeType
-        });
+        const validatedInput = validateAndNormalizeImpactInput(
+          existing.record,
+          {
+            ...req.body,
+            objectId: String(objectId),
+            objectName: String(objectName),
+            objectType: objectType || "Applikation",
+            changeType
+          },
+          nodesById
+        );
+        const { updatedInitiative, row: impactRow } = applyInitiativeImpactToRecord(
+          existing.record,
+          validatedInput
+        );
         await transRepo.upsertInitiative(updatedInitiative, { expectedRevision: existing.revision });
 
         const allProcs = await transRepo.listProcurements();
@@ -163,7 +366,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
         }
         return impactRow;
       });
-      res.json(row);
+      res.json({ ...row, impact: row });
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -257,6 +460,30 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
+  router.post("/api/requirement-libraries", async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!Array.isArray(req.body?.requirements)) {
+        return res.status(400).json({ error: "requirements[] krävs." });
+      }
+      const transRepo = createTransformationRepo(ctx.requireDb());
+      const existing = await transRepo.listRequirementLibraryVersions();
+      const prepared = prepareImportedRequirementLibraryVersion(
+        {
+          ...req.body,
+          publishedBy: req.body?.publishedBy || req.user?.name || "Arkitekt",
+          dryRun: Boolean(req.body?.dryRun)
+        },
+        existing.length > 0 ? existing : undefined
+      );
+      if (!prepared.dryRun) {
+        await transRepo.upsertRequirementLibraryVersion(prepared.version);
+      }
+      res.json(prepared.dryRun ? prepared : prepared.version);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.post("/api/requirement-libraries/import", async (req, res) => {
     try {
       if (!Array.isArray(req.body?.requirements)) {
@@ -279,8 +506,20 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
 
   router.post("/api/requirement-libraries/custom", async (req: AuthenticatedRequest, res) => {
     try {
-      const { title, requirementText, area, mustOrShould, deliveryForms, leveransformer, initiativeId, createdBy } =
-        req.body || {};
+      const {
+        id,
+        title,
+        requirementText,
+        area,
+        mustOrShould,
+        weight,
+        planDependency,
+        status,
+        deliveryForms,
+        leveransformer,
+        initiativeId,
+        createdBy
+      } = req.body || {};
       if (!title || !requirementText) {
         return res.status(400).json({ error: "title och requirementText krävs." });
       }
@@ -291,10 +530,14 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
         Array.isArray(rawForms) && rawForms.length > 0 ? rawForms : ["SaaS", "Egen drift", "On-prem"];
       const created = buildCustomRequirementRecord(
         {
+          ...(id ? { id: String(id) } : {}),
           title,
           requirementText,
           area: area || "Verksamhetsspecifikt",
-          mustOrShould: mustOrShould === "Bör" ? "Bör" : "Skall",
+          mustOrShould: mustOrShould || "Skall",
+          ...(weight !== undefined ? { weight: Number(weight) as 1 | 2 | 3 | 4 | 5 } : {}),
+          ...(planDependency ? { planDependency } : {}),
+          ...(status ? { status } : {}),
           deliveryForms: resolvedForms,
           leveransformer: resolvedForms,
           initiativeId,
@@ -304,6 +547,25 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
       );
       const saved = await transRepo.upsertCustomRequirement(created);
       res.json(saved);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post("/api/requirement-libraries/custom/:id/lifecycle", async (req: AuthenticatedRequest, res) => {
+    try {
+      const { targetStatus, actor, catalogReqId, publishToLibrary, versionLabel } = req.body || {};
+      if (!targetStatus) {
+        return res.status(400).json({ error: "targetStatus krävs." });
+      }
+      const out = await transitionCustomRequirementLifecycleInDb(ctx.requireDb(), req.params.id, {
+        targetStatus: targetStatus as CustomRequirementStatus,
+        actor: actor || req.user?.name || "Arkitekt",
+        catalogReqId,
+        publishToLibrary,
+        versionLabel
+      });
+      res.json(out);
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }

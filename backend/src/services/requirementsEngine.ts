@@ -1,15 +1,26 @@
-import type {
-  CustomRequirementRecord,
-  DeliveryForm,
-  LibraryRequirement,
-  RequirementLibraryVersion
+import {
+  CUSTOM_REQUIREMENT_STATUSES,
+  REQUIREMENT_PLAN_DEPENDENCIES,
+  REQUIREMENT_SHARPNESS_TYPES,
+  type CustomRequirementRecord,
+  type CustomRequirementStatus,
+  type DeliveryForm,
+  type LibraryRequirement,
+  type RequirementLibraryVersion,
+  type RequirementPlanDependency,
+  type RequirementSharpness
 } from "../../../shared";
+import { HttpDomainError, bindTransactionAsDatabase, type SqlDatabase } from "../db/database";
+import { createTransformationRepo } from "../db/repos/transformationRepo";
 
 export type {
   CustomRequirementRecord,
+  CustomRequirementStatus,
   DeliveryForm,
   LibraryRequirement,
-  RequirementLibraryVersion
+  RequirementLibraryVersion,
+  RequirementPlanDependency,
+  RequirementSharpness
 };
 
 const V1_REQUIREMENTS: LibraryRequirement[] = [
@@ -45,6 +56,8 @@ const V1_REQUIREMENTS: LibraryRequirement[] = [
     title: "Federerad inloggning & livscykelstyrning (OIDC / SCIM)",
     requirementText: "Lösningen skall stödja enkel inloggning via OpenID Connect / SAML 2.0 samt automatisk användarprovisionering via SCIM 2.0 mot Entra ID.",
     mustOrShould: "Skall",
+    weight: 5,
+    planDependency: "AddOn",
     leveransformer: ["SaaS", "Egen drift", "On-prem"],
     motsvarigheter: [],
     aiScreenable: true,
@@ -58,6 +71,8 @@ const V1_REQUIREMENTS: LibraryRequirement[] = [
     title: "EU/EES-datalagring & automatiserad gallring",
     requirementText: "Personuppgifter skall lagras och bearbetas inom EU/EES och lösningen skall stödja regelstyrd, verifierbar gallring per informationsslag.",
     mustOrShould: "Skall",
+    weight: 5,
+    planDependency: "Included",
     leveransformer: ["SaaS", "Egen drift"],
     motsvarigheter: [],
     aiScreenable: true,
@@ -75,6 +90,8 @@ const V2_REQUIREMENTS: LibraryRequirement[] = [
     title: "Maskinläsbara API- & händelsekontrakt (Glidlager)",
     requirementText: "Alla externa gränssnitt skall exponeras med versionerade kontrakt (OpenAPI 3.1, Protobuf eller AsyncAPI) och garantera minst 12 månaders bakåtkompatibilitet.",
     mustOrShould: "Skall",
+    weight: 4,
+    planDependency: "Included",
     leveransformer: ["SaaS", "Egen drift", "On-prem"],
     motsvarigheter: [],
     aiScreenable: true,
@@ -88,12 +105,29 @@ const V2_REQUIREMENTS: LibraryRequirement[] = [
     title: "Incidentrapportering inom 24h & revisionsspår (NIS2)",
     requirementText: "För samhällsviktiga flöden skall säkerhetsincidenter rapporteras inom 24 timmar och oföränderliga revisionsloggar skall kunna strömmas till SIEM.",
     mustOrShould: "Skall",
+    weight: 4,
+    planDependency: "AddOn",
     leveransformer: ["SaaS", "Egen drift", "On-prem"],
     motsvarigheter: [],
     aiScreenable: true,
     verificationEvidence: "SLA/Säkerhetsbilaga & SIEM-exportdokumentation",
     aiPromptHint: "Verifiera loggexport i OCSF/CEF/JSON utan extra licenslåsning.",
     disqualifyingIfMissing: true
+  },
+  {
+    id: "AI-001",
+    area: "AI & Datatransparens",
+    title: "Redogör för eventuella AI-funktioner och modellträning",
+    requirementText: "Leverantören skall redogöra för om generativ AI eller maskininlärning används i tjänsten samt garantera att kunddata inte används för modellträning utan avtal.",
+    mustOrShould: "Redogör",
+    weight: 3,
+    planDependency: "Unknown",
+    leveransformer: ["SaaS", "Egen drift"],
+    motsvarigheter: [],
+    aiScreenable: true,
+    verificationEvidence: "AI-policy & databehandlingsbeskrivning",
+    aiPromptHint: "Granska opt-out/zero-data-retention mot eventuella underleverantörer.",
+    disqualifyingIfMissing: false
   }
 ];
 
@@ -162,6 +196,40 @@ export function calculateRequirementSimilarity(a: string, b: string): number {
   return union > 0 ? Number((intersection / union).toFixed(2)) : 0;
 }
 
+function validateRequirementSharpnessAndWeights(input: {
+  mustOrShould?: string;
+  weight?: number;
+  planDependency?: string;
+}): {
+  mustOrShould: RequirementSharpness;
+  weight?: 1 | 2 | 3 | 4 | 5;
+  planDependency?: RequirementPlanDependency;
+} {
+  const sharpness = (input.mustOrShould || "Skall") as RequirementSharpness;
+  if (!(REQUIREMENT_SHARPNESS_TYPES as readonly string[]).includes(sharpness)) {
+    throw new HttpDomainError(400, `Ogiltig kravskärpa '${sharpness}' (tillåtna: Skall, Bör, Redogör).`);
+  }
+  let weight: 1 | 2 | 3 | 4 | 5 | undefined;
+  if (input.weight !== undefined && input.weight !== null) {
+    const n = Number(input.weight);
+    if (!Number.isInteger(n) || n < 1 || n > 5) {
+      throw new HttpDomainError(400, `Ogiltig kravvikt '${input.weight}': måste vara heltal 1–5.`);
+    }
+    weight = n as 1 | 2 | 3 | 4 | 5;
+  }
+  let planDependency: RequirementPlanDependency | undefined;
+  if (input.planDependency !== undefined && input.planDependency !== null) {
+    if (!(REQUIREMENT_PLAN_DEPENDENCIES as readonly string[]).includes(input.planDependency)) {
+      throw new HttpDomainError(
+        400,
+        `Ogiltigt planDependency '${input.planDependency}' (tillåtna: Included, AddOn, Unknown).`
+      );
+    }
+    planDependency = input.planDependency as RequirementPlanDependency;
+  }
+  return { mustOrShould: sharpness, weight, planDependency };
+}
+
 function enforceBidirectionalCounterparts(reqs: LibraryRequirement[]): LibraryRequirement[] {
   const byId = new Map(reqs.map(r => [r.id, { ...r, motsvarigheter: [...(r.motsvarigheter || [])] }]));
   for (const r of byId.values()) {
@@ -186,8 +254,10 @@ export function listRequirementLibraryVersions(
       versionLabel: v.versionLabel,
       publishedAt: v.publishedAt,
       publishedBy: v.publishedBy,
+      immutable: true as const,
       changeSummary: v.changeSummary,
-      requirementsCount: v.requirements.length
+      requirementsCount: v.requirements.length,
+      requirements: v.requirements
     })),
     customRequirementsCount: customReqs.length
   };
@@ -200,6 +270,7 @@ export function getRequirementsForVersion(
     deliveryForm?: DeliveryForm;
     leveransform?: DeliveryForm;
     includeCustom?: boolean;
+    includeRetired?: boolean;
     initiativeId?: string;
   } = {},
   versions: readonly RequirementLibraryVersion[] = DEFAULT_LIBRARY_VERSIONS,
@@ -226,6 +297,7 @@ export function getRequirementsForVersion(
 
   const custom = options.includeCustom !== false
     ? customReqs
+        .filter(c => options.includeRetired || c.status !== "Retired")
         .filter(c => !options.initiativeId || !c.initiativeId || c.initiativeId === options.initiativeId)
         .map(c => ({ ...c, deliveryForms: c.deliveryForms ?? c.leveransformer }))
     : [];
@@ -253,22 +325,50 @@ export function compareRequirementVersions(
 
   const added: LibraryRequirement[] = [];
   const modified: Array<{ id: string; before: LibraryRequirement; after: LibraryRequirement }> = [];
+  const renamed: Array<{
+    previousReqId: string;
+    id: string;
+    title: string;
+    before: LibraryRequirement;
+    after: LibraryRequirement;
+  }> = [];
   const removed: LibraryRequirement[] = [];
+  const renamedFromIds = new Set<string>();
 
   for (const r of toVer.requirements) {
     const prev = fromMap.get(r.id);
-    if (!prev) added.push(r);
-    else if (prev.requirementText !== r.requirementText || prev.title !== r.title || prev.mustOrShould !== r.mustOrShould) {
+    if (!prev && r.previousReqId && fromMap.has(r.previousReqId) && !toMap.has(r.previousReqId)) {
+      const oldReq = fromMap.get(r.previousReqId)!;
+      renamed.push({
+        previousReqId: r.previousReqId,
+        id: r.id,
+        title: r.title,
+        before: oldReq,
+        after: r
+      });
+      renamedFromIds.add(r.previousReqId);
+    } else if (!prev) {
+      added.push(r);
+    } else if (
+      prev.requirementText !== r.requirementText ||
+      prev.title !== r.title ||
+      prev.mustOrShould !== r.mustOrShould ||
+      prev.weight !== r.weight ||
+      prev.planDependency !== r.planDependency
+    ) {
       modified.push({ id: r.id, before: prev, after: r });
     }
   }
   for (const r of fromVer.requirements) {
-    if (!toMap.has(r.id)) removed.push(r);
+    if (!toMap.has(r.id) && !renamedFromIds.has(r.id)) {
+      removed.push(r);
+    }
   }
 
   return {
     fromVersion: fromVer.versionLabel,
     toVersion: toVer.versionLabel,
+    renamed,
     added,
     modified,
     removed
@@ -290,10 +390,26 @@ export function prepareImportedRequirementLibraryVersion(
   const remap = input.idRemap || {};
 
   const normalizedIncoming = enforceBidirectionalCounterparts(
-    input.requirements.map(r => ({
-      ...r,
-      id: remap[r.id] || r.id
-    }))
+    input.requirements.map(r => {
+      const meta = validateRequirementSharpnessAndWeights(r);
+      const forms = r.deliveryForms ?? r.leveransformer ?? ["SaaS", "Egen drift", "On-prem"];
+      const equivs = r.equivalents ?? r.motsvarigheter ?? [];
+      return {
+        ...r,
+        id: remap[r.id] || r.id,
+        mustOrShould: meta.mustOrShould,
+        ...(meta.weight !== undefined ? { weight: meta.weight } : {}),
+        ...(meta.planDependency ? { planDependency: meta.planDependency } : {}),
+        deliveryForms: forms,
+        leveransformer: forms,
+        equivalents: equivs,
+        motsvarigheter: equivs,
+        aiScreenable: Boolean(r.aiScreenable ?? true),
+        verificationEvidence: r.verificationEvidence || "Dokumentation & granskning",
+        aiPromptHint: r.aiPromptHint || "",
+        disqualifyingIfMissing: Boolean(r.disqualifyingIfMissing)
+      };
+    })
   );
 
   const nearDuplicates: Array<{ incomingId: string; existingId: string; similarity: number; incomingTitle: string; existingTitle: string }> = [];
@@ -337,17 +453,125 @@ export function prepareImportedRequirementLibraryVersion(
 }
 
 export function buildCustomRequirementRecord(
-  input: Omit<CustomRequirementRecord, "id" | "createdAt">,
+  input: Omit<CustomRequirementRecord, "id" | "createdAt"> & { id?: string },
   existingCustom: readonly CustomRequirementRecord[] = DEFAULT_CUSTOM_REQUIREMENTS
 ): CustomRequirementRecord {
   const nextIdx = existingCustom.length + 1;
-  const id = `EGEN-${String(nextIdx).padStart(3, "0")}`;
+  const id = input.id?.trim() || `EGEN-${String(nextIdx).padStart(3, "0")}`;
   const forms = input.deliveryForms ?? input.leveransformer;
+  const meta = validateRequirementSharpnessAndWeights(input);
   return {
     ...input,
+    mustOrShould: meta.mustOrShould,
+    status: input.status ?? "Local",
+    ...(meta.weight !== undefined ? { weight: meta.weight } : {}),
+    ...(meta.planDependency ? { planDependency: meta.planDependency } : {}),
     deliveryForms: forms,
     leveransformer: forms,
     id,
     createdAt: new Date().toISOString()
   };
+}
+
+export async function transitionCustomRequirementLifecycleInDb(
+  sqlDb: SqlDatabase,
+  customReqId: string,
+  input: {
+    targetStatus: CustomRequirementStatus;
+    actor?: string;
+    catalogReqId?: string;
+    publishToLibrary?: boolean;
+    versionLabel?: string;
+  }
+): Promise<{
+  customRequirement: CustomRequirementRecord;
+  publishedVersion?: RequirementLibraryVersion;
+}> {
+  if (!(CUSTOM_REQUIREMENT_STATUSES as readonly string[]).includes(input.targetStatus)) {
+    throw new HttpDomainError(400, `Ogiltig livscykelstatus '${input.targetStatus}' för eget krav.`);
+  }
+
+  return sqlDb.withTransaction(async (tx) => {
+    const repo = createTransformationRepo(bindTransactionAsDatabase(tx, sqlDb.dialect));
+    const list = await repo.listCustomRequirements();
+    const existing = list.find((c) => c.id === customReqId);
+    if (!existing) {
+      throw new HttpDomainError(404, `Eget krav '${customReqId}' hittades inte.`);
+    }
+
+    const currentStatus: CustomRequirementStatus = existing.status ?? "Local";
+    const allowedTransitions: Record<CustomRequirementStatus, CustomRequirementStatus[]> = {
+      Local: ["Local", "Proposed", "InCatalog", "Retired"],
+      Proposed: ["Local", "Proposed", "InCatalog", "Retired"],
+      InCatalog: ["InCatalog", "Retired"],
+      Retired: ["Retired"]
+    };
+    if (!allowedTransitions[currentStatus].includes(input.targetStatus)) {
+      throw new HttpDomainError(
+        409,
+        `Kan inte överföra eget krav '${customReqId}' från '${currentStatus}' till '${input.targetStatus}'.`
+      );
+    }
+
+    let publishedVersion: RequirementLibraryVersion | undefined;
+    let nextCatalogReqId = existing.catalogReqId;
+
+    if (input.targetStatus === "InCatalog") {
+      nextCatalogReqId =
+        input.catalogReqId?.trim() ||
+        existing.catalogReqId ||
+        `CAT-${existing.id.replace(/[^a-z0-9-]/gi, "").toUpperCase()}`;
+
+      const versions = await repo.listRequirementLibraryVersions();
+      const activeVersions = versions.length > 0 ? versions : createDefaultRequirementLibraryVersions();
+      const latest = activeVersions[activeVersions.length - 1];
+      const alreadyInCatalog = latest.requirements.some((r) => r.id === nextCatalogReqId);
+
+      if (input.publishToLibrary !== false || !alreadyInCatalog) {
+        const forms = existing.deliveryForms ?? existing.leveransformer ?? ["SaaS", "Egen drift"];
+        const promotedReq: LibraryRequirement = {
+          id: nextCatalogReqId,
+          area: existing.area,
+          title: existing.title,
+          requirementText: existing.requirementText,
+          mustOrShould: existing.mustOrShould,
+          ...(existing.weight !== undefined ? { weight: existing.weight } : {}),
+          ...(existing.planDependency ? { planDependency: existing.planDependency } : {}),
+          deliveryForms: forms,
+          leveransformer: forms,
+          equivalents: [],
+          motsvarigheter: [],
+          aiScreenable: true,
+          verificationEvidence: "Dokumentation & granskning",
+          aiPromptHint: "",
+          disqualifyingIfMissing: existing.mustOrShould === "Skall"
+        };
+        const prepared = prepareImportedRequirementLibraryVersion(
+          {
+            versionLabel: input.versionLabel || `v${latest.versionNumber + 1}.0 (+${nextCatalogReqId})`,
+            publishedBy: input.actor || existing.createdBy || "Arkitekt",
+            changeSummary: `Befordrade eget krav '${existing.title}' (${existing.id}) till katalogkrav ${nextCatalogReqId}`,
+            dryRun: false,
+            requirements: [
+              ...latest.requirements.filter((r) => r.id !== nextCatalogReqId),
+              promotedReq
+            ]
+          },
+          activeVersions
+        );
+        publishedVersion = await repo.upsertRequirementLibraryVersion(prepared.version);
+      }
+    }
+
+    const updatedCustom = await repo.upsertCustomRequirement({
+      ...existing,
+      status: input.targetStatus,
+      ...(nextCatalogReqId ? { catalogReqId: nextCatalogReqId } : {})
+    });
+
+    return {
+      customRequirement: updatedCustom,
+      ...(publishedVersion ? { publishedVersion } : {})
+    };
+  });
 }

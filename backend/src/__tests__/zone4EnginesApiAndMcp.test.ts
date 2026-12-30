@@ -150,7 +150,7 @@ async function runZone4EnginesApiAndMcpSuite(sqlDb: SqlDatabase): Promise<void> 
 
     const createArchDec = await apiJson<{
       decision: DecisionRecord;
-      concentrationWarnings: Array<{ kind: string; rootVendorName: string }>;
+      concentrationWarnings: Array<{ kind: string; sharedEntityName: string }>;
     }>(baseUrl, "POST", "/api/decisions", token, {
       id: "dec-arch-test-1",
       title: "Arkitekturval integrationsplattform",
@@ -189,7 +189,7 @@ async function runZone4EnginesApiAndMcpSuite(sqlDb: SqlDatabase): Promise<void> 
     // Both Stripe (vendor-cand-1) and MuleSoft (vendor-cand-2) share infraOwner vendor-5
     assert.ok(
       createArchDec.data.concentrationWarnings.some(
-        (w) => w.kind === "Delad infrastrukturägare" && w.rootVendorName.includes("Nordic Sovereign")
+        (w) => w.kind === "Delad infrastrukturägare" && w.sharedEntityName.includes("Nordic Sovereign")
       )
     );
 
@@ -633,7 +633,7 @@ async function runZone4EnginesApiAndMcpSuite(sqlDb: SqlDatabase): Promise<void> 
     const mcpPropSave = await mcpTool<{
       dryRun: boolean;
       created: Array<{ id: string }>;
-    }>(baseUrl, mcpApiKey, "propose_initiative_impact", {
+    }>(baseUrl, mcpToken, "propose_initiative_impact", {
       initiativeId: "init-m32-a",
       objectId: "app-4",
       changeType: "Avvecklas",
@@ -652,7 +652,7 @@ async function runZone4EnginesApiAndMcpSuite(sqlDb: SqlDatabase): Promise<void> 
     const approveProp = await apiJson<{ status: string }>(
       baseUrl,
       "POST",
-      `/api/proposals/${createdPropId}/decision`,
+      `/api/structural-proposals/${createdPropId}/decide`,
       token,
       { decision: "accepted", comment: "Godkänt masterskapsbyte" }
     );

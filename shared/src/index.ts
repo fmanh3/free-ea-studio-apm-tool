@@ -157,6 +157,7 @@ export type {
   InformationHierarchyNodeDto,
   InformationHierarchyReportDto,
   InformationTriStateFlagName,
+  PlannedMastershipTransitionDto,
   KnownQualityExceptionDto,
   LeverageRecommendationDto,
   ObjectDetailAttributeDto,
