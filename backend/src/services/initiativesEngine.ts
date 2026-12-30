@@ -1,107 +1,43 @@
 import crypto from "crypto";
+import {
+  type ChangeCategory,
+  type DeliveryForm,
+  type DerivedImpactLage,
+  type FrozenBaselineItem,
+  type FrozenRequirementBaseline,
+  type ImpactChangeType,
+  type InitiativeImpactRow,
+  type InitiativeLevel,
+  type InitiativeOption,
+  type InitiativeRecord,
+  type InitiativeRoleAssignment,
+  type P25ReviewDecision,
+  normalizeImpactChangeType
+} from "../../../shared";
 import { EANode, EANodeByType, EAEdge, isTechnicalEANode } from "../types/coreTypes";
 import type { SqlDatabase } from "../db/database";
 import { createTransformationRepo } from "../db/repos/transformationRepo";
 import {
   CustomRequirementRecord,
-  DeliveryForm,
   getRequirementsForVersion,
   RequirementLibraryVersion
 } from "./requirementsEngine";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
 import { buildStewardshipAndQualitySummary } from "./sealEngine";
 
-export type InitiativeLevel = "Kampanj" | "Slag";
-export type ImpactChangeType = "Införs" | "Förändras" | "Avvecklas" | "Tar över" | "Ej påverkad";
-export type ChangeCategory =
-  | "Nybyggnation"
-  | "Konfiguration"
-  | "Integration"
-  | "Datamigrering"
-  | "Licensavveckling"
-  | "Kontraktsändring"
-  | "Masterskap";
-
-export type DerivedImpactLage = "Gäller" | "Villkorad" | "Bortvald";
-
-export interface InitiativeOption {
-  id: string;
-  name: string;
-  deliveryForm: DeliveryForm;
-  summary: string;
-  estimatedTcoSekPerYear: number;
-  estimatedMonths: number;
-  isRecommended?: boolean;
-}
-
-export interface InitiativeImpactRow {
-  id: string;
-  objectId: string;
-  objectName: string;
-  objectType: string;
-  changeType: ImpactChangeType;
-  changeCategories: ChangeCategory[];
-  optionIds?: string[]; // tom/undefined = ovillkorad (gäller alla alternativ)
-  replacesObjectId?: string;
-  rationale?: string;
-}
-
-export interface InitiativeRoleAssignment {
-  id: string;
-  personId: string;
-  personName: string;
-  role: "Initiativägare" | "Lösningsarkitekt" | "Kravställare" | "Granskare_P25" | "Leverantörskontakt";
-  conflictDeclared: boolean;
-  conflictNote?: string;
-}
-
-export interface FrozenBaselineItem {
-  reqId: string;
-  sourceType: "Härledd" | "Bibliotek" | "Manuell";
-  area: string;
-  title: string;
-  requirementText: string;
-  mustOrShould: "Skall" | "Bör";
-  rationaleOrOrigin: string;
-}
-
-export interface FrozenRequirementBaseline {
-  baselineVersion: number;
-  frozenAt: string;
-  frozenBy: string;
-  deliveryForm: DeliveryForm;
-  libraryVersionNumber: number;
-  sha256Hash: string;
-  items: FrozenBaselineItem[];
-}
-
-export interface P25ReviewDecision {
-  status: "Ej prövad" | "Godkänd" | "Återremitterad";
-  reviewerPersonId?: string;
-  reviewerName?: string;
-  decidedAt?: string;
-  comment?: string;
-}
-
-export interface InitiativeRecord {
-  id: string;
-  name: string;
-  level: InitiativeLevel;
-  parentInitiativeId?: string;
-  description: string;
-  status: "Idé" | "Utredning" | "Beslutad" | "Pågående" | "Genomförd";
-  startQuarter?: string;
-  endQuarter?: string;
-  ownerTeamId?: string;
-  scopeAnchorIds: string[];
-  options: InitiativeOption[];
-  selectedOptionId?: string;
-  impacts: InitiativeImpactRow[];
-  roles: InitiativeRoleAssignment[];
-  selectedLibraryReqIds: string[];
-  frozenBaselines: FrozenRequirementBaseline[];
-  p25Review: P25ReviewDecision;
-}
+export type {
+  ChangeCategory,
+  DerivedImpactLage,
+  FrozenBaselineItem,
+  FrozenRequirementBaseline,
+  ImpactChangeType,
+  InitiativeImpactRow,
+  InitiativeLevel,
+  InitiativeOption,
+  InitiativeRecord,
+  InitiativeRoleAssignment,
+  P25ReviewDecision
+};
 
 const DEFAULT_INITIATIVES: InitiativeRecord[] = [
   {
@@ -133,7 +69,7 @@ const DEFAULT_INITIATIVES: InitiativeRecord[] = [
     startQuarter: "2026-Q2",
     endQuarter: "2027-Q2",
     ownerTeamId: "team-1",
-    scopeAnchorIds: ["cap-21", "cap-3", "app-4", "app-7"],
+    scopeAnchorIds: ["cap-21", "cap-3"],
     options: [
       {
         id: "opt-1-egen",
@@ -223,7 +159,7 @@ const DEFAULT_INITIATIVES: InitiativeRecord[] = [
     startQuarter: "2026-Q3",
     endQuarter: "2027-Q1",
     ownerTeamId: "team-3",
-    scopeAnchorIds: ["cap-12", "app-3"],
+    scopeAnchorIds: ["cap-12"],
     options: [
       {
         id: "opt-2-mod",
@@ -281,7 +217,7 @@ const DEFAULT_INITIATIVES: InitiativeRecord[] = [
     startQuarter: undefined,
     endQuarter: undefined,
     ownerTeamId: "team-0",
-    scopeAnchorIds: ["cap-10", "cap-12", "app-0"],
+    scopeAnchorIds: ["cap-10", "cap-12"],
     options: [],
     impacts: [
       {
@@ -422,21 +358,30 @@ export function applyInitiativeImpactToRecord(
     changeType: ImpactChangeType;
     changeCategories?: string[];
     optionIds?: string[];
+    stepId?: string;
+    optionId?: string;
     replacesObjectId?: string;
+    hasMastershipChange?: boolean;
+    informationId?: string;
     rationale?: string;
   }
 ): { updatedInitiative: InitiativeRecord; row: InitiativeImpactRow } {
   const nextImpacts = [...init.impacts];
   const existingIdx = nextImpacts.findIndex(imp => imp.objectId === input.objectId);
+  const categories = (input.changeCategories as ChangeCategory[]) || [];
   const row: InitiativeImpactRow = {
     id: existingIdx !== -1 ? nextImpacts[existingIdx].id : `imp-${crypto.randomUUID().split("-")[0]}`,
     objectId: input.objectId,
     objectName: input.objectName,
     objectType: input.objectType,
-    changeType: input.changeType,
-    changeCategories: (input.changeCategories as ChangeCategory[]) || [],
+    changeType: normalizeImpactChangeType(input.changeType),
+    changeCategories: categories,
+    stepId: input.stepId,
+    optionId: input.optionId ?? input.optionIds?.[0],
     optionIds: input.optionIds,
     replacesObjectId: input.replacesObjectId,
+    hasMastershipChange: input.hasMastershipChange ?? (categories.includes("Masterskap") && Boolean(input.informationId) ? true : undefined),
+    informationId: input.informationId,
     rationale: input.rationale
   };
   if (existingIdx !== -1) nextImpacts[existingIdx] = row;

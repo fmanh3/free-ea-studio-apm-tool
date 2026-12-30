@@ -196,9 +196,12 @@ export async function applyApprovedTransformationProposalInTx(
         decisionId: updatedProc.valDecision.id,
         optionName: sp.optionName,
         vendorName: sp.vendorName,
+        legalName: sp.legalName,
         vendorDomain: cleanDom,
+        parentVendorId: sp.parentVendorId,
+        infraOwnerId: sp.infraOwnerId,
         status: "accepted",
-        payload: sp as unknown as Record<string, unknown>
+        assessmentCount: sp.assessments.length
       });
 
       const existingAssessments = await transRepo.listAssessmentsForProcurement(updatedProc.id);

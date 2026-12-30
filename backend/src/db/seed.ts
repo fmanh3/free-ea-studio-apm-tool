@@ -402,39 +402,7 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
       }
     }
 
-    // 4. Transformation: initiatives, scenarios, requirement library, custom requirements, procurements, assessments
-    if (await isTableEmpty(txDb, "initiatives")) {
-      for (const init of createDefaultInitiatives()) {
-        await transformationRepo.upsertInitiative(init);
-      }
-    }
-    if (await isTableEmpty(txDb, "scenarios")) {
-      for (const sc of createDefaultScenarios()) {
-        await transformationRepo.upsertScenario(sc);
-      }
-    }
-    if (await isTableEmpty(txDb, "requirement_libraries")) {
-      for (const ver of createDefaultRequirementLibraryVersions()) {
-        await transformationRepo.upsertRequirementLibraryVersion(ver);
-      }
-    }
-    if (await isTableEmpty(txDb, "custom_requirements")) {
-      for (const cr of createDefaultCustomRequirements()) {
-        await transformationRepo.upsertCustomRequirement(cr);
-      }
-    }
-    if (await isTableEmpty(txDb, "procurements")) {
-      for (const proc of createDefaultProcurements()) {
-        await transformationRepo.upsertProcurement(proc);
-      }
-    }
-    if (await isTableEmpty(txDb, "assessments")) {
-      for (const ass of createDefaultAssessments()) {
-        await transformationRepo.upsertAssessment(ass);
-      }
-    }
-
-    // 5. Workspace folders & EA Studio boards
+    // 4. Workspace folders & EA Studio boards (seeded before Transformation so initiative_steps can link board_pages)
     if (await isTableEmpty(txDb, "folders")) {
       await workspaceRepo.upsertFolder({ id: "fold-1", name: "Domän: Kund & Marknad", sortOrder: 1 });
       await workspaceRepo.upsertFolder({ id: "fold-2", name: "Domän: Ekonomi & Finans", sortOrder: 2 });
@@ -515,6 +483,38 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
           description: "",
           pages: b.pages
         });
+      }
+    }
+
+    // 5. Transformation: initiatives, scenarios, requirement library, custom requirements, procurements, assessments
+    if (await isTableEmpty(txDb, "initiatives")) {
+      for (const init of createDefaultInitiatives()) {
+        await transformationRepo.upsertInitiative(init);
+      }
+    }
+    if (await isTableEmpty(txDb, "scenarios")) {
+      for (const sc of createDefaultScenarios()) {
+        await transformationRepo.upsertScenario(sc);
+      }
+    }
+    if (await isTableEmpty(txDb, "requirement_library_versions")) {
+      for (const ver of createDefaultRequirementLibraryVersions()) {
+        await transformationRepo.upsertRequirementLibraryVersion(ver);
+      }
+    }
+    if (await isTableEmpty(txDb, "custom_requirements")) {
+      for (const cr of createDefaultCustomRequirements()) {
+        await transformationRepo.upsertCustomRequirement(cr);
+      }
+    }
+    if (await isTableEmpty(txDb, "procurements")) {
+      for (const proc of createDefaultProcurements()) {
+        await transformationRepo.upsertProcurement(proc);
+      }
+    }
+    if (await isTableEmpty(txDb, "assessments")) {
+      for (const ass of createDefaultAssessments()) {
+        await transformationRepo.upsertAssessment(ass);
       }
     }
   });

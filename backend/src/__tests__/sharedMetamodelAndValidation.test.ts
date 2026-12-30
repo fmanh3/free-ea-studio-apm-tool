@@ -814,7 +814,7 @@ describe("Closed Shared Metamodel & Boundary Validation (#166, #313, #341)", () 
       expiresAt: "2027-06-30",
       ownerTeamId: "team-3",
       approvedByPersonId: "person-0",
-      decisionId: "dec-arch-1",
+      decisionId: "dec-1",
       remediationPlan: "Ersätts av CloudPay händelseström.",
       affectedObjectIds: ["app-4", "srv-3"]
     });
