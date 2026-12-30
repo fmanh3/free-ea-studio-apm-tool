@@ -22,95 +22,29 @@ import {
   submitStructuralProposalsBatchInDb
 } from "./proposalsEngine";
 
-export type KravurvalState = "Utkast" | "Fryst" | "Granskat";
-export type ProcurementReqType = "Skall" | "Bör" | "Redogör";
-export type ProcurementSheetName = "1 Baskrav" | "2 Funktionella krav" | "3 Leverans- & SaaS-krav";
+import type {
+  DecisionOptionRecord,
+  KravurvalState,
+  ProcurementAuditEvent,
+  ProcurementDecisionGate,
+  ProcurementRecord,
+  ProcurementReqType,
+  ProcurementRequirementItem,
+  ProcurementSheetName,
+  ReviewedInternalObject
+} from "../../../shared";
 
-export interface ProcurementRequirementItem {
-  id: string;
-  source: "Bibliotek" | "Härledd" | "Manuell";
-  key?: string;
-  title: string;
-  sheet: ProcurementSheetName;
-  area: string;
-  requirementText: string;
-  // Kanoniska engelska fältnamn (#135)
-  catalogType?: "Skall" | "Bör";
-  requirementType?: ProcurementReqType;
-  typeChanged?: boolean;
-  typeOverrideRationale?: string;
-  // Bakåtkompatibla svenska alias
-  catalogTyp?: "Skall" | "Bör";
-  typ: ProcurementReqType;
-  typChanged: boolean;
-  typMotivering?: string;
-  comment?: string;
-  isDriver: boolean;
-  acceptanceCriterion?: string;
-}
-
-export interface ReviewedInternalObject {
-  objectId: string;
-  objectName: string;
-  objectType: string;
-  triggerReason: string;
-  addedAt: string;
-}
-
-export interface DecisionOptionRecord {
-  id: string;
-  name: string;
-  deliveryForm: DeliveryForm;
-  targetObjectId?: string; // Befintlig Applikation/Service/Komponent eller Kandidat-Produkt
-  vendorId?: string;
-  isRecommended?: boolean;
-  conflictAffected?: boolean; // Jävsberört alternativ (P23)
-  isReference?: boolean;      // Nuläge / Referenslinje i jämförelsematrisen (#114)
-}
-
-export interface ProcurementDecisionGate {
-  id: string;
-  gateKind: "GoNoGo" | "Val";
-  title: string;
-  status: "Utredning" | "Beslutat" | "Avbrutet";
-  selectedOptionId?: string;
-  decidedBy?: string;
-  decidedAt?: string;
-  options: DecisionOptionRecord[];
-}
-
-export interface ProcurementAuditEvent {
-  timestamp: string;
-  event: string;
-  actor: string;
-  source: string;
-  comment?: string;
-}
-
-export interface ProcurementRecord {
-  id: string;
-  initiativeId: string;
-  title: string;
-  type: "SaaS-upphandling" | "Intern prövning" | "Hybrid utvärdering";
-  description: string;
-  createdAt: string;
-  createdBy: string;
-  libraryVersionNumber: number;
-  stayedAtVersionBefore?: number;
-  versionDecisionRationale?: string;
-  kravurvalState: KravurvalState;
-  frozenAt?: string;
-  frozenBy?: string;
-  reviewedAt?: string;
-  reviewedBy?: string;
-  selectedImpactIds: string[];
-  selectedCapabilityIds: string[];
-  requirements: ProcurementRequirementItem[];
-  reviewedObjects: ReviewedInternalObject[];
-  goNoGoDecision: ProcurementDecisionGate;
-  valDecision: ProcurementDecisionGate;
-  events: ProcurementAuditEvent[];
-}
+export type {
+  DecisionOptionRecord,
+  KravurvalState,
+  ProcurementAuditEvent,
+  ProcurementDecisionGate,
+  ProcurementRecord,
+  ProcurementReqType,
+  ProcurementRequirementItem,
+  ProcurementSheetName,
+  ReviewedInternalObject
+};
 
 export interface VendorConcentrationWarning {
   kind: "Koncerngemenskap" | "Delad infrastrukturägare";

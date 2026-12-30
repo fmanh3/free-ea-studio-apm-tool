@@ -1,43 +1,16 @@
-export type DeliveryForm = "SaaS" | "Egen drift" | "On-prem";
+import type {
+  CustomRequirementRecord,
+  DeliveryForm,
+  LibraryRequirement,
+  RequirementLibraryVersion
+} from "../../../shared";
 
-export interface LibraryRequirement {
-  id: string;
-  area: string;
-  title: string;
-  requirementText: string;
-  mustOrShould: "Skall" | "Bör";
-  deliveryForms?: DeliveryForm[]; // Kanoniskt engelskt fältnamn (#135)
-  equivalents?: string[];         // Kanoniskt engelskt fältnamn (#135)
-  leveransformer: DeliveryForm[]; // Bakåtkompatibelt alias
-  motsvarigheter: string[];       // Bakåtkompatibelt alias
-  aiScreenable: boolean;
-  verificationEvidence: string;
-  aiPromptHint: string;
-  disqualifyingIfMissing: boolean;
-}
-
-export interface RequirementLibraryVersion {
-  versionNumber: number;
-  versionLabel: string;
-  publishedAt: string;
-  publishedBy: string;
-  immutable: true;
-  changeSummary: string;
-  requirements: LibraryRequirement[];
-}
-
-export interface CustomRequirementRecord {
-  id: string; // EGEN-001, EGEN-002...
-  initiativeId?: string;
-  area: string;
-  title: string;
-  requirementText: string;
-  mustOrShould: "Skall" | "Bör";
-  deliveryForms?: DeliveryForm[];
-  leveransformer: DeliveryForm[];
-  createdBy: string;
-  createdAt: string;
-}
+export type {
+  CustomRequirementRecord,
+  DeliveryForm,
+  LibraryRequirement,
+  RequirementLibraryVersion
+};
 
 const V1_REQUIREMENTS: LibraryRequirement[] = [
   {

@@ -11,47 +11,21 @@ import {
   ProcurementRecord
 } from "./procurementEngine";
 
-export type AssessmentValue = "Uppfyllt" | "Delvis" | "Ej uppfyllt" | "Okänt" | "Ej bedömt";
-export type EvidenceSourceClass = "Oberoende" | "Leverantörens" | "Egen";
-export type EvidenceOrigin =
-  | "Sondering"
-  | "RFI"
-  | "Demo"
-  | "Befintligt avtal"
-  | "Egen prövning"
-  | "Självbedömning"
-  | "EntraIngest";
+import type {
+  AssessmentEvidenceItem,
+  AssessmentValue,
+  EvidenceOrigin,
+  EvidenceSourceClass,
+  StoredCellAssessment
+} from "../../../shared";
 
-export interface AssessmentEvidenceItem {
-  id: string;
-  varde: AssessmentValue;
-  kalla: string;
-  citat?: string;
-  url?: string;
-  datum?: string;
-  konfidens: "Hög" | "Medel" | "Låg";
-  ursprung: EvidenceOrigin;
-  kallklass: EvidenceSourceClass;
-  registeredAt: string;
-}
-
-export interface StoredCellAssessment {
-  id: string;
-  procurementId: string;
-  decisionId: string;
-  optionId: string;
-  requirementId: string;
-  varde: AssessmentValue;
-  lage: "Föreslaget" | "Bekräftat";
-  atgard?: "RFI-fråga" | "Uteslutning";
-  motivering?: string;
-  bedomdAv?: string;
-  bedomdAt?: string;
-  bekraftadAv?: string;
-  bekraftadAt?: string;
-  nyaBelaggEfterBekraftelse: number;
-  belagg: AssessmentEvidenceItem[];
-}
+export type {
+  AssessmentEvidenceItem,
+  AssessmentValue,
+  EvidenceOrigin,
+  EvidenceSourceClass,
+  StoredCellAssessment
+};
 
 export interface MethodologicalObservation {
   typ: "Referens" | "Drivkraft" | "Evidens";

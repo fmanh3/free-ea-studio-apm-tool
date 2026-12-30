@@ -186,6 +186,23 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
   // -------------------------------------------------------------------------
   // 2. transformationRepo: initiatives + impacts + scenarios + libraries + procurements + assessments + soundings
   // -------------------------------------------------------------------------
+  await repos.graph.upsertNodesBatch([
+    {
+      id: "cap-billing",
+      type: "Formaga",
+      name: "Fakturering & Betalning",
+      description: "Förmåga som äger billing",
+      perspective: "Business",
+      level: 1
+    },
+    {
+      id: "app-billing",
+      type: "Applikation",
+      name: "CloudPay",
+      description: "Ny betalningsapplikation"
+    }
+  ]);
+
   const initiative: InitiativeRecord = {
     id: "init-1",
     name: "Cloud Billing Shift",
@@ -280,7 +297,13 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
       gateKind: "Val",
       title: "Val",
       status: "Utredning",
-      options: []
+      options: [
+        {
+          id: "opt-1",
+          name: "NordicPay Cloud",
+          deliveryForm: "SaaS"
+        }
+      ]
     },
     events: []
   };
@@ -317,7 +340,7 @@ async function runDomainAndSessionSuite(db: SqlDatabase): Promise<void> {
     vendorName: "NordicPay AB",
     vendorDomain: "nordicpay.se",
     status: "recorded",
-    payload: { note: "Initial RFI response" }
+    note: "Initial RFI response"
   });
   assert.equal((await repos.transformation.listMarketSoundings("proc-1")).length, 1);
 

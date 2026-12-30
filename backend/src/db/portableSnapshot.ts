@@ -2,12 +2,20 @@ import crypto from "crypto";
 import zlib from "zlib";
 import {
   ALLOWED_NODE_FIELDS_BY_TYPE,
+  type CustomRequirementRecord,
   type EAEdge,
   type EANode,
   type EAObjectType,
+  type InitiativeRecord,
+  type LibraryRequirement,
   METAMODEL_VERSION,
+  type ProcurementRecord,
+  type RequirementLibraryVersion,
+  type ScenarioRecord,
+  type StoredCellAssessment,
   type StudioCanvasNode,
   isContainerCanvasNodeKind,
+  isInitiativeScopeAnchorType,
   normalizeLocalChangeStatus,
   normalizePageReviewStatus,
   normalizeStudioArchitectureState,
@@ -29,6 +37,7 @@ import {
   type PortfolioObsolescenceRecord,
   type PortfolioReplacementCandidateRecord
 } from "./repos/portfolioRepo";
+import { createTransformationRepo } from "./repos/transformationRepo";
 
 export const SNAPSHOT_FORMAT = "free-apm-portable-snapshot-v2" as const;
 export const LEGACY_SNAPSHOT_FORMAT_V1 = "free-apm-portable-snapshot-v1" as const;
@@ -88,7 +97,7 @@ const MULTI_TEAM_SNAP_COLS: readonly SnapshotColumnSpec[] = [
   c("supported_by_team_id")
 ];
 
-const COMMON_GOVERNANCE_AND_ZONE4_SPECS: readonly SnapshotTableSpec[] = [
+const GOVERNANCE_SPECS: readonly SnapshotTableSpec[] = [
   {
     name: "proposals",
     orderBy: "id ASC",
@@ -131,7 +140,10 @@ const COMMON_GOVERNANCE_AND_ZONE4_SPECS: readonly SnapshotTableSpec[] = [
       c("payload", "jsonb"),
       c("created_at", "timestamptz")
     ]
-  },
+  }
+];
+
+const LEGACY_ZONE4_SPECS_V1: readonly SnapshotTableSpec[] = [
   {
     name: "initiatives",
     orderBy: "id ASC",
@@ -247,6 +259,434 @@ const COMMON_GOVERNANCE_AND_ZONE4_SPECS: readonly SnapshotTableSpec[] = [
       c("vendor_domain"),
       c("status"),
       c("payload", "jsonb"),
+      c("created_at", "timestamptz")
+    ]
+  }
+];
+
+const ZONE4_SPECS_V2: readonly SnapshotTableSpec[] = [
+  {
+    name: "decisions",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("title"),
+      c("question"),
+      c("decision_scope"),
+      c("status"),
+      c("decided_option_id"),
+      c("decided_by"),
+      c("decided_at", "timestamptz"),
+      c("rationale"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "decision_options",
+    orderBy: "decision_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("decision_id"),
+      c("name"),
+      c("delivery_form"),
+      c("summary"),
+      c("estimated_tco_sek_per_year"),
+      c("estimated_months"),
+      c("vendor_id"),
+      c("target_object_id"),
+      c("is_recommended"),
+      c("is_approved"),
+      c("conflict_affected"),
+      c("is_reference"),
+      c("sort_order")
+    ]
+  },
+  {
+    name: "decision_option_objects",
+    orderBy: "option_id ASC, sort_order ASC, object_id ASC",
+    columns: [c("option_id"), c("object_id"), c("object_type"), c("role_note"), c("sort_order")]
+  },
+  {
+    name: "decision_capabilities",
+    orderBy: "decision_id ASC, capability_id ASC",
+    columns: [c("decision_id"), c("capability_id")]
+  },
+  {
+    name: "decision_criteria",
+    orderBy: "decision_id ASC, sort_order ASC, criterion_key ASC",
+    columns: [c("decision_id"), c("criterion_key"), c("name"), c("sort_order")]
+  },
+  {
+    name: "decision_option_scores",
+    orderBy: "option_id ASC, criterion_key ASC",
+    columns: [c("option_id"), c("decision_id"), c("criterion_key"), c("score"), c("rationale")]
+  },
+  {
+    name: "scenarios",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("name"),
+      c("description"),
+      c("background"),
+      c("status"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "scenario_decisions",
+    orderBy: "scenario_id ASC, sort_order ASC, decision_id ASC",
+    columns: [c("scenario_id"), c("decision_id"), c("sort_order")]
+  },
+  {
+    name: "scenario_affected_systems",
+    orderBy: "scenario_id ASC, sort_order ASC, system_name ASC",
+    columns: [c("scenario_id"), c("system_name"), c("sort_order")]
+  },
+  {
+    name: "initiatives",
+    orderBy: "id ASC",
+    selfReferencingParentColumn: "parent_initiative_id",
+    columns: [
+      c("id"),
+      c("name"),
+      c("level"),
+      c("parent_initiative_id"),
+      c("description"),
+      c("effect_goals"),
+      c("status"),
+      c("start_quarter"),
+      c("end_quarter"),
+      c("owner_team_id"),
+      c("primary_decision_id"),
+      c("selected_option_id"),
+      c("p25_status"),
+      c("p25_reviewer_person_id"),
+      c("p25_reviewer_name"),
+      c("p25_decided_at", "timestamptz"),
+      c("p25_comment"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "initiative_decisions",
+    orderBy: "initiative_id ASC, sort_order ASC, decision_id ASC",
+    columns: [c("initiative_id"), c("decision_id"), c("sort_order")]
+  },
+  {
+    name: "initiative_steps",
+    orderBy: "initiative_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("sort_order"),
+      c("title"),
+      c("description"),
+      c("status"),
+      c("start_date"),
+      c("target_date"),
+      c("ea_board_page_id"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "initiative_scope_anchors",
+    orderBy: "initiative_id ASC, sort_order ASC, anchor_id ASC",
+    columns: [c("initiative_id"), c("anchor_id"), c("anchor_type"), c("sort_order")]
+  },
+  {
+    name: "initiative_impacts",
+    orderBy: "initiative_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("step_id"),
+      c("option_id"),
+      c("object_id"),
+      c("object_name"),
+      c("object_type"),
+      c("change_type"),
+      c("replaces_object_id"),
+      c("has_mastership_change"),
+      c("information_id"),
+      c("rationale"),
+      c("sort_order"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "initiative_impact_categories",
+    orderBy: "impact_id ASC, sort_order ASC, category ASC",
+    columns: [c("impact_id"), c("category"), c("sort_order")]
+  },
+  {
+    name: "initiative_impact_options",
+    orderBy: "impact_id ASC, sort_order ASC, option_id ASC",
+    columns: [c("impact_id"), c("option_id"), c("sort_order")]
+  },
+  {
+    name: "initiative_roles",
+    orderBy: "initiative_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("person_id"),
+      c("person_name"),
+      c("role"),
+      c("conflict_declared"),
+      c("conflict_note"),
+      c("sort_order")
+    ]
+  },
+  {
+    name: "initiative_library_selections",
+    orderBy: "initiative_id ASC, sort_order ASC, req_id ASC",
+    columns: [c("initiative_id"), c("req_id"), c("sort_order")]
+  },
+  {
+    name: "frozen_requirement_baselines",
+    orderBy: "initiative_id ASC, baseline_version ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("baseline_version"),
+      c("frozen_at", "timestamptz"),
+      c("frozen_by"),
+      c("delivery_form"),
+      c("library_version_number"),
+      c("sha256_hash")
+    ]
+  },
+  {
+    name: "frozen_baseline_items",
+    orderBy: "baseline_id ASC, sort_order ASC",
+    columns: [
+      c("baseline_id"),
+      c("sort_order"),
+      c("req_id"),
+      c("source_type"),
+      c("area"),
+      c("title"),
+      c("requirement_text"),
+      c("must_or_should"),
+      c("rationale_or_origin")
+    ]
+  },
+  {
+    name: "document_links",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("title"),
+      c("document_kind"),
+      c("url"),
+      c("initiative_id"),
+      c("decision_id"),
+      c("added_by"),
+      c("added_at", "timestamptz")
+    ]
+  },
+  {
+    name: "requirement_library_versions",
+    orderBy: "version_number ASC",
+    columns: [
+      c("version_number"),
+      c("version_label"),
+      c("published_at", "timestamptz"),
+      c("published_by"),
+      c("change_summary")
+    ]
+  },
+  {
+    name: "library_requirements",
+    orderBy: "version_number ASC, sort_order ASC, req_id ASC",
+    columns: [
+      c("version_number"),
+      c("req_id"),
+      c("area"),
+      c("title"),
+      c("requirement_text"),
+      c("must_or_should"),
+      c("weight"),
+      c("plan_dependency"),
+      c("previous_req_id"),
+      c("delivery_forms", "text_array"),
+      c("equivalents", "text_array"),
+      c("ai_screenable"),
+      c("verification_evidence"),
+      c("ai_prompt_hint"),
+      c("disqualifying_if_missing"),
+      c("sort_order")
+    ]
+  },
+  {
+    name: "custom_requirements",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("area"),
+      c("title"),
+      c("requirement_text"),
+      c("must_or_should"),
+      c("status"),
+      c("catalog_req_id"),
+      c("weight"),
+      c("plan_dependency"),
+      c("delivery_forms", "text_array"),
+      c("created_by"),
+      c("created_at", "timestamptz")
+    ]
+  },
+  {
+    name: "procurements",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("title"),
+      c("type"),
+      c("description"),
+      c("created_at", "timestamptz"),
+      c("created_by"),
+      c("library_version_number"),
+      c("stayed_at_version_before"),
+      c("version_decision_rationale"),
+      c("kravurval_state"),
+      c("frozen_at", "timestamptz"),
+      c("frozen_by"),
+      c("reviewed_at", "timestamptz"),
+      c("reviewed_by"),
+      c("go_no_go_decision_id"),
+      c("val_decision_id"),
+      c("revision"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "procurement_scope_impacts",
+    orderBy: "procurement_id ASC, sort_order ASC, impact_id ASC",
+    columns: [c("procurement_id"), c("impact_id"), c("sort_order")]
+  },
+  {
+    name: "procurement_scope_capabilities",
+    orderBy: "procurement_id ASC, sort_order ASC, capability_id ASC",
+    columns: [c("procurement_id"), c("capability_id"), c("sort_order")]
+  },
+  {
+    name: "procurement_requirements",
+    orderBy: "procurement_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("procurement_id"),
+      c("sort_order"),
+      c("source"),
+      c("req_key"),
+      c("title"),
+      c("sheet"),
+      c("area"),
+      c("requirement_text"),
+      c("catalog_typ"),
+      c("typ"),
+      c("typ_changed"),
+      c("typ_motivering"),
+      c("comment_text"),
+      c("is_driver"),
+      c("acceptance_criterion")
+    ]
+  },
+  {
+    name: "procurement_reviewed_objects",
+    orderBy: "procurement_id ASC, sort_order ASC, object_id ASC",
+    columns: [
+      c("procurement_id"),
+      c("object_id"),
+      c("object_name"),
+      c("object_type"),
+      c("trigger_reason"),
+      c("added_at", "timestamptz"),
+      c("sort_order")
+    ]
+  },
+  {
+    name: "procurement_events",
+    orderBy: "procurement_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("procurement_id"),
+      c("sort_order"),
+      c("event_at", "timestamptz"),
+      c("event_name"),
+      c("actor"),
+      c("source"),
+      c("comment_text")
+    ]
+  },
+  {
+    name: "assessments",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("procurement_id"),
+      c("decision_id"),
+      c("option_id"),
+      c("reviewed_object_id"),
+      c("requirement_id"),
+      c("varde"),
+      c("lage"),
+      c("atgard"),
+      c("motivering"),
+      c("bedomd_av"),
+      c("bedomd_at", "timestamptz"),
+      c("bekraftad_av"),
+      c("bekraftad_at", "timestamptz"),
+      c("nya_belagg_efter_bekraftelse"),
+      c("revision"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "assessment_evidences",
+    orderBy: "assessment_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("assessment_id"),
+      c("sort_order"),
+      c("varde"),
+      c("kalla"),
+      c("citat"),
+      c("url"),
+      c("datum"),
+      c("konfidens"),
+      c("ursprung"),
+      c("kallklass"),
+      c("registered_at", "timestamptz")
+    ]
+  },
+  {
+    name: "market_soundings",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("procurement_id"),
+      c("decision_id"),
+      c("option_name"),
+      c("vendor_name"),
+      c("legal_name"),
+      c("vendor_domain"),
+      c("parent_vendor_id"),
+      c("infra_owner_id"),
+      c("status"),
+      c("note"),
+      c("source_url"),
+      c("assessment_count"),
       c("created_at", "timestamptz")
     ]
   }
@@ -1014,8 +1454,9 @@ export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
       c("updated_at", "timestamptz")
     ]
   },
-  ...COMMON_GOVERNANCE_AND_ZONE4_SPECS,
-  ...EA_STUDIO_SPECS_V2
+  ...GOVERNANCE_SPECS,
+  ...EA_STUDIO_SPECS_V2,
+  ...ZONE4_SPECS_V2
 ];
 
 const LEGACY_SNAPSHOT_TABLE_SPECS_V1: readonly SnapshotTableSpec[] = [
@@ -1080,7 +1521,8 @@ const LEGACY_SNAPSHOT_TABLE_SPECS_V1: readonly SnapshotTableSpec[] = [
     orderBy: "id ASC",
     columns: [c("id"), c("target_id"), c("name"), c("status"), c("payload", "jsonb"), c("updated_at", "timestamptz")]
   },
-  ...COMMON_GOVERNANCE_AND_ZONE4_SPECS,
+  ...GOVERNANCE_SPECS,
+  ...LEGACY_ZONE4_SPECS_V1,
   ...EA_STUDIO_SPECS_V1
 ];
 
@@ -1613,7 +2055,7 @@ async function restoreLegacyV1Snapshot(
   rowCounts.replacement_analyses = rawCands.length;
   totalRowsRestored += rawCands.length;
 
-  for (const spec of COMMON_GOVERNANCE_AND_ZONE4_SPECS) {
+  for (const spec of GOVERNANCE_SPECS) {
     const rows = Array.isArray(tables[spec.name]) ? tables[spec.name] : [];
     await restoreTableFromRows(tx, spec, rows);
     restoredTables.push(spec.name);
@@ -1800,6 +2242,295 @@ async function restoreLegacyV1Snapshot(
     rowCounts.yjs_room_updates = remappedYjsRows.length;
     totalRowsRestored += remappedYjsRows.length;
   }
+
+  // Restore Zone 4 legacy v1 tables into normalized v4 tables via transformationRepo
+  const transRepo = createTransformationRepo(txDb);
+
+  const rawLibs = Array.isArray(tables.requirement_libraries) ? tables.requirement_libraries : [];
+  for (const row of rawLibs) {
+    const rawReqs = parseJsonColumn<Array<Record<string, unknown>>>(row.requirements, []);
+    const reqs: LibraryRequirement[] = rawReqs.map((r) => {
+      const forms = (Array.isArray(r.deliveryForms)
+        ? r.deliveryForms
+        : Array.isArray(r.leveransformer)
+        ? r.leveransformer
+        : []) as LibraryRequirement["leveransformer"];
+      const equivs = (Array.isArray(r.equivalents)
+        ? r.equivalents
+        : Array.isArray(r.motsvarigheter)
+        ? r.motsvarigheter
+        : []) as string[];
+      return {
+        id: String(r.id),
+        area: String(r.area ?? ""),
+        title: String(r.title ?? ""),
+        requirementText: String(r.requirementText ?? ""),
+        mustOrShould: (r.mustOrShould === "Bör" || r.mustOrShould === "Redogör" ? r.mustOrShould : "Skall") as LibraryRequirement["mustOrShould"],
+        deliveryForms: forms,
+        equivalents: equivs,
+        leveransformer: forms,
+        motsvarigheter: equivs,
+        aiScreenable: Boolean(r.aiScreenable ?? true),
+        verificationEvidence: String(r.verificationEvidence ?? ""),
+        aiPromptHint: String(r.aiPromptHint ?? ""),
+        disqualifyingIfMissing: Boolean(r.disqualifyingIfMissing ?? false)
+      };
+    });
+    const ver: RequirementLibraryVersion = {
+      versionNumber: Number(row.version_number),
+      versionLabel: String(row.version_label ?? ""),
+      publishedAt: row.published_at ? String(row.published_at) : nowIso,
+      publishedBy: String(row.published_by ?? "System"),
+      immutable: true,
+      changeSummary: String(row.change_summary ?? ""),
+      requirements: reqs
+    };
+    await transRepo.upsertRequirementLibraryVersion(ver);
+  }
+  restoredTables.push("requirement_library_versions");
+  rowCounts.requirement_library_versions = rawLibs.length;
+  totalRowsRestored += rawLibs.length;
+
+  const rawInits = Array.isArray(tables.initiatives) ? tables.initiatives : [];
+  const sortedInits = [...rawInits].sort((a, b) => {
+    const aHasParent = a.parent_initiative_id ? 1 : 0;
+    const bHasParent = b.parent_initiative_id ? 1 : 0;
+    return aHasParent - bHasParent;
+  });
+  const restoredInitIds = new Set<string>();
+  const validOptionIds = new Set<string>();
+  for (const row of sortedInits) {
+    const payload = parseJsonColumn<Partial<InitiativeRecord>>(row.payload, {});
+    const initId = String(row.id);
+    const parentId =
+      payload.parentInitiativeId && restoredInitIds.has(payload.parentInitiativeId)
+        ? payload.parentInitiativeId
+        : typeof row.parent_initiative_id === "string" && restoredInitIds.has(row.parent_initiative_id)
+        ? row.parent_initiative_id
+        : undefined;
+    const rawAnchors = Array.isArray(payload.scopeAnchorIds) ? payload.scopeAnchorIds : [];
+    const safeAnchors = rawAnchors.filter((id): id is string => {
+      const t = nodeTypeById.get(id);
+      return typeof t === "string" && isInitiativeScopeAnchorType(t);
+    });
+    const rawImpacts = Array.isArray(payload.impacts) ? payload.impacts : [];
+    const safeImpacts = rawImpacts.filter((imp) => validNodeIds.has(imp.objectId)).map((imp) => ({
+      ...imp,
+      replacesObjectId: imp.replacesObjectId && validNodeIds.has(imp.replacesObjectId) ? imp.replacesObjectId : undefined,
+      informationId: imp.informationId && validNodeIds.has(imp.informationId) ? imp.informationId : undefined
+    }));
+    const rawRoles = Array.isArray(payload.roles) ? payload.roles : [];
+    const safeRoles = rawRoles.filter((r) => validNodeIds.has(r.personId));
+    const opts = Array.isArray(payload.options) ? payload.options : [];
+    for (const o of opts) validOptionIds.add(o.id);
+
+    await transRepo.upsertInitiative({
+      id: initId,
+      name: String(row.name ?? payload.name ?? initId),
+      level: (row.level === "Kampanj" ? "Kampanj" : "Slag"),
+      parentInitiativeId: parentId,
+      description: String(payload.description ?? ""),
+      effectGoals: payload.effectGoals,
+      status: (payload.status ?? "Utredning") as InitiativeRecord["status"],
+      startQuarter: payload.startQuarter,
+      endQuarter: payload.endQuarter,
+      ownerTeamId: payload.ownerTeamId && validNodeIds.has(payload.ownerTeamId) ? payload.ownerTeamId : undefined,
+      scopeAnchorIds: safeAnchors,
+      options: opts,
+      selectedOptionId: payload.selectedOptionId,
+      impacts: safeImpacts,
+      roles: safeRoles,
+      selectedLibraryReqIds: Array.isArray(payload.selectedLibraryReqIds) ? payload.selectedLibraryReqIds : [],
+      frozenBaselines: Array.isArray(payload.frozenBaselines) ? payload.frozenBaselines : [],
+      p25Review: payload.p25Review ?? { status: "Ej prövad" }
+    });
+    restoredInitIds.add(initId);
+  }
+  restoredTables.push("initiatives");
+  rowCounts.initiatives = restoredInitIds.size;
+  totalRowsRestored += restoredInitIds.size;
+
+  const rawCustomReqs = Array.isArray(tables.custom_requirements) ? tables.custom_requirements : [];
+  for (const row of rawCustomReqs) {
+    const forms = parseJsonColumn<CustomRequirementRecord["leveransformer"]>(row.delivery_forms, []);
+    await transRepo.upsertCustomRequirement({
+      id: String(row.id),
+      initiativeId:
+        typeof row.initiative_id === "string" && restoredInitIds.has(row.initiative_id)
+          ? row.initiative_id
+          : undefined,
+      area: String(row.area ?? ""),
+      title: String(row.title ?? ""),
+      requirementText: String(row.requirement_text ?? ""),
+      mustOrShould: (row.must_or_should === "Bör" || row.must_or_should === "Redogör"
+        ? row.must_or_should
+        : "Skall") as CustomRequirementRecord["mustOrShould"],
+      deliveryForms: forms,
+      leveransformer: forms,
+      createdBy: String(row.created_by ?? "System"),
+      createdAt: row.created_at ? String(row.created_at) : nowIso
+    });
+  }
+  restoredTables.push("custom_requirements");
+  rowCounts.custom_requirements = rawCustomReqs.length;
+  totalRowsRestored += rawCustomReqs.length;
+
+  const rawScenarios = Array.isArray(tables.scenarios) ? tables.scenarios : [];
+  for (const row of rawScenarios) {
+    const payload = parseJsonColumn<Partial<ScenarioRecord>>(row.payload, {});
+    const decs = Array.isArray(payload.decisions) ? payload.decisions : [];
+    for (const d of decs) {
+      for (const a of d.alternatives ?? []) validOptionIds.add(a.id);
+    }
+    await transRepo.upsertScenario({
+      id: String(row.id),
+      name: String(row.name ?? payload.name ?? ""),
+      description: String(row.description ?? payload.description ?? ""),
+      background: typeof payload.background === "string" ? payload.background : "",
+      status: String(row.status ?? payload.status ?? "Utkast"),
+      affectedSystems: Array.isArray(payload.affectedSystems) ? payload.affectedSystems : [],
+      decisions: decs
+    });
+  }
+  restoredTables.push("scenarios");
+  rowCounts.scenarios = rawScenarios.length;
+  totalRowsRestored += rawScenarios.length;
+
+  const rawProcs = Array.isArray(tables.procurements) ? tables.procurements : [];
+  const restoredProcIds = new Set<string>();
+  const validDecisionIds = new Set<string>();
+  for (const row of rawProcs) {
+    const procId = String(row.id);
+    const payload = parseJsonColumn<Partial<ProcurementRecord>>(row.payload, {});
+    const initId = String(row.initiative_id ?? payload.initiativeId ?? "");
+    if (!restoredInitIds.has(initId)) continue;
+    const sanitizeOptions = (opts: ProcurementRecord["valDecision"]["options"] = []) =>
+      opts.map((o) => {
+        validOptionIds.add(o.id);
+        return {
+          ...o,
+          vendorId: o.vendorId && validNodeIds.has(o.vendorId) ? o.vendorId : undefined,
+          targetObjectId: o.targetObjectId && validNodeIds.has(o.targetObjectId) ? o.targetObjectId : undefined
+        };
+      });
+    const gng = payload.goNoGoDecision ?? {
+      id: `dec-gng-${procId}`,
+      gateKind: "GoNoGo" as const,
+      title: "Go/No-Go",
+      status: "Utredning" as const,
+      options: []
+    };
+    const val = payload.valDecision ?? {
+      id: `dec-val-${procId}`,
+      gateKind: "Val" as const,
+      title: "Val",
+      status: "Utredning" as const,
+      options: []
+    };
+    validDecisionIds.add(gng.id);
+    validDecisionIds.add(val.id);
+
+    await transRepo.upsertProcurement({
+      id: procId,
+      initiativeId: initId,
+      title: String(row.title ?? payload.title ?? procId),
+      type: (row.type ?? payload.type ?? "SaaS-upphandling") as ProcurementRecord["type"],
+      description: String(payload.description ?? ""),
+      createdAt: payload.createdAt ?? nowIso,
+      createdBy: payload.createdBy ?? "System",
+      libraryVersionNumber: Number(row.library_version_number ?? payload.libraryVersionNumber ?? 1),
+      stayedAtVersionBefore: payload.stayedAtVersionBefore,
+      versionDecisionRationale: payload.versionDecisionRationale,
+      kravurvalState: (row.kravurval_state ?? payload.kravurvalState ?? "Utkast") as ProcurementRecord["kravurvalState"],
+      frozenAt: payload.frozenAt,
+      frozenBy: payload.frozenBy,
+      reviewedAt: payload.reviewedAt,
+      reviewedBy: payload.reviewedBy,
+      selectedImpactIds: Array.isArray(payload.selectedImpactIds) ? payload.selectedImpactIds : [],
+      selectedCapabilityIds: Array.isArray(payload.selectedCapabilityIds) ? payload.selectedCapabilityIds : [],
+      requirements: Array.isArray(payload.requirements) ? payload.requirements : [],
+      reviewedObjects: (Array.isArray(payload.reviewedObjects) ? payload.reviewedObjects : []).filter((r) =>
+        validNodeIds.has(r.objectId)
+      ),
+      goNoGoDecision: { ...gng, options: sanitizeOptions(gng.options) },
+      valDecision: { ...val, options: sanitizeOptions(val.options) },
+      events: Array.isArray(payload.events) ? payload.events : []
+    });
+    restoredProcIds.add(procId);
+  }
+  restoredTables.push("procurements");
+  rowCounts.procurements = restoredProcIds.size;
+  totalRowsRestored += restoredProcIds.size;
+
+  const rawAssessments = Array.isArray(tables.assessments) ? tables.assessments : [];
+  let restoredAssCount = 0;
+  for (const row of rawAssessments) {
+    const procId = String(row.procurement_id);
+    if (!restoredProcIds.has(procId)) continue;
+    const payload = parseJsonColumn<Partial<StoredCellAssessment>>(row.payload, {});
+    const optId = row.option_id ? String(row.option_id) : payload.optionId ?? "";
+    const revObjId = payload.reviewedObjectId && validNodeIds.has(payload.reviewedObjectId) ? payload.reviewedObjectId : undefined;
+    const hasOpt = Boolean(optId && validOptionIds.has(optId));
+    if (!hasOpt && !revObjId) continue;
+
+    await transRepo.upsertAssessment({
+      id: String(row.id),
+      procurementId: procId,
+      decisionId:
+        row.decision_id && validDecisionIds.has(String(row.decision_id)) ? String(row.decision_id) : "",
+      optionId: hasOpt ? optId : "",
+      reviewedObjectId: hasOpt ? undefined : revObjId,
+      requirementId: String(row.requirement_id),
+      varde: (row.varde ?? payload.varde ?? "Okänt") as StoredCellAssessment["varde"],
+      lage: (row.lage ?? payload.lage ?? "Föreslaget") as StoredCellAssessment["lage"],
+      atgard: payload.atgard,
+      motivering: payload.motivering,
+      bedomdAv: payload.bedomdAv,
+      bedomdAt: payload.bedomdAt,
+      bekraftadAv: payload.bekraftadAv,
+      bekraftadAt: payload.bekraftadAt,
+      nyaBelaggEfterBekraftelse: Number(payload.nyaBelaggEfterBekraftelse ?? 0),
+      belagg: Array.isArray(payload.belagg) ? payload.belagg : []
+    });
+    restoredAssCount += 1;
+  }
+  restoredTables.push("assessments");
+  rowCounts.assessments = restoredAssCount;
+  totalRowsRestored += restoredAssCount;
+
+  const rawSoundings = Array.isArray(tables.market_soundings) ? tables.market_soundings : [];
+  let restoredMsCount = 0;
+  for (const row of rawSoundings) {
+    const procId = String(row.procurement_id);
+    if (!restoredProcIds.has(procId)) continue;
+    const payload = parseJsonColumn<Record<string, unknown>>(row.payload, {});
+    const decId = row.decision_id && validDecisionIds.has(String(row.decision_id)) ? String(row.decision_id) : undefined;
+    await transRepo.recordMarketSounding({
+      id: String(row.id),
+      procurementId: procId,
+      decisionId: decId,
+      optionName: String(row.option_name ?? ""),
+      vendorName: String(row.vendor_name ?? ""),
+      legalName: typeof payload.legalName === "string" ? payload.legalName : undefined,
+      vendorDomain: row.vendor_domain ? String(row.vendor_domain) : undefined,
+      parentVendorId:
+        typeof payload.parentVendorId === "string" && validNodeIds.has(payload.parentVendorId)
+          ? payload.parentVendorId
+          : undefined,
+      infraOwnerId:
+        typeof payload.infraOwnerId === "string" && validNodeIds.has(payload.infraOwnerId)
+          ? payload.infraOwnerId
+          : undefined,
+      status: String(row.status ?? "recorded"),
+      note: typeof payload.note === "string" ? payload.note : undefined,
+      sourceUrl: typeof payload.sourceUrl === "string" ? payload.sourceUrl : undefined,
+      assessmentCount: Array.isArray(payload.assessments) ? payload.assessments.length : 0
+    });
+    restoredMsCount += 1;
+  }
+  restoredTables.push("market_soundings");
+  rowCounts.market_soundings = restoredMsCount;
+  totalRowsRestored += restoredMsCount;
 
   return { restoredTables, rowCounts, totalRowsRestored };
 }
