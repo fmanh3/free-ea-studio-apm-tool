@@ -7,6 +7,7 @@ import {
   type FieldLeverageEntryDto,
   type PriorityActionClassDto,
   type PriorityActionDto,
+  type QualityExceptionDto,
   type TechnicalRelationReviewDto
 } from "../types/coreTypes";
 import {
@@ -719,6 +720,7 @@ function resolvePriorityActionClass(entry: FieldCoverageDto): PriorityActionClas
 
 export interface BuildDataQualityOptions {
   relationReviews?: readonly TechnicalRelationReviewDto[];
+  qualityExceptions?: readonly QualityExceptionDto[];
   refDate?: Date;
 }
 
@@ -727,6 +729,7 @@ export function buildDataQualityAndLeverageReport(
   edges: EAEdge[],
   options: BuildDataQualityOptions = {}
 ): DataQualityReportDto {
+  const qualityExceptions = options.qualityExceptions ?? [];
   const fieldPairs = new Map<string, { objectType: EAObjectType; fieldName: string }>();
 
   for (const spec of Object.values(OBJECT_TYPE_CONTRACTS)) {
@@ -756,7 +759,8 @@ export function buildDataQualityAndLeverageReport(
       pair.objectType,
       pair.fieldName,
       depQuestions.length > 0,
-      DEFAULT_KNOWN_QUALITY_EXCEPTIONS
+      DEFAULT_KNOWN_QUALITY_EXCEPTIONS,
+      qualityExceptions
     );
     return {
       ...m,
@@ -838,13 +842,16 @@ export function buildDataQualityAndLeverageReport(
       distinctValuesCount: m.distinctValuesCount ?? 0,
       category: m.category as FieldCoverageDto["category"]
     })),
-    DEFAULT_KNOWN_QUALITY_EXCEPTIONS
+    DEFAULT_KNOWN_QUALITY_EXCEPTIONS,
+    qualityExceptions,
+    nodes
   );
 
   const componentHygiene = evaluateComponentBreakdownHygiene(
     nodes,
     edges,
-    options.relationReviews ?? []
+    options.relationReviews ?? [],
+    qualityExceptions
   );
 
   return {
@@ -861,6 +868,7 @@ export function buildDataQualityAndLeverageReport(
     componentHygiene,
     trustProfile: computeTrustProfileByObjectType(nodes, options.refDate),
     knownExceptions,
+    qualityExceptions: [...qualityExceptions],
     priorityActions,
     leverageActionList,
     allFieldMeasurements: allMeasurements,

@@ -4,6 +4,7 @@ import type { EAObjectType } from "./apmCoreTypes";
 import type { DataQualityReportDto } from "./sharedDtoTypes";
 import { useApmGraph, type ExplorerDeepLinkFilter } from "./useApmGraph";
 import { KnownGapsDashboardTab } from "./quality/KnownGapsDashboardTab";
+import { QualityExceptionsPanel } from "./quality/QualityExceptionsPanel";
 import { TrustAndCoverageSection } from "./quality/TrustAndCoverageSection";
 import {
   ContractTemplatesTab,
@@ -22,7 +23,7 @@ export function DataQualityView({
 }: {
   onNavigateTab?: (tab: string) => void;
 }) {
-  const { openInExplorer } = useApmGraph();
+  const { nodes, openInExplorer } = useApmGraph();
 
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>(() => {
     if (typeof window === "undefined") return "";
@@ -213,6 +214,12 @@ export function DataQualityView({
           <TrustAndCoverageSection
             report={qualityReport}
             onJumpToExplorer={handleJumpToExplorer}
+          />
+          <QualityExceptionsPanel
+            report={qualityReport}
+            nodes={nodes}
+            onJumpToExplorer={handleJumpToExplorer}
+            onReload={loadAll}
           />
         </div>
       )}

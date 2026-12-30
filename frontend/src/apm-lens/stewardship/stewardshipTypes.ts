@@ -1,3 +1,5 @@
+import type { StewardshipDispensationDto } from "../sharedDtoTypes";
+
 export type QualitySealStatus = "Bekräftad" | "Behöver kontroll" | "Ej bekräftad";
 
 export interface NodeQualitySeal {
@@ -32,6 +34,8 @@ export interface StewardshipSummaryData {
   orphanObjects: Array<{ id: string; name: string; type: string }>;
   byTeam: TeamFreshnessCard[];
   worklist: NodeQualitySeal[];
+  dispensations?: StewardshipDispensationDto[];
+  expiringOrExpiredDispensationsCount?: number;
 }
 
 export interface EnrichedIntegrationFlow {

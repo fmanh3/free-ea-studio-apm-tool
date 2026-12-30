@@ -172,6 +172,41 @@ export function AssetCatalogTab({ onOpenEnrichModal }: { onOpenEnrichModal: () =
 
     syncSingleTargetEdge("OWNED_BY", isTeamOwnedEANode(savedNode) ? savedNode.ownerTeamId : undefined, "edge-owned");
 
+    if (savedNode.type === "Process") {
+      syncSingleTargetEdge("BELONGS_TO_DOMAIN", savedNode.domainId, "edge-dom");
+      syncSingleTargetEdge("CHILD_OF", savedNode.parentProcessId, "edge-proc-parent");
+    }
+
+    if (savedNode.type === "Avvikelse") {
+      const desiredIds = new Set(savedNode.affectedObjectIds ?? []);
+      const existingApplies = edges.filter(ed => ed.sourceId === targetNodeId && ed.type === "APPLIES_TO");
+      for (const ed of existingApplies) {
+        if (!desiredIds.has(ed.targetId)) {
+          setEdges(prev => prev.filter(item => item.id !== ed.id));
+          fetch(getApiUrl(`/api/graph/edges/${ed.id}`), {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${token}` }
+          }).catch(err => console.error("Failed to delete stale APPLIES_TO edge:", err));
+        }
+      }
+      for (const tgtId of desiredIds) {
+        if (!existingApplies.some(ed => ed.targetId === tgtId)) {
+          const createdEdge: EAEdge = {
+            id: `edge-applies-${targetNodeId}-${tgtId}-${Date.now()}`,
+            sourceId: targetNodeId,
+            targetId: tgtId,
+            type: "APPLIES_TO"
+          };
+          setEdges(prev => [...prev, createdEdge]);
+          fetch(getApiUrl("/api/graph/edges"), {
+            method: "POST",
+            headers,
+            body: JSON.stringify(createdEdge)
+          }).catch(err => console.error("Failed to create APPLIES_TO edge:", err));
+        }
+      }
+    }
+
     if (savedNode.type === "Formaga") {
       syncSingleTargetEdge("CHILD_OF", savedNode.parentId, "edge-child");
       syncSingleTargetEdge("BELONGS_TO_DOMAIN", savedNode.domainId, "edge-dom");

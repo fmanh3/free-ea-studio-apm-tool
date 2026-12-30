@@ -165,6 +165,7 @@ export type {
   QuestionStatusDto,
   QuestionSummaryDto,
   RelationReviewState,
+  StewardshipDispensationDto,
   TechnicalPortfolioCapabilityRefDto,
   TechnicalPortfolioItemDto,
   TechnicalPortfolioRefDto,

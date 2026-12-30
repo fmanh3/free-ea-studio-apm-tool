@@ -281,7 +281,7 @@ export function ProductDomainView({ onGraphUpdated }: { onGraphUpdated?: () => v
             {/* Områdesportfölj & Transition/Target (A8-01, A8-06) */}
             <div className="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden">
               <div className="px-5 py-3 border-b border-slate-800 text-xs font-extrabold text-white flex items-center justify-between">
-                <span>Applikationer, Servicar &amp; Komponenter i området (A8-01, A8-06)</span>
+                <span>Applikationer, Servicar, Komponenter &amp; Processer i området (A8-01, A8-06)</span>
                 <span className="text-[10px] font-mono text-slate-400">
                   Transition/Target: {selectedDomain.transitionOrTargetCount} st
                 </span>

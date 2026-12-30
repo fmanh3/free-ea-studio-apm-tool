@@ -406,7 +406,17 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       properties: {
         preset: {
           type: "string",
-          enum: ["app_x_capability", "app_x_information", "app_x_component", "team_x_app", "app_x_vendor", "custom"],
+          enum: [
+            "app_x_capability",
+            "app_x_information",
+            "app_x_component",
+            "team_x_app",
+            "app_x_vendor",
+            "process_x_capability",
+            "process_x_information",
+            "process_x_app",
+            "custom"
+          ],
           description: "Matrisförval"
         },
         rowType: { type: "string" },
@@ -641,7 +651,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: "propose_object",
-    description: "Föreslå ett nytt arkitekturobjekt i en av de 11 kanoniska korgarna (respekterar avslags-ignoreringslistan).",
+    description: "Föreslå ett nytt arkitekturobjekt i en av de 13 kanoniska korgarna (inkl. Process & Avvikelse; respekterar avslags-ignoreringslistan).",
     inputSchema: {
       type: "object",
       properties: {
@@ -878,8 +888,28 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: "get_data_quality_leverage",
-    description: "Hämta MUST/SHOULD-kontraktsbrott, detekterade platshållarägare, tillitsprofil samt åtgärdslistan rangordnad efter Frågehävstång (vilket fält som låser upp flest blockerade arkitekturfrågor).",
+    description: "Hämta MUST/SHOULD-kontraktsbrott, kända kvalitetsundantag, detekterade platshållarägare, tillitsprofil samt åtgärdslistan rangordnad efter Frågehävstång (vilket fält som låser upp flest blockerade arkitekturfrågor).",
     inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "list_quality_exceptions",
+    description: "Lista dokumenterade kvalitetsundantag (quality_exceptions) per objekt och scope (MissingInformationLink, MissingComponentLink, MissingCapabilityLink, MissingDomainLink). Skrivning sker enbart av människa via UI/REST (ADR 0009).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        objectId: { type: "string" },
+        objectType: { type: "string" },
+        exceptionScope: {
+          type: "string",
+          enum: [
+            "MissingInformationLink",
+            "MissingComponentLink",
+            "MissingCapabilityLink",
+            "MissingDomainLink"
+          ]
+        }
+      }
+    }
   },
   {
     name: "get_contract_template",
@@ -887,7 +917,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
-        objectType: { type: "string", description: "Valfri EAObjectType, t.ex. Applikation, Service, Komponent, Produktomrade" }
+        objectType: { type: "string", description: "Valfri EAObjectType, t.ex. Applikation, Service, Komponent, Process, Avvikelse, Produktomrade" }
       }
     }
   }

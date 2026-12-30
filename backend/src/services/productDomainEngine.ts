@@ -68,7 +68,8 @@ export interface DomainDeviationItem {
     | "EOL-risk (<12m / Utgången)"
     | "Kritisk skjuvning (S > 0.35)"
     | "Utgående Entra-hemlighet (<60d)"
-    | "LCM-kontraktsvarning (Transition/Target + Active)";
+    | "LCM-kontraktsvarning (Transition/Target + Active)"
+    | "Öppen/utgående dispens (Avvikelse)";
   severity: "Critical" | "High" | "Medium";
   description: string;
   actionOwnerTeamName: string;
@@ -290,6 +291,37 @@ export function buildProductDomainPortfolio(
     });
   }
 
+  const processNodes = nodes.filter((n): n is EANodeByType<"Process"> => n.type === "Process");
+  for (const proc of processNodes) {
+    const explicitDomainId =
+      proc.domainId || edges.find(e => e.sourceId === proc.id && e.type === "BELONGS_TO_DOMAIN")?.targetId;
+    if (!explicitDomainId || !directObjectsByDomain.has(explicitDomainId)) continue;
+    const ownerName = proc.ownerPersonId ? personMap.get(proc.ownerPersonId)?.name : undefined;
+    directObjectsByDomain.get(explicitDomainId)!.push({
+      id: proc.id,
+      name: proc.name,
+      type: proc.type,
+      domainId: explicitDomainId,
+      domainName: domainMap.get(explicitDomainId)?.name || explicitDomainId,
+      architectureState: null,
+      portfolioAction: null,
+      operationalState: null,
+      lifecycleState: null,
+      workState: null,
+      state: null,
+      action: null,
+      techDebt: null,
+      criticality: null,
+      annualTcoSek: 0,
+      derivedSecurity: null,
+      derivedConfidentiality: null,
+      linkedInformationNames: [],
+      handlesGdpr: false,
+      ownerTeamName: ownerName ? `${ownerName} (Processägare)` : undefined,
+      replacementInitiative: replacementByObj.get(proc.id)
+    });
+  }
+
   // Compute deviations per domain (A8-07)
   const lifecycleByApp = new Map(
     evaluateAllAppsLifecycle(nodes, edges, new Date(), options?.versions, options?.bindings).map(ev => [ev.appId, ev])
@@ -388,6 +420,36 @@ export function buildProductDomainPortfolio(
           actionOwnerTeamName: (srcOwnerTeamId && teamMap.get(srcOwnerTeamId)?.name) || "Ej tilldelat team"
         });
       }
+    }
+  }
+
+  for (const avv of nodes) {
+    if (avv.type !== "Avvikelse" || avv.status === "Resolved") continue;
+    const targetIds = new Set<string>(avv.affectedObjectIds ?? []);
+    for (const e of edges) {
+      if (e.sourceId === avv.id && e.type === "APPLIES_TO") targetIds.add(e.targetId);
+    }
+    const sev: "Critical" | "High" | "Medium" =
+      avv.severity === "Critical" ? "Critical" : avv.severity === "High" ? "High" : "Medium";
+    const teamName = (avv.ownerTeamId && teamMap.get(avv.ownerTeamId)?.name) || "Ej tilldelat team";
+    for (const tgtId of targetIds) {
+      const tgt = nodeMap.get(tgtId);
+      if (!tgt) continue;
+      const domId =
+        resolveEffectiveDomainId(tgt, nodeMap, edges) ??
+        (avv.ownerTeamId ? teamPrimaryDomain.get(avv.ownerTeamId) : undefined);
+      if (!domId || !domainMap.has(domId)) continue;
+      deviations.push({
+        domainId: domId,
+        domainName: domainMap.get(domId)!.name,
+        objectId: tgt.id,
+        objectName: tgt.name,
+        objectType: tgt.type,
+        category: "Öppen/utgående dispens (Avvikelse)",
+        severity: sev,
+        description: `${avv.code || avv.id}: ${avv.name} (${avv.status || "Open"}${avv.expiresAt ? `, utgår ${avv.expiresAt}` : ""})`,
+        actionOwnerTeamName: teamName
+      });
     }
   }
 

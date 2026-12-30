@@ -395,13 +395,11 @@ describe("Del M1.3 (#343): Process, Avvikelse & quality_exceptions end-to-end", 
         "knownExceptions must surface registered quality exceptions"
       );
 
-      const graphRes = await apiJson<{ nodes: EANode[]; edges: EAEdge[] }>(
-        baseUrl,
-        "GET",
-        "/api/graph",
-        humanToken
-      );
-      const secSummary = deriveTechnicalObjectSecurity("app-test-qe", graphRes.data.nodes, graphRes.data.edges);
+      const [nodesRes, edgesRes] = await Promise.all([
+        apiJson<EANode[]>(baseUrl, "GET", "/api/graph/nodes", humanToken),
+        apiJson<EAEdge[]>(baseUrl, "GET", "/api/graph/edges", humanToken)
+      ]);
+      const secSummary = deriveTechnicalObjectSecurity("app-test-qe", nodesRes.data, edgesRes.data);
       assert.equal(secSummary.derivedSecurity, null, "quality_exceptions must never fabricate Public security");
       assert.equal(secSummary.derivedConfidentiality, null, "quality_exceptions must never fabricate K1");
 
@@ -516,7 +514,7 @@ describe("Del M1.3 (#343): Process, Avvikelse & quality_exceptions end-to-end", 
       );
 
       // 6. EA Studio expand-node on seeded Process
-      const procSeed = graphRes.data.nodes.find(n => n.type === "Process");
+      const procSeed = nodesRes.data.find(n => n.type === "Process");
       assert.ok(procSeed);
       const expRes = await apiJson<{
         matchedApmNode?: { id: string; type: string };

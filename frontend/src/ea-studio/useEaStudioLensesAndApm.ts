@@ -84,8 +84,8 @@ export function useEaStudioLensesAndApm({
             id: n.id,
             name: n.name,
             type: n.type || "Applikation",
-            tempo: n.tempo || 12,
-            criticality: n.criticality || "Medium",
+            tempo: typeof n.tempo === "number" ? n.tempo : undefined,
+            criticality: n.criticality || undefined,
             desc: n.description || n.desc || ""
           }));
           setApmCatalog(formatted);
@@ -271,8 +271,9 @@ export function useEaStudioLensesAndApm({
               ...n.data,
               label: apmItem.name,
               reference: apmItem.id,
-              tempo: apmItem.tempo,
-              criticality: apmItem.criticality,
+              apmId: apmItem.id,
+              ...(apmItem.tempo !== undefined ? { tempo: apmItem.tempo } : {}),
+              ...(apmItem.criticality ? { criticality: apmItem.criticality } : {}),
               description: apmItem.desc
             }
           };
@@ -383,14 +384,18 @@ export function useEaStudioLensesAndApm({
     const creatorName = user.name || "Gäst";
     const creationTime = new Date().toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
 
+    const nodeTypeForApm = apmItem.type === "Process" ? "processNode" : apmItem.type === "Formaga" ? "capabilityNode" : "apmRefNode";
     const newNode: Node = {
       id: spawnedId,
-      type: "apmRefNode",
+      type: nodeTypeForApm,
       position: { x: 100 + Math.random() * 150, y: 100 + Math.random() * 150 },
       data: {
         label: apmItem.name,
-        tempo: apmItem.tempo,
-        criticality: apmItem.criticality,
+        description: apmItem.desc,
+        reference: apmItem.id,
+        apmId: apmItem.id,
+        ...(apmItem.tempo !== undefined ? { tempo: apmItem.tempo } : {}),
+        ...(apmItem.criticality ? { criticality: apmItem.criticality } : {}),
         createdBy: creatorName,
         createdAt: creationTime
       }

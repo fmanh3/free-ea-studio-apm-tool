@@ -20,6 +20,9 @@ export type MatrixPresetId =
   | "app_x_component"
   | "team_x_app"
   | "app_x_vendor"
+  | "process_x_capability"
+  | "process_x_information"
+  | "process_x_app"
   | "custom";
 
 export interface MatrixCell {
@@ -102,6 +105,18 @@ export function buildCrossMatrix(
     baseRowType = "Applikation";
     baseColType = "Leverantor";
     title = "Applikation × Leverantör/Motpart (Licenser & Externa Flöden)";
+  } else if (preset === "process_x_capability") {
+    baseRowType = "Process";
+    baseColType = "Formaga";
+    title = "Process × Förmåga (Värdeflöden & Uppåthärledd Realisering)";
+  } else if (preset === "process_x_information") {
+    baseRowType = "Process";
+    baseColType = "Information";
+    title = "Process × Information (Informationsanvändning & GDPR)";
+  } else if (preset === "process_x_app") {
+    baseRowType = "Process";
+    baseColType = "Applikation";
+    title = "Process × Applikation (Tekniskt Processtöd)";
   } else {
     title = `${baseRowType} × ${baseColType}`;
   }
@@ -110,11 +125,14 @@ export function buildCrossMatrix(
   let rawCols = nodes.filter(n => n.type === baseColType);
 
   if (options.domainId && options.domainId !== "ALL") {
-    if (baseRowType === "Applikation" || baseRowType === "Formaga") {
-      rawRows = rawRows.filter(r => isDomainScopedEANode(r) && r.domainId === options.domainId);
+    const belongsToSelectedDomain = (node: EANode) =>
+      (isDomainScopedEANode(node) && node.domainId === options.domainId) ||
+      edges.some(e => e.sourceId === node.id && e.type === "BELONGS_TO_DOMAIN" && e.targetId === options.domainId);
+    if (baseRowType === "Applikation" || baseRowType === "Formaga" || baseRowType === "Process") {
+      rawRows = rawRows.filter(belongsToSelectedDomain);
     }
-    if (baseColType === "Applikation" || baseColType === "Formaga") {
-      rawCols = rawCols.filter(c => isDomainScopedEANode(c) && c.domainId === options.domainId);
+    if (baseColType === "Applikation" || baseColType === "Formaga" || baseColType === "Process") {
+      rawCols = rawCols.filter(belongsToSelectedDomain);
     }
   }
 
@@ -324,6 +342,117 @@ export function buildCrossMatrix(
         }
       }
     }
+  } else if (preset === "process_x_capability") {
+    const capMap = new Map(
+      nodes.filter((n): n is EANodeByType<"Formaga"> => n.type === "Formaga").map(c => [c.id, c])
+    );
+    const parentByCap = new Map<string, string>();
+    for (const c of capMap.values()) {
+      if (c.parentId) parentByCap.set(c.id, c.parentId);
+    }
+    for (const e of edges) {
+      if (e.type === "CHILD_OF" && capMap.has(e.sourceId) && capMap.has(e.targetId)) {
+        parentByCap.set(e.sourceId, e.targetId);
+      }
+    }
+    const seenPairs = new Set<string>();
+    for (const e of edges) {
+      if (e.type !== "SUPPORTS_CAPABILITY") continue;
+      const directCap = capMap.get(e.targetId);
+      if (!directCap) continue;
+      const directKey = `${e.sourceId}::${directCap.id}`;
+      if (!seenPairs.has(directKey)) {
+        seenPairs.add(directKey);
+        rawCells.push({
+          rowId: e.sourceId,
+          colId: directCap.id,
+          value: "Stödjer",
+          badgeTone: "emerald",
+          detail: `Processen stödjer förmågan '${directCap.name}' direkt.`
+        });
+      }
+      let currId = parentByCap.get(directCap.id);
+      const visited = new Set<string>([directCap.id]);
+      while (currId && !visited.has(currId)) {
+        visited.add(currId);
+        const parentCap = capMap.get(currId);
+        if (!parentCap) break;
+        const inhKey = `${e.sourceId}::${parentCap.id}`;
+        if (!seenPairs.has(inhKey)) {
+          seenPairs.add(inhKey);
+          rawCells.push({
+            rowId: e.sourceId,
+            colId: parentCap.id,
+            value: "Stödjer ↑",
+            badgeTone: "sky",
+            isInherited: true,
+            detail: `Uppåthärledd via delförmågan '${directCap.name}'.`
+          });
+        }
+        currId = parentByCap.get(currId);
+      }
+    }
+  } else if (preset === "process_x_information") {
+    const infoMap = new Map(
+      nodes.filter((n): n is EANodeByType<"Information"> => n.type === "Information").map(i => [i.id, i])
+    );
+    for (const e of edges) {
+      if (!["USES_INFORMATION", "READS", "WRITES", "MASTER_OF"].includes(e.type)) continue;
+      const info = infoMap.get(e.targetId);
+      if (!info) continue;
+      rawCells.push({
+        rowId: e.sourceId,
+        colId: info.id,
+        value: info.gdpr ? "Använder (GDPR)" : "Använder",
+        badgeTone: info.gdpr ? "purple" : "sky",
+        detail: `${info.name}${info.confidentiality ? ` (${info.confidentiality})` : ""}`
+      });
+    }
+  } else if (preset === "process_x_app") {
+    const appSet = new Set(nodes.filter(n => n.type === "Applikation").map(a => a.id));
+    const serviceOwnerByService = new Map<string, string>();
+    for (const n of nodes) {
+      if (n.type === "Service") {
+        const owner = n.owningApplicationId || n.exposedByAppId;
+        if (owner) serviceOwnerByService.set(n.id, owner);
+      }
+    }
+    for (const e of edges) {
+      if (e.type === "EXPOSES_SERVICE" && appSet.has(e.sourceId)) {
+        serviceOwnerByService.set(e.targetId, e.sourceId);
+      }
+    }
+    const seenPairs = new Set<string>();
+    for (const e of edges) {
+      if (e.type !== "SUPPORTED_BY_TECH") continue;
+      if (appSet.has(e.targetId)) {
+        const k = `${e.sourceId}::${e.targetId}`;
+        if (!seenPairs.has(k)) {
+          seenPairs.add(k);
+          rawCells.push({
+            rowId: e.sourceId,
+            colId: e.targetId,
+            value: "Stöds av",
+            badgeTone: "emerald",
+            detail: resolveEdgeContract(e) || "Direkt tekniskt processtöd"
+          });
+        }
+      } else if (serviceOwnerByService.has(e.targetId)) {
+        const appId = serviceOwnerByService.get(e.targetId)!;
+        const k = `${e.sourceId}::${appId}`;
+        if (!seenPairs.has(k)) {
+          seenPairs.add(k);
+          rawCells.push({
+            rowId: e.sourceId,
+            colId: appId,
+            value: "Via Service",
+            badgeTone: "sky",
+            isInherited: true,
+            detail: `Stöds via exponerad tjänst (${e.targetId})`
+          });
+        }
+      }
+    }
   } else {
     for (const e of edges) {
       rawCells.push({
@@ -351,6 +480,8 @@ export function buildCrossMatrix(
     subtitle:
       r.type === "Formaga"
         ? `L${r.level || 1}`
+        : r.type === "Process"
+        ? [r.code, r.processCategory].filter(Boolean).join(" · ") || "Process"
         : isLifecycleEANode(r)
         ? r.portfolioAction
         : r.type === "Team"

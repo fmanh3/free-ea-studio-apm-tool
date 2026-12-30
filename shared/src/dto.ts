@@ -149,6 +149,7 @@ export interface DataQualityReportDto {
   componentHygiene: ComponentBreakdownHygieneDto;
   trustProfile: TrustProfileDto[];
   knownExceptions: KnownQualityExceptionDto[];
+  qualityExceptions?: QualityExceptionDto[];
   priorityActions: PriorityActionDto[];
   leverageActionList: FieldLeverageEntryDto[];
   allFieldMeasurements: FieldLeverageEntryDto[];
@@ -479,4 +480,23 @@ export interface QualityExceptionDto {
   registeredBy: string;
   registeredAt: string;
   reviewBy?: string | null;
+}
+
+export interface StewardshipDispensationDto {
+  id: string;
+  name: string;
+  code?: string;
+  exceptionDomain: "Architecture" | "Security";
+  severity: CriticalityLevel;
+  status: "Open" | "InProgress" | "Resolved" | "AcceptedRisk";
+  expiresAt?: string;
+  daysUntilExpiry: number | null;
+  isExpired: boolean;
+  isExpiringSoon: boolean;
+  ownerTeamId?: string;
+  ownerTeamName?: string;
+  approvedByPersonId?: string;
+  approvedByName?: string;
+  remediationPlan?: string;
+  affectedObjects: Array<{ id: string; name: string; type: EAObjectType }>;
 }

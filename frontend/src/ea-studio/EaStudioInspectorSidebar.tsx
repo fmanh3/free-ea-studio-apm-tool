@@ -193,11 +193,20 @@ export function EaStudioInspectorSidebar({
                         defaultValue=""
                       >
                         <option value="" disabled>-- Välj registerobjekt att knyta --</option>
-                        {apmCatalog.map(item => (
-                          <option key={item.id} value={item.id}>
-                            {item.name} ({item.type} - {item.criticality})
-                          </option>
-                        ))}
+                        {[...apmCatalog]
+                          .sort((a, b) => {
+                            if (selectedNode.type === "processNode") {
+                              const aMatch = a.type === "Process" ? 0 : 1;
+                              const bMatch = b.type === "Process" ? 0 : 1;
+                              if (aMatch !== bMatch) return aMatch - bMatch;
+                            }
+                            return a.name.localeCompare(b.name, "sv");
+                          })
+                          .map(item => (
+                            <option key={item.id} value={item.id}>
+                              {item.name} ({item.type}{item.criticality ? ` - ${item.criticality}` : ""})
+                            </option>
+                          ))}
                       </select>
                     </div>
                   )}
