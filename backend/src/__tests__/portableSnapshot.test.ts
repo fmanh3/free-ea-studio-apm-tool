@@ -54,19 +54,21 @@ test("portable snapshot round-trip preserves all domain tables, nested folders, 
       sortOrder: 3
     });
 
-    // 3. Add binary BYTEA yjs_state on a board + two yjs_room_updates rows + append-only audit event
+    // 3. Add linked yjs_room_updates BYTEA rows on a normalized board page + append-only audit event
     const boards = await sourceRepos.workspace.listBoards();
     assert.ok(boards.length > 0, "Seeded database should contain boards");
-    const sampleYjsState = Buffer.from([1, 2, 3, 4, 250, 255]);
-    await sourceDb.query("UPDATE boards SET yjs_state = $2 WHERE id = $1", [boards[0].id, sampleYjsState]);
+    const firstBoard = boards[0];
+    const firstPage = firstBoard.pages[0];
+    assert.ok(firstPage, "Seeded board should contain at least one board_page");
+    const roomKey = `${firstBoard.id}-${firstPage.id}`;
 
     await sourceDb.query(
-      "INSERT INTO yjs_room_updates (room_key, instance_id, update_bytes) VALUES ($1, $2, $3)",
-      ["room-alpha", "dev", Buffer.from([10, 20, 30])]
+      "INSERT INTO yjs_room_updates (room_key, board_id, page_id, instance_id, update_bytes) VALUES ($1, $2, $3, $4, $5)",
+      [roomKey, firstBoard.id, firstPage.id, "dev", Buffer.from([10, 20, 30])]
     );
     await sourceDb.query(
-      "INSERT INTO yjs_room_updates (room_key, instance_id, update_bytes) VALUES ($1, $2, $3)",
-      ["room-alpha", "dev", Buffer.from([40, 50, 60])]
+      "INSERT INTO yjs_room_updates (room_key, board_id, page_id, instance_id, update_bytes) VALUES ($1, $2, $3, $4, $5)",
+      [roomKey, firstBoard.id, firstPage.id, "dev", Buffer.from([40, 50, 60])]
     );
 
     await sourceRepos.governance.appendAuditEvent({
@@ -200,12 +202,17 @@ test("portable snapshot round-trip preserves all domain tables, nested folders, 
     assert.equal(childFolder?.parentId, "z-folder-root");
     assert.equal(grandchildFolder?.parentId, "a-folder-child");
 
-    const tgtBoardBytea = await targetDb.query<{ yjs_state: Uint8Array | Buffer | null }>(
-      "SELECT yjs_state FROM boards WHERE id = $1",
-      [boards[0].id]
-    );
-    assert.ok(tgtBoardBytea.rows[0]?.yjs_state, "Expected yjs_state BYTEA to be restored");
-    assert.equal(Buffer.compare(Buffer.from(tgtBoardBytea.rows[0].yjs_state), sampleYjsState), 0);
+    const tgtFirstBoard = await targetRepos.workspace.getBoardById(firstBoard.id);
+    assert.ok(tgtFirstBoard && tgtFirstBoard.pages.length === firstBoard.pages.length);
+    const tgtYjsRows = await targetDb.query<{
+      board_id: string | null;
+      page_id: string | null;
+      update_bytes: Uint8Array | Buffer;
+    }>("SELECT board_id, page_id, update_bytes FROM yjs_room_updates ORDER BY seq ASC");
+    assert.equal(tgtYjsRows.rows.length, 2);
+    assert.equal(tgtYjsRows.rows[0].board_id, firstBoard.id);
+    assert.equal(tgtYjsRows.rows[0].page_id, firstPage.id);
+    assert.equal(Buffer.compare(Buffer.from(tgtYjsRows.rows[0].update_bytes), Buffer.from([10, 20, 30])), 0);
 
     // 7. Verify user_sessions and ws_tickets were NOT copied across instances
     const sessCount = await targetDb.query<{ cnt: number }>("SELECT COUNT(*)::int AS cnt FROM user_sessions");
