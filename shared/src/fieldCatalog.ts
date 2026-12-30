@@ -1072,6 +1072,20 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
       helpText: "Person som godkänt riskacceptans eller dispens."
     },
     {
+      fieldName: "decisionId",
+      label: "Kopplat beslut / scenario-ID",
+      section: "Ägarskap och kontext",
+      valueType: "string",
+      helpText: "Referens till arkitekturbeslut eller scenario som beviljade dispensen."
+    },
+    {
+      fieldName: "affectedObjectIds",
+      label: "Påverkade objekt (ID-lista)",
+      section: "Ägarskap och kontext",
+      valueType: "string_array",
+      helpText: "Lista av arkitekturobjekt som omfattas av avvikelsen (synkas med APPLIES_TO)."
+    },
+    {
       fieldName: "remediationPlan",
       label: "Åtgärdsplan",
       section: "Livscykel och drift",

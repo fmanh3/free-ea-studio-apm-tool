@@ -297,7 +297,9 @@ export function EaStudioExplorerSidebar({
               >
                 <div className="flex flex-col">
                   <span className="text-xs font-bold text-slate-200 group-hover:text-purple-300">{item.name}</span>
-                  <span className="text-[9px] text-slate-500 font-mono mt-0.5">{item.type} • &tau;={item.tempo}m</span>
+                  <span className="text-[9px] text-slate-500 font-mono mt-0.5">
+                    {item.type}{item.tempo !== undefined ? ` • \u03C4=${item.tempo}m` : ""}
+                  </span>
                 </div>
                 <div className="bg-slate-900 group-hover:bg-purple-600 px-1.5 py-1 rounded text-slate-400 group-hover:text-white transition-colors">
                   <Plus />

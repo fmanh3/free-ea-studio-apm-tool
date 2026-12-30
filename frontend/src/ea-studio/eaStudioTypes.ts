@@ -76,8 +76,8 @@ export interface ApmCatalogItem {
   id: string;
   name: string;
   type: string;
-  tempo: number;
-  criticality: string;
+  tempo?: number;
+  criticality?: string;
   desc: string;
 }
 

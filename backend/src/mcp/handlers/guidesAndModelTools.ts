@@ -62,6 +62,7 @@ export const guidesAndModelHandlers: Record<string, McpToolHandler> = {
           { kind: "technology", label: "Tekniknod", layer: "technology" },
           { kind: "productArea", label: "Produktområde (Domän)", layer: "strategy" },
           { kind: "capability", label: "Förmåga", layer: "strategy" },
+          { kind: "avvikelse", label: "Avvikelse (Dispens)", layer: "governance" },
           { kind: "goal", label: "Mål", layer: "strategy" },
           { kind: "outcome", label: "Utfall", layer: "strategy" }
         ],
@@ -90,6 +91,7 @@ export const guidesAndModelHandlers: Record<string, McpToolHandler> = {
       const lower = t.toLowerCase();
       if (lower === "tjänst" || lower === "tjanst") return "service";
       if (lower === "förmåga" || lower === "formaga") return "capability";
+      if (lower === "dispens" || lower === "exception") return "avvikelse";
       return lower;
     };
 

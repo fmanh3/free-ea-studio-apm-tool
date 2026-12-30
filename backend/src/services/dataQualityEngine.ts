@@ -13,6 +13,7 @@ import {
   type EAObjectType,
   type KnownQualityExceptionDto,
   type PlaceholderOwnerAnomalyDto,
+  type QualityExceptionDto,
   type TechnicalRelationReviewDto,
   type TrustProfileDto
 } from "../types/coreTypes";
@@ -102,7 +103,9 @@ const OWNER_FIELDS = new Set([
   "dataOwnerPersonId",
   "systemOwnerPersonId",
   "developedByTeamId",
-  "operatedByTeamId"
+  "operatedByTeamId",
+  "ownerPersonId",
+  "approvedByPersonId"
 ]);
 
 const PROVENANCE_CONTRACT_FIELDS: ObjectFieldContract[] = [
@@ -555,6 +558,7 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       { fieldName: "severity", label: "Allvarlighetsgrad", isMust: true, description: "Low | Medium | High | Critical" },
       { fieldName: "status", label: "Status", isMust: true, description: "Open | InProgress | Resolved | AcceptedRisk" },
       { fieldName: "ownerTeamId", label: "Ansvarigt team", isMust: true, description: "Team som ansvarar för åtgärd" },
+      { fieldName: "affectedObjectIds", label: "Påverkade objekt", isMust: true, description: "Minst ett påverkat objekt via affectedObjectIds eller APPLIES_TO" },
       { fieldName: "expiresAt", label: "Utgångsdatum", isMust: false, description: "YYYY-MM-DD" },
       ...PROVENANCE_CONTRACT_FIELDS
     ],
@@ -657,7 +661,8 @@ export function measureFieldCoverage(
   objectType: EAObjectType,
   fieldName: string,
   hasDependentQuestion = false,
-  knownExceptions: readonly KnownExceptionRule[] = DEFAULT_KNOWN_QUALITY_EXCEPTIONS
+  knownExceptions: readonly KnownExceptionRule[] = DEFAULT_KNOWN_QUALITY_EXCEPTIONS,
+  objectExceptions: readonly QualityExceptionDto[] = []
 ): FieldCoverageDto {
   const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t]));
   const contract = OBJECT_TYPE_CONTRACTS[objectType];
@@ -665,6 +670,14 @@ export function measureFieldCoverage(
   const isMust = Boolean(fieldContract?.isMust);
   const isTrustField = Boolean(fieldContract?.isTrustField);
   const label = fieldContract?.label || fieldName;
+  const domainExceptionIds =
+    fieldName === "domainId"
+      ? new Set(
+          objectExceptions
+            .filter(exc => exc.exceptionScope === "MissingDomainLink")
+            .map(exc => exc.objectId)
+        )
+      : new Set<string>();
 
   const eligible = nodes.filter(
     n => n.type === objectType && isNodeEligibleForField(n, fieldContract, fieldName)
@@ -678,11 +691,27 @@ export function measureFieldCoverage(
   const missingObjectNames: string[] = [];
 
   for (const n of eligible) {
-    if (fieldName === "domainId" && (!isDomainScopedEANode(n) || !n.domainId)) {
-      const domEdge = edges.find(e => e.sourceId === n.id && e.type === "BELONGS_TO_DOMAIN");
-      if (domEdge) {
+    if (fieldName === "domainId") {
+      if (domainExceptionIds.has(n.id)) {
+        continue;
+      }
+      if (!isDomainScopedEANode(n) || !n.domainId) {
+        const domEdge = edges.find(e => e.sourceId === n.id && e.type === "BELONGS_TO_DOMAIN");
+        if (domEdge) {
+          filledValid++;
+          valueCounts.set(domEdge.targetId, (valueCounts.get(domEdge.targetId) || 0) + 1);
+          continue;
+        }
+      }
+    }
+
+    if (fieldName === "affectedObjectIds" && n.type === "Avvikelse") {
+      const hasEdgeTargets = edges.some(e => e.sourceId === n.id && e.type === "APPLIES_TO");
+      const hasPropTargets = Array.isArray(n.affectedObjectIds) && n.affectedObjectIds.length > 0;
+      if (hasPropTargets || hasEdgeTargets) {
         filledValid++;
-        valueCounts.set(domEdge.targetId, (valueCounts.get(domEdge.targetId) || 0) + 1);
+        const key = hasPropTargets ? n.affectedObjectIds!.join(", ") : "APPLIES_TO";
+        valueCounts.set(key, (valueCounts.get(key) || 0) + 1);
         continue;
       }
     }
@@ -882,10 +911,16 @@ function computeRelationFingerprintLocal(objectId: string, edges: readonly EAEdg
 export function evaluateComponentBreakdownHygiene(
   nodes: readonly EANode[],
   edges: readonly EAEdge[],
-  relationReviews: readonly TechnicalRelationReviewDto[] = []
+  relationReviews: readonly TechnicalRelationReviewDto[] = [],
+  objectExceptions: readonly QualityExceptionDto[] = []
 ): ComponentBreakdownHygieneDto {
   const nodeMap = new Map(nodes.map(n => [n.id, n]));
   const reviewMap = new Map(relationReviews.map(r => [r.objectId, r]));
+  const componentExceptionIds = new Set(
+    objectExceptions
+      .filter(exc => exc.exceptionScope === "MissingComponentLink")
+      .map(exc => exc.objectId)
+  );
   const apps = nodes.filter(
     (n): n is EANodeByType<"Applikation"> => n.type === "Applikation" && !isCandidateEANode(n)
   );
@@ -901,6 +936,11 @@ export function evaluateComponentBreakdownHygiene(
       return nodeMap.get(e.targetId)?.type === "Komponent";
     });
     if (hasComponentEdge) continue;
+
+    if (componentExceptionIds.has(app.id)) {
+      exemptSaasOrReviewedCount++;
+      continue;
+    }
 
     if (app.deliveryModel === "SaaS" && app.technicalControl === "None") {
       exemptSaasOrReviewedCount++;
@@ -925,9 +965,33 @@ export function evaluateComponentBreakdownHygiene(
   };
 }
 
+const SCOPE_FIELD_META: Record<
+  QualityExceptionDto["exceptionScope"],
+  { fieldName: string; label: string }
+> = {
+  MissingInformationLink: {
+    fieldName: "derivedSecurity",
+    label: "Avsaknad av informationskoppling (säkerhet förblir Ej bedömt)"
+  },
+  MissingComponentLink: {
+    fieldName: "componentBreakdown",
+    label: "Avsaknad av komponentnedbrytning"
+  },
+  MissingCapabilityLink: {
+    fieldName: "REALISES",
+    label: "Avsaknad av förmågekoppling"
+  },
+  MissingDomainLink: {
+    fieldName: "domainId",
+    label: "Avsaknad av produktområde"
+  }
+};
+
 export function evaluateKnownQualityExceptions(
   measurements: readonly FieldCoverageDto[],
-  rules: readonly KnownExceptionRule[] = DEFAULT_KNOWN_QUALITY_EXCEPTIONS
+  rules: readonly KnownExceptionRule[] = DEFAULT_KNOWN_QUALITY_EXCEPTIONS,
+  objectExceptions: readonly QualityExceptionDto[] = [],
+  nodes: readonly EANode[] = []
 ): KnownQualityExceptionDto[] {
   const out: KnownQualityExceptionDto[] = [];
   for (const rule of rules) {
@@ -948,6 +1012,37 @@ export function evaluateKnownQualityExceptions(
       totalEligible: measurement.totalEligible
     });
   }
+
+  const grouped = new Map<string, QualityExceptionDto[]>();
+  for (const exc of objectExceptions) {
+    const key = `${exc.objectType}::${exc.exceptionScope}`;
+    const list = grouped.get(key) ?? [];
+    list.push(exc);
+    grouped.set(key, list);
+  }
+
+  for (const [key, list] of grouped.entries()) {
+    const [rawType, rawScope] = key.split("::");
+    const objectType = rawType as EAObjectType;
+    const scope = rawScope as QualityExceptionDto["exceptionScope"];
+    const meta = SCOPE_FIELD_META[scope];
+    const totalEligible = nodes.filter(n => n.type === objectType && !isCandidateEANode(n)).length || list.length;
+    const latest = list[0];
+    const uniqueReasons = Array.from(new Set(list.map(x => x.reason))).slice(0, 2);
+    out.push({
+      id: `qexc-group-${objectType}-${scope}`,
+      objectType,
+      fieldName: meta.fieldName,
+      label: meta.label,
+      reason: uniqueReasons.join(" • "),
+      scopeDescription: `${list.length} objekt med registrerat kvalitetsundantag (${scope})`,
+      acceptedBy: latest.registeredBy,
+      acceptedAt: latest.registeredAt.slice(0, 10),
+      affectedCount: list.length,
+      totalEligible
+    });
+  }
+
   return out;
 }
 

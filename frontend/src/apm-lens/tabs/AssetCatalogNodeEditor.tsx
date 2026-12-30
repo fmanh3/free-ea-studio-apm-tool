@@ -19,6 +19,7 @@ import type {
 } from "../apmQuestionsCatalog";
 import type { AvailabilityLevel, ConfidentialityLevel, IntegrityLevel } from "@shared";
 import { AssetCatalogBlastRadiusPanel } from "./AssetCatalogBlastRadiusPanel";
+import { AssetCatalogGovernanceAndProcessFields } from "./AssetCatalogGovernanceAndProcessFields";
 import { AssetCatalogTrefoilFields, CatalogLifecycleClassificationFields } from "./AssetCatalogTrefoilFields";
 
 interface AssetCatalogNodeEditorProps {
@@ -154,7 +155,7 @@ export function AssetCatalogNodeEditor({
               />
             </div>
 
-            {["Produktomrade", "Formaga", "Applikation", "Service", "Komponent", "Produkt", "Integration"].includes(effectiveType) && (
+            {["Produktomrade", "Formaga", "Applikation", "Service", "Komponent", "Produkt", "Integration", "Avvikelse"].includes(effectiveType) && (
               <div>
                 <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Förvaltande Team (Organisatoriskt Ägarskap)</label>
                 <select
@@ -567,31 +568,6 @@ export function AssetCatalogNodeEditor({
               );
             })()}
 
-            {effectiveType === "Produktomrade" && (
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Molntagg (Cloud Domain Tag)</label>
-                  <input
-                    type="text"
-                    placeholder="domain:payments-billing"
-                    value={editingNode.cloudDomainTag || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, cloudDomainTag: e.target.value || undefined }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kostnadsställe (Cost Center)</label>
-                  <input
-                    type="text"
-                    placeholder="CC-1020"
-                    value={editingNode.costCenter || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, costCenter: e.target.value || undefined }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
-                  />
-                </div>
-              </div>
-            )}
-
             {effectiveType === "Produkt" && (
               <div className="space-y-2 border-t border-slate-800 pt-2">
                 <div className="grid grid-cols-2 gap-2">
@@ -623,72 +599,12 @@ export function AssetCatalogNodeEditor({
               </div>
             )}
 
-            {effectiveType === "Person" && (
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Roll / Titel</label>
-                  <input
-                    type="text"
-                    placeholder="ex: CISO, Informationsägare"
-                    value={editingNode.roleTitle || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, roleTitle: e.target.value || undefined }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">E-post</label>
-                  <input
-                    type="email"
-                    placeholder="namn@example.org"
-                    value={editingNode.email || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, email: e.target.value || undefined }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                  />
-                </div>
-              </div>
-            )}
-
-            {effectiveType === "Integration" && (
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Typ</label>
-                  <input
-                    type="text"
-                    placeholder="ex: REST API, Kafka Topic"
-                    value={editingNode.integrationType || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, integrationType: e.target.value || undefined }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Protokoll</label>
-                  <input
-                    type="text"
-                    placeholder="HTTPS, Avro, TCP"
-                    value={editingNode.protocol || ""}
-                    onChange={e => onChangeEditingNode(prev => ({ ...prev, protocol: e.target.value || undefined }))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Tempo (&tau;)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={60}
-                    placeholder="Ej bedömt"
-                    value={editingNode.tempo ?? ""}
-                    onChange={e =>
-                      onChangeEditingNode(prev => ({
-                        ...prev,
-                        tempo: e.target.value === "" ? undefined : Number(e.target.value)
-                      }))
-                    }
-                    className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                  />
-                </div>
-              </div>
-            )}
+            <AssetCatalogGovernanceAndProcessFields
+              effectiveType={effectiveType}
+              editingNode={editingNode}
+              nodes={nodes}
+              onChangeEditingNode={onChangeEditingNode}
+            />
           </div>
 
           <div className="flex gap-2 pt-2">

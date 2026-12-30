@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { StewardshipDispensationsSection } from "./StewardshipDispensationsSection";
 import {
   getSealBadgeClasses,
   type StewardshipLeverageItem,
@@ -225,6 +226,12 @@ export function StewardshipSealTab({
               })}
             </div>
           </div>
+
+          {/* Tidsbegränsade Dispenser & Avvikelser */}
+          <StewardshipDispensationsSection
+            dispensations={stewardship.dispensations}
+            expiringCount={stewardship.expiringOrExpiredDispensationsCount}
+          />
 
           {/* Arbetslistan (worklist) */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">

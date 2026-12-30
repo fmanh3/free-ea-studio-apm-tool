@@ -1,7 +1,13 @@
-import { Router } from "express";
+import crypto from "crypto";
+import { Router, type Response } from "express";
 import { type AuthenticatedRequest, DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
-import { toIsoTimestamp } from "../db/database";
+import { bindTransactionAsDatabase, toIsoTimestamp } from "../db/database";
 import { createGovernanceRepo } from "../db/repos/governanceRepo";
+import { createGraphRepo } from "../db/repos/graphRepo";
+import {
+  QUALITY_EXCEPTION_SCOPES,
+  type QualityExceptionScope
+} from "../types/coreTypes";
 import {
   decideFieldProposalTransactional,
   decideStructuralBatchTransactional,
@@ -198,6 +204,151 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
       res.json({ success: true, removed });
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.get("/api/governance/quality-exceptions", async (_req, res) => {
+    try {
+      const exceptions = await createGovernanceRepo(ctx.requireDb()).listQualityExceptions();
+      res.json({ exceptions });
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  const handleUpsertQualityException = async (req: AuthenticatedRequest, res: Response) => {
+    const auth = authorizeHumanGovernanceDecision({
+      user: req.user,
+      nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
+    });
+    if (!auth.allowed) {
+      return res.status(auth.statusCode).json({ error: auth.error });
+    }
+
+    const body = (req.body || {}) as {
+      id?: unknown;
+      objectId?: unknown;
+      exceptionScope?: unknown;
+      reason?: unknown;
+      reviewBy?: unknown;
+    };
+    const objectId = typeof body.objectId === "string" ? body.objectId.trim() : "";
+    const exceptionScope = typeof body.exceptionScope === "string" ? body.exceptionScope : "";
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    const reviewByRaw = typeof body.reviewBy === "string" ? body.reviewBy.trim() : "";
+
+    if (!objectId) {
+      return res.status(400).json({ error: "objectId krävs för att registrera ett kvalitetsundantag." });
+    }
+    if (!(QUALITY_EXCEPTION_SCOPES as readonly string[]).includes(exceptionScope)) {
+      return res.status(400).json({
+        error: `Ogiltig exceptionScope '${exceptionScope}'. Tillåtna: ${QUALITY_EXCEPTION_SCOPES.join(", ")}.`
+      });
+    }
+    if (reason.length < 5) {
+      return res.status(400).json({ error: "Motivering (reason) måste innehålla minst 5 tecken." });
+    }
+    if (reviewByRaw && !/^\d{4}-\d{2}-\d{2}$/.test(reviewByRaw)) {
+      return res.status(400).json({ error: "reviewBy måste anges i formatet YYYY-MM-DD." });
+    }
+
+    try {
+      const db = ctx.requireDb();
+      const targetNode = await createGraphRepo(db).getNodeById(objectId);
+      if (!targetNode) {
+        return res.status(404).json({ error: `Objektet '${objectId}' hittades inte i grafen.` });
+      }
+
+      const scope = exceptionScope as QualityExceptionScope;
+      const requestedId =
+        typeof body.id === "string" && body.id.trim().length > 0
+          ? body.id.trim()
+          : `qexc-${objectId}-${scope}`;
+      const actorId = auth.reviewerEmail || auth.reviewerName;
+
+      const saved = await db.withTransaction(async tx => {
+        const txDb = bindTransactionAsDatabase(tx, db.dialect);
+        const txGov = createGovernanceRepo(txDb);
+        const rec = await txGov.upsertQualityException({
+          id: requestedId,
+          objectId,
+          objectType: targetNode.node.type,
+          exceptionScope: scope,
+          reason,
+          registeredBy: actorId,
+          reviewBy: reviewByRaw || null
+        });
+        await txGov.appendAuditEvent({
+          id: `audit-${crypto.randomUUID()}`,
+          eventType: "QUALITY_EXCEPTION_UPSERTED",
+          entityType: "quality_exception",
+          entityId: rec.id,
+          actorName: auth.reviewerName,
+          actorEmail: auth.reviewerEmail,
+          authMethod: auth.authMethod,
+          source: "API",
+          payload: {
+            objectId,
+            objectType: rec.objectType,
+            exceptionScope: scope,
+            reviewBy: rec.reviewBy ?? null
+          }
+        });
+        return rec;
+      });
+
+      return res.json({ exception: saved });
+    } catch (err: unknown) {
+      return res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  router.put("/api/governance/quality-exceptions", handleUpsertQualityException);
+  router.post("/api/governance/quality-exceptions", handleUpsertQualityException);
+
+  router.delete("/api/governance/quality-exceptions/:id", async (req: AuthenticatedRequest<{ id: string }>, res) => {
+    const auth = authorizeHumanGovernanceDecision({
+      user: req.user,
+      nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
+    });
+    if (!auth.allowed) {
+      return res.status(auth.statusCode).json({ error: auth.error });
+    }
+
+    try {
+      const db = ctx.requireDb();
+      const targetId = decodeURIComponent(req.params.id);
+      const removed = await db.withTransaction(async tx => {
+        const txDb = bindTransactionAsDatabase(tx, db.dialect);
+        const txGov = createGovernanceRepo(txDb);
+        const existing = await txGov.getQualityExceptionById(targetId);
+        if (!existing) return null;
+        const ok = await txGov.deleteQualityException(existing.id);
+        if (!ok) return null;
+        await txGov.appendAuditEvent({
+          id: `audit-${crypto.randomUUID()}`,
+          eventType: "QUALITY_EXCEPTION_DELETED",
+          entityType: "quality_exception",
+          entityId: existing.id,
+          actorName: auth.reviewerName,
+          actorEmail: auth.reviewerEmail,
+          authMethod: auth.authMethod,
+          source: "API",
+          payload: {
+            objectId: existing.objectId,
+            objectType: existing.objectType,
+            exceptionScope: existing.exceptionScope
+          }
+        });
+        return existing;
+      });
+
+      if (!removed) {
+        return res.status(404).json({ error: `Kvalitetsundantag '${req.params.id}' hittades inte.` });
+      }
+      return res.json({ success: true, removed });
+    } catch (err: unknown) {
+      return res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 

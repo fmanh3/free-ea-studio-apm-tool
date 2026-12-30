@@ -1,5 +1,10 @@
 import { createRepositories } from "../../db";
 import {
+  isEAObjectType,
+  QUALITY_EXCEPTION_SCOPES,
+  type QualityExceptionScope
+} from "../../types/coreTypes";
+import {
   applyDecisionAssessmentsSubmission,
   buildDecisionComparisonMatrix,
   createDefaultAssessments,
@@ -232,7 +237,40 @@ export const procurementAndQualityHandlers: Record<string, McpToolHandler> = {
 
   get_data_quality_leverage: async (_args, context) => {
     const graph = await resolveMcpGraph(context);
-    return JSON.stringify(buildDataQualityAndLeverageReport(graph.nodes, graph.edges), null, 2);
+    const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
+    const [relationReviews, qualityExceptions] = repos
+      ? await Promise.all([
+          repos.graph.listRelationReviews(),
+          repos.governance.listQualityExceptions()
+        ])
+      : [undefined, undefined];
+    return JSON.stringify(
+      buildDataQualityAndLeverageReport(graph.nodes, graph.edges, {
+        relationReviews,
+        qualityExceptions
+      }),
+      null,
+      2
+    );
+  },
+
+  list_quality_exceptions: async (args, context) => {
+    const db = requireMcpSqlDb(context);
+    const objectId = args.objectId ? String(args.objectId) : undefined;
+    const objectType =
+      args.objectType && isEAObjectType(String(args.objectType))
+        ? (String(args.objectType) as import("../../types/coreTypes").EAObjectType)
+        : undefined;
+    const rawScope = args.exceptionScope ? String(args.exceptionScope) : "";
+    const exceptionScope = (QUALITY_EXCEPTION_SCOPES as readonly string[]).includes(rawScope)
+      ? (rawScope as QualityExceptionScope)
+      : undefined;
+    const exceptions = await createRepositories(db).governance.listQualityExceptions({
+      objectId,
+      objectType,
+      exceptionScope
+    });
+    return JSON.stringify({ exceptions }, null, 2);
   },
 
   get_contract_template: async args => {

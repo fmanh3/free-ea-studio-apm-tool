@@ -4,8 +4,11 @@ import {
   CRITICALITY_LEVELS,
   DELIVERY_MODELS,
   DEPLOY_MODELS,
+  EXCEPTION_DOMAINS,
+  EXCEPTION_STATUSES,
   LIFECYCLE_STATES,
   OPERATIONAL_STATES,
+  PROCESS_CATEGORIES,
   SECURITY_CLASSIFICATIONS,
   TECHNICAL_CONTROLS,
   TIME_ACTIONS,
@@ -23,8 +26,11 @@ import type {
   EAEdgeType,
   EANode,
   EAObjectType,
+  ExceptionDomain,
+  ExceptionStatus,
   LifecycleState,
   OperationalState,
+  ProcessCategory,
   SecurityClassification,
   TechnicalControl,
   TimeAction,
@@ -138,7 +144,14 @@ export function buildOdsExportSheets(
         node.gdpr !== null && { "GDPR-känsligt": node.gdpr ? "Ja" : "Nej" }),
       ...(node.type === "Produkt" && node.slaAvailability !== undefined && { "SLA Tillgänglighet": node.slaAvailability }),
       ...((node.type === "Produkt" || node.type === "Leverantor") &&
-        node.contractUrl !== undefined && { "Avtals-Referens": node.contractUrl })
+        node.contractUrl !== undefined && { "Avtals-Referens": node.contractUrl }),
+      ...(node.type === "Process" && node.code !== undefined && { Processkod: node.code }),
+      ...(node.type === "Process" && node.processCategory !== undefined && { Processkategori: node.processCategory }),
+      ...(node.type === "Avvikelse" && node.code !== undefined && { "Dispens-ID": node.code }),
+      ...(node.type === "Avvikelse" && node.exceptionDomain !== undefined && { Avvikelsedomän: node.exceptionDomain }),
+      ...(node.type === "Avvikelse" && node.severity !== undefined && { Allvarlighetsgrad: node.severity }),
+      ...(node.type === "Avvikelse" && node.status !== undefined && { Dispensstatus: node.status }),
+      ...(node.type === "Avvikelse" && node.expiresAt !== undefined && { Utgångsdatum: node.expiresAt })
     }));
     sheets.push({ name: PLURAL_SHEET_NAMES[type], rows: flatRows });
   });
@@ -233,6 +246,34 @@ export function mapParsedSheetsToGraphPayload(parsedSheets: ParsedSpreadsheetShe
                 SECURITY_CLASSIFICATIONS
               )
             : undefined;
+        const processCategoryValue =
+          type === "Process"
+            ? parseOptionalEnumCell<ProcessCategory>(
+                row.Processkategori ?? row.processCategory,
+                PROCESS_CATEGORIES
+              )
+            : undefined;
+        const exceptionDomainValue =
+          type === "Avvikelse"
+            ? parseOptionalEnumCell<ExceptionDomain>(
+                row.Avvikelsedomän ?? row.exceptionDomain,
+                EXCEPTION_DOMAINS
+              )
+            : undefined;
+        const exceptionStatusValue =
+          type === "Avvikelse"
+            ? parseOptionalEnumCell<ExceptionStatus>(
+                row.Dispensstatus ?? row.status,
+                EXCEPTION_STATUSES
+              )
+            : undefined;
+        const exceptionSeverityValue =
+          type === "Avvikelse"
+            ? parseOptionalEnumCell<CriticalityLevel>(
+                row.Allvarlighetsgrad ?? row.severity,
+                CRITICALITY_LEVELS
+              )
+            : undefined;
 
         const isTechType =
           type === "Applikation" || type === "Service" || type === "Komponent" || type === "Integration";
@@ -262,6 +303,19 @@ export function mapParsedSheetsToGraphPayload(parsedSheets: ParsedSpreadsheetShe
             : {}),
           ...((type === "Produkt" || type === "Leverantor") && row["Avtals-Referens"]
             ? { contractUrl: String(row["Avtals-Referens"]) }
+            : {}),
+          ...(type === "Process" && (row.Processkod || row.code)
+            ? { code: String(row.Processkod || row.code) }
+            : {}),
+          ...(processCategoryValue !== undefined ? { processCategory: processCategoryValue } : {}),
+          ...(type === "Avvikelse" && (row["Dispens-ID"] || row.code)
+            ? { code: String(row["Dispens-ID"] || row.code) }
+            : {}),
+          ...(exceptionDomainValue !== undefined ? { exceptionDomain: exceptionDomainValue } : {}),
+          ...(exceptionStatusValue !== undefined ? { status: exceptionStatusValue } : {}),
+          ...(exceptionSeverityValue !== undefined ? { severity: exceptionSeverityValue } : {}),
+          ...(type === "Avvikelse" && (row.Utgångsdatum || row.expiresAt)
+            ? { expiresAt: String(row.Utgångsdatum || row.expiresAt) }
             : {})
         } as EANode);
       });

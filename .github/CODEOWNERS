@@ -31,6 +31,7 @@
 /frontend/src/apm-lens/tabs/AssetCatalogTab.tsx @fmanh3
 /frontend/src/apm-lens/tabs/AssetCatalogObjectsPanel.tsx @fmanh3
 /frontend/src/apm-lens/tabs/AssetCatalogNodeEditor.tsx @fmanh3
+/frontend/src/apm-lens/tabs/AssetCatalogGovernanceAndProcessFields.tsx @fmanh3
 /frontend/src/apm-lens/tabs/AssetCatalogTrefoilFields.tsx @fmanh3
 /frontend/src/apm-lens/tabs/AssetCatalogBlastRadiusPanel.tsx @fmanh3
 /frontend/src/apm-lens/tabs/AssetCatalogConnectionsPanel.tsx @fmanh3
@@ -53,6 +54,7 @@
 /frontend/src/apm-lens/capabilities/ @fmanh3
 /frontend/src/apm-lens/ComponentObsolescenceView.tsx @fmanh3
 /frontend/src/apm-lens/MatrixExplorerView.tsx @fmanh3
+/frontend/src/apm-lens/matrices/ @fmanh3
 /frontend/src/apm-lens/ProductDomainView.tsx @fmanh3
 /frontend/src/apm-lens/ReplacementAnalysisView.tsx @fmanh3
 /frontend/src/apm-lens/tabs/LifecyclePortfolioTab.tsx @fmanh3

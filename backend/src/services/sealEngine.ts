@@ -3,7 +3,8 @@ import {
   EAEdge,
   EANodeFieldName,
   GraphStoreAdapter,
-  isTeamOwnedEANode
+  isTeamOwnedEANode,
+  type StewardshipDispensationDto
 } from "../types/coreTypes";
 import { bindTransactionAsDatabase, type SqlDatabase } from "../db/database";
 import { createGovernanceRepo } from "../db/repos/governanceRepo";
@@ -265,6 +266,63 @@ export function buildStewardshipAndQualitySummary(
     )
     .map(n => ({ id: n.id, name: n.name, type: n.type }));
 
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  const personMap = new Map(nodes.filter(n => n.type === "Person").map(p => [p.id, p]));
+  const refMs = Date.now();
+  const dispensations: StewardshipDispensationDto[] = nodes
+    .filter((n): n is Extract<EANode, { type: "Avvikelse" }> => n.type === "Avvikelse")
+    .filter(avv => !filterTeamId || filterTeamId === "ALL" || avv.ownerTeamId === filterTeamId)
+    .map(avv => {
+      const affectedIdSet = new Set<string>(avv.affectedObjectIds ?? []);
+      for (const e of edges) {
+        if (e.sourceId === avv.id && e.type === "APPLIES_TO") {
+          affectedIdSet.add(e.targetId);
+        }
+      }
+      const affectedObjects = Array.from(affectedIdSet)
+        .map(id => nodeMap.get(id))
+        .filter((n): n is EANode => Boolean(n))
+        .map(n => ({ id: n.id, name: n.name, type: n.type }));
+
+      let daysUntilExpiry: number | null = null;
+      if (avv.expiresAt) {
+        const parsedMs = Date.parse(`${avv.expiresAt.slice(0, 10)}T23:59:59Z`);
+        if (!Number.isNaN(parsedMs)) {
+          daysUntilExpiry = Math.floor((parsedMs - refMs) / 86_400_000);
+        }
+      }
+      const isOpen = avv.status !== "Resolved";
+      const isExpired = isOpen && daysUntilExpiry !== null && daysUntilExpiry < 0;
+      const isExpiringSoon = isOpen && daysUntilExpiry !== null && daysUntilExpiry >= 0 && daysUntilExpiry <= 60;
+
+      return {
+        id: avv.id,
+        name: avv.name,
+        code: avv.code,
+        exceptionDomain: avv.exceptionDomain || "Architecture",
+        severity: avv.severity || "Medium",
+        status: avv.status || "Open",
+        expiresAt: avv.expiresAt,
+        daysUntilExpiry,
+        isExpired,
+        isExpiringSoon,
+        ownerTeamId: avv.ownerTeamId,
+        ownerTeamName: avv.ownerTeamId ? teamMap.get(avv.ownerTeamId)?.name : undefined,
+        approvedByPersonId: avv.approvedByPersonId,
+        approvedByName: avv.approvedByPersonId ? personMap.get(avv.approvedByPersonId)?.name : undefined,
+        remediationPlan: avv.remediationPlan,
+        affectedObjects
+      };
+    })
+    .sort((a, b) => {
+      if (a.isExpired !== b.isExpired) return a.isExpired ? -1 : 1;
+      if (a.isExpiringSoon !== b.isExpiringSoon) return a.isExpiringSoon ? -1 : 1;
+      const aDays = a.daysUntilExpiry ?? Number.POSITIVE_INFINITY;
+      const bDays = b.daysUntilExpiry ?? Number.POSITIVE_INFINITY;
+      if (aDays !== bDays) return aDays - bDays;
+      return a.name.localeCompare(b.name, "sv");
+    });
+
   return {
     totalTracked: seals.length,
     confirmedCount: seals.filter(s => s.status === "Bekräftad").length,
@@ -272,7 +330,9 @@ export function buildStewardshipAndQualitySummary(
     unconfirmedCount: seals.filter(s => s.status === "Ej bekräftad").length,
     orphanObjects,
     byTeam,
-    worklist: filteredSeals
+    worklist: filteredSeals,
+    dispensations,
+    expiringOrExpiredDispensationsCount: dispensations.filter(d => d.isExpired || d.isExpiringSoon).length
   };
 }
 

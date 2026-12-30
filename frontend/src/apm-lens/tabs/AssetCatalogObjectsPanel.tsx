@@ -60,6 +60,7 @@ export function AssetCatalogObjectsPanel({
           </div>
 
           <select
+            aria-label="Objekttyp i katalog"
             value={selectedCatalogType}
             onChange={e => {
               onChangeCatalogType(e.target.value as EAObjectType);
@@ -69,6 +70,8 @@ export function AssetCatalogObjectsPanel({
           >
             <option value="Produktomrade">Produktområden (Domäner)</option>
             <option value="Formaga">Förmågor (L1–L3)</option>
+            <option value="Process">Processer (Värdeflöden)</option>
+            <option value="Avvikelse">Avvikelser (Dispenser)</option>
             <option value="Applikation">Applikationer (TIME &amp; &tau;)</option>
             <option value="Service">Services (Kontrakt / Glidlager)</option>
             <option value="Komponent">Komponenter (Delade / Styrda)</option>
@@ -130,6 +133,8 @@ export function AssetCatalogObjectsPanel({
                     {node.type === "Person" && `Roll: ${node.roleTitle || "–"}, E-post: ${node.email || "–"} (${node.employmentType || "–"})`}
                     {node.type === "Integration" && `${node.integrationPattern || node.integrationType || "–"}, Prot: ${node.protocol || "–"}, \u03C4: ${node.tempo !== undefined ? `${node.tempo}m` : "–"}`}
                     {node.type === "Service" && `${node.serviceType || "–"} | \u03C4: ${node.tempo !== undefined ? `${node.tempo}m` : "–"} | SLO: ${node.targetAvailabilitySlo || "–"} | ${node.portfolioAction || "Ej bedömt"}`}
+                    {node.type === "Process" && `${node.code || "–"} | Kategori: ${node.processCategory || "–"}${node.ownerPersonId ? ` | Ägare: ${nodes.find(n => n.id === node.ownerPersonId)?.name || node.ownerPersonId}` : ""}`}
+                    {node.type === "Avvikelse" && `${node.code || "–"} | ${node.exceptionDomain || "–"} | ${node.severity || "–"} | ${node.status || "–"}${node.expiresAt ? ` | Utgår: ${node.expiresAt}` : ""}`}
                   </td>
                   <td className="py-3 px-3 text-center">
                     <button

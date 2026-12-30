@@ -15,6 +15,7 @@ import { createDefaultAssessments } from "../services/assessmentEngine";
 import { SpecBuilder } from "../mcp/specBuilder";
 import { workflowSpecs } from "../workflows";
 import { assertSeedAllowedForEnvironment } from "../services/securityEngine";
+import type { QualityExceptionDto } from "../types/coreTypes";
 
 export interface SeedDatabaseOptions {
   appEnv?: string | null;
@@ -284,6 +285,21 @@ export function createDefaultReplacementCandidates(): PortfolioReplacementCandid
   ];
 }
 
+export function createDefaultQualityExceptions(): Array<Omit<QualityExceptionDto, "registeredAt"> & { registeredAt?: string }> {
+  return [
+    {
+      id: "qexc-app-5-MissingInformationLink",
+      objectId: "app-5",
+      objectType: "Applikation",
+      exceptionScope: "MissingInformationLink",
+      reason: "Logistics API Router vidarebefordrar enbart transportkuvert utan egen verksamhetsinformation; säkerhetsklassning kvarstår som Ej bedömt.",
+      registeredBy: "arkitekt@example.org",
+      registeredAt: "2026-12-15T09:00:00.000Z",
+      reviewBy: "2027-06-30"
+    }
+  ];
+}
+
 async function isTableEmpty(db: SqlDatabase, tableName: string): Promise<boolean> {
   const res = await db.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM ${tableName}`);
   return Number(res.rows[0]?.cnt ?? 0) === 0;
@@ -358,13 +374,18 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
       }
     }
 
-    // 3. Governance proposals (field + structural)
+    // 3. Governance proposals (field + structural) & documented quality exceptions
     if (await isTableEmpty(txDb, "proposals")) {
       for (const fp of createDefaultFieldProposals()) {
         await governanceRepo.upsertFieldProposal(fp);
       }
       for (const sp of createDefaultStructuralProposals()) {
         await governanceRepo.upsertStructuralProposal(sp);
+      }
+    }
+    if (await isTableEmpty(txDb, "quality_exceptions")) {
+      for (const qe of createDefaultQualityExceptions()) {
+        await governanceRepo.upsertQualityException(qe);
       }
     }
 

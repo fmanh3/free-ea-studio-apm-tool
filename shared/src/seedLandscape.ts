@@ -11,10 +11,13 @@ import type {
   EAEdge,
   EANode,
   EvidenceLevel,
+  ExceptionDomain,
+  ExceptionStatus,
   IntegrityLevel,
   LifecycleState,
   OperationalState,
   OrganisationType,
+  ProcessCategory,
   SecurityClassification,
   ServiceKind,
   ServiceTier,
@@ -676,6 +679,147 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       type: "INTEGRATES",
       coupling: integ.coupling,
       kontrakt: integ.contract
+    });
+  });
+
+  // 13. Processer / Konceptuella värdeflöden (Zon 1 - explicit icke-BPMN, v4)
+  const processes: Array<{
+    id: string;
+    name: string;
+    code: string;
+    category: ProcessCategory;
+    dom: string;
+    ownerPerson: string;
+    caps: string[];
+    infos: string[];
+    techs: string[];
+  }> = [
+    {
+      id: "proc-seed-0",
+      name: "Order-to-Cash & Fakturering",
+      code: "PROC-SEED-01",
+      category: "Core",
+      dom: "dom-1",
+      ownerPerson: "person-3",
+      caps: ["cap-11", "cap-12", "cap-21"],
+      infos: ["info-1", "info-2"],
+      techs: ["app-2", "app-3", "app-4", "srv-1"]
+    },
+    {
+      id: "proc-seed-1",
+      name: "Kundonboarding & Kontoregistrering",
+      code: "PROC-SEED-02",
+      category: "Core",
+      dom: "dom-0",
+      ownerPerson: "person-1",
+      caps: ["cap-0", "cap-10", "cap-20"],
+      infos: ["info-0", "info-3"],
+      techs: ["app-0", "app-1", "app-6"]
+    },
+    {
+      id: "proc-seed-2",
+      name: "Arkitekturstyrning & Dispensuppföljning",
+      code: "PROC-SEED-03",
+      category: "Management",
+      dom: "dom-4",
+      ownerPerson: "person-0",
+      caps: ["cap-4", "cap-13"],
+      infos: ["info-3"],
+      techs: ["app-6"]
+    }
+  ];
+  processes.forEach(proc => {
+    seedNodes.push({
+      id: proc.id,
+      type: "Process",
+      name: proc.name,
+      description: `Konceptuellt värdeflöde (${proc.category}, ${proc.code}) som knyter samman förmågor, information och stödjande system utan BPMN-komplexitet.`,
+      code: proc.code,
+      processCategory: proc.category,
+      domainId: proc.dom,
+      ownerPersonId: proc.ownerPerson,
+      sourceOfTruth: "APM",
+      evidenceLevel: "Declared",
+      confidence: 90
+    });
+    seedEdges.push({ id: `edge-${proc.id}-dom`, sourceId: proc.id, targetId: proc.dom, type: "BELONGS_TO_DOMAIN" });
+    proc.caps.forEach(capId => {
+      seedEdges.push({ id: `edge-${proc.id}-cap-${capId}`, sourceId: proc.id, targetId: capId, type: "SUPPORTS_CAPABILITY" });
+    });
+    proc.infos.forEach(infoId => {
+      seedEdges.push({ id: `edge-${proc.id}-info-${infoId}`, sourceId: proc.id, targetId: infoId, type: "USES_INFORMATION" });
+    });
+    proc.techs.forEach(techId => {
+      seedEdges.push({ id: `edge-${proc.id}-tech-${techId}`, sourceId: proc.id, targetId: techId, type: "SUPPORTED_BY_TECH" });
+    });
+  });
+
+  // 14. Avvikelser / Tidsbegränsade arkitektur- & säkerhetsdispenser (Zon 3, v4)
+  const dispensations: Array<{
+    id: string;
+    name: string;
+    code: string;
+    domain: ExceptionDomain;
+    severity: CriticalityLevel;
+    status: ExceptionStatus;
+    expiresAt: string;
+    ownerTeam: string;
+    approvedBy: string;
+    decisionId?: string;
+    plan: string;
+    affectedIds: string[];
+  }> = [
+    {
+      id: "avv-seed-0",
+      name: "Tillfällig dispens från händelsestyrt glidlager (Mainframe Billing)",
+      code: "AVV-SEED-01",
+      domain: "Architecture",
+      severity: "High",
+      status: "AcceptedRisk",
+      expiresAt: "2027-06-30",
+      ownerTeam: "team-3",
+      approvedBy: "person-1",
+      decisionId: "dec-1",
+      plan: "Ersätts av CloudPay Target Ledger enligt scenario sc-1 innan Q3 2027.",
+      affectedIds: ["app-3", "app-4"]
+    },
+    {
+      id: "avv-seed-1",
+      name: "Tidsbegränsad dispens från mTLS på intern logistik-routing",
+      code: "AVV-SEED-02",
+      domain: "Security",
+      severity: "Critical",
+      status: "Open",
+      expiresAt: new Date(Date.now() + 21 * 86400 * 1000).toISOString().slice(0, 10),
+      ownerTeam: "team-2",
+      approvedBy: "person-0",
+      plan: "Aktivera mutual TLS mellan Logistics API Router och Kafka Event Broker.",
+      affectedIds: ["app-5"]
+    }
+  ];
+  dispensations.forEach(avv => {
+    seedNodes.push({
+      id: avv.id,
+      type: "Avvikelse",
+      name: avv.name,
+      description: `Tidsbegränsad ${avv.domain === "Security" ? "säkerhetsdispens" : "arkitekturdispens"} (${avv.code}).`,
+      code: avv.code,
+      exceptionDomain: avv.domain,
+      severity: avv.severity,
+      status: avv.status,
+      expiresAt: avv.expiresAt,
+      ownerTeamId: avv.ownerTeam,
+      approvedByPersonId: avv.approvedBy,
+      ...(avv.decisionId ? { decisionId: avv.decisionId } : {}),
+      remediationPlan: avv.plan,
+      affectedObjectIds: avv.affectedIds,
+      sourceOfTruth: "APM",
+      evidenceLevel: "Declared",
+      confidence: 95
+    });
+    seedEdges.push({ id: `edge-${avv.id}-team`, sourceId: avv.id, targetId: avv.ownerTeam, type: "OWNED_BY" });
+    avv.affectedIds.forEach(tgtId => {
+      seedEdges.push({ id: `edge-${avv.id}-applies-${tgtId}`, sourceId: avv.id, targetId: tgtId, type: "APPLIES_TO" });
     });
   });
 

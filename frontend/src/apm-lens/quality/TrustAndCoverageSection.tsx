@@ -275,43 +275,6 @@ export function TrustAndCoverageSection({
           </table>
         </div>
       </div>
-
-      {/* 3. Kända & accepterade undantag */}
-      <div className="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-3">
-        <div>
-          <h3 className="text-sm font-extrabold text-white">Kända &amp; accepterade undantag</h3>
-          <p className="text-xs text-slate-400">
-            Dokumenterade avgränsningar som redovisas transparent utan att blandas in i åtgärdslistan.
-          </p>
-        </div>
-
-        {report.knownExceptions.length === 0 ? (
-          <div className="text-xs text-slate-500">Inga dokumenterade undantag med avvikelser.</div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {report.knownExceptions.map(exc => (
-              <div
-                key={exc.id}
-                className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-white">
-                    {OBJECT_TYPE_LABELS[exc.objectType] || exc.objectType} · {exc.label} (
-                    <code className="text-slate-400">{exc.fieldName}</code>)
-                  </span>
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
-                    {exc.affectedCount} / {exc.totalEligible}
-                  </span>
-                </div>
-                <p className="text-slate-300">{exc.reason}</p>
-                <div className="text-[11px] text-slate-500">
-                  Omfattning: {exc.scopeDescription} · Beslut: {exc.acceptedBy} ({exc.acceptedAt})
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

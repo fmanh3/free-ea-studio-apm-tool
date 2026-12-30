@@ -619,6 +619,50 @@ export function expandNodeFromApmGraph(
         }
       }
     }
+  } else if (root.type === "Process") {
+    for (const e of graphEdges) {
+      if (e.sourceId !== root.id) continue;
+      const tgt = nodeById.get(e.targetId);
+      if (!tgt) continue;
+      if (e.type === "SUPPORTS_CAPABILITY" || tgt.type === "Formaga") {
+        candidates.push({
+          apmNode: tgt,
+          rfType: "capabilityNode",
+          relationType: "supports",
+          edgeLabel: "Stödjer förmåga",
+          direction: "fromAnchor"
+        });
+      } else if (e.type === "USES_INFORMATION" || tgt.type === "Information") {
+        candidates.push({
+          apmNode: tgt,
+          rfType: "infoNode",
+          relationType: "accesses",
+          edgeLabel: "Använder information",
+          direction: "fromAnchor"
+        });
+      } else if (e.type === "SUPPORTED_BY_TECH") {
+        candidates.push({
+          apmNode: tgt,
+          rfType:
+            tgt.type === "Service"
+              ? "appServiceNode"
+              : tgt.type === "Komponent"
+              ? "componentNode"
+              : "appNode",
+          relationType: "serves",
+          edgeLabel: "Stöds av",
+          direction: "fromAnchor"
+        });
+      } else if (e.type === "CHILD_OF" && tgt.type === "Process") {
+        candidates.push({
+          apmNode: tgt,
+          rfType: "processNode",
+          relationType: "composition",
+          edgeLabel: "Delprocess av",
+          direction: "fromAnchor"
+        });
+      }
+    }
   } else {
     // Applikation / Service / Komponent
     for (const e of graphEdges) {
