@@ -27,6 +27,7 @@ import { ProposeImpactsModal } from "./ProposeImpactsModal";
 import { TraceabilityMatrixModal } from "./TraceabilityMatrixModal";
 import { useEaStudio } from "./useEaStudio";
 import { WorkspaceToolsModal } from "./WorkspaceToolsModal";
+import { normalizePageReviewStatus, type StudioJumpTarget } from "./eaStudioTypes";
 
 function EaStudioAppContent() {
   const { core, collab, storage, lenses, editing } = useEaStudio();
@@ -109,7 +110,7 @@ function EaStudioAppContent() {
 
   const selectedNode = nodes.find(n => n.id === selectedNodeId);
   const activePage = pages.find(p => p.id === activePageId);
-  const isReviewedLocked = activePage?.reviewStatus === "reviewed";
+  const isReviewedLocked = normalizePageReviewStatus(activePage?.reviewStatus) === "Approved";
 
   return (
     <div className="flex h-full w-full bg-slate-950 text-slate-100 font-sans overflow-hidden">
@@ -296,10 +297,16 @@ function EaStudioAppContent() {
 }
 
 // Default export wrapper with ReactFlowProvider & EaStudioProvider to enable domain state without prop drilling
-export default function EaStudioApp() {
+export default function EaStudioApp({
+  initialTarget,
+  onClearInitialTarget
+}: {
+  initialTarget?: StudioJumpTarget | null;
+  onClearInitialTarget?: () => void;
+} = {}) {
   return (
     <ReactFlowProvider>
-      <EaStudioProvider>
+      <EaStudioProvider initialTarget={initialTarget} onClearInitialTarget={onClearInitialTarget}>
         <EaStudioAppContent />
       </EaStudioProvider>
     </ReactFlowProvider>

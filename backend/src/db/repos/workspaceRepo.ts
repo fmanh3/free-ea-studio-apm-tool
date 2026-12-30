@@ -2,6 +2,7 @@ import {
   type BoardPageElementRecord,
   type BoardPageRecord,
   type BoardSummaryDto,
+  type DetailedDiagramOccurrenceDto,
   type DiagramOccurrenceDto,
   type EAObjectType,
   type StudioArchitectureState,
@@ -9,6 +10,7 @@ import {
   type StudioCanvasNode,
   type StudioViewport,
   type PageReviewStatus,
+  type WorkspaceCatalogEntryDto,
   isContainerCanvasNodeKind,
   normalizeLocalChangeStatus,
   normalizePageReviewStatus,
@@ -147,6 +149,26 @@ interface RawDiagramOccurrenceRow extends Record<string, unknown> {
   architecture_state: string;
   review_status: string;
   canvas_node_id: string;
+  local_change_status: string | null;
+}
+
+interface RawDetailedDiagramOccurrenceRow extends RawDiagramOccurrenceRow {
+  folder_id: string | null;
+  folder_name: string | null;
+  node_kind: string;
+  label: string;
+}
+
+interface RawWorkspaceCatalogRow extends Record<string, unknown> {
+  board_id: string;
+  board_name: string;
+  page_id: string;
+  page_name: string;
+  architecture_state: string;
+  canvas_node_id: string;
+  node_kind: string;
+  label: string;
+  apm_object_id: string | null;
   local_change_status: string | null;
 }
 
@@ -707,6 +729,126 @@ export function createWorkspaceRepo(db: SqlDatabase) {
         if (status) dto.localChangeStatus = status;
         return dto;
       });
+    },
+
+    async listDetailedDiagramOccurrencesForObject(
+      objectId: string
+    ): Promise<DetailedDiagramOccurrenceDto[]> {
+      const res = await db.query<RawDetailedDiagramOccurrenceRow>(
+        `SELECT
+           b.id AS board_id,
+           b.name AS board_name,
+           b.folder_id AS folder_id,
+           f.name AS folder_name,
+           bp.id AS page_id,
+           bp.name AS page_name,
+           bp.architecture_state,
+           bp.review_status,
+           bpe.node_kind,
+           bpe.label,
+           bpe.canvas_node_id,
+           bpe.local_change_status
+         FROM board_page_elements bpe
+         JOIN board_pages bp ON bp.id = bpe.page_id
+         JOIN boards b ON b.id = bp.board_id
+         LEFT JOIN folders f ON f.id = b.folder_id
+         WHERE bpe.apm_object_id = $1
+         ORDER BY b.name ASC, bp.sort_order ASC, bpe.canvas_node_id ASC`,
+        [objectId]
+      );
+      return res.rows.map((r) => {
+        const dto: DetailedDiagramOccurrenceDto = {
+          boardId: r.board_id,
+          boardName: r.board_name,
+          folderId: r.folder_id ?? null,
+          folderName: r.folder_name ?? null,
+          pageId: r.page_id,
+          pageName: r.page_name,
+          architectureState: normalizeStudioArchitectureState(r.architecture_state),
+          reviewStatus: normalizePageReviewStatus(r.review_status),
+          nodeKind: r.node_kind,
+          label: r.label,
+          canvasNodeId: r.canvas_node_id
+        };
+        const status = normalizeLocalChangeStatus(r.local_change_status);
+        if (status) dto.localChangeStatus = status;
+        return dto;
+      });
+    },
+
+    async queryWorkspaceCatalogEntries(searchQuery = ""): Promise<WorkspaceCatalogEntryDto[]> {
+      const res = await db.query<RawWorkspaceCatalogRow>(
+        `SELECT
+           b.id AS board_id,
+           b.name AS board_name,
+           bp.id AS page_id,
+           bp.name AS page_name,
+           bp.architecture_state,
+           bpe.canvas_node_id,
+           bpe.node_kind,
+           bpe.label,
+           bpe.apm_object_id,
+           bpe.local_change_status
+         FROM board_page_elements bpe
+         JOIN board_pages bp ON bp.id = bpe.page_id
+         JOIN boards b ON b.id = bp.board_id
+         ORDER BY b.id ASC, bp.sort_order ASC, bp.id ASC, bpe.canvas_node_id ASC`
+      );
+
+      const index = new Map<string, WorkspaceCatalogEntryDto>();
+      for (const r of res.rows) {
+        const objectType = String(r.node_kind || "node").replace(/Node$/, "");
+        const label = String(r.label || r.canvas_node_id);
+        const apmId = r.apm_object_id ?? undefined;
+        const canonicalKey = apmId
+          ? `apm:${apmId}`
+          : `name:${objectType.toLowerCase()}:${label.trim().toLowerCase()}`;
+
+        let entry = index.get(canonicalKey);
+        if (!entry) {
+          entry = {
+            canonicalKey,
+            name: label,
+            objectType,
+            ...(apmId ? { apmId } : {}),
+            occurrencesCount: 0,
+            occurrences: []
+          };
+          index.set(canonicalKey, entry);
+        }
+        if (!entry.apmId && apmId) {
+          entry.apmId = apmId;
+        }
+        entry.occurrencesCount += 1;
+        const changeStatus = normalizeLocalChangeStatus(r.local_change_status);
+        entry.occurrences.push({
+          boardId: r.board_id,
+          boardName: r.board_name,
+          pageId: r.page_id,
+          pageName: r.page_name,
+          architectureState: normalizeStudioArchitectureState(r.architecture_state),
+          nodeId: r.canvas_node_id,
+          ...(changeStatus ? { changeStatus } : {})
+        });
+      }
+
+      const q = searchQuery.trim().toLowerCase();
+      let list = Array.from(index.values());
+      if (q) {
+        list = list.filter(
+          (e) =>
+            e.name.toLowerCase().includes(q) ||
+            e.objectType.toLowerCase().includes(q) ||
+            (e.apmId && e.apmId.toLowerCase().includes(q)) ||
+            e.occurrences.some(
+              (o) => o.boardName.toLowerCase().includes(q) || o.pageName.toLowerCase().includes(q)
+            )
+        );
+      }
+
+      return list.sort(
+        (a, b) => b.occurrencesCount - a.occurrencesCount || a.name.localeCompare(b.name, "sv")
+      );
     },
 
     async listBoards(filter?: { folderId?: string }): Promise<BoardRecord[]> {

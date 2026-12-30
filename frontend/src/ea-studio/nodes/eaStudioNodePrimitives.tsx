@@ -1,3 +1,4 @@
+import { resolveCanvasNodeApmObjectId } from "@shared";
 import { Handle, NodeResizer, Position, useViewport } from "reactflow";
 import { apmLinkable } from "../architectureModel";
 import type { EaNodeData } from "../eaStudioTypes";
@@ -49,7 +50,8 @@ export const ApmStatusBadge = ({ data, kind }: { data?: EaNodeData; kind?: strin
   const changeStatus = data?.changeStatus;
   const isDerived = Boolean(data?.lensStyle?.isDerived);
 
-  const isLinked = Boolean(data?.reference || data?.apmId);
+  const isLinked = Boolean(resolveCanvasNodeApmObjectId({ data }));
+  const isMissingInCatalog = Boolean(data?.liveApm?.missing);
 
   return (
     <span className="inline-flex items-center gap-1 shrink-0 select-none">
@@ -75,11 +77,19 @@ export const ApmStatusBadge = ({ data, kind }: { data?: EaNodeData; kind?: strin
           HÄRLEDD
         </span>
       )}
-      {isLinkable &&
+      {isMissingInCatalog ? (
+        <span
+          className="px-1.5 py-0.2 rounded text-[7px] font-extrabold uppercase tracking-wider font-mono bg-rose-950 text-rose-200 border border-rose-500/70"
+          title="Katalogobjekt saknas i APM Lens (raderat eller okänt ID)."
+        >
+          ⚠ Katalogobjekt saknas
+        </span>
+      ) : (
+        isLinkable &&
         (isLinked ? (
           <span
             className="px-1.5 py-0.2 rounded text-[7px] font-extrabold uppercase tracking-wider font-mono bg-purple-950 text-purple-300 border border-purple-500/50 shadow-xs flex items-center gap-1"
-            title="APM-länkad: Detta objekt förvaltas i APM Lens och namnet ägs av registret."
+            title="APM-länkad: Detta objekt förvaltas i APM Lens och hämtar levande metadata från registret."
           >
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
             APM
@@ -91,7 +101,8 @@ export const ApmStatusBadge = ({ data, kind }: { data?: EaNodeData; kind?: strin
           >
             Skiss
           </span>
-        ))}
+        ))
+      )}
     </span>
   );
 };

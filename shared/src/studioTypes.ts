@@ -131,6 +131,37 @@ export interface DiagramOccurrenceDto {
   localChangeStatus?: LocalChangeStatus;
 }
 
+export interface DetailedDiagramOccurrenceDto extends DiagramOccurrenceDto {
+  folderId: string | null;
+  folderName: string | null;
+  nodeKind: string;
+  label: string;
+}
+
+export interface ObjectDiagramOccurrencesResponseDto {
+  objectId: string;
+  occurrences: DetailedDiagramOccurrenceDto[];
+}
+
+export interface WorkspaceCatalogOccurrenceDto {
+  boardId: string;
+  boardName: string;
+  pageId: string;
+  pageName: string;
+  architectureState: StudioArchitectureState;
+  nodeId: string;
+  changeStatus?: LocalChangeStatus;
+}
+
+export interface WorkspaceCatalogEntryDto {
+  canonicalKey: string;
+  name: string;
+  objectType: string;
+  apmId?: string;
+  occurrencesCount: number;
+  occurrences: WorkspaceCatalogOccurrenceDto[];
+}
+
 const CONTAINER_NODE_KINDS = new Set([
   "swimlaneNode",
   "swimlane",

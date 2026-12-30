@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import { AUTH_EXPIRED_EVENT, getApiUrl, notifyIfUnauthorized } from "./apm-lens/apiClient";
+import { OPEN_STUDIO_PAGE_EVENT, type StudioJumpPayload } from "./apm-lens/explorer/ObjectDiagramOccurrencesSection";
 import { WorkspaceErrorBoundary } from "./WorkspaceErrorBoundary";
 
 const ApmLensApp = lazy(() => import("./apm-lens/ApmLensApp"));
@@ -336,13 +337,46 @@ function LoginScreen({
   );
 }
 
+function readInitialStudioJumpTarget(): { initialApp: "apm" | "studio"; jumpTarget: StudioJumpPayload | null } {
+  if (typeof window === "undefined") {
+    return { initialApp: "apm", jumpTarget: null };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const appParam = params.get("app");
+  const boardId = params.get("boardId");
+  const pageId = params.get("pageId") || undefined;
+  const nodeId = params.get("nodeId") || undefined;
+  const jumpTarget = boardId && pageId ? { boardId, pageId, canvasNodeId: nodeId } : null;
+  return {
+    initialApp: appParam === "studio" || jumpTarget ? "studio" : "apm",
+    jumpTarget
+  };
+}
+
 export default function App() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem("labb_token"));
   const [user, setUser] = useState<UserProfile | null>(readStoredUserProfile);
-  const [currentApp, setCurrentApp] = useState<"apm" | "studio">("apm");
+  const [{ initialApp, jumpTarget: initialJumpTarget }] = useState(readInitialStudioJumpTarget);
+  const [currentApp, setCurrentApp] = useState<"apm" | "studio">(initialApp);
+  const [studioJumpTarget, setStudioJumpTarget] = useState<StudioJumpPayload | null>(initialJumpTarget);
   const [mcpTokenStatus, setMcpTokenStatus] = useState<string | null>(null);
   const [runtimeConfig, setRuntimeConfig] = useState<AppRuntimeConfig | null>(null);
   const [brokerError, setBrokerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOpenStudioPage = (evt: Event) => {
+      const custom = evt as CustomEvent<StudioJumpPayload>;
+      if (!custom.detail?.boardId) return;
+      setStudioJumpTarget(custom.detail);
+      setCurrentApp("studio");
+    };
+    window.addEventListener(OPEN_STUDIO_PAGE_EVENT, onOpenStudioPage);
+    return () => window.removeEventListener(OPEN_STUDIO_PAGE_EVENT, onOpenStudioPage);
+  }, []);
+
+  const clearStudioJumpTarget = useCallback(() => {
+    setStudioJumpTarget(null);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -575,7 +609,11 @@ export default function App() {
               </div>
             }
           >
-            {currentApp === "apm" ? <ApmLensApp /> : <EaStudioApp />}
+            {currentApp === "apm" ? (
+              <ApmLensApp />
+            ) : (
+              <EaStudioApp initialTarget={studioJumpTarget} onClearInitialTarget={clearStudioJumpTarget} />
+            )}
           </Suspense>
         </WorkspaceErrorBoundary>
       </div>

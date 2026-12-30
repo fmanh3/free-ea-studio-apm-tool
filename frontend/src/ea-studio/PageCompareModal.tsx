@@ -6,6 +6,54 @@ interface PageInfo {
   architectureState?: string;
 }
 
+interface ComparedPageSummary {
+  id: string;
+  name: string;
+  architectureState?: string;
+  nodesCount: number;
+}
+
+interface CompareNodeCell {
+  present: boolean;
+  changeStatus?: string;
+  replacesTarget?: string;
+}
+
+interface CompareNodeRow {
+  canonicalKey: string;
+  displayName: string;
+  objectType: string;
+  apmId?: string;
+  hasDiff?: boolean;
+  cells?: Record<string, CompareNodeCell>;
+}
+
+interface CompareEdgeCell {
+  present: boolean;
+  label?: string;
+}
+
+interface CompareEdgeRow {
+  canonicalEdgeKey: string;
+  fromName: string;
+  toName: string;
+  relationType: string;
+  hasDiff?: boolean;
+  cells?: Record<string, CompareEdgeCell>;
+}
+
+interface PageComparisonResponse {
+  summary?: {
+    totalUniqueNodes: number;
+    diffNodeCount: number;
+    totalUniqueEdges: number;
+    replacesCount: number;
+  };
+  comparedPages?: ComparedPageSummary[];
+  nodeRows?: CompareNodeRow[];
+  edgeRows?: CompareEdgeRow[];
+}
+
 interface PageCompareModalProps {
   boardId: string;
   pages: PageInfo[];
@@ -21,7 +69,7 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>(() => pages.slice(0, 10).map(p => p.id));
   const [onlyDifferences, setOnlyDifferences] = useState<boolean>(false);
-  const [data, setData] = useState<any | null>(null);
+  const [data, setData] = useState<PageComparisonResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [tabMode, setTabMode] = useState<"nodes" | "edges">("nodes");
 
@@ -178,7 +226,7 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
                 <tr className="border-b border-slate-800 text-[10px] uppercase text-slate-400 font-mono">
                   <th className="py-2 pr-4">Objekt</th>
                   <th className="py-2 pr-4">Typ / APM-ID</th>
-                  {(data.comparedPages || []).map((cp: any) => (
+                  {(data.comparedPages || []).map(cp => (
                     <th key={cp.id} className="py-2 px-3 bg-slate-950/60 border-l border-slate-800">
                       <div className="text-slate-200 font-bold">{cp.name}</div>
                       <div className="text-[9px] text-slate-500">{cp.architectureState} • {cp.nodesCount} noder</div>
@@ -187,7 +235,7 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {(data.nodeRows || []).map((row: any) => (
+                {(data.nodeRows || []).map(row => (
                   <tr
                     key={row.canonicalKey}
                     className={`border-b border-slate-800/60 hover:bg-slate-800/30 ${
@@ -199,7 +247,7 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
                       {row.objectType}
                       {row.apmId && <span className="ml-1.5 text-purple-400">({row.apmId})</span>}
                     </td>
-                    {(data.comparedPages || []).map((cp: any) => {
+                    {(data.comparedPages || []).map(cp => {
                       const cell = row.cells?.[cp.id];
                       return (
                         <td key={cp.id} className="py-2.5 px-3 border-l border-slate-800/60">
@@ -228,7 +276,7 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
                 <tr className="border-b border-slate-800 text-[10px] uppercase text-slate-400 font-mono">
                   <th className="py-2 pr-4">Källa → Mål</th>
                   <th className="py-2 pr-4">Relationstyp</th>
-                  {(data.comparedPages || []).map((cp: any) => (
+                  {(data.comparedPages || []).map(cp => (
                     <th key={cp.id} className="py-2 px-3 bg-slate-950/60 border-l border-slate-800">
                       {cp.name}
                     </th>
@@ -236,7 +284,7 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {(data.edgeRows || []).map((er: any) => (
+                {(data.edgeRows || []).map(er => (
                   <tr
                     key={er.canonicalEdgeKey}
                     className={`border-b border-slate-800/60 hover:bg-slate-800/30 ${
@@ -257,7 +305,7 @@ export const PageCompareModal: React.FC<PageCompareModalProps> = ({
                         {er.relationType === "replaces" ? "Ersätts av (replaces)" : er.relationType}
                       </span>
                     </td>
-                    {(data.comparedPages || []).map((cp: any) => {
+                    {(data.comparedPages || []).map(cp => {
                       const c = er.cells?.[cp.id];
                       return (
                         <td key={cp.id} className="py-2 px-3 border-l border-slate-800/60 text-[10px]">

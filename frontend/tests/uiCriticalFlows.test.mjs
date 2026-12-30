@@ -372,6 +372,9 @@ function createApiRouter(overrides = {}) {
         {
           id: "page-1",
           name: "Översikt",
+          architectureState: "AsIs",
+          reviewStatus: "Draft",
+          revision: 1,
           nodes: [
             {
               id: "node-1",
@@ -382,7 +385,7 @@ function createApiRouter(overrides = {}) {
           ],
           edges: []
         },
-        { id: "page-2", name: "Detaljvy", nodes: [], edges: [] }
+        { id: "page-2", name: "Detaljvy", architectureState: "Target", reviewStatus: "Draft", revision: 1, nodes: [], edges: [] }
       ]
     },
     "board-domain-2": {
@@ -450,6 +453,22 @@ function createApiRouter(overrides = {}) {
     }
     if (method === "POST" && parsedUrl.pathname === "/api/boards") {
       return jsonResponse({ success: true });
+    }
+    const pagePutMatch = parsedUrl.pathname.match(/^\/api\/boards\/([^/]+)\/pages\/([^/]+)$/);
+    if (method === "PUT" && pagePutMatch) {
+      const boardId = decodeURIComponent(pagePutMatch[1]);
+      const pageId = decodeURIComponent(pagePutMatch[2]);
+      return jsonResponse({
+        id: pageId,
+        boardId,
+        sortOrder: 0,
+        name: body?.name || "Översikt",
+        architectureState: body?.architectureState || "AsIs",
+        reviewStatus: body?.reviewStatus || "Draft",
+        nodes: body?.nodes || [],
+        edges: body?.edges || [],
+        revision: typeof body?.expectedRevision === "number" ? body.expectedRevision + 1 : 2
+      });
     }
 
     return jsonResponse({});
@@ -570,16 +589,26 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
     }
   });
 
-  it("saves board to /api/boards and surfaces visible 503 alert banner with retry recovery (ADR 0004)", async () => {
+  it("saves active page to /api/boards/:id/pages/:pageId with expectedRevision and surfaces visible 503 alert banner with retry recovery (ADR 0004)", async () => {
     let saveAttempts = 0;
     const api = createApiRouter({
-      onRequest: async ({ method, pathname }) => {
-        if (method === "POST" && pathname === "/api/boards") {
+      onRequest: async ({ method, pathname, body }) => {
+        if (method === "PUT" && pathname === "/api/boards/board-ea-workflows/pages/page-1") {
           saveAttempts += 1;
           if (saveAttempts === 1) {
             return jsonResponse({ error: "PostgreSQL ej nåbar" }, 503);
           }
-          return jsonResponse({ success: true });
+          return jsonResponse({
+            id: "page-1",
+            boardId: "board-ea-workflows",
+            sortOrder: 0,
+            name: body?.name || "Översikt",
+            architectureState: body?.architectureState || "AsIs",
+            reviewStatus: body?.reviewStatus || "Draft",
+            nodes: body?.nodes || [],
+            edges: body?.edges || [],
+            revision: 2
+          });
         }
         return null;
       }
@@ -611,10 +640,12 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
       await ui.click(retrySaveBtn);
 
       await ui.wait(() => !ui.container.querySelector('[role="alert"]')?.textContent?.includes("Kunde inte spara"), "save error banner cleared after 200");
-      const postBoards = api.requests.filter(r => r.method === "POST" && r.path === "/api/boards");
-      assert.equal(postBoards.length, 2);
-      assert.equal(postBoards[0].body.id, "board-ea-workflows");
-      assert.equal(postBoards[0].body.pages.length, 2);
+      const putPages = api.requests.filter(
+        r => r.method === "PUT" && r.path === "/api/boards/board-ea-workflows/pages/page-1"
+      );
+      assert.equal(putPages.length, 2);
+      assert.equal(putPages[0].body.expectedRevision, 1);
+      assert.equal(putPages[0].body.nodes.length, 1);
       assert.ok(ui.alerts.some(msg => msg.includes("Sparat!")));
     } finally {
       await ui.cleanup();

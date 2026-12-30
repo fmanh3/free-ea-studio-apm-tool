@@ -3,11 +3,12 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { addEdge, MarkerType } from "reactflow";
 import type { Edge, Node } from "reactflow";
 import type * as Y from "yjs";
-import { getApiUrl } from "../apm-lens/apiClient";
+import { getApiUrl, notifyIfUnauthorized } from "../apm-lens/apiClient";
 import type { ApmChildTemplate } from "./ApmChildrenModal";
 import {
-  DEFAULT_APM_CATALOG,
+  resolveCanvasNodeApmObjectId,
   type ApmCatalogItem,
+  type LiveApmMetadata,
   type NodeContextMenuState,
   type OverlayMode,
   type PublishFormItem,
@@ -58,8 +59,9 @@ export function useEaStudioLensesAndApm({
   yjsNodes,
   yjsEdges
 }: UseEaStudioLensesAndApmParams) {
-  const [apmCatalog, setApmCatalog] = useState<ApmCatalogItem[]>(DEFAULT_APM_CATALOG);
+  const [apmCatalog, setApmCatalog] = useState<ApmCatalogItem[]>([]);
   const [isApmLoading, setIsApmLoading] = useState(false);
+  const [apmCatalogError, setApmCatalogError] = useState<string | null>(null);
 
   const [activeLensId, setActiveLensId] = useState<LensId>("standard");
   const [lensParameterId, setLensParameterId] = useState<string | undefined>(undefined);
@@ -72,27 +74,33 @@ export function useEaStudioLensesAndApm({
 
   const loadApmCatalog = useCallback(async () => {
     setIsApmLoading(true);
+    setApmCatalogError(null);
     try {
       const token = localStorage.getItem("labb_token") || "";
       const res = await fetch(getApiUrl("/api/graph/nodes"), {
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          const formatted: ApmCatalogItem[] = (data as RawApmGraphNode[]).map(n => ({
-            id: n.id,
-            name: n.name,
-            type: n.type || "Applikation",
-            tempo: typeof n.tempo === "number" ? n.tempo : undefined,
-            criticality: n.criticality || undefined,
-            desc: n.description || n.desc || ""
-          }));
-          setApmCatalog(formatted);
-        }
+      if (notifyIfUnauthorized(res)) return;
+      if (!res.ok) {
+        setApmCatalog([]);
+        setApmCatalogError(`Kunde inte hämta APM-katalogen (${res.status}).`);
+        return;
       }
+      const data = await res.json();
+      const rawList = Array.isArray(data) ? (data as RawApmGraphNode[]) : [];
+      const formatted: ApmCatalogItem[] = rawList.map(n => ({
+        id: n.id,
+        name: n.name,
+        type: n.type || "Applikation",
+        tempo: typeof n.tempo === "number" ? n.tempo : undefined,
+        criticality: n.criticality || undefined,
+        desc: n.description || n.desc || ""
+      }));
+      setApmCatalog(formatted);
     } catch (err) {
       console.warn("Kunde inte hämta live APM-katalog från /api/graph/nodes:", err);
+      setApmCatalog([]);
+      setApmCatalogError("Kunde inte nå APM-katalogen (/api/graph/nodes).");
     } finally {
       setIsApmLoading(false);
     }
@@ -175,22 +183,48 @@ export function useEaStudioLensesAndApm({
     return { placedLabels, dimmedNodeIds };
   }, [nodes, edges, lensEvaluation, activeLensBucketKey]);
 
+  const apmById = useMemo(() => new Map(apmCatalog.map(item => [item.id, item])), [apmCatalog]);
+
   const renderedNodes = useMemo(() => {
-    if (!lensEvaluation || activeLensId === "standard") return nodes;
+    const hasLens = Boolean(lensEvaluation && activeLensId !== "standard");
     return nodes.map(n => {
-      const ls = lensEvaluation.nodeStyles?.[n.id];
-      if (!ls) return n;
-      const lensDimmed = activeLensBucketKey !== null && ls.bucketKey !== activeLensBucketKey;
+      const apmObjectId = resolveCanvasNodeApmObjectId(n);
+      let liveApm: LiveApmMetadata | undefined;
+      if (apmObjectId) {
+        const item = apmById.get(apmObjectId);
+        if (item) {
+          liveApm = {
+            id: item.id,
+            name: item.name,
+            type: item.type,
+            tempo: item.tempo,
+            criticality: item.criticality,
+            missing: false
+          };
+        } else if (!isApmLoading && !apmCatalogError) {
+          liveApm = {
+            id: apmObjectId,
+            name: String(n.data?.label || apmObjectId),
+            type: "Saknas",
+            missing: true
+          };
+        }
+      }
+
+      const ls = hasLens ? lensEvaluation?.nodeStyles?.[n.id] : undefined;
+      const lensDimmed = hasLens && ls && activeLensBucketKey !== null && ls.bucketKey !== activeLensBucketKey;
+      if (!liveApm && !ls) return n;
+
       return {
         ...n,
         data: {
           ...n.data,
-          lensStyle: ls,
-          lensDimmed
+          ...(liveApm ? { liveApm } : {}),
+          ...(ls ? { lensStyle: ls, lensDimmed } : {})
         }
       };
     });
-  }, [nodes, lensEvaluation, activeLensId, activeLensBucketKey]);
+  }, [nodes, apmById, isApmLoading, apmCatalogError, lensEvaluation, activeLensId, activeLensBucketKey]);
 
   const handleUpdateActiveOverlay = (overlay: OverlayMode) => {
     setActiveOverlay(overlay);
@@ -213,7 +247,7 @@ export function useEaStudioLensesAndApm({
     setNodeContextMenu(null);
     try {
       const token = localStorage.getItem("labb_token") || "";
-      const existingApmIds = nodes.map(n => n.data?.reference || n.data?.apmId).filter(Boolean);
+      const existingApmIds = nodes.map(n => resolveCanvasNodeApmObjectId(n)).filter(Boolean);
       const res = await fetch(getApiUrl("/api/ea/expand-node"), {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -221,7 +255,7 @@ export function useEaStudioLensesAndApm({
           anchorNodeId: anchor.id,
           anchorX: anchor.position.x,
           anchorY: anchor.position.y,
-          apmId: anchor.data?.reference || anchor.data?.apmId,
+          apmId: resolveCanvasNodeApmObjectId(anchor),
           label: anchor.data?.label,
           nodeType: anchor.type,
           existingApmIds
@@ -265,15 +299,17 @@ export function useEaStudioLensesAndApm({
     setNodes(nds =>
       nds.map(n => {
         if (n.id === selectedNodeId) {
+          const cleanData = { ...n.data };
+          delete cleanData.reference;
+          delete cleanData.apmId;
+          delete cleanData.tempo;
+          delete cleanData.criticality;
           const updated = {
             ...n,
             data: {
-              ...n.data,
+              ...cleanData,
               label: apmItem.name,
-              reference: apmItem.id,
-              apmId: apmItem.id,
-              ...(apmItem.tempo !== undefined ? { tempo: apmItem.tempo } : {}),
-              ...(apmItem.criticality ? { criticality: apmItem.criticality } : {}),
+              apmObjectId: apmItem.id,
               description: apmItem.desc
             }
           };
@@ -291,9 +327,12 @@ export function useEaStudioLensesAndApm({
       nds.map(n => {
         if (n.id === selectedNodeId) {
           const newData = { ...n.data };
+          delete newData.apmObjectId;
           delete newData.reference;
+          delete newData.apmId;
           delete newData.tempo;
           delete newData.criticality;
+          delete newData.liveApm;
           const updated = { ...n, data: newData };
           if (yjsNodes) yjsNodes.set(n.id, sanitizeNodeForYjs(updated));
           return updated;
@@ -392,10 +431,7 @@ export function useEaStudioLensesAndApm({
       data: {
         label: apmItem.name,
         description: apmItem.desc,
-        reference: apmItem.id,
-        apmId: apmItem.id,
-        ...(apmItem.tempo !== undefined ? { tempo: apmItem.tempo } : {}),
-        ...(apmItem.criticality ? { criticality: apmItem.criticality } : {}),
+        apmObjectId: apmItem.id,
         createdBy: creatorName,
         createdAt: creationTime
       }
@@ -415,7 +451,7 @@ export function useEaStudioLensesAndApm({
 
   const handlePrepareBatchPublish = () => {
     const eligibleNodes = nodes.filter(
-      n => !n.id.includes("apm-ref") && n.type !== "stickyNode" && n.type !== "groupNode"
+      n => !resolveCanvasNodeApmObjectId(n) && n.type !== "stickyNode" && n.type !== "groupNode" && n.type !== "swimlaneNode"
     );
     const formFields: PublishFormItem[] = eligibleNodes.map(n => ({
       id: n.id,
@@ -438,9 +474,14 @@ export function useEaStudioLensesAndApm({
 
   const handleCommitBatchPublish = async () => {
     const token = localStorage.getItem("labb_token") || "";
+    const publishedIdByNodeId = new Map<string, string>();
     for (const item of publishForm) {
+      const targetApmId = item.id.startsWith("node-")
+        ? item.id
+        : `app-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      publishedIdByNodeId.set(item.id, targetApmId);
       const apmPayload = {
-        id: item.id.startsWith("node-") ? item.id : `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: targetApmId,
         name: item.name,
         type: "Applikation",
         tempo: item.tempo || 12,
@@ -466,16 +507,18 @@ export function useEaStudioLensesAndApm({
     const updatedNodes = nodes.map(node => {
       const formItem = publishForm.find(f => f.id === node.id);
       if (formItem) {
+        const cleanData = { ...node.data };
+        delete cleanData.reference;
+        delete cleanData.apmId;
+        delete cleanData.tempo;
+        delete cleanData.criticality;
         return {
           ...node,
           type: "apmRefNode",
           data: {
-            ...node.data,
+            ...cleanData,
             label: formItem.name,
-            tempo: formItem.tempo,
-            criticality: formItem.criticality,
-            reference: formItem.id,
-            apmId: formItem.id
+            apmObjectId: publishedIdByNodeId.get(formItem.id) || formItem.id
           }
         };
       }
@@ -496,6 +539,7 @@ export function useEaStudioLensesAndApm({
 
   return {
     apmCatalog,
+    apmCatalogError,
     isApmLoading,
     loadApmCatalog,
     activeLensId,

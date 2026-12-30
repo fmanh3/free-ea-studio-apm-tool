@@ -227,28 +227,39 @@ export const TechServiceNode = ({ id, selected, data }: NodeProps<EaNodeData>) =
 // --- APM KOPPLING ---
 
 // 10. APM Live Reference Node (Purple border indicating read-only live sync from APM Lens)
-export const ApmRefNode = ({ selected, data }: NodeProps<EaNodeData>) => (
-  <div className="bg-slate-900 border-2 border-purple-500 text-slate-100 rounded-xl p-3 shadow-lg shadow-purple-950/20 w-full h-full min-w-[140px] min-h-[55px] relative font-sans select-none flex flex-col justify-between">
-    <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
-    <MultiSideHandles handleColor="!bg-purple-500" />
-    <div>
-      <div className="flex justify-between items-start mb-1.5">
-        <span className="text-[8px] font-bold text-purple-400 uppercase tracking-widest font-mono flex items-center gap-1">
-          <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
-          APM-Referens
-        </span>
-        <svg className="w-3.5 h-3.5 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-        </svg>
+export const ApmRefNode = ({ selected, data }: NodeProps<EaNodeData>) => {
+  const liveTempo = data.liveApm?.tempo ?? data.tempo;
+  const liveCrit = data.liveApm?.criticality ?? data.criticality;
+  const isMissing = Boolean(data.liveApm?.missing);
+  return (
+    <div
+      className={`bg-slate-900 border-2 ${
+        isMissing ? "border-rose-500" : "border-purple-500"
+      } text-slate-100 rounded-xl p-3 shadow-lg shadow-purple-950/20 w-full h-full min-w-[140px] min-h-[55px] relative font-sans select-none flex flex-col justify-between`}
+    >
+      <StandardNodeResizer isVisible={selected} minWidth={140} minHeight={55} />
+      <MultiSideHandles handleColor={isMissing ? "!bg-rose-500" : "!bg-purple-500"} />
+      <div>
+        <div className="flex justify-between items-start mb-1.5 gap-1">
+          <span className="text-[8px] font-bold text-purple-400 uppercase tracking-widest font-mono flex items-center gap-1">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isMissing ? "bg-rose-400" : "bg-emerald-400 animate-pulse"
+              }`}
+            />
+            {isMissing ? "Katalogobjekt saknas" : "APM-Referens"}
+          </span>
+          <ApmStatusBadge data={data} kind="apmRefNode" />
+        </div>
+        <div className="text-xs font-black text-purple-100">{data.liveApm?.name || data.label}</div>
       </div>
-      <div className="text-xs font-black text-purple-100">{data.label}</div>
+      <div className="mt-2 pt-1.5 border-t border-slate-800 flex justify-between text-[7.5px] text-slate-400 font-mono">
+        <span>{liveTempo !== undefined ? `Tempo: ${liveTempo}m` : "Tempo: —"}</span>
+        <span>{liveCrit ? `Krit: ${liveCrit}` : "Krit: —"}</span>
+      </div>
     </div>
-    <div className="mt-2 pt-1.5 border-t border-slate-800 flex justify-between text-[7.5px] text-slate-500 font-mono">
-      <span>Tempo: {data.tempo || 1}m</span>
-      <span>Krit: {data.criticality || "High"}</span>
-    </div>
-  </div>
-);
+  );
+};
 
 // ==================== OUNDGÄNGLIGA ELEMENT (Note-its & Grupper) ====================
 

@@ -51,6 +51,8 @@ export interface UseEaStudioCanvasEditingParams {
   lensEvaluation: LensEvaluationResult | null;
   handleSelectLens: (lensId: LensId, paramId?: string, optId?: string) => Promise<void>;
   resetLensToStandard: () => void;
+  onPageCreated?: (page: ViewPage, sortOrder: number) => void;
+  onPageDeleted?: (pageId: string) => void;
 }
 
 const getNodeDimensions = (n: Node) => {
@@ -90,7 +92,9 @@ export function useEaStudioCanvasEditing({
   yjsEdges,
   lensEvaluation,
   handleSelectLens,
-  resetLensToStandard
+  resetLensToStandard,
+  onPageCreated,
+  onPageDeleted
 }: UseEaStudioCanvasEditingParams) {
   const [guides, setGuides] = useState<Guide[]>([]);
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
@@ -467,9 +471,12 @@ export function useEaStudioCanvasEditing({
     setPages(prev => prev.map(p => (p.id === activePageId ? { ...p, nodes, edges } : p)));
 
     const newPageId = `page-${Date.now()}`;
+    const nextOrder = pages.length;
     const newPage: ViewPage = {
       id: newPageId,
       name: `Flik ${pages.length + 1}`,
+      architectureState: "Target",
+      reviewStatus: "Draft",
       nodes: [],
       edges: []
     };
@@ -478,6 +485,7 @@ export function useEaStudioCanvasEditing({
     activateRoomCanvas(activeBoardId, newPageId, [], []);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
+    onPageCreated?.(newPage, nextOrder);
   };
 
   const handleDeletePage = (pageId: string, e: React.MouseEvent) => {
@@ -496,6 +504,7 @@ export function useEaStudioCanvasEditing({
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
     }
+    onPageDeleted?.(pageId);
   };
 
   const handleStartRenamePage = (pageId: string, currentName: string, e: React.MouseEvent) => {

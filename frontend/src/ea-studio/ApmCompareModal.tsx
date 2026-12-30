@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
+import { resolveCanvasNodeApmObjectId } from "@shared";
 import type { Node, Edge } from "reactflow";
-import { getApiUrl } from "../apm-lens/apiClient";
+import { getApiUrl, notifyIfUnauthorized } from "../apm-lens/apiClient";
 
 export interface ApmCompareModalProps {
   isOpen: boolean;
@@ -10,13 +11,12 @@ export interface ApmCompareModalProps {
   onAddMissingRelation: (sourceId: string, targetId: string, relationType: string) => void;
 }
 
-// Canonical truths fallback from APM catalog relations
-const DEFAULT_CANONICAL_RELATIONS = [
-  { sourceApmId: "sys-1", targetApmId: "sys-2", type: "dependsOn", label: "Kundportal -> Betalningsmotor" },
-  { sourceApmId: "sys-2", targetApmId: "sys-3", type: "dependsOn", label: "Betalningsmotor -> Gamla Reskontran" },
-  { sourceApmId: "sys-1", targetApmId: "sys-4", type: "dataFlow", label: "Kundportal -> CRM Core" },
-  { sourceApmId: "sys-2", targetApmId: "sys-5", type: "dependsOn", label: "Betalningsmotor -> Identity Service" }
-];
+interface CanonicalRelationRow {
+  sourceApmId: string;
+  targetApmId: string;
+  type: string;
+  label: string;
+}
 
 export function ApmCompareModal({
   isOpen,
@@ -25,58 +25,64 @@ export function ApmCompareModal({
   edges,
   onAddMissingRelation
 }: ApmCompareModalProps) {
-  const [canonicalRelations, setCanonicalRelations] = useState(DEFAULT_CANONICAL_RELATIONS);
+  const [canonicalRelations, setCanonicalRelations] = useState<CanonicalRelationRow[]>([]);
   const [isLoadingCanonical, setIsLoadingCanonical] = useState(false);
+  const [compareError, setCompareError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     const loadLiveRelations = async () => {
       setIsLoadingCanonical(true);
+      setCompareError(null);
       try {
         const token = localStorage.getItem("labb_token") || "";
         const [edgesRes, nodesRes] = await Promise.all([
           fetch(getApiUrl("/api/graph/edges"), { headers: { Authorization: `Bearer ${token}` } }),
           fetch(getApiUrl("/api/graph/nodes"), { headers: { Authorization: `Bearer ${token}` } })
         ]);
-
-        if (edgesRes.ok) {
-          const edgeData = (await edgesRes.json()) as Array<{
-            sourceId?: string;
-            source?: string;
-            targetId?: string;
-            target?: string;
-            type?: string;
-            kontrakt?: string;
-          }>;
-          const nodesData = nodesRes.ok ? ((await nodesRes.json()) as Array<{ id: string; name: string }>) : [];
-          const nodeNameMap = new Map<string, string>();
-          nodesData.forEach(n => nodeNameMap.set(n.id, n.name));
-
-          if (Array.isArray(edgeData) && edgeData.length > 0) {
-            const mapped = edgeData
-              .map(e => {
-                const srcId = e.sourceId || e.source || "";
-                const tgtId = e.targetId || e.target || "";
-                const srcName = nodeNameMap.get(srcId) || srcId;
-                const tgtName = nodeNameMap.get(tgtId) || tgtId;
-                return {
-                  sourceApmId: srcId,
-                  targetApmId: tgtId,
-                  type: e.type || "dependsOn",
-                  label: e.kontrakt || `${srcName} -> ${tgtName}`
-                };
-              })
-              .filter(m => m.sourceApmId && m.targetApmId);
-            setCanonicalRelations(mapped);
-          }
+        if (notifyIfUnauthorized(edgesRes) || notifyIfUnauthorized(nodesRes)) return;
+        if (!edgesRes.ok || !nodesRes.ok) {
+          setCanonicalRelations([]);
+          setCompareError("Kunde inte hämta kanoniska relationer från APM-grafen.");
+          return;
         }
+
+        const edgeData = (await edgesRes.json()) as Array<{
+          sourceId?: string;
+          source?: string;
+          targetId?: string;
+          target?: string;
+          type?: string;
+          kontrakt?: string;
+        }>;
+        const nodesData = (await nodesRes.json()) as Array<{ id: string; name: string }>;
+        const nodeNameMap = new Map<string, string>();
+        nodesData.forEach(n => nodeNameMap.set(n.id, n.name));
+
+        const mapped = (Array.isArray(edgeData) ? edgeData : [])
+          .map(e => {
+            const srcId = e.sourceId || e.source || "";
+            const tgtId = e.targetId || e.target || "";
+            const srcName = nodeNameMap.get(srcId) || srcId;
+            const tgtName = nodeNameMap.get(tgtId) || tgtId;
+            return {
+              sourceApmId: srcId,
+              targetApmId: tgtId,
+              type: e.type || "dependsOn",
+              label: e.kontrakt || `${srcName} -> ${tgtName}`
+            };
+          })
+          .filter(m => m.sourceApmId && m.targetApmId);
+        setCanonicalRelations(mapped);
       } catch (err) {
-        console.warn("[APM COMPARE] Kunde inte hämta live-kanter från graf, använder fallback:", err);
+        console.warn("[APM COMPARE] Kunde inte hämta live-kanter från graf:", err);
+        setCanonicalRelations([]);
+        setCompareError("Kunde inte nå APM-grafen för kanonisk jämförelse.");
       } finally {
         setIsLoadingCanonical(false);
       }
     };
-    loadLiveRelations();
+    void loadLiveRelations();
   }, [isOpen]);
 
   // Compute comparison between canvas and APM truth
@@ -85,7 +91,7 @@ export function ApmCompareModal({
     const unlinkedNodes: Node[] = [];
 
     nodes.forEach(n => {
-      const ref = n.data?.reference || n.data?.apmId;
+      const ref = resolveCanvasNodeApmObjectId(n);
       if (ref) {
         apmIdToNodeMap.set(ref, n);
       } else if (["application", "appNode", "process", "processNode", "capability", "capabilityNode"].includes(n.type || "")) {
@@ -108,8 +114,8 @@ export function ApmCompareModal({
     edges.forEach(e => {
       const srcNode = nodes.find(n => n.id === e.source);
       const tgtNode = nodes.find(n => n.id === e.target);
-      const srcRef = srcNode?.data?.reference || srcNode?.data?.apmId;
-      const tgtRef = tgtNode?.data?.reference || tgtNode?.data?.apmId;
+      const srcRef = resolveCanvasNodeApmObjectId(srcNode);
+      const tgtRef = resolveCanvasNodeApmObjectId(tgtNode);
 
       if (srcRef && tgtRef) {
         const pairKey = `${srcRef}->${tgtRef}`;
@@ -198,6 +204,12 @@ export function ApmCompareModal({
           <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-xl text-slate-400 leading-relaxed text-[11px]">
             <strong className="text-purple-300">APM Lens är sanningen, ritytan är idén:</strong> Denna vy jämför ritade kopplingar mot registerdata i realtid. Avvikelser kan synkroniseras in med ett klick så att arkitekturskisser alltid reflekterar verkliga beroenden.
           </div>
+
+          {compareError && (
+            <div role="alert" className="p-3 bg-rose-950/70 border border-rose-500/50 rounded-xl text-rose-200 text-xs font-semibold">
+              ⚠️ {compareError}
+            </div>
+          )}
 
           {/* Status summary pill */}
           <div

@@ -1,4 +1,3 @@
-export { DEFAULT_APM_CATALOG } from "./eaStudioTypes";
 export type { ViewPage, CheckpointRecord } from "./eaStudioTypes";
 
 // ==================== INLINE SVG ICONS ====================

@@ -11,7 +11,7 @@ export function EaStudioCanvasBanners({ isReviewedLocked }: EaStudioCanvasBanner
   const { core, collab, storage, editing } = useEaStudio();
   const { activePageId } = core;
   const { collabError, handleRetryCollabConnection: onRetryCollab } = collab;
-  const { saveError, setSaveError, handleSaveBoard } = storage;
+  const { saveError, saveConflict, setSaveError, handleSaveBoard, handleReloadActivePage } = storage;
   const { handleUpdatePageReviewStatus } = editing;
   return (
     <>
@@ -38,6 +38,15 @@ export function EaStudioCanvasBanners({ isReviewedLocked }: EaStudioCanvasBanner
         >
           <span className="font-semibold">⚠️ {saveError}</span>
           <div className="flex items-center gap-2 shrink-0">
+            {saveConflict && (
+              <button
+                type="button"
+                onClick={() => void handleReloadActivePage()}
+                className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-[10px] uppercase tracking-wider"
+              >
+                Ladda om flik
+              </button>
+            )}
             <button
               type="button"
               onClick={handleSaveBoard}
@@ -64,7 +73,7 @@ export function EaStudioCanvasBanners({ isReviewedLocked }: EaStudioCanvasBanner
             <span>Denna vy är <strong>fastställd och granskad</strong>. Innehållet är skrivskyddat för att förhindra oavsiktliga ändringar.</span>
           </span>
           <button
-            onClick={() => handleUpdatePageReviewStatus(activePageId, "draft")}
+            onClick={() => handleUpdatePageReviewStatus(activePageId, "Draft")}
             className="text-[9px] underline font-bold text-purple-300 hover:text-white"
           >
             Lås upp för redigering

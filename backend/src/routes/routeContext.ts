@@ -87,7 +87,20 @@ export function sendRouteError(res: Response, err: unknown, label?: string, fall
     const rawMsg = err instanceof Error ? err.message : String(err);
     console.error(`[${label}] Error: ${rawMsg.replace(/[\r\n]/g, " ")}`);
   }
+  const conflictExtras =
+    status === 409 &&
+    err &&
+    typeof err === "object" &&
+    "expectedRevision" in err &&
+    "actualRevision" in err
+      ? {
+          code: "OPTIMISTIC_LOCK_CONFLICT",
+          expectedRevision: (err as { expectedRevision: number }).expectedRevision,
+          actualRevision: (err as { actualRevision: number | null }).actualRevision
+        }
+      : {};
   res.status(status).json({
-    error: err instanceof Error ? err.message : String(err)
+    error: err instanceof Error ? err.message : String(err),
+    ...conflictExtras
   });
 }

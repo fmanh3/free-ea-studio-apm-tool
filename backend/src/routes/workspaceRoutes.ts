@@ -3,9 +3,7 @@ import { createWorkspaceRepo } from "../db/repos/workspaceRepo";
 import { handleMcpJsonRpc, MCP_TOOLS } from "../mcp/mcpServer";
 import { generateCanvasSvg } from "../canvasRenderer";
 import {
-  applyPageVersionSnapshotToPage,
   buildPageVersionSnapshot,
-  buildWorkspaceCatalogIndex,
   compareBoardPages,
   createNextStatePage,
   diffTwoNodeEdgeSets,
@@ -188,6 +186,131 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
+  router.post("/api/boards/:id/pages", async (req, res) => {
+    try {
+      const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
+      const board = await workspaceRepo.getBoardById(req.params.id);
+      if (!board) return res.status(404).json({ error: "Board hittades inte." });
+
+      const body = (req.body || {}) as {
+        id?: string;
+        sortOrder?: number;
+        name?: string;
+        description?: string;
+        architectureState?: string;
+        reviewStatus?: string;
+        defaultLens?: string;
+        defaultLensParameterId?: string;
+        defaultLensOptionId?: string;
+        viewport?: { x: number; y: number; zoom: number };
+        nodes?: CanvasNodeRecord[];
+        edges?: CanvasEdgeRecord[];
+      };
+
+      const pageId =
+        typeof body.id === "string" && body.id.trim().length > 0 ? body.id.trim() : `page-${Date.now()}`;
+      const pageName =
+        typeof body.name === "string" && body.name.trim().length > 0
+          ? body.name.trim()
+          : `Flik ${board.pages.length + 1}`;
+      const sortOrder = typeof body.sortOrder === "number" ? body.sortOrder : board.pages.length;
+
+      const savedPage = await workspaceRepo.upsertBoardPage({
+        id: pageId,
+        boardId: board.id,
+        sortOrder,
+        name: pageName,
+        description: body.description,
+        architectureState: body.architectureState,
+        reviewStatus: body.reviewStatus,
+        defaultLens: body.defaultLens,
+        defaultLensParameterId: body.defaultLensParameterId,
+        defaultLensOptionId: body.defaultLensOptionId,
+        viewport: body.viewport,
+        nodes: Array.isArray(body.nodes) ? body.nodes : [],
+        edges: Array.isArray(body.edges) ? body.edges : []
+      });
+
+      pushToYjs(board.id, savedPage.id, savedPage.nodes as CanvasNodeRecord[], savedPage.edges as CanvasEdgeRecord[]);
+      res.status(201).json(savedPage);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/boards/:id/pages");
+    }
+  });
+
+  router.put("/api/boards/:id/pages/:pageId", async (req, res) => {
+    try {
+      const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
+      const board = await workspaceRepo.getBoardById(req.params.id);
+      if (!board) return res.status(404).json({ error: "Board hittades inte." });
+
+      const existingPage = await workspaceRepo.getBoardPage(board.id, req.params.pageId);
+      const body = (req.body || {}) as {
+        sortOrder?: number;
+        name?: string;
+        description?: string;
+        architectureState?: string;
+        reviewStatus?: string;
+        defaultLens?: string;
+        defaultLensParameterId?: string;
+        defaultLensOptionId?: string;
+        viewport?: { x: number; y: number; zoom: number };
+        nodes?: CanvasNodeRecord[];
+        edges?: CanvasEdgeRecord[];
+        expectedRevision?: number;
+      };
+
+      const targetPageId = existingPage?.id ?? req.params.pageId;
+      const pageName =
+        typeof body.name === "string" && body.name.trim().length > 0
+          ? body.name.trim()
+          : existingPage?.name || "Flik";
+
+      const savedPage = await workspaceRepo.upsertBoardPage(
+        {
+          id: targetPageId,
+          boardId: board.id,
+          sortOrder: body.sortOrder,
+          name: pageName,
+          description: body.description,
+          architectureState: body.architectureState,
+          reviewStatus: body.reviewStatus,
+          defaultLens: body.defaultLens,
+          defaultLensParameterId: body.defaultLensParameterId,
+          defaultLensOptionId: body.defaultLensOptionId,
+          viewport: body.viewport,
+          nodes: Array.isArray(body.nodes) ? body.nodes : undefined,
+          edges: Array.isArray(body.edges) ? body.edges : undefined
+        },
+        typeof body.expectedRevision === "number" ? { expectedRevision: body.expectedRevision } : undefined
+      );
+
+      if (body.nodes !== undefined || body.edges !== undefined) {
+        pushToYjs(board.id, savedPage.id, savedPage.nodes as CanvasNodeRecord[], savedPage.edges as CanvasEdgeRecord[]);
+      }
+      res.json(savedPage);
+    } catch (err: unknown) {
+      sendRouteError(res, err, "PUT /api/boards/:id/pages/:pageId");
+    }
+  });
+
+  router.delete("/api/boards/:id/pages/:pageId", async (req, res) => {
+    try {
+      const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
+      const board = await workspaceRepo.getBoardById(req.params.id);
+      if (!board) return res.status(404).json({ error: "Board hittades inte." });
+
+      const existingPage = await workspaceRepo.getBoardPage(board.id, req.params.pageId);
+      if (!existingPage) return res.status(404).json({ error: "Flik hittades inte." });
+
+      const deleted = await workspaceRepo.deleteBoardPage(board.id, existingPage.id);
+      if (!deleted) return res.status(404).json({ error: "Flik hittades inte." });
+      res.json({ success: true });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "DELETE /api/boards/:id/pages/:pageId");
+    }
+  });
+
   router.post("/api/lenses/evaluate", async (req, res) => {
     try {
       const {
@@ -229,8 +352,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
       const workspaceRepo = createWorkspaceRepo(db);
       const board = await workspaceRepo.getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
-      const pages = structuredClone(board.pages) as BoardPageRecord[];
-      const page = pages.find(p => p.id === req.params.pageId) || pages[0];
+      const page = (await workspaceRepo.getBoardPage(board.id, req.params.pageId)) ?? board.pages[0];
       if (!page) return res.status(404).json({ error: "Flik hittades inte." });
 
       const { lensId = "standard", parameterId, optionId } = (req.body || {}) as {
@@ -238,13 +360,24 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
         parameterId?: string;
         optionId?: string;
       };
-      page.defaultLens = lensId;
-      page.defaultLensParameterId = parameterId || undefined;
-      page.defaultLensOptionId = optionId || undefined;
 
-      await workspaceRepo.upsertBoard(
-        { id: board.id, folderId: board.folderId, name: board.name, description: board.description, pages },
-        { expectedRevision: board.revision }
+      const savedPage = await workspaceRepo.upsertBoardPage(
+        {
+          id: page.id,
+          boardId: board.id,
+          sortOrder: page.sortOrder,
+          name: page.name,
+          description: page.description,
+          architectureState: page.architectureState,
+          reviewStatus: page.reviewStatus,
+          defaultLens: lensId,
+          defaultLensParameterId: parameterId || "",
+          defaultLensOptionId: optionId || "",
+          viewport: page.viewport,
+          nodes: page.nodes,
+          edges: page.edges
+        },
+        { expectedRevision: page.revision }
       );
 
       const [{ nodes: gNodes, edges: gEdges }, inits, { versions, bindings }] = await Promise.all([
@@ -252,14 +385,20 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
         listInitiativesRecordsInDb(db),
         loadLifecycleVersionsAndBindingsInDb(db)
       ]);
-      const evaluation = evaluatePageLens(page.nodes || [], page.edges || [], gNodes, gEdges, {
-        lensId: lensId as LensId,
-        parameterId,
-        optionId,
-        initiatives: inits,
-        versions,
-        bindings
-      });
+      const evaluation = evaluatePageLens(
+        (savedPage.nodes || []) as CanvasNodeRecord[],
+        (savedPage.edges || []) as CanvasEdgeRecord[],
+        gNodes,
+        gEdges,
+        {
+          lensId: lensId as LensId,
+          parameterId,
+          optionId,
+          initiatives: inits,
+          versions,
+          bindings
+        }
+      );
       res.json(evaluation);
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/boards/:id/pages/:pageId/lens");
@@ -280,11 +419,21 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
 
   router.get("/api/workspace/catalog", async (req, res) => {
     try {
-      const allBoards = await createWorkspaceRepo(ctx.requireDb()).listBoards();
       const q = typeof req.query.q === "string" ? req.query.q : "";
-      res.json({ entries: buildWorkspaceCatalogIndex(allBoards, q) });
+      const entries = await createWorkspaceRepo(ctx.requireDb()).queryWorkspaceCatalogEntries(q);
+      res.json({ entries });
     } catch (err: unknown) {
       sendRouteError(res, err, "GET /api/workspace/catalog");
+    }
+  });
+
+  router.get("/api/objects/:id/diagram-occurrences", async (req, res) => {
+    try {
+      const objectId = req.params.id;
+      const occurrences = await createWorkspaceRepo(ctx.requireDb()).listDetailedDiagramOccurrencesForObject(objectId);
+      res.json({ objectId, occurrences });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "GET /api/objects/:id/diagram-occurrences");
     }
   });
 
@@ -298,17 +447,19 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
         pruneRetired: Boolean(req.body?.pruneRetired),
         customName: req.body?.customName
       });
-      const saved = await workspaceRepo.upsertBoard(
-        {
-          id: cloned.id,
-          folderId: cloned.folderId,
-          name: cloned.name,
-          description: cloned.description,
-          pages: cloned.pages
-        },
-        { expectedRevision: board.revision }
-      );
-      res.json({ success: true, page: newPage, board: saved });
+      const savedPage = await workspaceRepo.upsertBoardPage({
+        id: newPage.id,
+        boardId: board.id,
+        sortOrder: board.pages.length,
+        name: newPage.name,
+        architectureState: newPage.architectureState,
+        reviewStatus: newPage.reviewStatus,
+        defaultLens: newPage.defaultLens,
+        nodes: newPage.nodes,
+        edges: newPage.edges
+      });
+      const savedBoard = await workspaceRepo.getBoardById(board.id);
+      res.json({ success: true, page: savedPage, board: savedBoard });
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/boards/:id/pages/:pageId/next-state");
     }
@@ -374,8 +525,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
       const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
       const board = await workspaceRepo.getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
-      const pages = structuredClone(board.pages) as BoardPageRecord[];
-      const page = pages.find(p => p.id === req.params.pageId) || pages[0];
+      const page = (await workspaceRepo.getBoardPage(board.id, req.params.pageId)) ?? board.pages[0];
       if (!page) return res.status(404).json({ error: "Flik hittades inte." });
 
       const snap = await workspaceRepo.getPageVersion(
@@ -386,13 +536,26 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
       if (!snap) {
         return res.status(404).json({ error: `Version v${req.params.versionNumber} hittades inte.` });
       }
-      applyPageVersionSnapshotToPage(page, snap);
-      await workspaceRepo.upsertBoard(
-        { id: board.id, folderId: board.folderId, name: board.name, description: board.description, pages },
-        { expectedRevision: board.revision }
+      const restoredPage = await workspaceRepo.upsertBoardPage(
+        {
+          id: page.id,
+          boardId: board.id,
+          sortOrder: page.sortOrder,
+          name: page.name,
+          description: page.description,
+          architectureState: page.architectureState,
+          reviewStatus: page.reviewStatus,
+          defaultLens: page.defaultLens,
+          defaultLensParameterId: page.defaultLensParameterId,
+          defaultLensOptionId: page.defaultLensOptionId,
+          viewport: page.viewport,
+          nodes: structuredClone(snap.nodes),
+          edges: structuredClone(snap.edges)
+        },
+        { expectedRevision: page.revision }
       );
-      pushToYjs(board.id, page.id, page.nodes || [], page.edges || []);
-      res.json({ success: true, page, restoredVersion: snap.versionNumber });
+      pushToYjs(board.id, restoredPage.id, restoredPage.nodes as CanvasNodeRecord[], restoredPage.edges as CanvasEdgeRecord[]);
+      res.json({ success: true, page: restoredPage, restoredVersion: snap.versionNumber });
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/boards/:id/pages/:pageId/versions/:versionNumber/restore");
     }

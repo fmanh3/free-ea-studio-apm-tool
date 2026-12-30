@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { EaStudioEdgeInspector } from "./EaStudioEdgeInspector";
 import { PanelRightClose, Plus, Save } from "./eaStudioIconsAndStencils";
-import type { EaNodeData } from "./eaStudioTypes";
+import { resolveCanvasNodeApmObjectId, type EaNodeData } from "./eaStudioTypes";
 import { ApmStatusBadge } from "./nodes/eaStudioNodePrimitives";
 import { useEaStudio } from "./useEaStudio";
 
@@ -33,7 +33,15 @@ export function EaStudioInspectorSidebar({
     setNewNodeDesc
   } = core;
   const { folders, handleUpdateActiveFolderName, handleUpdateActiveFolderParent, handleDeleteActiveFolder } = storage;
-  const { apmCatalog, handleLinkToApm, handleUnlinkFromApm, handleExpandFromApmGraph } = lenses;
+  const {
+    apmCatalog,
+    apmCatalogError,
+    loadApmCatalog,
+    renderedNodes,
+    handleLinkToApm,
+    handleUnlinkFromApm,
+    handleExpandFromApmGraph
+  } = lenses;
   const {
     handleUpdateEdgeLabel,
     handleUpdateEdgeRelationType,
@@ -48,9 +56,12 @@ export function EaStudioInspectorSidebar({
     handleUpdateActiveNodeData,
     handleUpdateActiveNodeType
   } = editing;
-  const selectedNode = selectedNodeId ? nodes.find(n => n.id === selectedNodeId) : undefined;
+  const selectedNode = selectedNodeId
+    ? renderedNodes.find(n => n.id === selectedNodeId) ?? nodes.find(n => n.id === selectedNodeId)
+    : undefined;
   const selectedEdge = selectedEdgeId ? edges.find(e => e.id === selectedEdgeId) : undefined;
   const selectedNodeData = selectedNode?.data as EaNodeData | undefined;
+  const selectedApmObjectId = resolveCanvasNodeApmObjectId({ data: selectedNodeData });
 
   return (
     <aside className={`bg-slate-900 border-l border-slate-800 flex flex-col justify-between overflow-y-auto transition-all duration-300 ease-in-out shrink-0 ${
@@ -162,15 +173,21 @@ export function EaStudioInspectorSidebar({
                     <ApmStatusBadge data={selectedNodeData} kind={selectedNode.type} />
                   </div>
 
-                  {selectedNodeData?.reference ? (
+                  {selectedApmObjectId ? (
                     <div className="space-y-1.5">
-                      <div className="text-[10px] text-slate-300">
-                        Kopplad till <span className="font-bold text-white">{selectedNodeData.label}</span> i APM-registret.
-                      </div>
+                      {selectedNodeData?.liveApm?.missing ? (
+                        <div className="p-2 rounded bg-rose-950/60 border border-rose-500/50 text-rose-200 text-[10px] font-semibold">
+                          ⚠ Katalogobjekt saknas i APM Lens (ID: <code className="font-mono">{selectedApmObjectId}</code>).
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-slate-300">
+                          Kopplad till <span className="font-bold text-white">{selectedNodeData?.liveApm?.name || selectedNodeData?.label}</span> i APM-registret.
+                        </div>
+                      )}
                       <div className="flex gap-2 text-[8px] font-mono text-slate-400">
-                        <span>ID: {selectedNodeData.reference}</span>
-                        {selectedNodeData.tempo && <span>Tempo: {selectedNodeData.tempo}m</span>}
-                        {selectedNodeData.criticality && <span>Krit: {selectedNodeData.criticality}</span>}
+                        <span>ID: {selectedApmObjectId}</span>
+                        {selectedNodeData?.liveApm?.tempo !== undefined && <span>Tempo: {selectedNodeData.liveApm.tempo}m</span>}
+                        {selectedNodeData?.liveApm?.criticality && <span>Krit: {selectedNodeData.liveApm.criticality}</span>}
                       </div>
                       <button
                         type="button"
@@ -185,29 +202,42 @@ export function EaStudioInspectorSidebar({
                       <p className="text-[9px] text-slate-500">
                         Denna nod är en lokal skiss. Knyt den till ett officiellt objekt i APM-registret:
                       </p>
-                      <select
-                        onChange={e => {
-                          if (e.target.value) handleLinkToApm(e.target.value);
-                        }}
-                        className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-white text-[10px] outline-none focus:border-purple-500 font-medium"
-                        defaultValue=""
-                      >
-                        <option value="" disabled>-- Välj registerobjekt att knyta --</option>
-                        {[...apmCatalog]
-                          .sort((a, b) => {
-                            if (selectedNode.type === "processNode") {
-                              const aMatch = a.type === "Process" ? 0 : 1;
-                              const bMatch = b.type === "Process" ? 0 : 1;
-                              if (aMatch !== bMatch) return aMatch - bMatch;
-                            }
-                            return a.name.localeCompare(b.name, "sv");
-                          })
-                          .map(item => (
-                            <option key={item.id} value={item.id}>
-                              {item.name} ({item.type}{item.criticality ? ` - ${item.criticality}` : ""})
-                            </option>
-                          ))}
-                      </select>
+                      {apmCatalogError ? (
+                        <div className="text-[10px] text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded p-2 flex items-center justify-between gap-2">
+                          <span>{apmCatalogError}</span>
+                          <button
+                            type="button"
+                            onClick={() => void loadApmCatalog()}
+                            className="underline font-bold shrink-0"
+                          >
+                            Försök igen
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          onChange={e => {
+                            if (e.target.value) handleLinkToApm(e.target.value);
+                          }}
+                          className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-white text-[10px] outline-none focus:border-purple-500 font-medium"
+                          defaultValue=""
+                        >
+                          <option value="" disabled>-- Välj registerobjekt att knyta --</option>
+                          {[...apmCatalog]
+                            .sort((a, b) => {
+                              if (selectedNode.type === "processNode") {
+                                const aMatch = a.type === "Process" ? 0 : 1;
+                                const bMatch = b.type === "Process" ? 0 : 1;
+                                if (aMatch !== bMatch) return aMatch - bMatch;
+                              }
+                              return a.name.localeCompare(b.name, "sv");
+                            })
+                            .map(item => (
+                              <option key={item.id} value={item.id}>
+                                {item.name} ({item.type}{item.criticality ? ` - ${item.criticality}` : ""})
+                              </option>
+                            ))}
+                        </select>
+                      )}
                     </div>
                   )}
                 </div>

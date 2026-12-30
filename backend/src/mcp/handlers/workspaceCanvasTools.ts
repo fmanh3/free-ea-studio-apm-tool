@@ -21,6 +21,7 @@ import {
   getActiveBoards,
   getBoardPages,
   persistBoardRecord,
+  persistPageRecord,
   requireMcpSqlDb,
   resolveBoardAndPage,
   resolveMcpGraph,
@@ -240,7 +241,9 @@ export const workspaceCanvasHandlers: Record<string, McpToolHandler> = {
     mutablePage.defaultLensParameterId = args.parameterId || undefined;
     mutablePage.defaultLensOptionId = args.optionId || undefined;
 
-    await persistBoardRecord(context, board);
+    await persistPageRecord(context, board.id, mutablePage, {
+      expectedRevision: typeof page.revision === "number" ? page.revision : undefined
+    });
 
     const graph = await resolveMcpGraph(context);
     const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
@@ -311,7 +314,7 @@ export const workspaceCanvasHandlers: Record<string, McpToolHandler> = {
       throw new Error(`Version v${args.versionNumber} hittades inte för fliken '${page.name}'.`);
     }
     applyPageVersionSnapshotToPage(page, snap);
-    await persistBoardRecord(context, board);
+    await persistPageRecord(context, board.id, page);
     if (context.onPageUpdated) {
       context.onPageUpdated(board.id, page.id, page.nodes || [], page.edges || []);
     }
@@ -380,11 +383,93 @@ export const workspaceCanvasHandlers: Record<string, McpToolHandler> = {
     ) {
       throw new Error(`Revisionskonflikt: förväntade ${args.baseRevision}, men flikens revision är ${page.revision}.`);
     }
+    const expectedRev =
+      args.baseRevision !== undefined ? Number(args.baseRevision) : typeof page.revision === "number" ? page.revision : undefined;
     const delRes = deletePageItems(page, { nodeIds: args.nodeIds, edgeIds: args.edgeIds });
-    await persistBoardRecord(context, board);
+    await persistPageRecord(context, board.id, page, { expectedRevision: expectedRev });
     if (context.onPageUpdated) {
       context.onPageUpdated(board.id, page.id, page.nodes || [], page.edges || []);
     }
     return JSON.stringify({ success: true, ...delRes }, null, 2);
+  },
+
+  save_page: async (args, context) => {
+    const activeBoards = await getActiveBoards(context);
+    const boardQuery = String(args.boardId ?? "");
+    const board = activeBoards.find(
+      b => b.id === boardQuery || b.name.toLowerCase() === boardQuery.toLowerCase()
+    );
+    if (!board) throw new Error(`Board '${boardQuery}' hittades inte.`);
+
+    const pages = getBoardPages(board);
+    const existing = args.pageId
+      ? pages.find(p => p.id === String(args.pageId) || p.name.toLowerCase() === String(args.pageId).toLowerCase())
+      : undefined;
+
+    const targetPage: WorkspaceBoardPage = {
+      id: existing?.id || (args.pageId ? String(args.pageId) : `page-${Date.now()}`),
+      name: String(args.name || existing?.name || `Flik ${pages.length + 1}`),
+      architectureState: args.architectureState ?? existing?.architectureState ?? "Target",
+      reviewStatus: args.reviewStatus ?? existing?.reviewStatus ?? "Draft",
+      defaultLens: existing?.defaultLens,
+      nodes: (Array.isArray(args.nodes) ? args.nodes : existing?.nodes || []) as WorkspaceCanvasNode[],
+      edges: (Array.isArray(args.edges) ? args.edges : existing?.edges || []) as WorkspaceCanvasEdge[],
+      revision: existing?.revision
+    };
+
+    const saved = await persistPageRecord(context, board.id, targetPage, {
+      expectedRevision: typeof args.expectedRevision === "number" ? args.expectedRevision : undefined
+    });
+    if (context.onPageUpdated) {
+      context.onPageUpdated(board.id, saved.id, saved.nodes || [], saved.edges || []);
+    }
+    return JSON.stringify(saved, null, 2);
+  },
+
+  delete_page: async (args, context) => {
+    const activeBoards = await getActiveBoards(context);
+    const { board, page } = resolveBoardAndPage(activeBoards, args.boardId, args.pageId);
+    if (context.sqlDb || context.requireDatabase) {
+      const deleted = await createRepositories(requireMcpSqlDb(context)).workspace.deleteBoardPage(board.id, page.id);
+      if (!deleted) {
+        throw new Error(`Flik '${page.id}' hittades inte på tavlan '${board.name}'.`);
+      }
+      return JSON.stringify({ deleted: true, boardId: board.id, pageId: page.id }, null, 2);
+    }
+    board.pages = getBoardPages(board).filter(p => p.id !== page.id);
+    return JSON.stringify({ deleted: true, boardId: board.id, pageId: page.id }, null, 2);
+  },
+
+  get_diagram_occurrences: async (args, context) => {
+    const objectId = String(args.objectId ?? "").trim();
+    if (!objectId) throw new Error("objectId krävs för get_diagram_occurrences.");
+    if (context.sqlDb || context.requireDatabase) {
+      const occurrences = await createRepositories(
+        requireMcpSqlDb(context)
+      ).workspace.listDetailedDiagramOccurrencesForObject(objectId);
+      return JSON.stringify({ objectId, occurrences }, null, 2);
+    }
+    const activeBoards = await getActiveBoards(context);
+    const occurrences = activeBoards.flatMap(b =>
+      getBoardPages(b).flatMap(p =>
+        (p.nodes || [])
+          .filter(n => resolveCanvasNodeApmObjectId(n) === objectId)
+          .map(n => ({
+            boardId: b.id,
+            boardName: b.name,
+            folderId: b.folderId ?? null,
+            folderName: null,
+            pageId: p.id,
+            pageName: p.name,
+            architectureState: p.architectureState || "Target",
+            reviewStatus: p.reviewStatus || "Draft",
+            nodeKind: n.type || "node",
+            label: String(n.data?.label || n.id),
+            canvasNodeId: n.id,
+            ...(n.data?.changeStatus ? { localChangeStatus: n.data.changeStatus } : {})
+          }))
+      )
+    );
+    return JSON.stringify({ objectId, occurrences }, null, 2);
   }
 };

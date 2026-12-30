@@ -10,7 +10,13 @@ import {
   StencilIcon,
   UploadCloud
 } from "./eaStudioIconsAndStencils";
-import type { ArchitectureState, ReviewStatus, ToolbarTab } from "./eaStudioTypes";
+import {
+  normalizePageReviewStatus,
+  normalizeStudioArchitectureState,
+  type ArchitectureState,
+  type ReviewStatus,
+  type ToolbarTab
+} from "./eaStudioTypes";
 import { LENS_OPTIONS, type LensId } from "./lensTypes";
 import { useEaStudio } from "./useEaStudio";
 
@@ -98,15 +104,24 @@ export function EaStudioRibbonAndTabs({
               }`}
             >
               {/* Architecture State Badge (Issue #18) */}
-              <span className={`px-1.5 py-0.2 rounded text-[7px] font-mono font-extrabold uppercase tracking-wider border ${
-                page.architectureState === "current" ? "bg-sky-950 text-sky-400 border-sky-700/60" :
-                page.architectureState === "transition" ? "bg-amber-950 text-amber-400 border-amber-700/60" :
-                "bg-emerald-950 text-emerald-400 border-emerald-700/60"
-              }`}>
-                {page.architectureState === "current" ? "Nuläge" : page.architectureState === "transition" ? "Omställning" : "Målbild"}
-              </span>
+              {(() => {
+                const archState = normalizeStudioArchitectureState(page.architectureState);
+                return (
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[7px] font-mono font-extrabold uppercase tracking-wider border ${
+                      archState === "AsIs"
+                        ? "bg-sky-950 text-sky-400 border-sky-700/60"
+                        : archState === "Transition"
+                          ? "bg-amber-950 text-amber-400 border-amber-700/60"
+                          : "bg-emerald-950 text-emerald-400 border-emerald-700/60"
+                    }`}
+                  >
+                    {archState === "AsIs" ? "Nuläge" : archState === "Transition" ? "Omställning" : "Målbild"}
+                  </span>
+                );
+              })()}
 
-              {page.reviewStatus === "reviewed" && (
+              {normalizePageReviewStatus(page.reviewStatus) === "Approved" && (
                 <span className="text-[9px] text-purple-400" title="Granskad / Fastställd vy (Låst)">🔒</span>
               )}
 
@@ -166,27 +181,27 @@ export function EaStudioRibbonAndTabs({
         <div className="flex items-center gap-2 shrink-0">
           <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg p-0.5 select-none">
             <select
-              value={pages.find(p => p.id === activePageId)?.architectureState || "target"}
+              value={normalizeStudioArchitectureState(pages.find(p => p.id === activePageId)?.architectureState)}
               onChange={e => handleUpdatePageArchitectureState(activePageId, e.target.value as ArchitectureState)}
               className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 px-1.5 rounded hover:bg-slate-800"
               title="Arkitekturstatus: Nuläge, Omställning eller Målbild"
             >
-              <option value="target">🎯 Målbild</option>
-              <option value="transition">🔄 Omställning</option>
-              <option value="current">📍 Nuläge</option>
+              <option value="Target">🎯 Målbild</option>
+              <option value="Transition">🔄 Omställning</option>
+              <option value="AsIs">📍 Nuläge</option>
             </select>
 
             <span className="text-slate-700">|</span>
 
             <select
-              value={pages.find(p => p.id === activePageId)?.reviewStatus || "draft"}
+              value={normalizePageReviewStatus(pages.find(p => p.id === activePageId)?.reviewStatus)}
               onChange={e => handleUpdatePageReviewStatus(activePageId, e.target.value as ReviewStatus)}
               className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 px-1.5 rounded hover:bg-slate-800"
               title="Granskningsstatus: Utkast, Granskning eller Fastställd"
             >
-              <option value="draft">✏️ Utkast</option>
-              <option value="review">👀 Under granskning</option>
-              <option value="reviewed">🔒 Fastställd (Låst)</option>
+              <option value="Draft">✏️ Utkast</option>
+              <option value="InReview">👀 Under granskning</option>
+              <option value="Approved">🔒 Fastställd (Låst)</option>
             </select>
           </div>
 

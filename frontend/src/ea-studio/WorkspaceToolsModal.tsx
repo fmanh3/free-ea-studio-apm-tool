@@ -1,4 +1,26 @@
 import React, { useState, useEffect, useCallback } from "react";
+import type { WorkspaceCatalogEntryDto } from "@shared";
+import type { ViewPage } from "./eaStudioTypes";
+
+interface PageVersionEntry {
+  id: string;
+  versionNumber: number;
+  label: string;
+  savedAt: string;
+  savedBy: string;
+  nodesCount: number;
+  edgesCount: number;
+}
+
+interface PageDiffResponse {
+  fromLabel: string;
+  toLabel: string;
+  addedNodes?: unknown[];
+  removedNodes?: unknown[];
+  modifiedNodes?: unknown[];
+  addedEdges?: unknown[];
+  removedEdges?: unknown[];
+}
 
 interface WorkspaceToolsModalProps {
   activeBoardId: string | null;
@@ -7,7 +29,7 @@ interface WorkspaceToolsModalProps {
   initialTab?: "catalog" | "versions";
   getApiUrl: (path: string) => string;
   onJumpToOccurrence: (boardId: string, pageId: string, nodeId: string) => void;
-  onPageRestored: (restoredPage: any) => void;
+  onPageRestored: (restoredPage: ViewPage) => void;
   onClose: () => void;
 }
 
@@ -25,13 +47,13 @@ export const WorkspaceToolsModal: React.FC<WorkspaceToolsModalProps> = ({
 
   // Catalog state
   const [query, setQuery] = useState("");
-  const [entries, setEntries] = useState<any[]>([]);
+  const [entries, setEntries] = useState<WorkspaceCatalogEntryDto[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
 
   // Versions state
-  const [versions, setVersions] = useState<any[]>([]);
+  const [versions, setVersions] = useState<PageVersionEntry[]>([]);
   const [versionLabel, setVersionLabel] = useState("");
-  const [diffResult, setDiffResult] = useState<any | null>(null);
+  const [diffResult, setDiffResult] = useState<PageDiffResponse | null>(null);
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [toolError, setToolError] = useState<string | null>(null);
 
@@ -253,7 +275,7 @@ export const WorkspaceToolsModal: React.FC<WorkspaceToolsModalProps> = ({
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
-                      {(item.occurrences || []).map((occ: any, idx: number) => (
+                      {(item.occurrences || []).map((occ, idx: number) => (
                         <button
                           key={`${occ.boardId}-${occ.pageId}-${occ.nodeId}-${idx}`}
                           type="button"

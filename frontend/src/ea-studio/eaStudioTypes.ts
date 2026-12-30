@@ -1,10 +1,40 @@
 import type { Edge, Node } from "reactflow";
+import {
+  normalizePageReviewStatus,
+  normalizeStudioArchitectureState,
+  resolveCanvasNodeApmObjectId,
+  type LocalChangeStatus,
+  type PageReviewStatus,
+  type StudioArchitectureState
+} from "@shared";
 import type { LensId, NodeLensStyle } from "./lensTypes";
+
+export {
+  normalizePageReviewStatus,
+  normalizeStudioArchitectureState,
+  resolveCanvasNodeApmObjectId
+};
+export type { LocalChangeStatus, PageReviewStatus, StudioArchitectureState };
 
 export type OverlayMode = "standard" | "time" | "security" | "lifecycle";
 export type ToolbarTab = "start" | "analysis" | "view";
-export type ArchitectureState = "current" | "transition" | "target";
-export type ReviewStatus = "draft" | "review" | "reviewed";
+export type ArchitectureState = StudioArchitectureState;
+export type ReviewStatus = PageReviewStatus;
+
+export interface LiveApmMetadata {
+  id: string;
+  name: string;
+  type: string;
+  tempo?: number;
+  criticality?: string;
+  missing?: boolean;
+}
+
+export interface StudioJumpTarget {
+  boardId: string;
+  pageId?: string;
+  canvasNodeId?: string;
+}
 
 export interface EaNodeData {
   label?: string;
@@ -13,6 +43,9 @@ export interface EaNodeData {
   tint?: string;
   createdBy?: string;
   createdAt?: string;
+  apmObjectId?: string;
+  liveApm?: LiveApmMetadata;
+  /** Read-only legacy compatibility fields (stripped before persistence/Yjs). */
   tempo?: number;
   criticality?: string;
   reference?: string;
@@ -21,6 +54,7 @@ export interface EaNodeData {
   changeStatus?: string;
   lensStyle?: NodeLensStyle;
   lensDimmed?: boolean;
+  [key: string]: unknown;
 }
 
 export interface EaEdgeData {
@@ -39,6 +73,7 @@ export interface EaEdgeData {
 export interface ViewPage {
   id: string;
   name: string;
+  description?: string;
   nodes: Node[];
   edges: Edge[];
   architectureState?: ArchitectureState;
@@ -70,6 +105,7 @@ export interface BoardItem {
   name: string;
   folderId: string | null;
   pageCount: number;
+  revision?: number;
 }
 
 export interface ApmCatalogItem {
@@ -110,18 +146,12 @@ export interface NodeContextMenuState {
   y: number;
 }
 
-export const DEFAULT_APM_CATALOG: ApmCatalogItem[] = [
-  { id: "sys-1", name: "Kundportal", type: "Applikation", tempo: 1, criticality: "High", desc: "Mina Sidor webbgränssnitt." },
-  { id: "sys-2", name: "Betalningsmotor", type: "Applikation", tempo: 24, criticality: "Critical", desc: "Kärnmotor för transaktioner." },
-  { id: "sys-3", name: "Gamla Reskontran", type: "Applikation", tempo: 60, criticality: "High", desc: "COBOL-baserad bokföring." },
-  { id: "sys-4", name: "CRM Core", type: "Applikation", tempo: 12, criticality: "Medium", desc: "Salesforce CRM integrationshubb." },
-  { id: "sys-5", name: "Identity Service", type: "Applikation", tempo: 12, criticality: "Critical", desc: "Central autentisering." }
-];
-
 export const INITIAL_DEFAULT_PAGES: ViewPage[] = [
   {
     id: "page-1",
     name: "Strategi & Förmågor",
+    architectureState: "AsIs",
+    reviewStatus: "Draft",
     nodes: [
       {
         id: "node-1",
@@ -134,22 +164,15 @@ export const INITIAL_DEFAULT_PAGES: ViewPage[] = [
         type: "processNode",
         position: { x: 340, y: 195 },
         data: { label: "Skapa onboarding-ärende", description: "Medarbetare registrerar nytt onboarding-ärende i CRM." }
-      },
-      {
-        id: "node-3",
-        type: "apmRefNode",
-        position: { x: 335, y: 345 },
-        data: { label: "CRM Core", tempo: 12, criticality: "Medium" }
       }
     ],
-    edges: [
-      { id: "e1-2", source: "node-1", target: "node-2", animated: true },
-      { id: "e2-3", source: "node-2", target: "node-3" }
-    ]
+    edges: [{ id: "e1-2", source: "node-1", target: "node-2", animated: true }]
   },
   {
     id: "page-2",
     name: "System & Dataflöden",
+    architectureState: "Target",
+    reviewStatus: "Draft",
     nodes: [],
     edges: []
   }

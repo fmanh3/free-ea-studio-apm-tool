@@ -14,6 +14,7 @@ import {
   formatRawValueForInput,
   resolveFieldSuggestions
 } from "./explorerHelpers";
+import { ObjectDiagramOccurrencesSection } from "./ObjectDiagramOccurrencesSection";
 
 const RELATION_COLLAPSE_LIMIT = 8;
 
@@ -399,6 +400,8 @@ export function ObjectDetailDrawer({
             ))}
           </div>
         )}
+
+        {detail && <ObjectDiagramOccurrencesSection objectId={detail.id} />}
 
         {detail && (
           <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-3.5 space-y-3">
