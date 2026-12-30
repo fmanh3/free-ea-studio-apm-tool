@@ -197,7 +197,7 @@ export function ObjectDetailDrawer({
           onChange={e => setDraftField(entry.fieldName, e.target.value)}
           className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100 disabled:opacity-50"
         >
-          <option value="">{disabledByControl ? "Ej tillämpligt (None)" : "Ej satt"}</option>
+          <option value="">{disabledByControl ? "Ej tillämpligt (None)" : "Ej bedömt"}</option>
           {suggestions.map(opt => (
             <option key={opt.value} value={opt.value}>
               {opt.label}

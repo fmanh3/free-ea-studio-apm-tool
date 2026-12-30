@@ -5,10 +5,13 @@ import {
   PROCESS_CATEGORIES
 } from "../apmCoreTypes";
 import type {
+  AvailabilityLevel,
+  ConfidentialityLevel,
   CriticalityLevel,
   EANodeDraft,
   ExceptionDomain,
   ExceptionStatus,
+  IntegrityLevel,
   ProcessCategory
 } from "../apmCoreTypes";
 import type { EANode, EAObjectType } from "../apmQuestionsCatalog";
@@ -396,6 +399,184 @@ export function AssetCatalogGovernanceAndProcessFields({
             }
             className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
           />
+        </div>
+      </div>
+    );
+  }
+
+  if (effectiveType === "Information") {
+    const parentInfoOptions = nodes
+      .filter(n => n.type === "Information" && n.id !== editingNode.id)
+      .sort((a, b) => a.name.localeCompare(b.name, "sv"));
+    const personOptions = nodes
+      .filter(n => n.type === "Person")
+      .sort((a, b) => a.name.localeCompare(b.name, "sv"));
+
+    const toTriStr = (v: boolean | null | undefined): string =>
+      v === true ? "true" : v === false ? "false" : "null";
+    const fromTriStr = (s: string): boolean | null =>
+      s === "true" ? true : s === "false" ? false : null;
+
+    const triFields: ReadonlyArray<{
+      prop:
+        | "gdpr"
+        | "article9Sensitive"
+        | "nis2Scope"
+        | "hasFreeTextFields"
+        | "encryptionAtRest"
+        | "encryptionInTransit"
+        | "auditLoggingRequired";
+      label: string;
+    }> = [
+      { prop: "gdpr", label: "Personuppgifter (GDPR)" },
+      { prop: "article9Sensitive", label: "Känsliga PII (Art. 9)" },
+      { prop: "nis2Scope", label: "NIS2 Samhällsviktig" },
+      { prop: "hasFreeTextFields", label: "Fritextfält" },
+      { prop: "encryptionAtRest", label: "Kryptering i vila" },
+      { prop: "encryptionInTransit", label: "Kryptering transit" },
+      { prop: "auditLoggingRequired", label: "Revisionsloggning" }
+    ];
+
+    return (
+      <div className="space-y-2 border-t border-slate-800 pt-2">
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
+              Överordnad informationsdomän
+            </label>
+            <select
+              aria-label="Överordnad informationsdomän"
+              value={editingNode.parentInformationId || ""}
+              onChange={e =>
+                onChangeEditingNode(prev => ({
+                  ...prev,
+                  parentInformationId: e.target.value || undefined
+                }))
+              }
+              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+            >
+              <option value="">– (Rotdomän / L1)</option>
+              {parentInfoOptions.map(inf => (
+                <option key={inf.id} value={inf.id}>{inf.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">
+              Informationsägare (Person)
+            </label>
+            <select
+              aria-label="Informationsägare"
+              value={editingNode.dataOwnerPersonId || ""}
+              onChange={e =>
+                onChangeEditingNode(prev => ({
+                  ...prev,
+                  dataOwnerPersonId: e.target.value || undefined
+                }))
+              }
+              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+            >
+              <option value="">– (Ej bedömt)</option>
+              {personOptions.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Konfidentialitet (K)</label>
+            <select
+              value={editingNode.confidentiality || ""}
+              onChange={e =>
+                onChangeEditingNode(prev => ({
+                  ...prev,
+                  confidentiality: (e.target.value || undefined) as ConfidentialityLevel | undefined
+                }))
+              }
+              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+            >
+              <option value="">– (Ej bedömt)</option>
+              <option value="K1">K1 - Öppen</option>
+              <option value="K2">K2 - Intern</option>
+              <option value="K3">K3 - Konfidentiell</option>
+              <option value="K4">K4 - Strikt konfidentiell</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Riktighet (R)</label>
+            <select
+              value={editingNode.integrity || ""}
+              onChange={e =>
+                onChangeEditingNode(prev => ({
+                  ...prev,
+                  integrity: (e.target.value || undefined) as IntegrityLevel | undefined
+                }))
+              }
+              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+            >
+              <option value="">– (Ej bedömt)</option>
+              <option value="R1">R1 - Låg</option>
+              <option value="R2">R2 - Normal</option>
+              <option value="R3">R3 - Hög</option>
+              <option value="R4">R4 - Kritisk</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Tillgänglighet (T)</label>
+            <select
+              value={editingNode.availability || ""}
+              onChange={e =>
+                onChangeEditingNode(prev => ({
+                  ...prev,
+                  availability: (e.target.value || undefined) as AvailabilityLevel | undefined
+                }))
+              }
+              className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+            >
+              <option value="">– (Ej bedömt)</option>
+              <option value="T1">T1 - Låg</option>
+              <option value="T2">T2 - Normal</option>
+              <option value="T3">T3 - Hög</option>
+              <option value="T4">T4 - Kritisk</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          {triFields.map(tf => (
+            <div key={tf.prop}>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">{tf.label}</label>
+              <select
+                aria-label={tf.label}
+                value={toTriStr(editingNode[tf.prop])}
+                onChange={e =>
+                  onChangeEditingNode(prev => ({
+                    ...prev,
+                    [tf.prop]: fromTriStr(e.target.value)
+                  }))
+                }
+                className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white text-[11px]"
+              >
+                <option value="null">Ej bedömt</option>
+                <option value="true">Ja</option>
+                <option value="false">Nej</option>
+              </select>
+            </div>
+          ))}
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Gallringskrav</label>
+            <input
+              type="text"
+              placeholder="ex: 7 år"
+              value={editingNode.retentionRequirement || ""}
+              onChange={e =>
+                onChangeEditingNode(prev => ({ ...prev, retentionRequirement: e.target.value || undefined }))
+              }
+              className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white text-[11px]"
+            />
+          </div>
         </div>
       </div>
     );

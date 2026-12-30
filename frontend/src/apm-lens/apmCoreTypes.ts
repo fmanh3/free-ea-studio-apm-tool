@@ -57,6 +57,7 @@ export {
   isTechnicalEANode,
   resolveEdgeContract,
   resolveEdgeMove,
+  resolveInformationTreeEffectiveSecurity,
   resolveVendorDomain
 } from "@shared";
 
@@ -125,6 +126,7 @@ export type {
   TechnicalRelationReviewDto,
   TechnicalVisibility,
   TimeAction,
+  TreeInformationSecuritySummary,
   WorkState
 } from "@shared";
 

@@ -213,7 +213,13 @@ function ApmLensWorkspace() {
           >
             {data.activeTab === "explorer" && <ObjectExplorerView />}
             {data.activeTab === "replacement" && <ReplacementAnalysisView />}
-            {data.activeTab === "classification" && <DataClassificationView nodes={data.nodes} edges={data.edges} />}
+            {data.activeTab === "classification" && (
+              <DataClassificationView
+                nodes={data.nodes}
+                edges={data.edges}
+                onDataMutated={data.loadGraphData}
+              />
+            )}
             {data.activeTab === "review_queue" && <ReviewQueueView onProposalAccepted={data.loadGraphData} />}
             {data.activeTab === "matrices" && <MatrixExplorerView nodes={data.nodes} onRefreshGraph={data.loadGraphData} />}
             {data.activeTab === "stewardship" && <MyStewardshipView onGraphUpdated={data.loadGraphData} />}
