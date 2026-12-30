@@ -1,19 +1,36 @@
 import crypto from "crypto";
 import zlib from "zlib";
-import { METAMODEL_VERSION } from "../../../shared";
+import {
+  ALLOWED_NODE_FIELDS_BY_TYPE,
+  type EAEdge,
+  type EANode,
+  type EAObjectType,
+  METAMODEL_VERSION
+} from "../../../shared";
 import {
   type SqlDatabase,
   type SqlExecutor,
+  bindTransactionAsDatabase,
   parseJsonColumn,
   toIsoTimestamp
 } from "./database";
 import { checkDatabaseReadiness } from "./migrator";
+import { createGraphRepo } from "./repos/graphRepo";
+import { parseTextArray } from "./repos/graphRepoNodes";
+import {
+  createPortfolioRepo,
+  type PortfolioObsolescenceRecord,
+  type PortfolioReplacementCandidateRecord
+} from "./repos/portfolioRepo";
 
-export const SNAPSHOT_FORMAT = "free-apm-portable-snapshot-v1" as const;
+export const SNAPSHOT_FORMAT = "free-apm-portable-snapshot-v2" as const;
+export const LEGACY_SNAPSHOT_FORMAT_V1 = "free-apm-portable-snapshot-v1" as const;
+export type PortableSnapshotFormat = typeof SNAPSHOT_FORMAT | typeof LEGACY_SNAPSHOT_FORMAT_V1;
+
 export const SNAPSHOT_EXCLUDED_TABLES = ["user_sessions", "ws_tickets", "broker_ticket_nonces"] as const;
 const MAX_DECOMPRESSED_SNAPSHOT_BYTES = 100 * 1024 * 1024;
 
-type ColumnKind = "scalar" | "jsonb" | "timestamptz" | "bytea";
+type ColumnKind = "scalar" | "jsonb" | "timestamptz" | "bytea" | "text_array";
 
 interface SnapshotColumnSpec {
   name: string;
@@ -30,11 +47,870 @@ interface SnapshotTableSpec {
 
 const c = (name: string, kind: ColumnKind = "scalar"): SnapshotColumnSpec => ({ name, kind });
 
+const OVERRIDE_SNAP_COLS: readonly SnapshotColumnSpec[] = [
+  c("architecture_state"),
+  c("portfolio_action"),
+  c("action_manual_override"),
+  c("state_manual_override"),
+  c("lifecycle_override_reason"),
+  c("lifecycle_override_by"),
+  c("lifecycle_override_at", "timestamptz")
+];
+
+const EXEC_LCM_SNAP_COLS: readonly SnapshotColumnSpec[] = [
+  ...OVERRIDE_SNAP_COLS,
+  c("commercial_product_id"),
+  c("commercial_product_edge_id"),
+  c("tempo"),
+  c("criticality"),
+  c("tech_debt"),
+  c("operational_state"),
+  c("lifecycle_state"),
+  c("work_state"),
+  c("decision_ref"),
+  c("decision_id"),
+  c("environment_scope", "text_array")
+];
+
+const MULTI_TEAM_SNAP_COLS: readonly SnapshotColumnSpec[] = [
+  c("owner_team_id"),
+  c("developed_by_team_id"),
+  c("operated_by_team_id"),
+  c("secured_by_team_id"),
+  c("integrated_by_team_id"),
+  c("supported_by_team_id")
+];
+
+const COMMON_GOVERNANCE_AND_ZONE4_SPECS: readonly SnapshotTableSpec[] = [
+  {
+    name: "proposals",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("proposal_category"),
+      c("proposal_kind"),
+      c("batch_id"),
+      c("dedup_key"),
+      c("status"),
+      c("agent_source"),
+      c("confidence"),
+      c("payload", "jsonb"),
+      c("reviewed_by"),
+      c("reviewed_by_email"),
+      c("reviewed_at", "timestamptz"),
+      c("review_comment"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "ignored_dedup_keys",
+    orderBy: "dedup_key ASC",
+    columns: [c("dedup_key"), c("ignored_by"), c("reason"), c("created_at", "timestamptz")]
+  },
+  {
+    name: "audit_events",
+    orderBy: "created_at ASC, id ASC",
+    columns: [
+      c("id"),
+      c("event_type"),
+      c("entity_type"),
+      c("entity_id"),
+      c("actor_name"),
+      c("actor_email"),
+      c("auth_method"),
+      c("source"),
+      c("payload", "jsonb"),
+      c("created_at", "timestamptz")
+    ]
+  },
+  {
+    name: "initiatives",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("name"),
+      c("level"),
+      c("parent_initiative_id"),
+      c("status"),
+      c("owner_team_id"),
+      c("payload", "jsonb"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "initiative_impacts",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("object_id"),
+      c("object_name"),
+      c("object_type"),
+      c("change_type"),
+      c("payload", "jsonb"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "scenarios",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("name"),
+      c("description"),
+      c("status"),
+      c("payload", "jsonb"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "requirement_libraries",
+    orderBy: "version_number ASC",
+    columns: [
+      c("version_number"),
+      c("version_label"),
+      c("published_at", "timestamptz"),
+      c("published_by"),
+      c("change_summary"),
+      c("requirements", "jsonb")
+    ]
+  },
+  {
+    name: "custom_requirements",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("area"),
+      c("title"),
+      c("requirement_text"),
+      c("must_or_should"),
+      c("delivery_forms", "jsonb"),
+      c("created_by"),
+      c("created_at", "timestamptz")
+    ]
+  },
+  {
+    name: "procurements",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("initiative_id"),
+      c("title"),
+      c("type"),
+      c("kravurval_state"),
+      c("library_version_number"),
+      c("payload", "jsonb"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "assessments",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("procurement_id"),
+      c("decision_id"),
+      c("option_id"),
+      c("requirement_id"),
+      c("varde"),
+      c("lage"),
+      c("payload", "jsonb"),
+      c("revision"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "market_soundings",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("procurement_id"),
+      c("decision_id"),
+      c("option_name"),
+      c("vendor_name"),
+      c("vendor_domain"),
+      c("status"),
+      c("payload", "jsonb"),
+      c("created_at", "timestamptz")
+    ]
+  },
+  {
+    name: "folders",
+    orderBy: "id ASC",
+    selfReferencingParentColumn: "parent_id",
+    columns: [
+      c("id"),
+      c("name"),
+      c("parent_id"),
+      c("sort_order"),
+      c("props", "jsonb"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "boards",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("folder_id"),
+      c("name"),
+      c("description"),
+      c("pages", "jsonb"),
+      c("props", "jsonb"),
+      c("yjs_state", "bytea"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "page_versions",
+    orderBy: "board_id ASC, page_id ASC, version_number ASC",
+    columns: [
+      c("id"),
+      c("board_id"),
+      c("page_id"),
+      c("version_number"),
+      c("page_name"),
+      c("label"),
+      c("saved_by"),
+      c("saved_at", "timestamptz"),
+      c("revision"),
+      c("nodes", "jsonb"),
+      c("edges", "jsonb")
+    ]
+  },
+  {
+    name: "yjs_room_updates",
+    orderBy: "seq ASC",
+    serialSequenceColumn: "seq",
+    columns: [c("seq"), c("room_key"), c("instance_id"), c("update_bytes", "bytea"), c("created_at", "timestamptz")]
+  }
+];
+
 /**
- * Topologically ordered domain tables for lossless, version-independent PostgreSQL backup & restore.
- * Excludes transient auth/WS state (`user_sessions`, `ws_tickets`) by design (ADR 0021, ADR 0023).
+ * Topologically ordered CTI v4 domain tables for lossless PostgreSQL backup & restore (v2).
+ * Excludes transient auth/WS state (`user_sessions`, `ws_tickets`, `broker_ticket_nonces`) per ADR 0021/0023.
  */
 export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
+  {
+    name: "ea_objects",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("name"),
+      c("description"),
+      c("external_key"),
+      c("source_of_truth"),
+      c("source_ref"),
+      c("last_verified_at", "timestamptz"),
+      c("evidence_level"),
+      c("confidence"),
+      c("confirmed_at", "timestamptz"),
+      c("confirmed_by"),
+      c("needs_review"),
+      c("needs_review_reason"),
+      c("flagged_by"),
+      c("flagged_at", "timestamptz"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "persons",
+    orderBy: "id ASC",
+    columns: [c("id"), c("object_type"), c("email"), c("role_title"), c("employment_type"), c("entra_id"), c("github_username")]
+  },
+  {
+    name: "vendors",
+    orderBy: "id ASC",
+    selfReferencingParentColumn: "parent_vendor_id",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("legal_name"),
+      c("vendor_domain"),
+      c("legacy_domain"),
+      c("parent_vendor_id"),
+      c("parent_edge_id"),
+      c("infra_owner_id"),
+      c("org_number"),
+      c("organisation_type"),
+      c("country_of_origin"),
+      c("supplier_risk_level"),
+      c("dpa_signed"),
+      c("nis2_audited"),
+      c("is_candidate"),
+      c("contract_url"),
+      c("external_contract_ref"),
+      c("explicit_null_flags", "text_array")
+    ]
+  },
+  {
+    name: "product_domains",
+    orderBy: "id ASC",
+    selfReferencingParentColumn: "parent_domain_id",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("parent_domain_id"),
+      c("parent_edge_id"),
+      c("domain_owner_person_id"),
+      c("owner_team_id"),
+      c("cloud_domain_tag"),
+      c("intentionally_cross_domain"),
+      c("cost_center")
+    ]
+  },
+  {
+    name: "teams",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("domain_id"),
+      c("domain_edge_id"),
+      c("team_type"),
+      c("slack_channel"),
+      c("wiki_url"),
+      c("cost_center"),
+      c("department"),
+      c("lead_person_id"),
+      c("product_owner_id")
+    ]
+  },
+  {
+    name: "products",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("vendor_id"),
+      c("vendor_edge_id"),
+      c("infra_owner_id"),
+      c("owner_team_id"),
+      c("sla_availability"),
+      c("contract_url"),
+      c("external_contract_ref"),
+      c("product_category"),
+      c("license_model"),
+      c("support_tier"),
+      c("is_candidate"),
+      c("criticality"),
+      ...OVERRIDE_SNAP_COLS
+    ]
+  },
+  {
+    name: "capabilities",
+    orderBy: "id ASC",
+    selfReferencingParentColumn: "parent_id",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("code"),
+      c("perspective"),
+      c("level"),
+      c("parent_id"),
+      c("parent_edge_id"),
+      c("domain_id"),
+      c("domain_edge_id"),
+      c("capability_category"),
+      c("domain_category"),
+      c("strategic_type"),
+      c("criticality"),
+      c("maturity_now"),
+      c("maturity_target"),
+      c("maturity_note"),
+      c("is_draft"),
+      c("business_owner_person_id"),
+      c("owner_team_id"),
+      c("supported_by_team_id"),
+      c("downtime_impact_per_hour_sek"),
+      c("impact_note"),
+      ...OVERRIDE_SNAP_COLS
+    ]
+  },
+  {
+    name: "processes",
+    orderBy: "id ASC",
+    selfReferencingParentColumn: "parent_process_id",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("code"),
+      c("process_category"),
+      c("parent_process_id"),
+      c("parent_edge_id"),
+      c("domain_id"),
+      c("domain_edge_id"),
+      c("owner_person_id")
+    ]
+  },
+  {
+    name: "information_assets",
+    orderBy: "id ASC",
+    selfReferencingParentColumn: "parent_information_id",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("parent_information_id"),
+      c("parent_edge_id"),
+      c("information_domain"),
+      c("gdpr"),
+      c("security"),
+      c("data_owner_person_id"),
+      c("format_type"),
+      c("confidentiality"),
+      c("integrity"),
+      c("availability"),
+      c("article9_sensitive"),
+      c("has_free_text_fields"),
+      c("retention_requirement"),
+      c("purging_capability"),
+      c("data_residency"),
+      c("nis2_scope"),
+      c("rpo_hours"),
+      c("rto_hours"),
+      c("encryption_at_rest"),
+      c("encryption_in_transit"),
+      c("audit_logging_required"),
+      c("explicit_null_flags", "text_array")
+    ]
+  },
+  {
+    name: "architecture_exceptions",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("code"),
+      c("exception_domain"),
+      c("severity"),
+      c("status"),
+      c("expires_at"),
+      c("owner_team_id"),
+      c("approved_by_person_id"),
+      c("decision_id"),
+      c("remediation_plan")
+    ]
+  },
+  {
+    name: "applications",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("aliases", "text_array"),
+      c("domain_id"),
+      c("domain_edge_id"),
+      c("intentionally_cross_domain"),
+      c("system_owner_person_id"),
+      c("system_manager_person_id"),
+      c("target_availability_slo"),
+      c("target_latency_p99_ms"),
+      c("service_window"),
+      c("decommission_target_year"),
+      c("annual_tco_sek"),
+      c("documentation_url"),
+      c("tech_debt_description"),
+      c("application_type"),
+      c("application_role"),
+      c("delivery_model"),
+      c("deploy_model"),
+      c("technical_control"),
+      c("technical_visibility"),
+      c("semantic_classification_status"),
+      c("classification_comment"),
+      c("entra_app_ids", "text_array"),
+      c("access_owner_team_id"),
+      c("sso_status"),
+      c("credential_expiry_date"),
+      ...EXEC_LCM_SNAP_COLS,
+      ...MULTI_TEAM_SNAP_COLS
+    ]
+  },
+  {
+    name: "services",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("domain_id"),
+      c("domain_edge_id"),
+      c("intentionally_cross_domain"),
+      c("service_type"),
+      c("service_kind"),
+      c("service_tier"),
+      c("slo_class"),
+      c("owning_application_id"),
+      c("exposed_by_app_id"),
+      c("contract_ref"),
+      c("target_availability_slo"),
+      ...EXEC_LCM_SNAP_COLS,
+      ...MULTI_TEAM_SNAP_COLS
+    ]
+  },
+  {
+    name: "components",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("domain_id"),
+      c("domain_edge_id"),
+      c("intentionally_cross_domain"),
+      c("component_type"),
+      c("version"),
+      c("vendor_or_source"),
+      c("end_of_life_date"),
+      c("eol_product_slug"),
+      c("track_lifecycle"),
+      c("tech_radar_status"),
+      c("license_type"),
+      c("has_known_vulnerabilities"),
+      c("cve_severity_max"),
+      c("shared_consumer_count"),
+      ...EXEC_LCM_SNAP_COLS,
+      ...MULTI_TEAM_SNAP_COLS
+    ]
+  },
+  {
+    name: "integrations",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_type"),
+      c("domain_id"),
+      c("domain_edge_id"),
+      c("protocol"),
+      c("integration_type"),
+      c("integration_pattern"),
+      c("data_format"),
+      c("version"),
+      c("has_breaking_changes"),
+      c("coupling_factor"),
+      c("network_exposure"),
+      c("auth_method"),
+      c("avg_throughput_rps"),
+      c("peak_throughput_rps"),
+      c("initiation"),
+      c("implemented_in"),
+      ...EXEC_LCM_SNAP_COLS,
+      ...MULTI_TEAM_SNAP_COLS
+    ]
+  },
+  {
+    name: "object_external_ids",
+    orderBy: "object_id ASC, system_key ASC",
+    columns: [c("object_id"), c("object_type"), c("system_key"), c("external_value")]
+  },
+  {
+    name: "integration_via_components",
+    orderBy: "integration_id ASC, sort_order ASC, component_id ASC",
+    columns: [c("integration_id"), c("component_id"), c("sort_order")]
+  },
+  {
+    name: "product_service_vendors",
+    orderBy: "product_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("product_id"),
+      c("vendor_id"),
+      c("sort_order"),
+      c("coupling"),
+      c("contract"),
+      c("move"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "exception_affected_objects",
+    orderBy: "exception_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("exception_id"),
+      c("object_id"),
+      c("object_type"),
+      c("sort_order"),
+      c("coupling"),
+      c("contract"),
+      c("move"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "capability_realisations",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("capability_id"),
+      c("realiser_id"),
+      c("realiser_type"),
+      c("unmapped_source_name"),
+      c("coupling"),
+      c("contract"),
+      c("move"),
+      c("note"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "process_links",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("process_id"),
+      c("target_id"),
+      c("target_type"),
+      c("relation_kind"),
+      c("coupling"),
+      c("contract"),
+      c("move"),
+      c("creates"),
+      c("reads"),
+      c("updates"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "information_handlings",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("actor_id"),
+      c("actor_type"),
+      c("information_id"),
+      c("relation_type"),
+      c("direction"),
+      c("coupling"),
+      c("contract"),
+      c("move"),
+      c("creates"),
+      c("reads"),
+      c("updates"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "information_handling_via_components",
+    orderBy: "handling_id ASC, sort_order ASC, component_id ASC",
+    columns: [c("handling_id"), c("component_id"), c("sort_order")]
+  },
+  {
+    name: "object_team_roles",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_id"),
+      c("object_type"),
+      c("team_id"),
+      c("role"),
+      c("direction"),
+      c("coupling"),
+      c("contract"),
+      c("move"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "team_memberships",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("person_id"),
+      c("team_id"),
+      c("relation_type"),
+      c("role_label"),
+      c("coupling"),
+      c("contract"),
+      c("move"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "architecture_relations",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("source_id"),
+      c("source_type"),
+      c("target_id"),
+      c("target_type"),
+      c("relation_type"),
+      c("coupling"),
+      c("contract"),
+      c("move"),
+      c("creates"),
+      c("reads"),
+      c("updates"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "architecture_relation_via_components",
+    orderBy: "relation_id ASC, sort_order ASC, component_id ASC",
+    columns: [c("relation_id"), c("component_id"), c("sort_order")]
+  },
+  {
+    name: "quality_seals",
+    orderBy: "node_id ASC",
+    columns: [
+      c("node_id"),
+      c("status"),
+      c("confirmed_by"),
+      c("confirmed_by_email"),
+      c("confirmed_at", "timestamptz"),
+      c("needs_review"),
+      c("needs_review_reason"),
+      c("flagged_by"),
+      c("flagged_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "quality_exceptions",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_id"),
+      c("object_type"),
+      c("exception_scope"),
+      c("reason"),
+      c("registered_by"),
+      c("registered_at", "timestamptz"),
+      c("review_by")
+    ]
+  },
+  {
+    name: "technical_relation_reviews",
+    orderBy: "object_id ASC",
+    columns: [c("object_id"), c("object_type"), c("fingerprint"), c("reviewed_by"), c("reviewed_at", "timestamptz"), c("note")]
+  },
+  {
+    name: "lifecycle_records",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("component_id"),
+      c("component_name"),
+      c("eol_product_slug"),
+      c("version_cycle"),
+      c("full_version"),
+      c("release_date"),
+      c("eol_date"),
+      c("extended_support_date"),
+      c("lts"),
+      c("source"),
+      c("last_synced_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "object_component_versions",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("object_id"),
+      c("object_type"),
+      c("component_id"),
+      c("version_id"),
+      c("replacement_target_id"),
+      c("notes"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "horizon_signals",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("title"),
+      c("category"),
+      c("severity"),
+      c("source_name"),
+      c("source_url"),
+      c("published_at"),
+      c("target_keywords", "text_array"),
+      c("summary"),
+      c("recommended_action"),
+      c("alert_status"),
+      c("acknowledged_by"),
+      c("acknowledged_at", "timestamptz"),
+      c("acknowledged_note"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "portfolio_obsolescence",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("name"),
+      c("category"),
+      c("version"),
+      c("eol_date"),
+      c("status"),
+      c("suggested_upgrade"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "obsolescence_affected_objects",
+    orderBy: "obsolescence_id ASC, sort_order ASC, system_id ASC",
+    columns: [c("obsolescence_id"), c("sort_order"), c("system_id"), c("system_name")]
+  },
+  {
+    name: "replacement_analyses",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("target_object_id"),
+      c("name"),
+      c("domain"),
+      c("current_cost_sek"),
+      c("tech_debt_years"),
+      c("criticality"),
+      c("replacement_object_id"),
+      c("replacement_system_name"),
+      c("target_cost_sek"),
+      c("status"),
+      c("rationale"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  ...COMMON_GOVERNANCE_AND_ZONE4_SPECS
+];
+
+const LEGACY_SNAPSHOT_TABLE_SPECS_V1: readonly SnapshotTableSpec[] = [
   {
     name: "ea_nodes",
     orderBy: "id ASC",
@@ -60,9 +936,7 @@ export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
   {
     name: "technical_relation_reviews",
     orderBy: "object_id ASC",
-    columns: [
-      c("object_id"), c("object_type"), c("fingerprint"), c("reviewed_by"), c("reviewed_at", "timestamptz"), c("note")
-    ]
+    columns: [c("object_id"), c("object_type"), c("fingerprint"), c("reviewed_by"), c("reviewed_at", "timestamptz"), c("note")]
   },
   {
     name: "lifecycle_records",
@@ -98,114 +972,7 @@ export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
     orderBy: "id ASC",
     columns: [c("id"), c("target_id"), c("name"), c("status"), c("payload", "jsonb"), c("updated_at", "timestamptz")]
   },
-  {
-    name: "proposals",
-    orderBy: "id ASC",
-    columns: [
-      c("id"), c("proposal_category"), c("proposal_kind"), c("batch_id"), c("dedup_key"), c("status"),
-      c("agent_source"), c("confidence"), c("payload", "jsonb"), c("reviewed_by"), c("reviewed_by_email"),
-      c("reviewed_at", "timestamptz"), c("review_comment"), c("revision"), c("created_at", "timestamptz"), c("updated_at", "timestamptz")
-    ]
-  },
-  {
-    name: "ignored_dedup_keys",
-    orderBy: "dedup_key ASC",
-    columns: [c("dedup_key"), c("ignored_by"), c("reason"), c("created_at", "timestamptz")]
-  },
-  {
-    name: "audit_events",
-    orderBy: "created_at ASC, id ASC",
-    columns: [
-      c("id"), c("event_type"), c("entity_type"), c("entity_id"), c("actor_name"), c("actor_email"),
-      c("auth_method"), c("source"), c("payload", "jsonb"), c("created_at", "timestamptz")
-    ]
-  },
-  {
-    name: "initiatives",
-    orderBy: "id ASC",
-    columns: [
-      c("id"), c("name"), c("level"), c("parent_initiative_id"), c("status"), c("owner_team_id"),
-      c("payload", "jsonb"), c("revision"), c("created_at", "timestamptz"), c("updated_at", "timestamptz")
-    ]
-  },
-  {
-    name: "initiative_impacts",
-    orderBy: "id ASC",
-    columns: [
-      c("id"), c("initiative_id"), c("object_id"), c("object_name"), c("object_type"),
-      c("change_type"), c("payload", "jsonb"), c("updated_at", "timestamptz")
-    ]
-  },
-  {
-    name: "scenarios",
-    orderBy: "id ASC",
-    columns: [c("id"), c("name"), c("description"), c("status"), c("payload", "jsonb"), c("revision"), c("created_at", "timestamptz"), c("updated_at", "timestamptz")]
-  },
-  {
-    name: "requirement_libraries",
-    orderBy: "version_number ASC",
-    columns: [c("version_number"), c("version_label"), c("published_at", "timestamptz"), c("published_by"), c("change_summary"), c("requirements", "jsonb")]
-  },
-  {
-    name: "custom_requirements",
-    orderBy: "id ASC",
-    columns: [
-      c("id"), c("initiative_id"), c("area"), c("title"), c("requirement_text"), c("must_or_should"),
-      c("delivery_forms", "jsonb"), c("created_by"), c("created_at", "timestamptz")
-    ]
-  },
-  {
-    name: "procurements",
-    orderBy: "id ASC",
-    columns: [
-      c("id"), c("initiative_id"), c("title"), c("type"), c("kravurval_state"),
-      c("library_version_number"), c("payload", "jsonb"), c("revision"), c("created_at", "timestamptz"), c("updated_at", "timestamptz")
-    ]
-  },
-  {
-    name: "assessments",
-    orderBy: "id ASC",
-    columns: [
-      c("id"), c("procurement_id"), c("decision_id"), c("option_id"), c("requirement_id"),
-      c("varde"), c("lage"), c("payload", "jsonb"), c("revision"), c("updated_at", "timestamptz")
-    ]
-  },
-  {
-    name: "market_soundings",
-    orderBy: "id ASC",
-    columns: [
-      c("id"), c("procurement_id"), c("decision_id"), c("option_name"), c("vendor_name"),
-      c("vendor_domain"), c("status"), c("payload", "jsonb"), c("created_at", "timestamptz")
-    ]
-  },
-  {
-    name: "folders",
-    orderBy: "id ASC",
-    selfReferencingParentColumn: "parent_id",
-    columns: [c("id"), c("name"), c("parent_id"), c("sort_order"), c("props", "jsonb"), c("created_at", "timestamptz"), c("updated_at", "timestamptz")]
-  },
-  {
-    name: "boards",
-    orderBy: "id ASC",
-    columns: [
-      c("id"), c("folder_id"), c("name"), c("description"), c("pages", "jsonb"), c("props", "jsonb"),
-      c("yjs_state", "bytea"), c("revision"), c("created_at", "timestamptz"), c("updated_at", "timestamptz")
-    ]
-  },
-  {
-    name: "page_versions",
-    orderBy: "board_id ASC, page_id ASC, version_number ASC",
-    columns: [
-      c("id"), c("board_id"), c("page_id"), c("version_number"), c("page_name"), c("label"),
-      c("saved_by"), c("saved_at", "timestamptz"), c("revision"), c("nodes", "jsonb"), c("edges", "jsonb")
-    ]
-  },
-  {
-    name: "yjs_room_updates",
-    orderBy: "seq ASC",
-    serialSequenceColumn: "seq",
-    columns: [c("seq"), c("room_key"), c("instance_id"), c("update_bytes", "bytea"), c("created_at", "timestamptz")]
-  }
+  ...COMMON_GOVERNANCE_AND_ZONE4_SPECS
 ];
 
 export class SnapshotIntegrityError extends Error {
@@ -216,7 +983,7 @@ export class SnapshotIntegrityError extends Error {
 }
 
 export interface PortableSnapshotManifest {
-  format: typeof SNAPSHOT_FORMAT;
+  format: PortableSnapshotFormat;
   exportedAt: string;
   sourceDialect: SqlDatabase["dialect"];
   sourceInstanceId: string | null;
@@ -273,6 +1040,9 @@ function serializeColumnValue(raw: unknown, kind: ColumnKind): unknown {
   if (kind === "jsonb") {
     return parseJsonColumn<unknown>(raw, {});
   }
+  if (kind === "text_array") {
+    return parseTextArray(raw);
+  }
   if (kind === "timestamptz") {
     return toIsoTimestamp(raw);
   }
@@ -286,6 +1056,9 @@ function deserializeColumnValue(raw: unknown, kind: ColumnKind): unknown {
   if (raw === null || raw === undefined) return null;
   if (kind === "jsonb") {
     return typeof raw === "string" ? raw : JSON.stringify(raw);
+  }
+  if (kind === "text_array") {
+    return Array.isArray(raw) ? raw.map(String) : parseTextArray(raw);
   }
   if (kind === "bytea") {
     if (typeof raw !== "string") {
@@ -348,8 +1121,16 @@ export function decodeSnapshotBuffer(rawBuffer: Buffer | Uint8Array | string): P
     throw new SnapshotIntegrityError("Ogiltigt snapshot-format (saknar rot-objekt).");
   }
   const envelope = parsed as Partial<PortableSnapshotEnvelope>;
-  if (!envelope.manifest || envelope.manifest.format !== SNAPSHOT_FORMAT || !envelope.tables || !envelope.systemMetadata) {
-    throw new SnapshotIntegrityError(`Ogiltigt eller okänt snapshot-format (förväntade ${SNAPSHOT_FORMAT}).`);
+  const fmt = envelope.manifest?.format;
+  if (
+    !envelope.manifest ||
+    (fmt !== SNAPSHOT_FORMAT && fmt !== LEGACY_SNAPSHOT_FORMAT_V1) ||
+    !envelope.tables ||
+    !envelope.systemMetadata
+  ) {
+    throw new SnapshotIntegrityError(
+      `Ogiltigt eller okänt snapshot-format (förväntade ${SNAPSHOT_FORMAT} eller ${LEGACY_SNAPSHOT_FORMAT_V1}).`
+    );
   }
   return envelope as PortableSnapshotEnvelope;
 }
@@ -365,13 +1146,17 @@ export async function exportPortableSnapshot(
     );
   }
 
-  return db.withTransaction(async tx => {
+  return db.withTransaction(async (tx) => {
     const migRows = await tx.query<{ version: string }>(
       "SELECT version FROM schema_migrations ORDER BY version ASC"
     );
     const metaRows = await tx.query<{ key: string; value: string }>(
       "SELECT key, value FROM system_metadata ORDER BY key ASC"
     );
+    const ctiCheck = await tx.query<{ reg: string | null }>("SELECT to_regclass('ea_objects') AS reg");
+    const hasCtiSchema = Boolean(ctiCheck.rows[0]?.reg);
+    const format: PortableSnapshotFormat = hasCtiSchema ? SNAPSHOT_FORMAT : LEGACY_SNAPSHOT_FORMAT_V1;
+    const specs = hasCtiSchema ? SNAPSHOT_TABLE_SPECS : LEGACY_SNAPSHOT_TABLE_SPECS_V1;
 
     const systemMetadata: Record<string, string> = {};
     for (const row of metaRows.rows) {
@@ -381,12 +1166,12 @@ export async function exportPortableSnapshot(
     const tables: Record<string, Array<Record<string, unknown>>> = {};
     const rowCounts: Record<string, number> = {};
 
-    for (const spec of SNAPSHOT_TABLE_SPECS) {
-      const colList = spec.columns.map(col => col.name).join(", ");
+    for (const spec of specs) {
+      const colList = spec.columns.map((col) => col.name).join(", ");
       const res = await tx.query<Record<string, unknown>>(
         `SELECT ${colList} FROM ${spec.name} ORDER BY ${spec.orderBy}`
       );
-      const serializedRows = res.rows.map(row => {
+      const serializedRows = res.rows.map((row) => {
         const out: Record<string, unknown> = {};
         for (const col of spec.columns) {
           out[col.name] = serializeColumnValue(row[col.name], col.kind);
@@ -400,12 +1185,12 @@ export async function exportPortableSnapshot(
     const sha256 = computeSnapshotPayloadSha256(systemMetadata, tables);
     return {
       manifest: {
-        format: SNAPSHOT_FORMAT,
+        format,
         exportedAt: new Date().toISOString(),
         sourceDialect: db.dialect,
         sourceInstanceId: options.sourceInstanceId ? String(options.sourceInstanceId) : null,
         schemaVersion: readiness.schemaVersion,
-        appliedMigrations: migRows.rows.map(r => r.version),
+        appliedMigrations: migRows.rows.map((r) => r.version),
         metamodelVersion: readiness.metamodelVersion ?? METAMODEL_VERSION,
         excludedTables: [...SNAPSHOT_EXCLUDED_TABLES],
         rowCounts,
@@ -423,21 +1208,311 @@ async function insertSnapshotRow(
   row: Record<string, unknown>,
   overrideNullColumn?: string
 ): Promise<void> {
-  const cols = spec.columns.map(col => col.name).join(", ");
+  const cols = spec.columns.map((col) => col.name).join(", ");
   const placeholders = spec.columns
     .map((col, idx) => {
       const n = idx + 1;
       if (col.kind === "jsonb") return `$${n}::jsonb`;
       if (col.kind === "timestamptz") return `$${n}::timestamptz`;
+      if (col.kind === "text_array") return `$${n}::text[]`;
       return `$${n}`;
     })
     .join(", ");
-  const params = spec.columns.map(col => {
+  const params = spec.columns.map((col) => {
     if (overrideNullColumn && col.name === overrideNullColumn) return null;
     return deserializeColumnValue(row[col.name], col.kind);
   });
 
   await tx.query(`INSERT INTO ${spec.name} (${cols}) VALUES (${placeholders})`, params);
+}
+
+async function restoreTableFromRows(
+  tx: SqlExecutor,
+  spec: SnapshotTableSpec,
+  rows: Array<Record<string, unknown>>
+): Promise<number> {
+  for (const row of rows) {
+    await insertSnapshotRow(tx, spec, row, spec.selfReferencingParentColumn);
+  }
+  if (spec.selfReferencingParentColumn) {
+    const parentCol = spec.selfReferencingParentColumn;
+    for (const row of rows) {
+      const parentVal = row[parentCol];
+      if (parentVal !== null && parentVal !== undefined) {
+        await tx.query(`UPDATE ${spec.name} SET ${parentCol} = $2 WHERE id = $1`, [row.id, parentVal]);
+      }
+    }
+  }
+  if (spec.serialSequenceColumn) {
+    const seqCol = spec.serialSequenceColumn;
+    await tx.query(
+      `SELECT setval(
+         pg_get_serial_sequence('${spec.name}', '${seqCol}'),
+         COALESCE((SELECT MAX(${seqCol}) FROM ${spec.name}), 1),
+         (SELECT COUNT(*) > 0 FROM ${spec.name})
+       )`
+    );
+  }
+  return rows.length;
+}
+
+const SCALAR_REF_KEYS = new Set([
+  "parentDomainId",
+  "domainOwnerPersonId",
+  "ownerTeamId",
+  "domainId",
+  "leadPersonId",
+  "productOwnerId",
+  "parentVendorId",
+  "infraOwnerId",
+  "vendorId",
+  "parentId",
+  "businessOwnerPersonId",
+  "supportedByTeamId",
+  "parentProcessId",
+  "ownerPersonId",
+  "parentInformationId",
+  "dataOwnerPersonId",
+  "approvedByPersonId",
+  "systemOwnerPersonId",
+  "systemManagerPersonId",
+  "accessOwnerTeamId",
+  "developedByTeamId",
+  "operatedByTeamId",
+  "securedByTeamId",
+  "integratedByTeamId",
+  "commercialProductId",
+  "owningApplicationId",
+  "exposedByAppId"
+]);
+
+function sanitizeLegacyV1Node(
+  rawRow: Record<string, unknown>,
+  validNodeIds: ReadonlySet<string>
+): EANode {
+  const nodeType = String(rawRow.type) as EAObjectType;
+  const props = parseJsonColumn<Record<string, unknown>>(rawRow.props, {});
+  const allowed = ALLOWED_NODE_FIELDS_BY_TYPE[nodeType];
+  if (!allowed) {
+    throw new SnapshotIntegrityError(`Okänd EA-objekttyp '${String(rawRow.type)}' i v1-snapshot.`);
+  }
+
+  const normalizedProps: Record<string, unknown> = { ...props };
+  if (normalizedProps.state && !normalizedProps.architectureState) {
+    normalizedProps.architectureState = normalizedProps.state;
+  }
+  if (normalizedProps.action && !normalizedProps.portfolioAction) {
+    normalizedProps.portfolioAction = normalizedProps.action;
+  }
+  if (normalizedProps.operationalStatus && !normalizedProps.operationalState) {
+    normalizedProps.operationalState = normalizedProps.operationalStatus;
+  }
+  if (nodeType === "Applikation" && normalizedProps.deliveryModel === "PaaS_Cloud") {
+    normalizedProps.deliveryModel = "PaaSBased";
+  }
+
+  const sanitized: Record<string, unknown> = {
+    id: String(rawRow.id),
+    type: nodeType,
+    name: String(rawRow.name ?? ""),
+    description: String(rawRow.description ?? "")
+  };
+
+  for (const [k, v] of Object.entries(normalizedProps)) {
+    if (v === undefined || !allowed.has(k) || k === "id" || k === "type" || k === "name" || k === "description") {
+      continue;
+    }
+    if (SCALAR_REF_KEYS.has(k)) {
+      if (typeof v === "string" && validNodeIds.has(v)) {
+        sanitized[k] = v;
+      }
+      continue;
+    }
+    if ((k === "viaComponentIds" || k === "serviceVendorIds" || k === "affectedObjectIds") && Array.isArray(v)) {
+      sanitized[k] = v.filter((item): item is string => typeof item === "string" && validNodeIds.has(item));
+      continue;
+    }
+    sanitized[k] = v;
+  }
+
+  return sanitized as unknown as EANode;
+}
+
+async function restoreLegacyV1Snapshot(
+  tx: SqlExecutor,
+  dialect: SqlDatabase["dialect"],
+  tables: Record<string, Array<Record<string, unknown>>>
+): Promise<{ restoredTables: string[]; rowCounts: Record<string, number>; totalRowsRestored: number }> {
+  const txDb = bindTransactionAsDatabase(tx, dialect);
+  const graphRepo = createGraphRepo(txDb);
+  const portfolioRepo = createPortfolioRepo(txDb);
+  const specByName = new Map(SNAPSHOT_TABLE_SPECS.map((s) => [s.name, s]));
+
+  const rawNodes = Array.isArray(tables.ea_nodes) ? tables.ea_nodes : [];
+  const validNodeIds = new Set(rawNodes.map((n) => String(n.id)));
+  const nodeTypeById = new Map(rawNodes.map((n) => [String(n.id), String(n.type) as EAObjectType]));
+
+  const nodes = rawNodes.map((row) => sanitizeLegacyV1Node(row, validNodeIds));
+  await graphRepo.upsertNodesBatch(nodes);
+  for (const row of rawNodes) {
+    if (row.revision || row.created_at || row.updated_at) {
+      await tx.query(
+        `UPDATE ea_objects
+         SET revision = COALESCE($2, revision),
+             created_at = COALESCE($3::timestamptz, created_at),
+             updated_at = COALESCE($4::timestamptz, updated_at)
+         WHERE id = $1`,
+        [row.id, row.revision ?? null, row.created_at ?? null, row.updated_at ?? null]
+      );
+    }
+  }
+
+  const rawEdges = Array.isArray(tables.ea_edges) ? tables.ea_edges : [];
+  const edges: EAEdge[] = [];
+  for (const row of rawEdges) {
+    const srcId = String(row.source_id);
+    const tgtId = String(row.target_id);
+    if (!validNodeIds.has(srcId) || !validNodeIds.has(tgtId)) continue;
+    const edge: EAEdge = {
+      id: String(row.id),
+      sourceId: srcId,
+      targetId: tgtId,
+      type: String(row.type) as EAEdge["type"]
+    };
+    if (row.coupling !== null && row.coupling !== undefined) edge.coupling = Number(row.coupling);
+    if (row.contract !== null && row.contract !== undefined) edge.contract = String(row.contract);
+    if (row.move !== null && row.move !== undefined) edge.move = String(row.move);
+    if (row.creates !== null && row.creates !== undefined) edge.creates = Boolean(row.creates);
+    if (row.reads !== null && row.reads !== undefined) edge.reads = Boolean(row.reads);
+    if (row.updates !== null && row.updates !== undefined) edge.updates = Boolean(row.updates);
+    const via = parseJsonColumn<string[]>(row.via_component_ids, []).filter((cid) => validNodeIds.has(cid));
+    if (via.length > 0) edge.viaComponentIds = via;
+    edges.push(edge);
+  }
+  await graphRepo.upsertEdgesBatch(edges);
+
+  const restoredTables = ["ea_objects"];
+  const rowCounts: Record<string, number> = { ea_objects: nodes.length };
+  let totalRowsRestored = nodes.length;
+
+  for (const tableName of ["quality_seals", "technical_relation_reviews", "lifecycle_records"]) {
+    const spec = specByName.get(tableName);
+    if (!spec) continue;
+    const rows = Array.isArray(tables[tableName]) ? tables[tableName] : [];
+    await restoreTableFromRows(tx, spec, rows);
+    restoredTables.push(tableName);
+    rowCounts[tableName] = rows.length;
+    totalRowsRestored += rows.length;
+  }
+
+  const rawReplacements = Array.isArray(tables.replacements) ? tables.replacements : [];
+  let ocvCount = 0;
+  for (const row of rawReplacements) {
+    const objId = String(row.app_id);
+    const compId = String(row.component_id);
+    const objType = nodeTypeById.get(objId);
+    if ((objType !== "Applikation" && objType !== "Service") || !validNodeIds.has(compId)) continue;
+    await portfolioRepo.upsertObjectComponentVersion({
+      id: String(row.id),
+      objectId: objId,
+      objectType: objType,
+      componentId: compId,
+      versionId: row.version_id ? String(row.version_id) : undefined,
+      replacementTargetId: row.replacement_target_id ? String(row.replacement_target_id) : undefined,
+      notes: row.notes ? String(row.notes) : undefined
+    });
+    ocvCount += 1;
+  }
+  restoredTables.push("object_component_versions");
+  rowCounts.object_component_versions = ocvCount;
+  totalRowsRestored += ocvCount;
+
+  const rawHorizon = Array.isArray(tables.horizon_signals) ? tables.horizon_signals : [];
+  for (const row of rawHorizon) {
+    const kw = parseJsonColumn<string[]>(row.target_keywords, []);
+    await portfolioRepo.upsertHorizonSignal({
+      id: String(row.id),
+      title: String(row.title),
+      category: String(row.category) as Parameters<typeof portfolioRepo.upsertHorizonSignal>[0]["category"],
+      severity: String(row.severity) as Parameters<typeof portfolioRepo.upsertHorizonSignal>[0]["severity"],
+      sourceName: String(row.source_name),
+      sourceUrl: row.source_url ? String(row.source_url) : undefined,
+      publishedAt: String(row.published_at),
+      targetKeywords: kw,
+      summary: String(row.summary),
+      recommendedAction: String(row.recommended_action) as Parameters<
+        typeof portfolioRepo.upsertHorizonSignal
+      >[0]["recommendedAction"]
+    });
+    if (row.alert_status === "acknowledged" && row.acknowledged_by) {
+      await tx.query(
+        `UPDATE horizon_signals
+         SET alert_status = 'acknowledged',
+             acknowledged_by = $2,
+             acknowledged_at = COALESCE($3::timestamptz, NOW()),
+             acknowledged_note = $4
+         WHERE id = $1`,
+        [row.id, String(row.acknowledged_by), row.acknowledged_at ?? null, row.acknowledged_note ?? null]
+      );
+    }
+  }
+  restoredTables.push("horizon_signals");
+  rowCounts.horizon_signals = rawHorizon.length;
+  totalRowsRestored += rawHorizon.length;
+
+  const rawObs = Array.isArray(tables.portfolio_obsolescence) ? tables.portfolio_obsolescence : [];
+  for (const row of rawObs) {
+    const payload = parseJsonColumn<Partial<PortfolioObsolescenceRecord>>(row.payload, {});
+    await portfolioRepo.upsertObsolescenceRecord({
+      id: String(row.id),
+      name: String(row.name),
+      category: row.category ? String(row.category) : payload.category,
+      version: row.version !== undefined && row.version !== null ? String(row.version) : payload.version,
+      eolDate: row.eol_date ? String(row.eol_date) : payload.eolDate,
+      status: row.status ? String(row.status) : payload.status,
+      suggestedUpgrade: payload.suggestedUpgrade,
+      affectedSystems: Array.isArray(payload.affectedSystems) ? payload.affectedSystems : undefined
+    });
+  }
+  restoredTables.push("portfolio_obsolescence");
+  rowCounts.portfolio_obsolescence = rawObs.length;
+  totalRowsRestored += rawObs.length;
+
+  const rawCands = Array.isArray(tables.portfolio_replacement_candidates)
+    ? tables.portfolio_replacement_candidates
+    : [];
+  for (const row of rawCands) {
+    const payload = parseJsonColumn<Partial<PortfolioReplacementCandidateRecord>>(row.payload, {});
+    const targetCandidate = payload.targetId ?? (row.target_id ? String(row.target_id) : undefined);
+    const replCandidate = payload.replacementSystemId;
+    await portfolioRepo.upsertReplacementCandidate({
+      id: String(row.id),
+      targetId: targetCandidate && validNodeIds.has(targetCandidate) ? targetCandidate : undefined,
+      name: String(row.name),
+      domain: payload.domain,
+      currentCost: typeof payload.currentCost === "number" ? payload.currentCost : undefined,
+      techDebtYears: typeof payload.techDebtYears === "number" ? payload.techDebtYears : undefined,
+      criticality: payload.criticality,
+      replacementSystemId: replCandidate && validNodeIds.has(replCandidate) ? replCandidate : undefined,
+      replacementSystemName: payload.replacementSystemName,
+      targetCost: typeof payload.targetCost === "number" ? payload.targetCost : undefined,
+      status: row.status ? String(row.status) : payload.status,
+      rationale: payload.rationale
+    });
+  }
+  restoredTables.push("replacement_analyses");
+  rowCounts.replacement_analyses = rawCands.length;
+  totalRowsRestored += rawCands.length;
+
+  for (const spec of COMMON_GOVERNANCE_AND_ZONE4_SPECS) {
+    const rows = Array.isArray(tables[spec.name]) ? tables[spec.name] : [];
+    await restoreTableFromRows(tx, spec, rows);
+    restoredTables.push(spec.name);
+    rowCounts[spec.name] = rows.length;
+    totalRowsRestored += rows.length;
+  }
+
+  return { restoredTables, rowCounts, totalRowsRestored };
 }
 
 export async function restorePortableSnapshot(
@@ -451,8 +1526,11 @@ export async function restorePortableSnapshot(
       : snapshotOrBuffer;
 
   const { manifest, systemMetadata, tables } = envelope;
-  if (!manifest || manifest.format !== SNAPSHOT_FORMAT || !tables || !systemMetadata) {
-    throw new SnapshotIntegrityError(`Ogiltigt snapshot-format (förväntade ${SNAPSHOT_FORMAT}).`);
+  const fmt = manifest?.format;
+  if (!manifest || (fmt !== SNAPSHOT_FORMAT && fmt !== LEGACY_SNAPSHOT_FORMAT_V1) || !tables || !systemMetadata) {
+    throw new SnapshotIntegrityError(
+      `Ogiltigt snapshot-format (förväntade ${SNAPSHOT_FORMAT} eller ${LEGACY_SNAPSHOT_FORMAT_V1}).`
+    );
   }
 
   for (const excluded of SNAPSHOT_EXCLUDED_TABLES) {
@@ -461,9 +1539,19 @@ export async function restorePortableSnapshot(
     }
   }
 
-  if (manifest.metamodelVersion !== METAMODEL_VERSION) {
+  if (fmt === SNAPSHOT_FORMAT && manifest.metamodelVersion !== METAMODEL_VERSION) {
     throw new SnapshotIntegrityError(
       `Metamodellversion i snapshot (${manifest.metamodelVersion}) matchar inte applikationens version (${METAMODEL_VERSION}).`
+    );
+  }
+  if (
+    fmt === LEGACY_SNAPSHOT_FORMAT_V1 &&
+    (!Number.isInteger(manifest.metamodelVersion) ||
+      manifest.metamodelVersion < 1 ||
+      manifest.metamodelVersion > METAMODEL_VERSION)
+  ) {
+    throw new SnapshotIntegrityError(
+      `Ogiltig metamodellversion (${manifest.metamodelVersion}) i äldre v1-snapshot.`
     );
   }
 
@@ -490,7 +1578,7 @@ export async function restorePortableSnapshot(
   }
 
   const missingMigrations = manifest.appliedMigrations.filter(
-    ver => readiness.expectedSchemaVersion !== null && ver > readiness.expectedSchemaVersion
+    (ver) => readiness.expectedSchemaVersion !== null && ver > readiness.expectedSchemaVersion
   );
   if (missingMigrations.length > 0) {
     throw new SnapshotIntegrityError(
@@ -498,7 +1586,7 @@ export async function restorePortableSnapshot(
     );
   }
 
-  return db.withTransaction(async tx => {
+  return db.withTransaction(async (tx) => {
     if (mode === "empty-only") {
       for (const spec of SNAPSHOT_TABLE_SPECS) {
         const cntRes = await tx.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM ${spec.name}`);
@@ -509,7 +1597,7 @@ export async function restorePortableSnapshot(
         }
       }
     } else {
-      const truncateList = SNAPSHOT_TABLE_SPECS.map(spec => spec.name).join(", ");
+      const truncateList = SNAPSHOT_TABLE_SPECS.map((spec) => spec.name).join(", ");
       await tx.exec(`TRUNCATE TABLE ${truncateList} RESTART IDENTITY CASCADE`);
     }
 
@@ -522,37 +1610,28 @@ export async function restorePortableSnapshot(
       );
     }
 
+    if (fmt === LEGACY_SNAPSHOT_FORMAT_V1) {
+      const legacyResult = await restoreLegacyV1Snapshot(tx, db.dialect, tables);
+      await tx.query(
+        `INSERT INTO system_metadata (key, value, updated_at)
+         VALUES ('metamodel_version', $1, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [String(METAMODEL_VERSION)]
+      );
+      return {
+        ...legacyResult,
+        sourceInstanceId: manifest.sourceInstanceId,
+        metamodelVersion: METAMODEL_VERSION
+      };
+    }
+
     const restoredTables: string[] = [];
     const rowCounts: Record<string, number> = {};
     let totalRowsRestored = 0;
 
     for (const spec of SNAPSHOT_TABLE_SPECS) {
       const rows = Array.isArray(tables[spec.name]) ? tables[spec.name] : [];
-      for (const row of rows) {
-        await insertSnapshotRow(tx, spec, row, spec.selfReferencingParentColumn);
-      }
-
-      if (spec.selfReferencingParentColumn) {
-        const parentCol = spec.selfReferencingParentColumn;
-        for (const row of rows) {
-          const parentVal = row[parentCol];
-          if (parentVal !== null && parentVal !== undefined) {
-            await tx.query(`UPDATE ${spec.name} SET ${parentCol} = $2 WHERE id = $1`, [row.id, parentVal]);
-          }
-        }
-      }
-
-      if (spec.serialSequenceColumn) {
-        const seqCol = spec.serialSequenceColumn;
-        await tx.query(
-          `SELECT setval(
-             pg_get_serial_sequence('${spec.name}', '${seqCol}'),
-             COALESCE((SELECT MAX(${seqCol}) FROM ${spec.name}), 1),
-             (SELECT COUNT(*) > 0 FROM ${spec.name})
-           )`
-        );
-      }
-
+      await restoreTableFromRows(tx, spec, rows);
       restoredTables.push(spec.name);
       rowCounts[spec.name] = rows.length;
       totalRowsRestored += rows.length;

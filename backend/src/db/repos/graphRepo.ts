@@ -4,30 +4,21 @@ import {
   type EAObjectType,
   type GraphStoreAdapter,
   type TechnicalRelationReviewDto,
-  resolveEdgeContract,
-  resolveEdgeMove,
   validateEAEdgePayload,
   validateEANodePayload
 } from "../../types/coreTypes";
+import { type SqlDatabase, parseJsonColumn, toIsoTimestamp } from "../database";
 import {
-  OptimisticLockConflictError,
-  type SqlDatabase,
-  type SqlExecutor,
-  parseJsonColumn,
-  toIsoTimestamp
-} from "../database";
+  type RawEdgeViewRow,
+  V_EA_EDGES_SELECT,
+  type VersionedEdgeRecord,
+  deleteEdgeInTx,
+  hydrateEdgeViewRow,
+  upsertValidatedEdgeInTx
+} from "./graphRepoEdges";
+import { type VersionedNodeRecord, loadNodesByIds, upsertValidatedNodeInTx } from "./graphRepoNodes";
 
-export interface VersionedNodeRecord {
-  node: EANode;
-  revision: number;
-  updatedAt: string;
-}
-
-export interface VersionedEdgeRecord {
-  edge: EAEdge;
-  revision: number;
-  updatedAt: string;
-}
+export type { VersionedNodeRecord, VersionedEdgeRecord };
 
 export interface CapabilityRollupRow {
   capabilityId: string;
@@ -72,350 +63,145 @@ function hydrateRelationReviewRow(row: RawRelationReviewRow): TechnicalRelationR
   };
 }
 
-const CORE_NODE_KEYS = new Set(["id", "type", "name", "description"]);
-const CORE_EDGE_KEYS = new Set([
-  "id",
-  "sourceId",
-  "targetId",
-  "type",
-  "coupling",
-  "contract",
-  "kontrakt",
-  "move",
-  "drag",
-  "creates",
-  "reads",
-  "updates",
-  "viaComponentIds"
-]);
-
-function extractPropsFromRecord(record: Record<string, unknown>, excludedKeys: Set<string>): Record<string, unknown> {
-  const entries: Array<[string, unknown]> = [];
-  for (const [key, value] of Object.entries(record)) {
-    if (!excludedKeys.has(key) && value !== undefined) {
-      entries.push([key, value]);
-    }
-  }
-  return Object.fromEntries(entries);
-}
-
-interface RawNodeRow extends Record<string, unknown> {
-  id: string;
-  type: EAObjectType;
-  name: string;
-  description: string;
-  props: unknown;
-  revision: number;
-  updated_at: unknown;
-}
-
-function hydrateNodeRow(row: RawNodeRow): VersionedNodeRecord {
-  const props = parseJsonColumn<Record<string, unknown>>(row.props, {});
-  const node: EANode = {
-    ...props,
-    id: row.id,
-    type: row.type,
-    name: row.name,
-    description: row.description
-  } as EANode;
-  return {
-    node,
-    revision: Number(row.revision),
-    updatedAt: toIsoTimestamp(row.updated_at)
-  };
-}
-
-interface RawEdgeRow extends Record<string, unknown> {
-  id: string;
-  source_id: string;
-  target_id: string;
-  type: EAEdge["type"];
-  coupling: number | null;
-  contract: string | null;
-  move: string | null;
-  creates: boolean | null;
-  reads: boolean | null;
-  updates: boolean | null;
-  via_component_ids: unknown;
-  props: unknown;
-  revision: number;
-  updated_at: unknown;
-}
-
-function hydrateEdgeRow(row: RawEdgeRow): VersionedEdgeRecord {
-  const props = parseJsonColumn<Record<string, unknown>>(row.props, {});
-  const viaComponentIds = parseJsonColumn<string[]>(row.via_component_ids, []);
-
-  const edge: EAEdge = {
-    ...props,
-    id: row.id,
-    sourceId: row.source_id,
-    targetId: row.target_id,
-    type: row.type
-  } as EAEdge;
-
-  if (row.coupling !== null && row.coupling !== undefined) {
-    edge.coupling = Number(row.coupling);
-  }
-  if (row.contract !== null && row.contract !== undefined) {
-    edge.contract = row.contract;
-    edge.kontrakt = row.contract;
-  }
-  if (row.move !== null && row.move !== undefined) {
-    edge.move = row.move;
-    edge.drag = row.move;
-  }
-  if (row.creates !== null && row.creates !== undefined) {
-    edge.creates = Boolean(row.creates);
-  }
-  if (row.reads !== null && row.reads !== undefined) {
-    edge.reads = Boolean(row.reads);
-  }
-  if (row.updates !== null && row.updates !== undefined) {
-    edge.updates = Boolean(row.updates);
-  }
-  if (viaComponentIds.length > 0) {
-    edge.viaComponentIds = viaComponentIds;
-  }
-
-  return {
-    edge,
-    revision: Number(row.revision),
-    updatedAt: toIsoTimestamp(row.updated_at)
-  };
-}
-
-async function upsertNodeWithExecutor(
-  tx: SqlExecutor,
-  inputNode: EANode,
-  expectedRevision?: number
-): Promise<VersionedNodeRecord> {
-  const validation = validateEANodePayload(inputNode);
-  if (!validation.valid) {
-    throw new Error(`Ogiltig EA-nod: ${validation.errors.join("; ")}`);
-  }
-  const node = validation.value;
-
-  if (expectedRevision !== undefined) {
-    const existing = await tx.query<{ revision: number }>(
-      "SELECT revision FROM ea_nodes WHERE id = $1",
-      [node.id]
-    );
-    const actualRevision = existing.rows[0]?.revision ?? null;
-    if (actualRevision === null && expectedRevision !== 0) {
-      throw new OptimisticLockConflictError("ea_node", node.id, expectedRevision, null);
-    }
-    if (actualRevision !== null && Number(actualRevision) !== expectedRevision) {
-      throw new OptimisticLockConflictError("ea_node", node.id, expectedRevision, Number(actualRevision));
-    }
-  }
-
-  const props = extractPropsFromRecord(node as unknown as Record<string, unknown>, CORE_NODE_KEYS);
-  const result = await tx.query<RawNodeRow>(
-    `INSERT INTO ea_nodes (id, type, name, description, props, revision, updated_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, 1, NOW())
-     ON CONFLICT (id) DO UPDATE SET
-       type = EXCLUDED.type,
-       name = EXCLUDED.name,
-       description = EXCLUDED.description,
-       props = EXCLUDED.props,
-       revision = ea_nodes.revision + 1,
-       updated_at = NOW()
-     RETURNING id, type, name, description, props, revision, updated_at`,
-    [node.id, node.type, node.name, node.description ?? "", JSON.stringify(props)]
-  );
-  return hydrateNodeRow(result.rows[0]);
-}
-
-async function upsertEdgeWithExecutor(
-  tx: SqlExecutor,
-  inputEdge: EAEdge,
-  expectedRevision?: number
-): Promise<VersionedEdgeRecord> {
-  const validation = validateEAEdgePayload(inputEdge);
-  if (!validation.valid) {
-    throw new Error(`Ogiltig EA-relation: ${validation.errors.join("; ")}`);
-  }
-  const edge = validation.value;
-
-  if (expectedRevision !== undefined) {
-    const existing = await tx.query<{ revision: number }>(
-      "SELECT revision FROM ea_edges WHERE id = $1",
-      [edge.id]
-    );
-    const actualRevision = existing.rows[0]?.revision ?? null;
-    if (actualRevision === null && expectedRevision !== 0) {
-      throw new OptimisticLockConflictError("ea_edge", edge.id, expectedRevision, null);
-    }
-    if (actualRevision !== null && Number(actualRevision) !== expectedRevision) {
-      throw new OptimisticLockConflictError("ea_edge", edge.id, expectedRevision, Number(actualRevision));
-    }
-  }
-
-  const contract = resolveEdgeContract(edge) ?? null;
-  const move = resolveEdgeMove(edge) ?? null;
-  const viaComponentIds = Array.isArray(edge.viaComponentIds) ? edge.viaComponentIds : [];
-  const props = extractPropsFromRecord(edge as unknown as Record<string, unknown>, CORE_EDGE_KEYS);
-
-  const result = await tx.query<RawEdgeRow>(
-    `INSERT INTO ea_edges (
-       id, source_id, target_id, type, coupling, contract, move,
-       creates, reads, updates, via_component_ids, props, revision, updated_at
-     )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, 1, NOW())
-     ON CONFLICT (id) DO UPDATE SET
-       source_id = EXCLUDED.source_id,
-       target_id = EXCLUDED.target_id,
-       type = EXCLUDED.type,
-       coupling = EXCLUDED.coupling,
-       contract = EXCLUDED.contract,
-       move = EXCLUDED.move,
-       creates = EXCLUDED.creates,
-       reads = EXCLUDED.reads,
-       updates = EXCLUDED.updates,
-       via_component_ids = EXCLUDED.via_component_ids,
-       props = EXCLUDED.props,
-       revision = ea_edges.revision + 1,
-       updated_at = NOW()
-     RETURNING id, source_id, target_id, type, coupling, contract, move,
-               creates, reads, updates, via_component_ids, props, revision, updated_at`,
-    [
-      edge.id,
-      edge.sourceId,
-      edge.targetId,
-      edge.type,
-      edge.coupling ?? null,
-      contract,
-      move,
-      edge.creates ?? null,
-      edge.reads ?? null,
-      edge.updates ?? null,
-      JSON.stringify(viaComponentIds),
-      JSON.stringify(props)
-    ]
-  );
-  return hydrateEdgeRow(result.rows[0]);
-}
-
 export function createGraphRepo(db: SqlDatabase) {
   return {
     async listNodes(filter?: { type?: EAObjectType }): Promise<VersionedNodeRecord[]> {
-      const result = filter?.type
-        ? await db.query<RawNodeRow>(
-            "SELECT id, type, name, description, props, revision, updated_at FROM ea_nodes WHERE type = $1 ORDER BY id ASC",
-            [filter.type]
-          )
-        : await db.query<RawNodeRow>(
-            "SELECT id, type, name, description, props, revision, updated_at FROM ea_nodes ORDER BY id ASC"
-          );
-      return result.rows.map(hydrateNodeRow);
+      return loadNodesByIds(db, undefined, filter?.type);
     },
 
     async getNodeById(id: string): Promise<VersionedNodeRecord | null> {
-      const result = await db.query<RawNodeRow>(
-        "SELECT id, type, name, description, props, revision, updated_at FROM ea_nodes WHERE id = $1",
-        [id]
-      );
-      return result.rows[0] ? hydrateNodeRow(result.rows[0]) : null;
+      const rows = await loadNodesByIds(db, [id]);
+      return rows[0] ?? null;
     },
 
     async upsertNode(node: EANode, options?: { expectedRevision?: number }): Promise<VersionedNodeRecord> {
-      return db.withTransaction((tx) => upsertNodeWithExecutor(tx, node, options?.expectedRevision));
+      const validation = validateEANodePayload(node);
+      if (!validation.valid) {
+        throw new Error(`Ogiltig EA-nod: ${validation.errors.join("; ")}`);
+      }
+      return db.withTransaction((tx) => upsertValidatedNodeInTx(tx, validation.value, options?.expectedRevision));
     },
 
     async upsertNodesBatch(nodes: EANode[]): Promise<VersionedNodeRecord[]> {
+      const validatedNodes: EANode[] = [];
+      for (const node of nodes) {
+        const validation = validateEANodePayload(node);
+        if (!validation.valid) {
+          throw new Error(`Ogiltig EA-nod: ${validation.errors.join("; ")}`);
+        }
+        validatedNodes.push(validation.value);
+      }
+      const batchTypeById = new Map(validatedNodes.map((n) => [n.id, n.type]));
       return db.withTransaction(async (tx) => {
         const saved: VersionedNodeRecord[] = [];
-        for (const node of nodes) {
-          saved.push(await upsertNodeWithExecutor(tx, node));
+        for (const node of validatedNodes) {
+          saved.push(await upsertValidatedNodeInTx(tx, node, undefined, batchTypeById));
         }
         return saved;
       });
     },
 
     async deleteNode(id: string): Promise<boolean> {
-      const result = await db.query("DELETE FROM ea_nodes WHERE id = $1", [id]);
+      const result = await db.query("DELETE FROM ea_objects WHERE id = $1", [id]);
       return (result.rowCount ?? 0) > 0;
     },
 
     async listEdges(filter?: { type?: EAEdge["type"]; nodeId?: string }): Promise<VersionedEdgeRecord[]> {
       if (filter?.type && filter?.nodeId) {
-        const result = await db.query<RawEdgeRow>(
-          `SELECT id, source_id, target_id, type, coupling, contract, move,
-                  creates, reads, updates, via_component_ids, props, revision, updated_at
-           FROM ea_edges
+        const result = await db.query<RawEdgeViewRow>(
+          `SELECT ${V_EA_EDGES_SELECT}
+           FROM v_ea_edges
            WHERE type = $1 AND (source_id = $2 OR target_id = $2)
            ORDER BY id ASC`,
           [filter.type, filter.nodeId]
         );
-        return result.rows.map(hydrateEdgeRow);
+        return result.rows.map(hydrateEdgeViewRow);
       }
       if (filter?.type) {
-        const result = await db.query<RawEdgeRow>(
-          `SELECT id, source_id, target_id, type, coupling, contract, move,
-                  creates, reads, updates, via_component_ids, props, revision, updated_at
-           FROM ea_edges WHERE type = $1 ORDER BY id ASC`,
+        const result = await db.query<RawEdgeViewRow>(
+          `SELECT ${V_EA_EDGES_SELECT} FROM v_ea_edges WHERE type = $1 ORDER BY id ASC`,
           [filter.type]
         );
-        return result.rows.map(hydrateEdgeRow);
+        return result.rows.map(hydrateEdgeViewRow);
       }
       if (filter?.nodeId) {
-        const result = await db.query<RawEdgeRow>(
-          `SELECT id, source_id, target_id, type, coupling, contract, move,
-                  creates, reads, updates, via_component_ids, props, revision, updated_at
-           FROM ea_edges WHERE source_id = $1 OR target_id = $1 ORDER BY id ASC`,
+        const result = await db.query<RawEdgeViewRow>(
+          `SELECT ${V_EA_EDGES_SELECT} FROM v_ea_edges WHERE source_id = $1 OR target_id = $1 ORDER BY id ASC`,
           [filter.nodeId]
         );
-        return result.rows.map(hydrateEdgeRow);
+        return result.rows.map(hydrateEdgeViewRow);
       }
-      const result = await db.query<RawEdgeRow>(
-        `SELECT id, source_id, target_id, type, coupling, contract, move,
-                creates, reads, updates, via_component_ids, props, revision, updated_at
-         FROM ea_edges ORDER BY id ASC`
-      );
-      return result.rows.map(hydrateEdgeRow);
+      const result = await db.query<RawEdgeViewRow>(`SELECT ${V_EA_EDGES_SELECT} FROM v_ea_edges ORDER BY id ASC`);
+      return result.rows.map(hydrateEdgeViewRow);
     },
 
     async getEdgeById(id: string): Promise<VersionedEdgeRecord | null> {
-      const result = await db.query<RawEdgeRow>(
-        `SELECT id, source_id, target_id, type, coupling, contract, move,
-                creates, reads, updates, via_component_ids, props, revision, updated_at
-         FROM ea_edges WHERE id = $1`,
+      const result = await db.query<RawEdgeViewRow>(
+        `SELECT ${V_EA_EDGES_SELECT} FROM v_ea_edges WHERE id = $1`,
         [id]
       );
-      return result.rows[0] ? hydrateEdgeRow(result.rows[0]) : null;
+      return result.rows[0] ? hydrateEdgeViewRow(result.rows[0]) : null;
     },
 
     async upsertEdge(edge: EAEdge, options?: { expectedRevision?: number }): Promise<VersionedEdgeRecord> {
-      return db.withTransaction((tx) => upsertEdgeWithExecutor(tx, edge, options?.expectedRevision));
+      const validation = validateEAEdgePayload(edge);
+      if (!validation.valid) {
+        throw new Error(`Ogiltig EA-relation: ${validation.errors.join("; ")}`);
+      }
+      return db.withTransaction((tx) => upsertValidatedEdgeInTx(tx, validation.value, options?.expectedRevision));
     },
 
     async upsertEdgesBatch(edges: EAEdge[]): Promise<VersionedEdgeRecord[]> {
+      const validatedEdges: EAEdge[] = [];
+      for (const edge of edges) {
+        const validation = validateEAEdgePayload(edge);
+        if (!validation.valid) {
+          throw new Error(`Ogiltig EA-relation: ${validation.errors.join("; ")}`);
+        }
+        validatedEdges.push(validation.value);
+      }
       return db.withTransaction(async (tx) => {
         const saved: VersionedEdgeRecord[] = [];
-        for (const edge of edges) {
-          saved.push(await upsertEdgeWithExecutor(tx, edge));
+        for (const edge of validatedEdges) {
+          saved.push(await upsertValidatedEdgeInTx(tx, edge));
         }
         return saved;
       });
     },
 
     async deleteEdge(id: string): Promise<boolean> {
-      const result = await db.query("DELETE FROM ea_edges WHERE id = $1", [id]);
-      return (result.rowCount ?? 0) > 0;
+      return db.withTransaction((tx) => deleteEdgeInTx(tx, id));
     },
 
     async replaceFullGraph(graph: { nodes: EANode[]; edges: EAEdge[] }): Promise<{ nodes: EANode[]; edges: EAEdge[] }> {
+      const validatedNodes: EANode[] = [];
+      for (const node of graph.nodes) {
+        const validation = validateEANodePayload(node);
+        if (!validation.valid) {
+          throw new Error(`Ogiltig EA-nod: ${validation.errors.join("; ")}`);
+        }
+        validatedNodes.push(validation.value);
+      }
+      const validatedEdges: EAEdge[] = [];
+      for (const edge of graph.edges) {
+        const validation = validateEAEdgePayload(edge);
+        if (!validation.valid) {
+          throw new Error(`Ogiltig EA-relation: ${validation.errors.join("; ")}`);
+        }
+        validatedEdges.push(validation.value);
+      }
+      const batchTypeById = new Map(validatedNodes.map((n) => [n.id, n.type]));
+
       return db.withTransaction(async (tx) => {
-        await tx.exec("DELETE FROM ea_edges; DELETE FROM ea_nodes;");
+        await tx.exec("DELETE FROM ea_objects;");
         const savedNodes: EANode[] = [];
         const savedEdges: EAEdge[] = [];
-        for (const node of graph.nodes) {
-          const rec = await upsertNodeWithExecutor(tx, node);
+        for (const node of validatedNodes) {
+          const rec = await upsertValidatedNodeInTx(tx, node, undefined, batchTypeById);
           savedNodes.push(rec.node);
         }
-        for (const edge of graph.edges) {
-          const rec = await upsertEdgeWithExecutor(tx, edge);
+        for (const edge of validatedEdges) {
+          const rec = await upsertValidatedEdgeInTx(tx, edge);
           savedEdges.push(rec.edge);
         }
         return { nodes: savedNodes, edges: savedEdges };
@@ -423,10 +209,7 @@ export function createGraphRepo(db: SqlDatabase) {
     },
 
     async getGraph(): Promise<{ nodes: EANode[]; edges: EAEdge[] }> {
-      const [nodeRows, edgeRows] = await Promise.all([
-        this.listNodes(),
-        this.listEdges()
-      ]);
+      const [nodeRows, edgeRows] = await Promise.all([this.listNodes(), this.listEdges()]);
       return {
         nodes: nodeRows.map((record) => record.node),
         edges: edgeRows.map((record) => record.edge)
@@ -475,7 +258,7 @@ export function createGraphRepo(db: SqlDatabase) {
 
     /**
      * WITH RECURSIVE rollup propagating direct Applikation/Service/Komponent/Produkt REALISES edges
-     * upward through Formaga hierarchy (L3 -> L2 -> L1).
+     * upward through Formaga hierarchy at arbitrary depth (L1..LN) with cycle prevention.
      */
     async queryCapabilityRealisationRollup(): Promise<CapabilityRollupRow[]> {
       const result = await db.query<{
@@ -485,45 +268,25 @@ export function createGraphRepo(db: SqlDatabase) {
         direct_realising_ids: unknown;
         rolled_up_realising_ids: unknown;
       }>(`
-        WITH RECURSIVE cap_parent_links AS (
-          SELECT n.id AS child_id, p.id AS parent_id
-          FROM ea_nodes n
-          JOIN ea_nodes p ON p.id = (n.props->>'parentId') AND p.type = 'Formaga'
-          WHERE n.type = 'Formaga' AND NULLIF(n.props->>'parentId', '') IS NOT NULL
-          UNION
-          SELECT e.source_id AS child_id, e.target_id AS parent_id
-          FROM ea_edges e
-          JOIN ea_nodes c ON c.id = e.source_id AND c.type = 'Formaga'
-          JOIN ea_nodes p ON p.id = e.target_id AND p.type = 'Formaga'
-          WHERE e.type = 'CHILD_OF'
-          UNION
-          SELECT e.target_id AS child_id, e.source_id AS parent_id
-          FROM ea_edges e
-          JOIN ea_nodes p ON p.id = e.source_id AND p.type = 'Formaga'
-          JOIN ea_nodes c ON c.id = e.target_id AND c.type = 'Formaga'
-          WHERE e.type = 'PARENT_OF'
-        ),
-        cap_ancestors AS (
-          SELECT n.id AS descendant_id, n.id AS ancestor_id, ARRAY[n.id]::TEXT[] AS visited
-          FROM ea_nodes n
-          WHERE n.type = 'Formaga'
+        WITH RECURSIVE cap_ancestors AS (
+          SELECT c.id AS descendant_id, c.id AS ancestor_id, ARRAY[c.id]::TEXT[] AS visited
+          FROM capabilities c
           UNION ALL
-          SELECT ca.descendant_id, l.parent_id AS ancestor_id, ca.visited || l.parent_id
+          SELECT ca.descendant_id, p.parent_id AS ancestor_id, ca.visited || p.parent_id
           FROM cap_ancestors ca
-          JOIN cap_parent_links l ON l.child_id = ca.ancestor_id
-          WHERE NOT (l.parent_id = ANY(ca.visited))
+          JOIN capabilities p ON p.id = ca.ancestor_id
+          WHERE p.parent_id IS NOT NULL
+            AND NOT (p.parent_id = ANY(ca.visited))
         ),
         direct_realisations AS (
-          SELECT e.target_id AS capability_id, e.source_id AS realiser_id
-          FROM ea_edges e
-          JOIN ea_nodes src ON src.id = e.source_id AND src.type IN ('Applikation', 'Service', 'Komponent', 'Produkt')
-          JOIN ea_nodes dst ON dst.id = e.target_id AND dst.type = 'Formaga'
-          WHERE e.type = 'REALISES'
+          SELECT cr.capability_id, cr.realiser_id
+          FROM capability_realisations cr
+          WHERE cr.realiser_id IS NOT NULL
         )
         SELECT
           cap.id AS capability_id,
-          cap.name AS capability_name,
-          COALESCE((cap.props->>'level')::INTEGER, 1) AS level,
+          obj.name AS capability_name,
+          COALESCE(cap.level, 1) AS level,
           COALESCE(
             (SELECT jsonb_agg(DISTINCT dr.realiser_id ORDER BY dr.realiser_id)
              FROM direct_realisations dr
@@ -537,9 +300,9 @@ export function createGraphRepo(db: SqlDatabase) {
              WHERE ca.ancestor_id = cap.id),
             '[]'::jsonb
           ) AS rolled_up_realising_ids
-        FROM ea_nodes cap
-        WHERE cap.type = 'Formaga'
-        ORDER BY COALESCE((cap.props->>'level')::INTEGER, 1) ASC, cap.id ASC
+        FROM capabilities cap
+        JOIN ea_objects obj ON obj.id = cap.id
+        ORDER BY COALESCE(cap.level, 1) ASC, cap.id ASC
       `);
 
       return result.rows.map((row) => ({
@@ -552,20 +315,20 @@ export function createGraphRepo(db: SqlDatabase) {
     },
 
     /**
-     * WITH RECURSIVE undirected 1-3 hop blast radius traversal with cycle prevention.
+     * WITH RECURSIVE undirected 1-3 hop blast radius traversal over v_ea_edges with cycle prevention.
      */
     async queryBlastRadius(rootNodeId: string, maxHops = 3): Promise<BlastRadiusResult> {
       const hops = Math.min(Math.max(1, Math.trunc(maxHops)), 3);
 
-      const result = await db.query<RawNodeRow & { hop_distance: number; via_edge_id: string }>(
+      const blastRows = await db.query<{ node_id: string; hop_distance: number; via_edge_id: string }>(
         `WITH RECURSIVE blast AS (
            SELECT
-             n.id AS node_id,
+             o.id AS node_id,
              0 AS hop_distance,
-             ARRAY[n.id]::TEXT[] AS visited,
+             ARRAY[o.id]::TEXT[] AS visited,
              NULL::TEXT AS via_edge_id
-           FROM ea_nodes n
-           WHERE n.id = $1
+           FROM ea_objects o
+           WHERE o.id = $1
            UNION ALL
            SELECT
              CASE WHEN e.source_id = b.node_id THEN e.target_id ELSE e.source_id END AS node_id,
@@ -573,42 +336,42 @@ export function createGraphRepo(db: SqlDatabase) {
              b.visited || CASE WHEN e.source_id = b.node_id THEN e.target_id ELSE e.source_id END,
              e.id AS via_edge_id
            FROM blast b
-           JOIN ea_edges e ON e.source_id = b.node_id OR e.target_id = b.node_id
+           JOIN v_ea_edges e ON e.source_id = b.node_id OR e.target_id = b.node_id
            WHERE b.hop_distance < $2
              AND NOT ((CASE WHEN e.source_id = b.node_id THEN e.target_id ELSE e.source_id END) = ANY(b.visited))
          )
-         SELECT
-           n.id, n.type, n.name, n.description, n.props, n.revision, n.updated_at,
-           b.hop_distance,
-           b.via_edge_id
-         FROM blast b
-         JOIN ea_nodes n ON n.id = b.node_id
-         WHERE b.hop_distance > 0
-         ORDER BY b.hop_distance ASC, n.id ASC`,
+         SELECT node_id, hop_distance, via_edge_id
+         FROM blast
+         WHERE hop_distance > 0
+         ORDER BY hop_distance ASC, node_id ASC`,
         [rootNodeId, hops]
       );
 
-      const nodeById = new Map<string, { node: EANode; hopDistance: number }>();
+      const minHopById = new Map<string, number>();
       const traversedEdgeIds = new Set<string>();
-
-      for (const row of result.rows) {
+      for (const row of blastRows.rows) {
         const hopDistance = Number(row.hop_distance);
         if (row.via_edge_id) {
           traversedEdgeIds.add(row.via_edge_id);
         }
-        const existing = nodeById.get(row.id);
-        if (!existing || hopDistance < existing.hopDistance) {
-          nodeById.set(row.id, {
-            node: hydrateNodeRow(row).node,
-            hopDistance
-          });
+        const existing = minHopById.get(row.node_id);
+        if (existing === undefined || hopDistance < existing) {
+          minHopById.set(row.node_id, hopDistance);
         }
       }
+
+      const loaded = await loadNodesByIds(db, Array.from(minHopById.keys()));
+      const impactedNodes = loaded
+        .map((rec) => ({
+          node: rec.node,
+          hopDistance: minHopById.get(rec.node.id) ?? 1
+        }))
+        .sort((a, b) => a.hopDistance - b.hopDistance || a.node.id.localeCompare(b.node.id, "en"));
 
       return {
         rootNodeId,
         maxHops: hops,
-        impactedNodes: Array.from(nodeById.values()),
+        impactedNodes,
         traversedEdgeIds: Array.from(traversedEdgeIds).sort((a, b) => a.localeCompare(b, "en"))
       };
     }

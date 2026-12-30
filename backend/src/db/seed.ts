@@ -307,12 +307,10 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
     const workspaceRepo = createWorkspaceRepo(txDb);
 
     // 1. Graph nodes, edges, and quality seals
-    if (await isTableEmpty(txDb, "ea_nodes")) {
+    if (await isTableEmpty(txDb, "ea_objects")) {
       const landscape = generateDecoupledLandscape();
       await graphRepo.upsertNodesBatch(landscape.nodes);
-      if (await isTableEmpty(txDb, "ea_edges")) {
-        await graphRepo.upsertEdgesBatch(landscape.edges);
-      }
+      await graphRepo.upsertEdgesBatch(landscape.edges);
       if (await isTableEmpty(txDb, "quality_seals")) {
         for (const node of landscape.nodes) {
           if (node.confirmedAt || node.needsReview) {
@@ -339,7 +337,7 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
     if (await isTableEmpty(txDb, "lifecycle_records")) {
       await portfolioRepo.upsertComponentVersionsBatch(createDefaultComponentVersions());
     }
-    if (await isTableEmpty(txDb, "replacements")) {
+    if (await isTableEmpty(txDb, "object_component_versions")) {
       for (const binding of createDefaultAppVersionBindings()) {
         await portfolioRepo.upsertReplacement(binding);
       }
@@ -354,7 +352,7 @@ export async function seedDatabase(db: SqlDatabase, options: SeedDatabaseOptions
         await portfolioRepo.upsertObsolescenceRecord(obs);
       }
     }
-    if (await isTableEmpty(txDb, "portfolio_replacement_candidates")) {
+    if (await isTableEmpty(txDb, "replacement_analyses")) {
       for (const cand of createDefaultReplacementCandidates()) {
         await portfolioRepo.upsertReplacementCandidate(cand);
       }

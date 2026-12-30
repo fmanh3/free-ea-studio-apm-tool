@@ -11,6 +11,8 @@
 /shared/ @fmanh3
 /backend/src/types/ @fmanh3
 /backend/src/db/repos/graphRepo.ts @fmanh3
+/backend/src/db/repos/graphRepoNodes.ts @fmanh3
+/backend/src/db/repos/graphRepoEdges.ts @fmanh3
 /backend/src/services/seamsEngine.ts @fmanh3
 /backend/src/services/capabilityRealisation.ts @fmanh3
 /backend/src/services/integrationAnalysis.ts @fmanh3
