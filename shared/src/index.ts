@@ -219,4 +219,35 @@ export type {
   WsCollabStatus
 } from "./wsAuth";
 
+export {
+  LOCAL_CHANGE_STATUSES,
+  PAGE_REVIEW_STATUSES,
+  STUDIO_ARCHITECTURE_STATES,
+  isContainerCanvasNodeKind,
+  isLocalChangeStatus,
+  isPageReviewStatus,
+  isStudioArchitectureState,
+  normalizeLocalChangeStatus,
+  normalizePageReviewStatus,
+  normalizeStudioArchitectureState,
+  normalizeStudioCanvasNode,
+  resolveCanvasNodeApmObjectId
+} from "./studioTypes";
+
+export type {
+  BoardPageElementRecord,
+  BoardPageRecord,
+  BoardPageSummaryDto,
+  BoardSummaryDto,
+  DiagramOccurrenceDto,
+  LocalChangeStatus,
+  PageReviewStatus,
+  StudioArchitectureState,
+  StudioCanvasEdge,
+  StudioCanvasEdgeData,
+  StudioCanvasNode,
+  StudioCanvasNodeData,
+  StudioViewport
+} from "./studioTypes";
+
 export { generateDecoupledLandscape } from "./seedLandscape";

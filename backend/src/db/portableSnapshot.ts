@@ -5,7 +5,14 @@ import {
   type EAEdge,
   type EANode,
   type EAObjectType,
-  METAMODEL_VERSION
+  METAMODEL_VERSION,
+  type StudioCanvasNode,
+  isContainerCanvasNodeKind,
+  normalizeLocalChangeStatus,
+  normalizePageReviewStatus,
+  normalizeStudioArchitectureState,
+  normalizeStudioCanvasNode,
+  resolveCanvasNodeApmObjectId
 } from "../../../shared";
 import {
   type SqlDatabase,
@@ -242,7 +249,10 @@ const COMMON_GOVERNANCE_AND_ZONE4_SPECS: readonly SnapshotTableSpec[] = [
       c("payload", "jsonb"),
       c("created_at", "timestamptz")
     ]
-  },
+  }
+];
+
+const EA_STUDIO_SPECS_V1: readonly SnapshotTableSpec[] = [
   {
     name: "folders",
     orderBy: "id ASC",
@@ -295,6 +305,103 @@ const COMMON_GOVERNANCE_AND_ZONE4_SPECS: readonly SnapshotTableSpec[] = [
     orderBy: "seq ASC",
     serialSequenceColumn: "seq",
     columns: [c("seq"), c("room_key"), c("instance_id"), c("update_bytes", "bytea"), c("created_at", "timestamptz")]
+  }
+];
+
+const EA_STUDIO_SPECS_V2: readonly SnapshotTableSpec[] = [
+  {
+    name: "folders",
+    orderBy: "id ASC",
+    selfReferencingParentColumn: "parent_id",
+    columns: [
+      c("id"),
+      c("name"),
+      c("parent_id"),
+      c("sort_order"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "boards",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("folder_id"),
+      c("name"),
+      c("description"),
+      c("created_by"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "board_pages",
+    orderBy: "board_id ASC, sort_order ASC, id ASC",
+    columns: [
+      c("id"),
+      c("board_id"),
+      c("sort_order"),
+      c("name"),
+      c("description"),
+      c("architecture_state"),
+      c("review_status"),
+      c("default_lens"),
+      c("default_lens_parameter_id"),
+      c("default_lens_option_id"),
+      c("viewport", "jsonb"),
+      c("nodes", "jsonb"),
+      c("edges", "jsonb"),
+      c("revision"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "board_page_elements",
+    orderBy: "page_id ASC, canvas_node_id ASC",
+    columns: [
+      c("id"),
+      c("page_id"),
+      c("canvas_node_id"),
+      c("node_kind"),
+      c("label"),
+      c("apm_object_id"),
+      c("apm_object_type"),
+      c("local_change_status")
+    ]
+  },
+  {
+    name: "page_versions",
+    orderBy: "board_id ASC, page_id ASC, version_number ASC",
+    columns: [
+      c("id"),
+      c("board_id"),
+      c("page_id"),
+      c("version_number"),
+      c("page_name"),
+      c("label"),
+      c("saved_by"),
+      c("saved_at", "timestamptz"),
+      c("revision"),
+      c("nodes", "jsonb"),
+      c("edges", "jsonb")
+    ]
+  },
+  {
+    name: "yjs_room_updates",
+    orderBy: "seq ASC",
+    serialSequenceColumn: "seq",
+    columns: [
+      c("seq"),
+      c("room_key"),
+      c("board_id"),
+      c("page_id"),
+      c("instance_id"),
+      c("update_bytes", "bytea"),
+      c("created_at", "timestamptz")
+    ]
   }
 ];
 
@@ -907,7 +1014,8 @@ export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
       c("updated_at", "timestamptz")
     ]
   },
-  ...COMMON_GOVERNANCE_AND_ZONE4_SPECS
+  ...COMMON_GOVERNANCE_AND_ZONE4_SPECS,
+  ...EA_STUDIO_SPECS_V2
 ];
 
 const LEGACY_SNAPSHOT_TABLE_SPECS_V1: readonly SnapshotTableSpec[] = [
@@ -972,7 +1080,8 @@ const LEGACY_SNAPSHOT_TABLE_SPECS_V1: readonly SnapshotTableSpec[] = [
     orderBy: "id ASC",
     columns: [c("id"), c("target_id"), c("name"), c("status"), c("payload", "jsonb"), c("updated_at", "timestamptz")]
   },
-  ...COMMON_GOVERNANCE_AND_ZONE4_SPECS
+  ...COMMON_GOVERNANCE_AND_ZONE4_SPECS,
+  ...EA_STUDIO_SPECS_V1
 ];
 
 export class SnapshotIntegrityError extends Error {
@@ -1510,6 +1619,186 @@ async function restoreLegacyV1Snapshot(
     restoredTables.push(spec.name);
     rowCounts[spec.name] = rows.length;
     totalRowsRestored += rows.length;
+  }
+
+  // Restore EA Studio tables into normalized v4 schema (folders -> boards -> board_pages -> board_page_elements -> page_versions -> yjs_room_updates)
+  const foldersSpec = specByName.get("folders");
+  const boardsSpec = specByName.get("boards");
+  const boardPagesSpec = specByName.get("board_pages");
+  const boardPageElementsSpec = specByName.get("board_page_elements");
+  const pageVersionsSpec = specByName.get("page_versions");
+  const yjsSpec = specByName.get("yjs_room_updates");
+
+  const nowIso = new Date().toISOString();
+  const rawFolders = Array.isArray(tables.folders) ? tables.folders : [];
+  if (foldersSpec) {
+    await restoreTableFromRows(tx, foldersSpec, rawFolders);
+    restoredTables.push("folders");
+    rowCounts.folders = rawFolders.length;
+    totalRowsRestored += rawFolders.length;
+  }
+
+  const rawBoards = Array.isArray(tables.boards) ? tables.boards : [];
+  const boardRowsNormalized: Array<Record<string, unknown>> = [];
+  const boardPageRowsNormalized: Array<Record<string, unknown>> = [];
+  const boardPageElementRowsNormalized: Array<Record<string, unknown>> = [];
+  const claimedPageIds = new Set<string>();
+  const pageIdRemap = new Map<string, string>();
+  const roomToBoardPage = new Map<string, { boardId: string; pageId: string; newRoomKey: string }>();
+  const validBoardPagePairs = new Set<string>();
+
+  for (const rawBoard of rawBoards) {
+    const boardId = String(rawBoard.id);
+    const boardCreatedAt = rawBoard.created_at ?? nowIso;
+    const boardUpdatedAt = rawBoard.updated_at ?? nowIso;
+    boardRowsNormalized.push({
+      id: boardId,
+      folder_id: rawBoard.folder_id ?? null,
+      name: String(rawBoard.name ?? ""),
+      description: String(rawBoard.description ?? ""),
+      created_by: rawBoard.created_by ?? null,
+      revision: rawBoard.revision ?? 1,
+      created_at: boardCreatedAt,
+      updated_at: boardUpdatedAt
+    });
+
+    const rawPages = parseJsonColumn<Array<Record<string, unknown>>>(rawBoard.pages, []);
+    for (let idx = 0; idx < rawPages.length; idx += 1) {
+      const p = rawPages[idx] ?? {};
+      const ord = idx + 1;
+      const rawPageId =
+        typeof p.id === "string" && p.id.trim().length > 0 ? p.id.trim() : `page-${ord}`;
+      let newPageId = rawPageId;
+      if (claimedPageIds.has(newPageId)) {
+        newPageId = `${boardId}__${rawPageId}`;
+        if (claimedPageIds.has(newPageId)) {
+          newPageId = `${boardId}__${rawPageId}__${ord}`;
+        }
+      }
+      claimedPageIds.add(newPageId);
+      pageIdRemap.set(`${boardId}\u0000${rawPageId}`, newPageId);
+      validBoardPagePairs.add(`${boardId}\u0000${newPageId}`);
+      roomToBoardPage.set(`${boardId}-${rawPageId}`, {
+        boardId,
+        pageId: newPageId,
+        newRoomKey: `${boardId}-${newPageId}`
+      });
+      roomToBoardPage.set(`${boardId}-${newPageId}`, {
+        boardId,
+        pageId: newPageId,
+        newRoomKey: `${boardId}-${newPageId}`
+      });
+
+      const rawNodes = Array.isArray(p.nodes) ? (p.nodes as Array<Record<string, unknown>>) : [];
+      const normNodes: StudioCanvasNode[] = rawNodes.map((rawNode, nodeIdx) => {
+        const cloned = normalizeStudioCanvasNode({
+          ...rawNode,
+          id:
+            typeof rawNode.id === "string" && rawNode.id.trim().length > 0
+              ? rawNode.id.trim()
+              : `node-${nodeIdx + 1}`
+        });
+        const apmId = resolveCanvasNodeApmObjectId(cloned);
+        if (apmId && !validNodeIds.has(apmId) && cloned.data) {
+          delete cloned.data.apmObjectId;
+        }
+        return cloned;
+      });
+
+      boardPageRowsNormalized.push({
+        id: newPageId,
+        board_id: boardId,
+        sort_order: typeof p.sortOrder === "number" ? p.sortOrder : idx,
+        name: typeof p.name === "string" && p.name.trim().length > 0 ? p.name : `Flik ${ord}`,
+        description: typeof p.description === "string" ? p.description : "",
+        architecture_state: normalizeStudioArchitectureState(p.architectureState, "Target"),
+        review_status: normalizePageReviewStatus(p.reviewStatus, "Draft"),
+        default_lens: typeof p.defaultLens === "string" ? p.defaultLens : null,
+        default_lens_parameter_id:
+          typeof p.defaultLensParameterId === "string" ? p.defaultLensParameterId : null,
+        default_lens_option_id:
+          typeof p.defaultLensOptionId === "string" ? p.defaultLensOptionId : null,
+        viewport: p.viewport && typeof p.viewport === "object" ? p.viewport : null,
+        nodes: normNodes,
+        edges: Array.isArray(p.edges) ? p.edges : [],
+        revision: typeof p.revision === "number" && p.revision >= 1 ? Math.trunc(p.revision) : 1,
+        created_at: boardCreatedAt,
+        updated_at: boardUpdatedAt
+      });
+
+      for (const normNode of normNodes) {
+        if (isContainerCanvasNodeKind(normNode.type)) continue;
+        const apmObjId = resolveCanvasNodeApmObjectId(normNode);
+        const apmObjType = apmObjId ? nodeTypeById.get(apmObjId) ?? null : null;
+        boardPageElementRowsNormalized.push({
+          id: `${newPageId}::${normNode.id}`,
+          page_id: newPageId,
+          canvas_node_id: normNode.id,
+          node_kind: String(normNode.type || "node"),
+          label: String(normNode.data?.label || normNode.name || normNode.id),
+          apm_object_id: apmObjType ? apmObjId : null,
+          apm_object_type: apmObjType,
+          local_change_status: normalizeLocalChangeStatus(normNode.data?.changeStatus) ?? null
+        });
+      }
+    }
+  }
+
+  if (boardsSpec) {
+    await restoreTableFromRows(tx, boardsSpec, boardRowsNormalized);
+    restoredTables.push("boards");
+    rowCounts.boards = boardRowsNormalized.length;
+    totalRowsRestored += boardRowsNormalized.length;
+  }
+  if (boardPagesSpec) {
+    await restoreTableFromRows(tx, boardPagesSpec, boardPageRowsNormalized);
+    restoredTables.push("board_pages");
+    rowCounts.board_pages = boardPageRowsNormalized.length;
+    totalRowsRestored += boardPageRowsNormalized.length;
+  }
+  if (boardPageElementsSpec) {
+    await restoreTableFromRows(tx, boardPageElementsSpec, boardPageElementRowsNormalized);
+    restoredTables.push("board_page_elements");
+    rowCounts.board_page_elements = boardPageElementRowsNormalized.length;
+    totalRowsRestored += boardPageElementRowsNormalized.length;
+  }
+
+  const rawPageVersions = Array.isArray(tables.page_versions) ? tables.page_versions : [];
+  const remappedPageVersions = rawPageVersions
+    .map((pv) => {
+      const boardId = String(pv.board_id);
+      const rawPageId = String(pv.page_id);
+      const remappedPageId = pageIdRemap.get(`${boardId}\u0000${rawPageId}`) ?? rawPageId;
+      if (!validBoardPagePairs.has(`${boardId}\u0000${remappedPageId}`)) return null;
+      return { ...pv, page_id: remappedPageId };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+  if (pageVersionsSpec) {
+    await restoreTableFromRows(tx, pageVersionsSpec, remappedPageVersions);
+    restoredTables.push("page_versions");
+    rowCounts.page_versions = remappedPageVersions.length;
+    totalRowsRestored += remappedPageVersions.length;
+  }
+
+  const rawYjsRows = Array.isArray(tables.yjs_room_updates) ? tables.yjs_room_updates : [];
+  const remappedYjsRows = rawYjsRows
+    .map((yru) => {
+      const roomKey = String(yru.room_key);
+      const match = roomToBoardPage.get(roomKey);
+      if (!match) return null;
+      return {
+        ...yru,
+        room_key: match.newRoomKey,
+        board_id: match.boardId,
+        page_id: match.pageId
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+  if (yjsSpec) {
+    await restoreTableFromRows(tx, yjsSpec, remappedYjsRows);
+    restoredTables.push("yjs_room_updates");
+    rowCounts.yjs_room_updates = remappedYjsRows.length;
+    totalRowsRestored += remappedYjsRows.length;
   }
 
   return { restoredTables, rowCounts, totalRowsRestored };

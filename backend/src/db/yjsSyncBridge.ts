@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { Client as PgClient } from "pg";
 import * as Y from "yjs";
-import type { SqlDatabase } from "./database";
+import type { SqlDatabase, SqlExecutor } from "./database";
 import { INITIAL_REPLAY_ORIGIN, normalizeYjsRoomKey } from "./yjsWsRoomManager";
 
 const YJS_SYNC_CHANNEL = "yjs_room_sync";
@@ -395,6 +395,18 @@ export function createYjsSyncBridge(options: YjsSyncBridgeOptions): YjsSyncBridg
     }, INITIAL_REPLAY_ORIGIN);
   }
 
+  async function resolveRoomBoardAndPage(
+    executor: SqlExecutor,
+    roomKey: string
+  ): Promise<{ boardId: string | null; pageId: string | null }> {
+    const res = await executor.query<{ board_id: string; id: string }>(
+      "SELECT board_id, id FROM board_pages WHERE (board_id || '-' || id) = $1 LIMIT 1",
+      [roomKey]
+    );
+    const match = res.rows[0];
+    return match ? { boardId: match.board_id, pageId: match.id } : { boardId: null, pageId: null };
+  }
+
   async function maybeCompactRoom(roomKey: string, upToSeq: number, mergedState: Uint8Array): Promise<void> {
     if (!sqlDb || closed) return;
     const countRes = await sqlDb.query<CountRow>(
@@ -407,13 +419,14 @@ export function createYjsSyncBridge(options: YjsSyncBridgeOptions): YjsSyncBridg
     }
 
     await sqlDb.withTransaction(async tx => {
+      const linked = await resolveRoomBoardAndPage(tx, roomKey);
       await tx.query(
         "DELETE FROM yjs_room_updates WHERE room_key = $1 AND seq <= $2",
         [roomKey, upToSeq]
       );
       await tx.query(
-        "INSERT INTO yjs_room_updates (room_key, instance_id, update_bytes) VALUES ($1, $2, $3)",
-        [roomKey, instanceId, Buffer.from(mergedState)]
+        "INSERT INTO yjs_room_updates (room_key, board_id, page_id, instance_id, update_bytes) VALUES ($1, $2, $3, $4, $5)",
+        [roomKey, linked.boardId, linked.pageId, instanceId, Buffer.from(mergedState)]
       );
     });
   }
@@ -435,11 +448,12 @@ export function createYjsSyncBridge(options: YjsSyncBridgeOptions): YjsSyncBridg
 
         let seq = (lastAppliedSeqByRoom.get(roomKey) ?? 0) + 1;
         if (sqlDb) {
+          const linked = await resolveRoomBoardAndPage(sqlDb, roomKey);
           const insertRes = await sqlDb.query<InsertedSeqRow>(
-            `INSERT INTO yjs_room_updates (room_key, instance_id, update_bytes)
-             VALUES ($1, $2, $3)
+            `INSERT INTO yjs_room_updates (room_key, board_id, page_id, instance_id, update_bytes)
+             VALUES ($1, $2, $3, $4, $5)
              RETURNING seq`,
-            [roomKey, instanceId, Buffer.from(updateCopy)]
+            [roomKey, linked.boardId, linked.pageId, instanceId, Buffer.from(updateCopy)]
           );
           if (insertRes.rows[0]) {
             seq = Number(insertRes.rows[0].seq);
