@@ -14,7 +14,7 @@
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "dagre": "^0.8.5",
-    "lucide-react": "^1.86.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "reactflow": "^11.11.4",
@@ -27,10 +27,10 @@
     "@types/node": "^24.13.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.4",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "happy-dom": "^21.0.4",
-    "oxlint": "^1.96.0",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.1"
+    "oxlint": "^1.99.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5"
   }
 }
