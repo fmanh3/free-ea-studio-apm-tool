@@ -8,13 +8,16 @@ import {
   type AppLifecycleEvaluation,
   type ExpiringVersionEntry,
   type LifecycleQuarterBucket,
+  type LifecycleTargetObjectType,
   type UnknownVersionGap,
   type LifecycleHorizonReport,
   type SyncStatusFeedback,
   type KnownComponentOption,
-  getRiskBadgeClasses
+  getRiskBadgeClasses,
+  resolveLifecycleObject
 } from "./lifecycle/lifecycleTypes";
 import { LifecycleAlertsAndGapsSection } from "./lifecycle/LifecycleAlertsAndGapsSection";
+import { LifecycleObjectEvaluationsSection } from "./lifecycle/LifecycleObjectEvaluationsSection";
 import { LifecycleHorizonBucketsSection } from "./lifecycle/LifecycleHorizonBucketsSection";
 import { ComponentVersionsRegistrySection } from "./lifecycle/ComponentVersionsRegistrySection";
 
@@ -30,6 +33,31 @@ export type {
   LifecycleHorizonReport
 };
 
+interface VersionPresetItem {
+  label: string;
+  targetObjectId: string;
+  artifacts?: Array<{ fileName?: string; content?: string }>;
+  cloudRuntime?: Record<string, unknown>;
+}
+
+interface ExtractedTechRecord {
+  displayName: string;
+  fullVersion: string;
+  sourceFile: string;
+  eolDate?: string;
+  riskLevel: TechnicalLifecycleRiskLevel;
+}
+
+interface ManifestScanResult {
+  dryRun: boolean;
+  extractedCount: number;
+  boundVersionsCount: number;
+  proposalsCreatedCount: number;
+  sealBroken?: boolean;
+  sealBreakReason?: string;
+  extracted?: ExtractedTechRecord[];
+}
+
 export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => void }) {
   const [report, setReport] = useState<LifecycleHorizonReport | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -41,14 +69,14 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
 
   // Manifest- & Molnskanner (#120)
   const [showScanner, setShowScanner] = useState<boolean>(false);
-  const [presets, setPresets] = useState<Record<string, any>>({});
+  const [presets, setPresets] = useState<Record<string, VersionPresetItem>>({});
   const [selectedPresetKey, setSelectedPresetKey] = useState<string>("node_docker_legacy");
   const [scanTargetId, setScanTargetId] = useState<string>("app-0");
   const [scanFileName, setScanFileName] = useState<string>("package.json");
   const [scanContent, setScanContent] = useState<string>("");
   const [scanDryRun, setScanDryRun] = useState<boolean>(true);
   const [scanningManifest, setScanningManifest] = useState<boolean>(false);
-  const [scanResult, setScanResult] = useState<any | null>(null);
+  const [scanResult, setScanResult] = useState<ManifestScanResult | null>(null);
 
   const loadHorizon = useCallback(async () => {
     setError(null);
@@ -58,21 +86,21 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || `Kunde inte hämta livscykelhorisont (HTTP ${res.status})`);
       }
-      const data: LifecycleHorizonReport = await res.json();
+      const data = (await res.json()) as LifecycleHorizonReport;
       setReport(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Fel vid laddning av livscykelhorisont:", err);
-      setError(err?.message || "Kunde inte ladda livscykelhorisonten.");
+      setError(err instanceof Error ? err.message : "Kunde inte ladda livscykelhorisonten.");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadHorizon();
+    void loadHorizon();
     (async () => {
       try {
         const token = localStorage.getItem("labb_token") || "";
@@ -80,7 +108,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
           headers: { Authorization: `Bearer ${token}` }
         });
         if (res.ok) {
-          const data = await res.json();
+          const data = (await res.json()) as { presets?: Record<string, VersionPresetItem> };
           const p = data.presets || {};
           setPresets(p);
           const first = p.node_docker_legacy;
@@ -90,7 +118,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
             setScanContent(first.artifacts?.[0]?.content || "");
           }
         }
-      } catch (err) {
+      } catch (err: unknown) {
         console.warn("[LifecycleHorizonView] Kunde inte hämta versionspresets:", err);
       }
     })();
@@ -130,14 +158,14 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
         body: JSON.stringify(payload)
       });
       if (res.ok) {
-        const out = await res.json();
+        const out = (await res.json()) as ManifestScanResult;
         setScanResult(out);
         if (!scanDryRun) {
           await loadHorizon();
           onDataMutated?.();
         }
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Versionsskanning misslyckades:", err);
     } finally {
       setScanningManifest(false);
@@ -194,28 +222,37 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
         body: JSON.stringify({})
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || `Synkronisering misslyckades (HTTP ${res.status})`);
       }
-      const data = await res.json();
+      const data = (await res.json()) as {
+        updatedCount?: number;
+        mode?: string;
+        syncedSlugs?: unknown;
+      };
       setSyncFeedback({
         updatedCount: data.updatedCount ?? 0,
         mode: data.mode === "live_api" ? "live_api" : "offline_catalog",
-        syncedSlugs: Array.isArray(data.syncedSlugs) ? data.syncedSlugs : []
+        syncedSlugs: Array.isArray(data.syncedSlugs) ? data.syncedSlugs.map(String) : []
       });
       await loadHorizon();
       onDataMutated?.();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Fel vid endoflife.date-synk:", err);
-      setError(err?.message || "Kunde inte synka mot endoflife.date.");
+      setError(err instanceof Error ? err.message : "Kunde inte synka mot endoflife.date.");
     } finally {
       setSyncing(false);
     }
   };
 
-  const handleBindVersion = async (appId: string, componentId: string, versionId: string) => {
+  const handleBindVersion = async (
+    objectId: string,
+    componentId: string,
+    versionId: string,
+    objectType: LifecycleTargetObjectType = "Applikation"
+  ) => {
     if (!versionId) return;
-    const key = `${appId}::${componentId}`;
+    const key = `${objectId}::${componentId}`;
     setBindingBusyKey(key);
     setError(null);
     try {
@@ -226,17 +263,47 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ appId, componentId, versionId })
+        body: JSON.stringify({
+          objectId,
+          appId: objectId,
+          objectType,
+          componentId,
+          versionId
+        })
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || `Kunde inte binda komponentversion (HTTP ${res.status})`);
       }
       await loadHorizon();
       onDataMutated?.();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Fel vid versionsbindning:", err);
-      setError(err?.message || "Kunde inte spara versionsbindning.");
+      setError(err instanceof Error ? err.message : "Kunde inte spara versionsbindning.");
+    } finally {
+      setBindingBusyKey(null);
+    }
+  };
+
+  const handleUnbindVersion = async (bindingId: string, objectId: string, componentId: string) => {
+    const key = `${objectId}::${componentId}`;
+    setBindingBusyKey(key);
+    setError(null);
+    try {
+      const token = localStorage.getItem("labb_token") || "";
+      const res = await fetch(getApiUrl(`/api/lifecycle/bindings/${bindingId}`), {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error || `Kunde inte nollställa versionsbindning (HTTP ${res.status})`);
+      }
+      await loadHorizon();
+      onDataMutated?.();
+    } catch (err: unknown) {
+      console.error("Fel vid borttagning av versionsbindning:", err);
+      setError(err instanceof Error ? err.message : "Kunde inte nollställa versionsbindning.");
     } finally {
       setBindingBusyKey(null);
     }
@@ -249,18 +316,17 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
 
   return (
     <div className="space-y-6 animate-fadeIn font-sans">
-      {/* Sidhuvud & Synkknapp */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <span className="text-[10px] font-extrabold uppercase tracking-widest text-purple-400 font-mono">
-            Technical Lifecycle & 24-Month Horizon (Issue #92)
+            Technical Lifecycle &amp; 24-Month Horizon (Issue #92 &amp; #347)
           </span>
           <h2 className="text-xl font-extrabold text-white flex items-center gap-2 mt-0.5">
             <span>⏳</span>
-            <span>Teknisk Livscykelhorisont & Styrande Komponentversioner</span>
+            <span>Teknisk Livscykelhorisont &amp; Styrande Komponentversioner</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Spårar exakta komponentversioner mot endoflife.date, flaggar TIME-avvikelser och kartlägger utgående stöd 8 kvartal framåt.
+            Spårar exakta komponentversioner för Applikation &amp; Service mot endoflife.date och flaggar Okänd versionsrisk.
           </p>
         </div>
 
@@ -274,7 +340,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
           </button>
           <button
             type="button"
-            onClick={handleSyncEndOfLife}
+            onClick={() => void handleSyncEndOfLife()}
             disabled={syncing}
             className="px-4 py-2 rounded-xl bg-purple-950/90 hover:bg-purple-900 disabled:opacity-60 border border-purple-500/70 text-purple-200 text-xs font-extrabold transition-colors shadow-md cursor-pointer"
           >
@@ -291,7 +357,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
                 Deterministisk Manifest- &amp; Molnruntimeskanner (scan_repo_versions)
               </h3>
               <p className="text-xs text-slate-400">
-                Läser ut faktiska versioner ur package.json, .csproj, pom.xml, pyproject.toml, Dockerfile och molnresurser, kopplar mot endoflife.date och bryter sigill vid EOL.
+                Läser ut faktiska versioner ur package.json, .csproj, pom.xml, pyproject.toml, Dockerfile och molnresurser.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -307,7 +373,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
               <button
                 type="button"
                 disabled={scanningManifest || !scanContent.trim()}
-                onClick={handleRunManifestScan}
+                onClick={() => void handleRunManifestScan()}
                 className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
               >
                 {scanningManifest ? "Skannar..." : scanDryRun ? "🔍 Förhandsgranska Skanning" : "⚡ Skanna & Uppdatera Versioner"}
@@ -323,7 +389,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
                 onChange={e => handleSelectScanPreset(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
               >
-                {Object.entries(presets).map(([k, val]: [string, any]) => (
+                {Object.entries(presets).map(([k, val]) => (
                   <option key={k} value={k}>
                     {val.label}
                   </option>
@@ -331,17 +397,20 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-300 mb-1">Målapplikation</label>
+              <label className="block text-[11px] font-bold text-slate-300 mb-1">Målobjekt (App / Service)</label>
               <select
                 value={scanTargetId}
                 onChange={e => setScanTargetId(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
               >
-                {(report?.appEvaluations || []).map(ev => (
-                  <option key={ev.appId} value={ev.appId}>
-                    {ev.appName} ({ev.appId})
-                  </option>
-                ))}
+                {(report?.appEvaluations || []).map(ev => {
+                  const obj = resolveLifecycleObject(ev);
+                  return (
+                    <option key={obj.id} value={obj.id}>
+                      [{obj.type}] {obj.name} ({obj.id})
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div>
@@ -380,7 +449,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
                 )}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {(scanResult.extracted || []).map((ex: any, i: number) => (
+                {(scanResult.extracted || []).map((ex, i) => (
                   <div key={i} className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
                     <div>
                       <span className="font-bold text-white">{ex.displayName}</span>{" "}
@@ -400,7 +469,6 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
         </div>
       )}
 
-      {/* Synkfeedback-banner */}
       {syncFeedback && (
         <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-purple-500/50 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-slate-200">
@@ -422,7 +490,6 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
         </div>
       )}
 
-      {/* Felmeddelande */}
       {error && (
         <div className="p-4 rounded-2xl bg-rose-950/50 border border-rose-500/60 text-rose-200 text-xs">
           <strong>Fel:</strong> {error}
@@ -435,7 +502,6 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
         </div>
       ) : report ? (
         <>
-          {/* KPI-sammanfattning */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="p-4 bg-slate-900/80 border border-rose-500/30 rounded-2xl">
               <span className="text-[10px] uppercase font-bold text-rose-400 block mb-1">
@@ -445,7 +511,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
                 {report.timeToReview.length} st
               </div>
               <span className="text-[10px] text-slate-400">
-                Invest/Tolerate med utgången eller &lt;6 mån EOL
+                Invest/Tolerate med utgången, &lt;6 mån EOL eller Okänd
               </span>
             </div>
 
@@ -457,7 +523,7 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
                 {report.unknownVersionGaps.length} st
               </div>
               <span className="text-[10px] text-slate-400">
-                Spårade komponenter utan verifierad version
+                Applikationer &amp; Services utan verifierad version
               </span>
             </div>
 
@@ -481,28 +547,40 @@ export function LifecycleHorizonView({ onDataMutated }: { onDataMutated?: () => 
                 {report.versions.length} st
               </div>
               <span className="text-[10px] text-slate-500">
-                I livscykelkatalogen (endoflife.date & manuella)
+                I livscykelkatalogen (endoflife.date &amp; manuella)
               </span>
             </div>
           </div>
 
-          {/* Sektion A: "TIME att se över" + "Okänd version (Luckor)" */}
           <LifecycleAlertsAndGapsSection
             timeToReview={report.timeToReview}
             unknownVersionGaps={report.unknownVersionGaps}
             versions={report.versions}
             bindingBusyKey={bindingBusyKey}
-            onBindVersion={handleBindVersion}
+            onBindVersion={(objId, compId, verId, objType) =>
+              void handleBindVersion(objId, compId, verId, objType)
+            }
           />
 
-          {/* Sektion B: 24-månaders Kvartalshorisont (Redan utgångna + Q1..Q8) */}
+          <LifecycleObjectEvaluationsSection
+            evaluations={report.appEvaluations}
+            versions={report.versions}
+            bindings={report.bindings}
+            bindingBusyKey={bindingBusyKey}
+            onBindVersion={(objId, compId, verId, objType) =>
+              void handleBindVersion(objId, compId, verId, objType)
+            }
+            onUnbindVersion={(bindingId, objId, compId) =>
+              void handleUnbindVersion(bindingId, objId, compId)
+            }
+          />
+
           <LifecycleHorizonBucketsSection
             generatedAt={report.generatedAt}
             alreadyExpired={report.alreadyExpired}
             quarters={report.quarters}
           />
 
-          {/* Sektion C: Tabell över Komponentversion-poster + formulär för manuell version */}
           <ComponentVersionsRegistrySection
             versions={report.versions}
             knownComponents={knownComponents}

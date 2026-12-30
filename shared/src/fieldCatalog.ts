@@ -1232,6 +1232,34 @@ const CATALOG_BY_TYPE: Record<EAObjectType, readonly FieldCatalogEntry[]> = {
       valueType: "boolean",
       helpText: "Samhällsviktig informationsmängd under NIS2."
     },
+    {
+      fieldName: "hasFreeTextFields",
+      label: "Fritextfält",
+      section: "Bedömning och klassificering",
+      valueType: "boolean",
+      helpText: "Om informationsmängden innehåller ostrukturerade fritextfält med PII-risk."
+    },
+    {
+      fieldName: "encryptionAtRest",
+      label: "Kryptering i vila",
+      section: "Bedömning och klassificering",
+      valueType: "boolean",
+      helpText: "Krav på kryptering av lagrad information (at rest)."
+    },
+    {
+      fieldName: "encryptionInTransit",
+      label: "Kryptering under överföring",
+      section: "Bedömning och klassificering",
+      valueType: "boolean",
+      helpText: "Krav på kryptering vid transport (in transit)."
+    },
+    {
+      fieldName: "auditLoggingRequired",
+      label: "Revisionsloggning krävs",
+      section: "Bedömning och klassificering",
+      valueType: "boolean",
+      helpText: "Om åtkomst och ändring kräver spårbar revisionsloggning."
+    },
     ...PROVENANCE_FIELDS
   ],
   Integration: [

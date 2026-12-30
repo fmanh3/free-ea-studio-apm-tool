@@ -177,6 +177,10 @@ export function AssetCatalogTab({ onOpenEnrichModal }: { onOpenEnrichModal: () =
       syncSingleTargetEdge("CHILD_OF", savedNode.parentProcessId, "edge-proc-parent");
     }
 
+    if (savedNode.type === "Information") {
+      syncSingleTargetEdge("CHILD_OF", savedNode.parentInformationId ?? undefined, "edge-info-parent");
+    }
+
     if (savedNode.type === "Avvikelse") {
       const desiredIds = new Set(savedNode.affectedObjectIds ?? []);
       const existingApplies = edges.filter(ed => ed.sourceId === targetNodeId && ed.type === "APPLIES_TO");
@@ -215,7 +219,7 @@ export function AssetCatalogTab({ onOpenEnrichModal }: { onOpenEnrichModal: () =
       const syncChildLevels = (parentId: string, lvl: number, visited: Set<string>) => {
         if (visited.has(parentId)) return;
         visited.add(parentId);
-        const childLevel = Math.min(3, lvl + 1);
+        const childLevel = lvl + 1;
         for (const candidate of nodes) {
           if (candidate.type !== "Formaga") continue;
           const isChild =

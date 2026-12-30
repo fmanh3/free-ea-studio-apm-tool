@@ -6,6 +6,8 @@ import {
   deriveTechnicalObjectSecurity
 } from "../apmCoreTypes";
 import type {
+  CapabilityCategory,
+  CapabilityPerspective,
   ComponentType,
   CriticalityLevel,
   EANodeByType,
@@ -17,7 +19,6 @@ import type {
   EANode,
   EAObjectType
 } from "../apmQuestionsCatalog";
-import type { AvailabilityLevel, ConfidentialityLevel, IntegrityLevel } from "@shared";
 import { AssetCatalogBlastRadiusPanel } from "./AssetCatalogBlastRadiusPanel";
 import { AssetCatalogGovernanceAndProcessFields } from "./AssetCatalogGovernanceAndProcessFields";
 import { AssetCatalogTrefoilFields, CatalogLifecycleClassificationFields } from "./AssetCatalogTrefoilFields";
@@ -69,17 +70,6 @@ function buildCapabilityParentOptions(
   }
 
   const descendants = new Set<string>();
-  const getHeight = (id: string, visited: Set<string>): number => {
-    if (visited.has(id)) return 1;
-    visited.add(id);
-    let maxChild = 0;
-    for (const childId of childrenByParent.get(id) ?? []) {
-      const h = getHeight(childId, new Set(visited));
-      if (h > maxChild) maxChild = h;
-    }
-    return 1 + maxChild;
-  };
-
   if (editingNode.id) {
     const queue = [editingNode.id];
     const seen = new Set<string>([editingNode.id]);
@@ -95,7 +85,6 @@ function buildCapabilityParentOptions(
     }
   }
 
-  const subtreeHeight = editingNode.id ? getHeight(editingNode.id, new Set()) : 1;
   const currentParentId =
     "parentId" in editingNode
       ? editingNode.parentId || ""
@@ -105,8 +94,7 @@ function buildCapabilityParentOptions(
 
   const eligibleParents = capNodes.filter(cap => {
     if (cap.id === editingNode.id) return false;
-    if (descendants.has(cap.id)) return false;
-    return (cap.level ?? 1) + subtreeHeight <= 3;
+    return !descendants.has(cap.id);
   });
 
   return { currentParentId, eligibleParents, capNodes };
@@ -209,113 +197,6 @@ export function AssetCatalogNodeEditor({
               />
             )}
 
-            {effectiveType === "Information" && (
-              <>
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Konfidentialitet (K)</label>
-                    <select
-                      value={editingNode.confidentiality || ""}
-                      onChange={e =>
-                        onChangeEditingNode(prev => ({
-                          ...prev,
-                          confidentiality: (e.target.value || undefined) as ConfidentialityLevel | undefined
-                        }))
-                      }
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="">– (Ej bedömt)</option>
-                      <option value="K1">K1 - Öppen</option>
-                      <option value="K2">K2 - Intern</option>
-                      <option value="K3">K3 - Konfidentiell</option>
-                      <option value="K4">K4 - Strikt konfidentiell</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Riktighet (R)</label>
-                    <select
-                      value={editingNode.integrity || ""}
-                      onChange={e =>
-                        onChangeEditingNode(prev => ({
-                          ...prev,
-                          integrity: (e.target.value || undefined) as IntegrityLevel | undefined
-                        }))
-                      }
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="">– (Ej bedömt)</option>
-                      <option value="R1">R1 - Låg</option>
-                      <option value="R2">R2 - Normal</option>
-                      <option value="R3">R3 - Hög</option>
-                      <option value="R4">R4 - Kritisk</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Tillgänglighet (T)</label>
-                    <select
-                      value={editingNode.availability || ""}
-                      onChange={e =>
-                        onChangeEditingNode(prev => ({
-                          ...prev,
-                          availability: (e.target.value || undefined) as AvailabilityLevel | undefined
-                        }))
-                      }
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                    >
-                      <option value="">– (Ej bedömt)</option>
-                      <option value="T1">T1 - Låg</option>
-                      <option value="T2">T2 - Normal</option>
-                      <option value="T3">T3 - Hög</option>
-                      <option value="T4">T4 - Kritisk</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-2">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      id="gdpr"
-                      checked={editingNode.gdpr || false}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, gdpr: e.target.checked }))}
-                      className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 bg-slate-950 border-slate-800"
-                    />
-                    <label htmlFor="gdpr" className="text-[10px] uppercase font-bold text-slate-300">Personuppgifter (GDPR)</label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      id="art9"
-                      checked={editingNode.article9Sensitive || false}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, article9Sensitive: e.target.checked }))}
-                      className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 bg-slate-950 border-slate-800"
-                    />
-                    <label htmlFor="art9" className="text-[10px] uppercase font-bold text-slate-300">Känsliga PII (Art. 9)</label>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      id="nis2"
-                      checked={editingNode.nis2Scope || false}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, nis2Scope: e.target.checked }))}
-                      className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 bg-slate-950 border-slate-800"
-                    />
-                    <label htmlFor="nis2" className="text-[10px] uppercase font-bold text-slate-300">NIS2 Samhällsviktig</label>
-                  </div>
-                  <div>
-                    <input
-                      type="text"
-                      placeholder="Gallringskrav (ex: 7 år)"
-                      value={editingNode.retentionRequirement || ""}
-                      onChange={e => onChangeEditingNode(prev => ({ ...prev, retentionRequirement: e.target.value || undefined }))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-white text-[10px]"
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
             {effectiveType === "Komponent" && (
               <>
                 <div className="grid grid-cols-2 gap-2">
@@ -391,6 +272,54 @@ export function AssetCatalogNodeEditor({
                 .sort((a, b) => a.name.localeCompare(b.name, "sv"));
               return (
               <>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Domänkod</label>
+                    <input
+                      type="text"
+                      placeholder="VF-01 / ITP-01"
+                      value={editingNode.code || ""}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, code: e.target.value || undefined }))}
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kartperspektiv</label>
+                    <select
+                      aria-label="Kartperspektiv"
+                      value={editingNode.perspective || "Business"}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          perspective: (e.target.value || "Business") as CapabilityPerspective
+                        }))
+                      }
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                    >
+                      <option value="Business">Verksamhet (VF)</option>
+                      <option value="Platform">Plattform (ITP)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Kategori</label>
+                    <select
+                      aria-label="Verksamhetskategori"
+                      value={editingNode.capabilityCategory || ""}
+                      onChange={e =>
+                        onChangeEditingNode(prev => ({
+                          ...prev,
+                          capabilityCategory: (e.target.value || undefined) as CapabilityCategory | undefined
+                        }))
+                      }
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                    >
+                      <option value="">– (Ej bedömt)</option>
+                      <option value="Core">Core</option>
+                      <option value="Supporting">Supporting</option>
+                      <option value="Management">Management</option>
+                    </select>
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Föräldraförmåga (CHILD_OF)</label>
@@ -405,7 +334,7 @@ export function AssetCatalogNodeEditor({
                         onChangeEditingNode(prev => ({
                           ...prev,
                           parentId: nextParentId,
-                          level: nextParentId ? Math.min(3, parentLevel + 1) : 1
+                          level: nextParentId ? parentLevel + 1 : 1
                         }));
                       }}
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
@@ -466,9 +395,11 @@ export function AssetCatalogNodeEditor({
                       className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
                     >
                       <option value="">– (Ej bedömt)</option>
-                      <option value={1}>L1 (Område)</option>
-                      <option value={2}>L2 (Kärnförmåga)</option>
-                      <option value={3}>L3 (Detalj)</option>
+                      {[1, 2, 3, 4, 5, 6].map(lvl => (
+                        <option key={lvl} value={lvl}>
+                          L{lvl}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -552,11 +483,32 @@ export function AssetCatalogNodeEditor({
                     className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white font-mono"
                   />
                 </div>
+                <div className="grid grid-cols-2 gap-2 items-center">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-500 block mb-1">Mognadsmotivering</label>
+                    <input
+                      type="text"
+                      placeholder="Vad krävs för att nå målmognad?"
+                      value={editingNode.maturityNote || ""}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, maturityNote: e.target.value || undefined }))}
+                      className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-white"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] font-bold text-amber-200 pt-4 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingNode.isDraft)}
+                      onChange={e => onChangeEditingNode(prev => ({ ...prev, isDraft: e.target.checked }))}
+                      className="w-4 h-4 rounded bg-slate-950 border-slate-700"
+                    />
+                    <span>Utkast (Workshop)</span>
+                  </label>
+                </div>
                 {editingNode.id && (() => {
                   const cov = computeClientCapabilityRealisers(editingNode.id, nodes, edges);
                   return (
                     <div className="bg-slate-950 p-2.5 rounded border border-slate-800 text-[10px] space-y-1">
-                      <div className="font-bold text-purple-300">Förmågerealisering (inkl. uppåthärledning L3&rarr;L1):</div>
+                      <div className="font-bold text-purple-300">Förmågerealisering (inkl. uppåthärledning LN&rarr;L1):</div>
                       <div className="text-slate-300">Direkt: {cov.direct.length > 0 ? cov.direct.map(n => n.name).join(", ") : "Ingen"}</div>
                       {cov.inherited.length > 0 && (
                         <div className="text-emerald-400">Ärvd från underförmågor: {cov.inherited.map(x => `${x.node.name} (via ${x.viaCapName})`).join(", ")}</div>

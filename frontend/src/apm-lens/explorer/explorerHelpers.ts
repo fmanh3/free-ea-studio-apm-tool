@@ -203,7 +203,11 @@ export function applyCatalogFieldUpdatesToNode(
 
     const coerced = coerceFieldInputValue(entry, raw);
     if (coerced === undefined) {
-      fieldMap.delete(entry.fieldName);
+      if (baseNode.type === "Information" && entry.valueType === "boolean") {
+        fieldMap.set(entry.fieldName, null);
+      } else {
+        fieldMap.delete(entry.fieldName);
+      }
     } else {
       fieldMap.set(entry.fieldName, coerced);
     }

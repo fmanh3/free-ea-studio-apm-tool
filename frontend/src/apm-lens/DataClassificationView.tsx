@@ -1,18 +1,20 @@
-import { useState, useMemo } from "react";
-import { deriveTechnicalObjectSecurity } from "./apmCoreTypes";
-import type { EAEdge, EANode } from "./apmCoreTypes";
+import { useMemo, useState } from "react";
+import { getApiUrl, getAuthHeaders, notifyIfUnauthorized } from "./apiClient";
+import {
+  deriveTechnicalObjectSecurity,
+  resolveInformationTreeEffectiveSecurity,
+  type EAEdge,
+  type EANode
+} from "./apmCoreTypes";
+import {
+  InformationHierarchyTable,
+  type InformationGraphNodeRef,
+  type InformationHierarchyRow,
+  type SecurityLevel
+} from "./quality/InformationHierarchyTable";
+import type { InformationTriStateFlagName } from "./sharedDtoTypes";
 
-export type SecurityLevel = "Public" | "Internal" | "Confidential" | "Restricted";
-
-export interface GraphNodeRef {
-  id: string;
-  type: string;
-  name: string;
-  description?: string;
-  security?: string;
-  gdpr?: boolean | null;
-  ownerTeamId?: string;
-}
+export type { InformationGraphNodeRef as GraphNodeRef, SecurityLevel };
 
 export interface GraphEdgeRef {
   id: string;
@@ -21,59 +23,141 @@ export interface GraphEdgeRef {
   type: string;
 }
 
-function normalizeSecurityLevel(raw?: string, gdpr?: boolean | null): SecurityLevel | null {
-  if (gdpr && (!raw || raw.toLowerCase().includes("restricted"))) return "Restricted";
+const TRI_STATE_FLAGS: readonly InformationTriStateFlagName[] = [
+  "gdpr",
+  "article9Sensitive",
+  "nis2Scope",
+  "hasFreeTextFields",
+  "encryptionAtRest",
+  "encryptionInTransit",
+  "auditLoggingRequired"
+];
+
+function normalizeOwnSecurityLevel(raw?: string): SecurityLevel | null {
   const lower = (raw || "").toLowerCase();
   if (lower.includes("restricted") || lower === "c4" || lower === "c3" || lower === "k4") return "Restricted";
   if (lower.includes("confidential") || lower === "c2" || lower === "k3") return "Confidential";
   if (lower.includes("internal") || lower === "k2") return "Internal";
   if (lower.includes("public") || lower === "k1") return "Public";
-  return gdpr ? "Confidential" : null;
+  return null;
 }
 
 export function DataClassificationView({
   nodes = [],
   edges = [],
-  onUpdateNode
+  onUpdateNode,
+  onDataMutated
 }: {
-  nodes?: GraphNodeRef[];
+  nodes?: InformationGraphNodeRef[];
   edges?: GraphEdgeRef[];
-  onUpdateNode?: (node: GraphNodeRef) => void;
+  onUpdateNode?: (node: InformationGraphNodeRef) => void;
+  onDataMutated?: () => Promise<void> | void;
 }) {
   const [selectedDomain, setSelectedDomain] = useState<string>("ALL");
+  const [optimisticNodes, setOptimisticNodes] = useState<Record<string, InformationGraphNodeRef>>({});
+  const [savingNodeId, setSavingNodeId] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const infoObjects = useMemo(() => {
-    return nodes
-      .filter(n => n.type === "Information")
-      .map(n => {
-        const ownerNode = nodes.find(o => o.id === n.ownerTeamId);
-        const level = normalizeSecurityLevel(n.security, n.gdpr);
-        const isArticle9 = (n.security || "").toLowerCase().includes("art") || (n.description || "").toLowerCase().includes("artikel 9") || level === "Restricted";
-        const hasPii = Boolean(n.gdpr);
-        const domain = n.description?.includes("Ekonomi") || n.name.toLowerCase().includes("transaction")
-          ? "Ekonomi"
-          : n.name.toLowerCase().includes("customer") || n.name.toLowerCase().includes("kund")
-          ? "Kunddata"
-          : "Allmän Information";
-        return {
-          raw: n,
-          id: n.id,
-          name: n.name,
-          domain,
-          level,
-          hasPii,
-          hasSsn: hasPii,
-          isArticle9,
-          owner: ownerNode?.name || "Informationsägare"
-        };
-      });
-  }, [nodes]);
+  const effectiveNodes = useMemo(
+    () => nodes.map(n => optimisticNodes[n.id] ?? n),
+    [nodes, optimisticNodes]
+  );
 
-  // Dynamically derive security level across Applikation, Service and Komponent using shared high-water-mark
-  const derivedSystemClassifications = useMemo(() => {
-    const typedNodes = nodes as unknown as EANode[];
+  const infoHierarchyRows = useMemo<InformationHierarchyRow[]>(() => {
+    const typedNodes = effectiveNodes as unknown as EANode[];
     const typedEdges = edges as unknown as EAEdge[];
-    return nodes
+    const infoNodes = effectiveNodes.filter(n => n.type === "Information");
+    const infoById = new Map(infoNodes.map(n => [n.id, n]));
+
+    const parentById = new Map<string, string>();
+    const registerParent = (childId: string, parentId: string | null | undefined) => {
+      if (!parentId || childId === parentId || !infoById.has(childId) || !infoById.has(parentId)) return;
+      if (!parentById.has(childId)) parentById.set(childId, parentId);
+    };
+
+    for (const inf of infoNodes) registerParent(inf.id, inf.parentInformationId);
+    for (const e of edges) {
+      if (e.type === "CHILD_OF") registerParent(e.sourceId, e.targetId);
+      else if (e.type === "PARENT_OF") registerParent(e.targetId, e.sourceId);
+    }
+
+    const rowById = new Map<string, InformationHierarchyRow>();
+    const childrenById = new Map<string, string[]>();
+
+    for (const n of infoNodes) {
+      let level = 1;
+      let currParent = parentById.get(n.id);
+      const visited = new Set<string>([n.id]);
+      while (currParent && !visited.has(currParent) && infoById.has(currParent)) {
+        visited.add(currParent);
+        level += 1;
+        currParent = parentById.get(currParent);
+      }
+
+      const ownerNode =
+        effectiveNodes.find(o => o.id === n.dataOwnerPersonId) ??
+        effectiveNodes.find(o => o.id === n.ownerTeamId);
+      const treeSecurity = resolveInformationTreeEffectiveSecurity(n.id, typedNodes, typedEdges);
+      const nRec = n as unknown as Record<string, unknown>;
+      const triStateFlags = {} as Record<InformationTriStateFlagName, boolean | null>;
+      for (const flag of TRI_STATE_FLAGS) {
+        const rawVal = nRec[flag];
+        triStateFlags[flag] = typeof rawVal === "boolean" ? rawVal : null;
+      }
+
+      const resolvedParent = parentById.get(n.id) ?? null;
+      if (resolvedParent) {
+        const list = childrenById.get(resolvedParent) ?? [];
+        list.push(n.id);
+        childrenById.set(resolvedParent, list);
+      }
+
+      const domain = n.domain || (n.description?.includes("Ekonomi") ? "Ekonomi" : "Allmän Information");
+
+      rowById.set(n.id, {
+        raw: n,
+        id: n.id,
+        name: n.name,
+        domain,
+        parentInformationId: resolvedParent,
+        level,
+        ownLevel: normalizeOwnSecurityLevel(n.security),
+        effectiveLevel: treeSecurity.effectiveSecurity as SecurityLevel | null,
+        effectiveConfidentiality: treeSecurity.effectiveConfidentiality,
+        owner: ownerNode?.name || "Informationsägare",
+        triStateFlags
+      });
+    }
+
+    // Preorder DFS sort for tree display (L1 followed immediately by L2, L3, ...)
+    const roots = Array.from(rowById.values())
+      .filter(r => !r.parentInformationId)
+      .sort((a, b) => a.name.localeCompare(b.name, "sv"));
+    const ordered: InformationHierarchyRow[] = [];
+    const visitedOut = new Set<string>();
+
+    const appendSubtree = (row: InformationHierarchyRow) => {
+      if (visitedOut.has(row.id)) return;
+      visitedOut.add(row.id);
+      ordered.push(row);
+      const childRows = (childrenById.get(row.id) ?? [])
+        .map(cid => rowById.get(cid))
+        .filter((r): r is InformationHierarchyRow => Boolean(r))
+        .sort((a, b) => a.name.localeCompare(b.name, "sv"));
+      for (const ch of childRows) appendSubtree(ch);
+    };
+
+    for (const root of roots) appendSubtree(root);
+    for (const r of rowById.values()) {
+      if (!visitedOut.has(r.id)) appendSubtree(r);
+    }
+    return ordered;
+  }, [effectiveNodes, edges]);
+
+  const derivedSystemClassifications = useMemo(() => {
+    const typedNodes = effectiveNodes as unknown as EANode[];
+    const typedEdges = edges as unknown as EAEdge[];
+    return effectiveNodes
       .filter(n => n.type === "Applikation" || n.type === "Service" || n.type === "Komponent")
       .map(obj => {
         const derived = deriveTechnicalObjectSecurity(obj.id, typedNodes, typedEdges);
@@ -104,40 +188,70 @@ export function DataClassificationView({
           handledCount,
           handledNames,
           reason: derived.hasArticle9
-            ? `Härledd till Restricted (Artikel 9) från: ${handledNames}`
+            ? `Härledd till Restricted (Artikel 9) från Information-trädet: ${handledNames}`
             : `Härledd till ${derived.derivedSecurity || "Ej bedömt"}${derived.derivedConfidentiality ? ` (${derived.derivedConfidentiality})` : ""} från ${handledCount} kopplade informationsobjekt (${handledNames}).`
         };
       });
-  }, [nodes, edges]);
+  }, [effectiveNodes, edges]);
 
-  const availableDomains = useMemo(() => {
-    return Array.from(new Set(infoObjects.map(i => i.domain)));
-  }, [infoObjects]);
+  const availableDomains = useMemo(
+    () => Array.from(new Set(infoHierarchyRows.map(i => i.domain))),
+    [infoHierarchyRows]
+  );
 
   const filteredInfo = useMemo(() => {
-    if (selectedDomain === "ALL") return infoObjects;
-    return infoObjects.filter(i => i.domain === selectedDomain);
-  }, [infoObjects, selectedDomain]);
+    if (selectedDomain === "ALL") return infoHierarchyRows;
+    return infoHierarchyRows.filter(i => i.domain === selectedDomain);
+  }, [infoHierarchyRows, selectedDomain]);
+
+  const handleUpdateInformationNode = async (updated: InformationGraphNodeRef) => {
+    setSaveError(null);
+    setOptimisticNodes(prev => ({ ...prev, [updated.id]: updated }));
+
+    if (onUpdateNode) {
+      onUpdateNode(updated);
+      return;
+    }
+
+    setSavingNodeId(updated.id);
+    try {
+      const res = await fetch(getApiUrl("/api/graph/nodes"), {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify(updated)
+      });
+      if (notifyIfUnauthorized(res)) return;
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || `Kunde inte spara informationsobjekt (HTTP ${res.status})`);
+      }
+      await onDataMutated?.();
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : "Kunde inte spara informationsändring.");
+    } finally {
+      setSavingNodeId(null);
+    }
+  };
 
   return (
     <div className="space-y-6 animate-fadeIn font-sans">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <span className="text-[10px] font-extrabold uppercase tracking-widest text-sky-400 font-mono">
-            Information Security & GDPR (Issue #21)
+            Information Security &amp; GDPR (Issue #21 &amp; #347)
           </span>
           <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
-            🛡️ Dataklassning & Härledd Säkerhetsnivå
+            🛡️ Dataklassning, Informationshierarki &amp; Trevärdesstyrning
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Informationsobjektet är master för klassningen. Systemets skyddsnivå härleds automatiskt utifrån den mest känsliga information det hanterar.
+            Informationsobjektet är master. Effektiv skyddsklass ärvs längs Information-trädet och okända flaggor visas ärligt som Ej bedömt (null).
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-slate-400">Domän:</span>
           <select
+            aria-label="Filtrera informationsdomän"
             value={selectedDomain}
             onChange={e => setSelectedDomain(e.target.value)}
             className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500 font-medium"
@@ -150,33 +264,37 @@ export function DataClassificationView({
         </div>
       </div>
 
-      {/* 4 Core Principles Banner */}
+      {saveError && (
+        <div className="rounded-xl border border-rose-500/50 bg-rose-950/40 p-3 text-xs text-rose-200">
+          <strong>Fel:</strong> {saveError}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-950/80 p-3.5 rounded-2xl border border-slate-800 text-xs text-slate-300">
         <div>
-          <strong className="text-purple-400 block mb-0.5">1. Informationen är master</strong>
-          Klassningen beslutas för informationen, aldrig för systemet.
+          <strong className="text-purple-400 block mb-0.5">1. Trädbaserad master</strong>
+          Informationsdomän → Informationsmängd ärver effektiv high-water-mark.
         </div>
         <div>
           <strong className="text-sky-400 block mb-0.5">2. Härledd systemnivå</strong>
-          Ett system får automatiskt MAX-nivån av den information det hanterar.
+          Applikation, Service &amp; Komponent ärver MAX-nivån från hanterat Information-träd.
         </div>
         <div>
           <strong className="text-rose-400 block mb-0.5">3. Artikel 9 = Restricted</strong>
           Känsliga personuppgifter (hälsa, fack) ger alltid högsta skyddsklass.
         </div>
         <div>
-          <strong className="text-amber-400 block mb-0.5">4. Saknad info = Okunskap</strong>
-          Ett system utan kopplad information är &ldquo;Ej bedömt&rdquo;, inte Public.
+          <strong className="text-amber-400 block mb-0.5">4. Trevärde (null ≠ Nej)</strong>
+          Obedömda flaggor visas som &ldquo;Ej bedömt&rdquo; och blandas aldrig ihop med &ldquo;Nej&rdquo;.
         </div>
       </div>
 
-      {/* Table 1: Derived System Classifications (Master view) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
         <div className="p-4 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between">
           <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
             🖥️ Systemens Härledda Säkerhetsnivåer ({derivedSystemClassifications.length})
           </h3>
-          <span className="text-[10px] text-slate-500 font-mono">Dynamiskt beräknad säkerhetsnivå</span>
+          <span className="text-[10px] text-slate-500 font-mono">Dynamiskt beräknad från Information-träd</span>
         </div>
 
         <div className="overflow-x-auto">
@@ -247,90 +365,12 @@ export function DataClassificationView({
         </div>
       </div>
 
-      {/* Table 2: Information Objects Catalog (Master Source) */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-        <div className="p-4 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between">
-          <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-            📄 Informationsobjekt (Master för klassning) ({filteredInfo.length})
-          </h3>
-          <span className="text-[10px] text-slate-500 font-mono">Beslutas av informationsägare</span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-slate-800 bg-slate-950/40 text-slate-400 text-[10px] uppercase tracking-wider">
-                <th className="p-3 font-bold">Informationsobjekt</th>
-                <th className="p-3 font-bold">Domän</th>
-                <th className="p-3 font-bold">Beslutad Skyddsklass</th>
-                <th className="p-3 font-bold">Personuppgifter</th>
-                <th className="p-3 font-bold">Personnummer</th>
-                <th className="p-3 font-bold">Artikel 9 (Känslig)</th>
-                <th className="p-3 font-bold">Ansvarig Ägare</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {filteredInfo.map(info => (
-                <tr key={info.id} className="hover:bg-slate-800/30 transition-colors">
-                  <td className="p-3 font-bold text-white text-xs">{info.name}</td>
-                  <td className="p-3 text-slate-400">{info.domain}</td>
-                  <td className="p-3 font-mono font-bold">
-                    {onUpdateNode ? (
-                      <select
-                        value={info.level || ""}
-                        onChange={e => onUpdateNode({ ...info.raw, security: e.target.value || undefined })}
-                        className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-[10px] text-white outline-none focus:border-sky-500"
-                      >
-                        <option value="">– (Ej bedömt)</option>
-                        <option value="Public">Public</option>
-                        <option value="Internal">Internal</option>
-                        <option value="Confidential">Confidential</option>
-                        <option value="Restricted">Restricted</option>
-                      </select>
-                    ) : (
-                      <span className={`px-2 py-0.5 rounded text-[10px] border ${
-                        info.level === "Restricted" ? "bg-rose-950 text-rose-300 border-rose-800" :
-                        info.level === "Confidential" ? "bg-amber-950 text-amber-300 border-amber-800" :
-                        info.level === "Internal" ? "bg-sky-950 text-sky-300 border-sky-800" :
-                        info.level === "Public" ? "bg-emerald-950 text-emerald-300 border-emerald-800" :
-                        "bg-slate-950 text-slate-400 border-slate-700"
-                      }`}>
-                        {info.level || "Ej bedömt"}
-                      </span>
-                    )}
-                  </td>
-                  <td className="p-3 text-slate-300">
-                    {onUpdateNode ? (
-                      <button
-                        type="button"
-                        onClick={() => onUpdateNode({ ...info.raw, gdpr: !info.hasPii })}
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                          info.hasPii
-                            ? "bg-amber-950/60 text-amber-300 border-amber-700"
-                            : "bg-slate-950 text-slate-500 border-slate-800"
-                        }`}
-                      >
-                        {info.hasPii ? "Ja (GDPR)" : "Nej"}
-                      </button>
-                    ) : (
-                      info.hasPii ? "Ja" : "Nej"
-                    )}
-                  </td>
-                  <td className="p-3 text-slate-300">{info.hasSsn ? "Ja" : "Nej"}</td>
-                  <td className="p-3">
-                    {info.isArticle9 ? (
-                      <span className="text-rose-400 font-bold flex items-center gap-1">⚠️ Ja (Restricted)</span>
-                    ) : (
-                      <span className="text-slate-500">Nej</span>
-                    )}
-                  </td>
-                  <td className="p-3 text-slate-300 font-medium">{info.owner}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <InformationHierarchyTable
+        rows={filteredInfo}
+        allInfoRows={infoHierarchyRows}
+        savingNodeId={savingNodeId}
+        onChangeNode={updated => void handleUpdateInformationNode(updated)}
+      />
     </div>
   );
 }

@@ -1,8 +1,12 @@
 import {
   ARCHITECTURE_STATES,
+  CAPABILITY_CATEGORIES,
+  CAPABILITY_PERSPECTIVES,
   CRITICALITY_LEVELS,
   TIME_ACTIONS,
   type ArchitectureState,
+  type CapabilityCategory,
+  type CapabilityPerspective,
   type CriticalityLevel,
   type EANode,
   type TimeAction
@@ -15,22 +19,26 @@ import type {
   CapabilityRealiserDetailDto,
   CapabilityTeamLinkDto,
   CapabilityTimeDistributionDto,
-  CapabilityUnmappedFindingDto
+  CapabilityUnmappedFindingDto,
+  TechnicalLifecycleRiskLevelDto
 } from "../sharedDtoTypes";
 
-export { ARCHITECTURE_STATES, CRITICALITY_LEVELS, TIME_ACTIONS };
+export { ARCHITECTURE_STATES, CAPABILITY_CATEGORIES, CAPABILITY_PERSPECTIVES, CRITICALITY_LEVELS, TIME_ACTIONS };
 export type {
   ArchitectureState,
   CalculatedObjectLifecycleDto,
+  CapabilityCategory,
   CapabilityCoverageStatusDto,
   CapabilityMapNodeDto,
   CapabilityMapReportDto,
+  CapabilityPerspective,
   CapabilityRealiserDetailDto,
   CapabilityTeamLinkDto,
   CapabilityTimeDistributionDto,
   CapabilityUnmappedFindingDto,
   CriticalityLevel,
   EANode,
+  TechnicalLifecycleRiskLevelDto,
   TimeAction
 };
 
@@ -67,6 +75,24 @@ export const STRATEGIC_TYPE_OPTIONS = [
   { value: "Core_Operational", label: "Operativ kärna" },
   { value: "Commodity", label: "Standardvara (Commodity)" }
 ] as const;
+
+export const CAPABILITY_PERSPECTIVE_OPTIONS: ReadonlyArray<{
+  value: CapabilityPerspective;
+  shortLabel: string;
+  label: string;
+}> = [
+  { value: "Business", shortLabel: "VF", label: "Verksamhetsförmåga (VF)" },
+  { value: "Platform", shortLabel: "ITP", label: "IT-plattformsförmåga (ITP)" }
+];
+
+export const CAPABILITY_CATEGORY_OPTIONS: ReadonlyArray<{
+  value: CapabilityCategory;
+  label: string;
+}> = [
+  { value: "Core", label: "Kärnförmåga (Core)" },
+  { value: "Supporting", label: "Stödfunktion (Supporting)" },
+  { value: "Management", label: "Styrning (Management)" }
+];
 
 export interface TimeSegmentMeta {
   key: TimeAction;
@@ -105,15 +131,31 @@ export const TIME_SEGMENT_META: readonly TimeSegmentMeta[] = [
 export interface CapabilityEditorDraft {
   name: string;
   description: string;
+  code: string;
+  perspective: CapabilityPerspective;
+  capabilityCategory: CapabilityCategory | "";
+  isDraft: boolean;
   parentId: string;
   domainId: string;
   strategicType: string;
   criticality: CriticalityLevel;
   downtimeImpactPerHourSek: string;
+  impactNote: string;
   maturityNow: string;
   maturityTarget: string;
+  maturityNote: string;
   businessOwnerPersonId: string;
   ownerTeamId: string;
+}
+
+export function getLifecycleRiskBadgeClasses(risk: TechnicalLifecycleRiskLevelDto): string {
+  if (risk === "Utgången (EOL)") return "bg-rose-950/90 text-rose-300 border-rose-500/70";
+  if (risk === "Inom 6 mån") return "bg-amber-950/90 text-amber-300 border-amber-500/70";
+  if (risk === "Okänd") return "bg-amber-950/70 text-amber-200 border-amber-500/50 border-dashed";
+  if (risk === "Inom 12 mån") return "bg-sky-950/80 text-sky-300 border-sky-500/60";
+  if (risk === "Inom 24 mån") return "bg-purple-950/70 text-purple-300 border-purple-500/50";
+  if (risk === "Aktivt stöd") return "bg-emerald-950/80 text-emerald-300 border-emerald-500/60";
+  return "bg-slate-900 text-slate-400 border-slate-700";
 }
 
 export function collectSubtreeCapabilityIds(root: CapabilityMapNodeDto): Set<string> {
@@ -145,6 +187,5 @@ export function getEligibleParentCapabilities(
   editingNode: CapabilityMapNodeDto | null
 ): CapabilityMapNodeDto[] {
   const excludedIds = editingNode ? collectSubtreeCapabilityIds(editingNode) : new Set<string>();
-
   return allFlat.filter(candidate => !excludedIds.has(candidate.id));
 }

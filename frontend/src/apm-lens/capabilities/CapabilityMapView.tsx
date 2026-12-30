@@ -5,10 +5,13 @@ import { CapabilityDomainCardGrid } from "./CapabilityDomainCardGrid";
 import { CapabilityInspectorPanel } from "./CapabilityInspectorPanel";
 import { CapabilityTimeBar } from "./CapabilityTimeBar";
 import {
+  CAPABILITY_CATEGORY_OPTIONS,
   STRATEGIC_TYPE_OPTIONS,
+  type CapabilityCategory,
   type CapabilityCoverageStatusDto,
   type CapabilityMapNodeDto,
-  type CapabilityMapReportDto
+  type CapabilityMapReportDto,
+  type CapabilityPerspective
 } from "./capabilityViewTypes";
 
 export function CapabilityMapView() {
@@ -19,11 +22,14 @@ export function CapabilityMapView() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [perspectiveFilter, setPerspectiveFilter] = useState<CapabilityPerspective | "">("");
   const [coverageFilter, setCoverageFilter] = useState<CapabilityCoverageStatusDto | "">("");
   const [levelFilter, setLevelFilter] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<CapabilityCategory | "">("");
   const [strategicTypeFilter, setStrategicTypeFilter] = useState<string>("");
   const [domainFilter, setDomainFilter] = useState<string>("");
   const [onlyOverridden, setOnlyOverridden] = useState<boolean>(false);
+  const [onlyDrafts, setOnlyDrafts] = useState<boolean>(false);
 
   const [selectedCapabilityId, setSelectedCapabilityId] = useState<string | null>(null);
   const [inspectorMode, setInspectorMode] = useState<"edit" | "create">("edit");
@@ -31,15 +37,28 @@ export function CapabilityMapView() {
 
   const buildQueryString = useCallback(() => {
     const params = new URLSearchParams();
+    if (perspectiveFilter) params.set("perspective", perspectiveFilter);
     if (coverageFilter) params.set("coverageStatus", coverageFilter);
     if (levelFilter) params.set("level", levelFilter);
+    if (categoryFilter) params.set("capabilityCategory", categoryFilter);
     if (strategicTypeFilter) params.set("strategicType", strategicTypeFilter);
     if (domainFilter) params.set("domainId", domainFilter);
     if (onlyOverridden) params.set("onlyOverridden", "true");
+    if (onlyDrafts) params.set("isDraft", "true");
     if (searchQuery.trim()) params.set("q", searchQuery.trim());
     const qs = params.toString();
     return qs ? `?${qs}` : "";
-  }, [coverageFilter, domainFilter, levelFilter, onlyOverridden, searchQuery, strategicTypeFilter]);
+  }, [
+    categoryFilter,
+    coverageFilter,
+    domainFilter,
+    levelFilter,
+    onlyDrafts,
+    onlyOverridden,
+    perspectiveFilter,
+    searchQuery,
+    strategicTypeFilter
+  ]);
 
   const fetchCapabilityMap = useCallback(async () => {
     const qs = buildQueryString();
@@ -106,6 +125,17 @@ export function CapabilityMapView() {
     [nodes]
   );
 
+  const maxDepth = useMemo(() => {
+    const flat = report?.flatCapabilities ?? [];
+    const maxObserved = flat.reduce((max, c) => Math.max(max, c.level || 1), 1);
+    return Math.max(3, maxObserved);
+  }, [report]);
+
+  const levelOptions = useMemo(
+    () => Array.from({ length: maxDepth }, (_, idx) => idx + 1),
+    [maxDepth]
+  );
+
   const selectedCapability = useMemo(
     () => report?.flatCapabilities.find(c => c.id === selectedCapabilityId) ?? report?.roots[0] ?? null,
     [report, selectedCapabilityId]
@@ -127,7 +157,7 @@ export function CapabilityMapView() {
     setPresetParent(parent);
   };
 
-  const inspectorKey = `${inspectorMode}:${selectedCapability?.id ?? "none"}:${presetParent?.id ?? "root"}:${selectedCapability?.parentId ?? "root"}:${selectedCapability?.level ?? 0}`;
+  const inspectorKey = `${inspectorMode}:${selectedCapability?.id ?? "none"}:${presetParent?.id ?? "root"}:${selectedCapability?.parentId ?? "root"}:${selectedCapability?.level ?? 0}:${perspectiveFilter}`;
 
   return (
     <div className="space-y-6 animate-fadeIn font-sans">
@@ -141,7 +171,7 @@ export function CapabilityMapView() {
             <span>Förmågekarta, Täckningsanalys &amp; TIME-staplar</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            L1–L3 förmågehierarki med automatisk L3→L1-härledning, tregradig täckning och spårbar manuell överstyrning.
+            L1–L{maxDepth} rekursiv förmågehierarki (VF &amp; ITP) med uppåthärledning, tregradig täckning och omappade workshopfynd.
           </p>
         </div>
 
@@ -152,6 +182,59 @@ export function CapabilityMapView() {
         >
           + Ny L1-förmåga
         </button>
+      </div>
+
+      {/* Perspektivväxlare VF / ITP */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Kartperspektiv VF eller ITP">
+          <button
+            type="button"
+            aria-label="Visa alla perspektiv"
+            onClick={() => setPerspectiveFilter("")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+              perspectiveFilter === ""
+                ? "bg-sky-600 text-white"
+                : "bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-700"
+            }`}
+          >
+            Alla perspektiv ({report?.totalCapabilities ?? 0})
+          </button>
+          <button
+            type="button"
+            aria-label="Visa verksamhetsförmågor (VF)"
+            onClick={() => setPerspectiveFilter("Business")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+              perspectiveFilter === "Business"
+                ? "bg-sky-600 text-white"
+                : "bg-slate-950 text-sky-300 border border-slate-800 hover:border-sky-700"
+            }`}
+          >
+            VF — Verksamhetsförmågor ({report?.businessCapabilitiesCount ?? 0})
+          </button>
+          <button
+            type="button"
+            aria-label="Visa plattformsförmågor (ITP)"
+            onClick={() => setPerspectiveFilter("Platform")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+              perspectiveFilter === "Platform"
+                ? "bg-purple-600 text-white"
+                : "bg-slate-950 text-purple-300 border border-slate-800 hover:border-purple-700"
+            }`}
+          >
+            ITP — Plattformsförmågor ({report?.platformCapabilitiesCount ?? 0})
+          </button>
+        </div>
+
+        {report && (
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-400">
+            <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800">
+              Utkast: <strong className="text-amber-300">{report.draftCount ?? 0}</strong>
+            </span>
+            <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800">
+              Workshopfynd: <strong className="text-orange-300">{report.unmappedFindingsCount ?? 0}</strong>
+            </span>
+          </div>
+        )}
       </div>
 
       {errorMsg && (
@@ -175,10 +258,11 @@ export function CapabilityMapView() {
               onClick={() => {
                 setCoverageFilter("");
                 setOnlyOverridden(false);
+                setOnlyDrafts(false);
               }}
               className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-left hover:border-slate-700"
             >
-              <div className="text-[10px] font-bold uppercase text-slate-400">Totalt L1–L3</div>
+              <div className="text-[10px] font-bold uppercase text-slate-400">Totalt L1–L{maxDepth}</div>
               <div className="text-2xl font-extrabold text-white mt-0.5">{report.totalCapabilities}</div>
             </button>
 
@@ -240,7 +324,7 @@ export function CapabilityMapView() {
           type="text"
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}
-          placeholder="Sök förmåga, objekt eller domän..."
+          placeholder="Sök förmåga, kod, objekt eller domän..."
           className="flex-1 min-w-[200px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500"
         />
 
@@ -262,10 +346,26 @@ export function CapabilityMapView() {
           onChange={e => setLevelFilter(e.target.value)}
           className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
         >
-          <option value="">Alla nivåer (L1–L3)</option>
-          <option value="1">Nivå L1</option>
-          <option value="2">Nivå L2</option>
-          <option value="3">Nivå L3</option>
+          <option value="">Alla nivåer (L1–L{maxDepth})</option>
+          {levelOptions.map(lvl => (
+            <option key={lvl} value={String(lvl)}>
+              Nivå L{lvl}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filtrera verksamhetskategori"
+          value={categoryFilter}
+          onChange={e => setCategoryFilter(e.target.value as CapabilityCategory | "")}
+          className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
+        >
+          <option value="">Alla kategorier</option>
+          {CAPABILITY_CATEGORY_OPTIONS.map(opt => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
         </select>
 
         <select
@@ -305,6 +405,16 @@ export function CapabilityMapView() {
           />
           <span>Endast överstyrda</span>
         </label>
+
+        <label className="inline-flex items-center gap-1.5 text-xs text-amber-200 cursor-pointer px-2">
+          <input
+            type="checkbox"
+            checked={onlyDrafts}
+            onChange={e => setOnlyDrafts(e.target.checked)}
+            className="rounded border-slate-700 bg-slate-950"
+          />
+          <span>Endast utkast</span>
+        </label>
       </div>
 
       {loading && !report ? (
@@ -328,6 +438,7 @@ export function CapabilityMapView() {
               mode={inspectorMode}
               capability={selectedCapability}
               presetParent={presetParent}
+              defaultPerspective={perspectiveFilter === "Platform" ? "Platform" : "Business"}
               allCapabilities={report?.flatCapabilities ?? []}
               allNodes={nodes}
               onRefreshAll={refreshMapAndGraph}

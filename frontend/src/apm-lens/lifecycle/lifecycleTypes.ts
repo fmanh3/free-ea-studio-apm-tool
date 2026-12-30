@@ -7,6 +7,8 @@ export type TechnicalLifecycleRiskLevel =
   | "Aktivt stöd"
   | "Ej spårad";
 
+export type LifecycleTargetObjectType = "Applikation" | "Service";
+
 export interface ComponentVersionRecord {
   id: string;
   componentId: string;
@@ -24,7 +26,9 @@ export interface ComponentVersionRecord {
 
 export interface AppComponentVersionBinding {
   id: string;
-  appId: string;
+  appId?: string;
+  objectId?: string;
+  objectType?: LifecycleTargetObjectType;
   componentId: string;
   versionId?: string;
   notes?: string;
@@ -41,6 +45,9 @@ export interface AppLifecycleComponentDetail {
 }
 
 export interface AppLifecycleEvaluation {
+  objectId?: string;
+  objectName?: string;
+  objectType?: LifecycleTargetObjectType;
   appId: string;
   appName: string;
   timeAction: string;
@@ -59,7 +66,7 @@ export interface ExpiringVersionEntry {
   componentName: string;
   fullVersion: string;
   eolDate: string;
-  affectedApps: Array<{ id: string; name: string; action: string }>;
+  affectedApps: Array<{ id: string; name: string; action: string; type?: LifecycleTargetObjectType }>;
 }
 
 export interface LifecycleQuarterBucket {
@@ -70,6 +77,9 @@ export interface LifecycleQuarterBucket {
 }
 
 export interface UnknownVersionGap {
+  objectId?: string;
+  objectName?: string;
+  objectType?: LifecycleTargetObjectType;
   appId: string;
   appName: string;
   componentId: string;
@@ -99,6 +109,20 @@ export interface KnownComponentOption {
   slug: string;
 }
 
+export function resolveLifecycleObject(item: {
+  objectId?: string;
+  appId?: string;
+  objectName?: string;
+  appName?: string;
+  objectType?: LifecycleTargetObjectType;
+}): { id: string; name: string; type: LifecycleTargetObjectType } {
+  return {
+    id: item.objectId || item.appId || "",
+    name: item.objectName || item.appName || item.objectId || item.appId || "Okänt objekt",
+    type: item.objectType === "Service" ? "Service" : "Applikation"
+  };
+}
+
 export function getTimeBadgeClasses(action: string): string {
   if (action === "Invest") return "bg-emerald-950/90 text-emerald-300 border-emerald-500/60";
   if (action === "Tolerate") return "bg-sky-950/90 text-sky-300 border-sky-500/60";
@@ -110,7 +134,7 @@ export function getTimeBadgeClasses(action: string): string {
 export function getRiskBadgeClasses(risk: TechnicalLifecycleRiskLevel): string {
   if (risk === "Utgången (EOL)") return "bg-rose-950/90 text-rose-300 border-rose-500/70";
   if (risk === "Inom 6 mån") return "bg-amber-950/90 text-amber-300 border-amber-500/70";
-  if (risk === "Okänd") return "bg-amber-950/70 text-amber-200 border-amber-500/50 border-dashed";
+  if (risk === "Okänd") return "bg-amber-950/70 text-amber-200 border-amber-500/60 border-dashed";
   if (risk === "Inom 12 mån") return "bg-sky-950/80 text-sky-300 border-sky-500/60";
   if (risk === "Inom 24 mån") return "bg-purple-950/70 text-purple-300 border-purple-500/50";
   if (risk === "Aktivt stöd") return "bg-emerald-950/80 text-emerald-300 border-emerald-500/60";
