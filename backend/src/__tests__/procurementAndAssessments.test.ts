@@ -148,7 +148,8 @@ describe("Zon 4 Procurement, P23/P24, Evidence, Comparison Matrix & XLSX Export 
       );
       assert.ok(gateOut.promotedCandidateIds.includes("prod-cand-1"));
       const promotedNode = await repos.graph.getNodeById("prod-cand-1");
-      assert.equal(promotedNode?.node.isCandidate, false);
+      if (!promotedNode || promotedNode.node.type !== "Produkt") assert.fail("Expected Produkt node");
+      assert.equal(promotedNode.node.isCandidate, false);
     } finally {
       await sqlDb.close();
     }

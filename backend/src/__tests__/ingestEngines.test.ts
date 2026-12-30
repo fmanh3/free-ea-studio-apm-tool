@@ -47,11 +47,13 @@ describe("Entra ID/SSO Ingest (#119) and Manifest/Cloud Version Scanner (#120)",
     const live = await ingestEntraApplications(store, SAMPLE_ENTRA_APP_DUMP, { dryRun: false });
     assert.equal(live.dryRun, false);
     const app5 = graph.nodes.find(n => n.id === "app-5")!;
+    if (app5.type !== "Applikation") assert.fail("Expected Applikation node");
     assert.equal(app5.ssoStatus, "VerifiedEntraSso");
 
     // #314: Unmatched Entra proposal must NOT invent silent defaults; sets Discovery provenance & uses example.org
     assert.equal(live.proposalBatch.proposals.length, 1);
     const proposedApp = live.proposalBatch.proposals[0].nodePayload!;
+    if (proposedApp.type !== "Applikation") assert.fail("Expected Applikation node");
     assert.equal(proposedApp.architectureState, undefined);
     assert.equal(proposedApp.portfolioAction, undefined);
     assert.equal(proposedApp.criticality, undefined);

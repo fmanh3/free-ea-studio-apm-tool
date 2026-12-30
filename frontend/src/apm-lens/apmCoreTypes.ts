@@ -3,11 +3,14 @@
  * samt rena klientsidiga vyer för skjuvning och förmågerealisering.
  */
 export {
+  ALLOWED_NODE_FIELDS_BY_TYPE,
   APPLICATION_ROLES,
   APPLICATION_TYPES,
   ARCHITECTURE_STATES,
   AVAILABILITY_LEVELS,
   CANONICAL_EDGE_TYPES,
+  CAPABILITY_CATEGORIES,
+  CAPABILITY_PERSPECTIVES,
   COMPONENT_TYPES,
   CONFIDENTIALITY_LEVELS,
   CRITICALITY_LEVELS,
@@ -17,6 +20,8 @@ export {
   EDGE_TYPE_LABELS,
   ENVIRONMENT_SCOPES,
   EVIDENCE_LEVELS,
+  EXCEPTION_DOMAINS,
+  EXCEPTION_STATUSES,
   FIELD_CATALOG_SECTIONS,
   INTEGRITY_LEVELS,
   LIFECYCLE_STATES,
@@ -24,6 +29,8 @@ export {
   OBJECT_TYPE_LABELS,
   OPERATIONAL_STATES,
   ORGANISATION_TYPES,
+  PROCESS_CATEGORIES,
+  QUALITY_EXCEPTION_SCOPES,
   SECURITY_CLASSIFICATIONS,
   SEMANTIC_CLASSIFICATION_STATUSES,
   SERVICE_KINDS,
@@ -41,8 +48,13 @@ export {
   getFieldCatalogEntry,
   getFieldCatalogForType,
   isCanonicalEdgeType,
+  isCandidateEANode,
   isEAObjectType,
+  isDomainScopedEANode,
   isFieldValueEmpty,
+  isLifecycleEANode,
+  isTeamOwnedEANode,
+  isTechnicalEANode,
   resolveEdgeContract,
   resolveEdgeMove,
   resolveVendorDomain
@@ -51,38 +63,65 @@ export {
 export type {
   ApplicationRole,
   ApplicationType,
+  ApplikationNode,
   ArchitectureState,
   AvailabilityLevel,
+  AvvikelseNode,
   CanonicalEdgeType,
+  CapabilityCategory,
+  CapabilityPerspective,
   ComponentType,
   ConfidentialityLevel,
   CriticalityLevel,
   DeliveryModel,
   DeployModel,
   DerivedSecuritySummary,
+  DomainScopedEANode,
   EAEdge,
   EAEdgeType,
   EANode,
+  EANodeByType,
+  EANodeDraft,
+  EANodeFieldName,
   EAObjectType,
   EnvironmentScope,
   EvidenceLevel,
+  ExceptionDomain,
+  ExceptionStatus,
   FieldCatalogEntry,
   FieldCatalogSection,
   FieldOptionItem,
   FieldValueKind,
+  FormagaNode,
+  InformationNode,
+  IntegrationNode,
   IntegrityLevel,
+  KomponentNode,
+  LeverantorNode,
+  LifecycleEANode,
   LifecycleState,
   OperationalState,
   OrganisationType,
+  PersonNode,
+  ProcessCategory,
+  ProcessNode,
+  ProduktNode,
+  ProduktomradeNode,
   ProvenanceFields,
+  QualityExceptionDto,
+  QualityExceptionScope,
   SecurityClassification,
   SemanticClassificationStatus,
   ServiceKind,
+  ServiceNode,
   ServiceTier,
   ServiceType,
   SloClass,
   SourceOfTruth,
+  TeamNode,
+  TeamOwnedEANode,
   TechnicalControl,
+  TechnicalEANode,
   TechnicalRelationReviewDto,
   TechnicalVisibility,
   TimeAction,
@@ -129,8 +168,14 @@ export function calculateClientPolymorphicSeams(nodes: EANode[], edges: EAEdge[]
     if (!src || !tgt) continue;
     if (!SHEAR_ELIGIBLE_TYPES.has(src.type) || !SHEAR_ELIGIBLE_TYPES.has(tgt.type)) continue;
 
-    const srcTempo = src.tempo || (src.type === "Komponent" ? 24 : 12);
-    const tgtTempo = tgt.tempo || (tgt.type === "Komponent" ? 24 : 12);
+    const srcTempo =
+      src.type === "Applikation" || src.type === "Service" || src.type === "Komponent"
+        ? src.tempo || (src.type === "Komponent" ? 24 : 12)
+        : 12;
+    const tgtTempo =
+      tgt.type === "Applikation" || tgt.type === "Service" || tgt.type === "Komponent"
+        ? tgt.tempo || (tgt.type === "Komponent" ? 24 : 12)
+        : 12;
     const coupling = edge.coupling ?? (
       edge.type === "EXPOSES_SERVICE" ? 0.20 :
       edge.type === "CONSUMES_SERVICE" ? 0.25 :

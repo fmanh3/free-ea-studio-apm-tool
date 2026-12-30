@@ -1,4 +1,4 @@
-import { EANode, EAEdge, TimeAction } from "../types/coreTypes";
+import { EANode, EANodeByType, EAEdge, TimeAction } from "../types/coreTypes";
 import type { SqlDatabase } from "../db/database";
 import { createPortfolioRepo } from "../db/repos/portfolioRepo";
 
@@ -68,20 +68,21 @@ export interface LcmContractWarning {
   reason: string;
 }
 
-const LCM_WARNING_TYPES = new Set<LcmContractWarning["objectType"]>(["Applikation", "Service", "Komponent"]);
-
 /**
  * Kontrollerar LCM-kontrakt över Treklövern: Transition/Target bör inte samtidigt vara Active i produktionsdrift (#314).
  */
 export function evaluateLcmContractWarnings(nodes: readonly EANode[]): LcmContractWarning[] {
   const warnings: LcmContractWarning[] = [];
   for (const node of nodes) {
-    if (!LCM_WARNING_TYPES.has(node.type as LcmContractWarning["objectType"])) continue;
-    if ((node.architectureState === "Transition" || node.architectureState === "Target") && node.operationalState === "Active") {
+    if (node.type !== "Applikation" && node.type !== "Service" && node.type !== "Komponent") continue;
+    if (
+      (node.architectureState === "Transition" || node.architectureState === "Target") &&
+      node.operationalState === "Active"
+    ) {
       warnings.push({
         objectId: node.id,
         objectName: node.name,
-        objectType: node.type as LcmContractWarning["objectType"],
+        objectType: node.type,
         architectureState: node.architectureState,
         operationalState: "Active",
         reason: `${node.type} '${node.name}' har architectureState='${node.architectureState}' men operationalState='Active' — verifiera övergångs-/målbildskontrakt.`
@@ -421,7 +422,9 @@ export async function syncEndOfLifeProducts(
   versions: ComponentVersionRecord[];
   upsertedRecords: ComponentVersionRecord[];
 }> {
-  const components = nodes.filter(n => n.type === "Komponent" && n.eolProductSlug);
+  const components = nodes.filter(
+    (n): n is EANodeByType<"Komponent"> => n.type === "Komponent" && Boolean(n.eolProductSlug)
+  );
   const slugs = targetSlug
     ? [targetSlug]
     : Array.from(new Set(components.map(c => c.eolProductSlug!).filter(Boolean)));
@@ -540,14 +543,16 @@ export function buildLifecycleHorizonReport(
     affectedApps: Array<{ id: string; name: string; action: string }>;
   }> = [];
 
-  const appMap = new Map(nodes.filter(n => n.type === "Applikation").map(a => [a.id, a]));
+  const appMap = new Map(
+    nodes.filter((n): n is EANodeByType<"Applikation"> => n.type === "Applikation").map(a => [a.id, a])
+  );
 
   for (const ver of versions) {
     if (!ver.eolDate) continue;
     const affectedApps = bindings
       .filter(b => b.versionId === ver.id)
       .map(b => appMap.get(b.appId))
-      .filter((a): a is EANode => Boolean(a))
+      .filter((a): a is EANodeByType<"Applikation"> => Boolean(a))
       .map(a => ({ id: a.id, name: a.name, action: a.portfolioAction || "Ej bedömt" }));
 
     if (ver.eolDate < quarters[0].startDate) {

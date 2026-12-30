@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { EANode, EAEdge } from "../types/coreTypes";
+import { EANode, EANodeByType, EAEdge, isTechnicalEANode } from "../types/coreTypes";
 import type { SqlDatabase } from "../db/database";
 import { createTransformationRepo } from "../db/repos/transformationRepo";
 import {
@@ -685,7 +685,7 @@ export function previewOrFreezeRequirementBaseline(
       const masteredInfo = edges
         .filter(e => e.type === "MASTER_OF" && e.sourceId === imp.objectId)
         .map(e => nodes.find(n => n.id === e.targetId))
-        .filter((n): n is EANode => Boolean(n));
+        .filter((n): n is EANodeByType<"Information"> => Boolean(n && n.type === "Information"));
       for (const info of masteredInfo) {
         items.push({
           reqId: `DER-ARCH-${info.id.toUpperCase()}`,
@@ -703,12 +703,13 @@ export function previewOrFreezeRequirementBaseline(
         .map(e => nodes.find(n => n.id === e.targetId))
         .filter((n): n is EANode => Boolean(n));
       for (const srv of exposedServices) {
+        const srvSlo = srv.type === "Applikation" || srv.type === "Service" ? srv.targetAvailabilitySlo : undefined;
         items.push({
           reqId: `DER-SVC-${srv.id.toUpperCase()}`,
           sourceType: "Härledd",
           area: "Integration & Kontrakt",
           title: `Ersättning av tjänstekontrakt ${srv.name}`,
-          requirementText: `Mållösningen skall överta eller ersätta konsumentkontraktet '${srv.name}' (SLO ${srv.targetAvailabilitySlo || "99.9%"}) utan oplanerat avbrott för anslutna konsumenter.`,
+          requirementText: `Mållösningen skall överta eller ersätta konsumentkontraktet '${srv.name}' (SLO ${srvSlo || "99.9%"}) utan oplanerat avbrott för anslutna konsumenter.`,
           mustOrShould: "Skall",
           rationaleOrOrigin: `Härledd ur EXPOSES_SERVICE '${srv.name}'`
         });
@@ -717,7 +718,7 @@ export function previewOrFreezeRequirementBaseline(
   }
 
   for (const anchorId of init.scopeAnchorIds) {
-    const cap = nodes.find(n => n.id === anchorId && n.type === "Formaga");
+    const cap = nodes.find((n): n is EANodeByType<"Formaga"> => n.id === anchorId && n.type === "Formaga");
     if (cap && (cap.maturityTarget || 5) > (cap.maturityNow || 3)) {
       items.push({
         reqId: `DER-CAP-${cap.id.toUpperCase()}`,
@@ -919,7 +920,7 @@ export function getDerivedImpactBfs(
 
     // Also traverse viaComponentIds on Integration nodes
     const currNode = nodeMap.get(curr.id);
-    if (currNode?.viaComponentIds) {
+    if (currNode?.type === "Integration" && currNode.viaComponentIds) {
       for (const compId of currNode.viaComponentIds) {
         if (!seedIds.has(compId) && !visited.has(compId) && nodeMap.has(compId)) {
           visited.set(compId, { hop: curr.hop + 1, viaNodeId: curr.id, viaRelation: "INTEGRATION_VIA" });
@@ -936,6 +937,8 @@ export function getDerivedImpactBfs(
     const n = nodeMap.get(nodeId)!;
     const viaNode = nodeMap.get(pathInfo.viaNodeId);
     const seal = sealMap.get(nodeId);
+    const criticality =
+      isTechnicalEANode(n) || n.type === "Formaga" || n.type === "Produkt" ? n.criticality || "Medium" : "Medium";
     return {
       nodeId: n.id,
       name: n.name,
@@ -943,7 +946,7 @@ export function getDerivedImpactBfs(
       hop: pathInfo.hop,
       viaNodeName: viaNode?.name || pathInfo.viaNodeId,
       viaRelation: pathInfo.viaRelation,
-      criticality: n.criticality || "Medium",
+      criticality,
       sealStatus: seal?.status || "Ej bekräftad",
       suggestedChangeType: pathInfo.hop === 1 ? "Förändras" : "Ej påverkad"
     };

@@ -114,7 +114,7 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
       };
       assert.equal(readyJson.ready, true);
       assert.equal(readyJson.schemaVersion, latestBaselineVersion);
-      assert.equal(readyJson.metamodelVersion, 3);
+      assert.equal(readyJson.metamodelVersion, 4);
       assert.deepEqual(readyJson.pendingMigrations, []);
 
       // ADR 0016: Non-metamodel migration (index-only) blocks /readyz until applied,
@@ -131,7 +131,7 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
         metamodelVersion: number;
       };
       assert.deepEqual(unappliedBody.pendingMigrations, ["9999_index_only"]);
-      assert.equal(unappliedBody.metamodelVersion, 3);
+      assert.equal(unappliedBody.metamodelVersion, 4);
 
       const thirdRun = await runPendingMigrations(db, { migrationsDir: tmpDir });
       assert.deepEqual(thirdRun.appliedVersions, ["9999_index_only"]);
@@ -143,7 +143,7 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
         metamodelVersion: number;
       };
       assert.equal(afterIndexJson.schemaVersion, "9999_index_only");
-      assert.equal(afterIndexJson.metamodelVersion, 3);
+      assert.equal(afterIndexJson.metamodelVersion, 4);
 
       // ADR 0016: Metamodel version mismatch triggers 503 even when zero migrations are pending
       await db.query("UPDATE system_metadata SET value = '999' WHERE key = 'metamodel_version'");
@@ -158,7 +158,7 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
       assert.equal(mismatchJson.ready, false);
       assert.deepEqual(mismatchJson.pendingMigrations, []);
       assert.equal(mismatchJson.metamodelVersion, 999);
-      assert.equal(mismatchJson.expectedMetamodelVersion, 3);
+      assert.equal(mismatchJson.expectedMetamodelVersion, 4);
 
       // Tampering with an already-applied migration checksum must throw
       await fs.writeFile(
@@ -207,7 +207,7 @@ describe("Epic 3 Del 1: PostgreSQL foundation, migrator & liveness/readiness pro
 
       const postReport = await checkDatabaseReadiness(pgDb);
       assert.equal(postReport.ready, true);
-      assert.equal(postReport.metamodelVersion, 3);
+      assert.equal(postReport.metamodelVersion, 4);
       assert.deepEqual(postReport.pendingMigrations, []);
     } finally {
       await pgDb.close();

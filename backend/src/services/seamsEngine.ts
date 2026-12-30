@@ -1,4 +1,4 @@
-import { EANode, EAEdge, GraphStoreAdapter } from "../types/coreTypes";
+import { EANode, EAEdge, GraphStoreAdapter, isTechnicalEANode } from "../types/coreTypes";
 
 export type SeamCategory =
   | "Integrationsskjuvning"
@@ -32,7 +32,7 @@ const SHEAR_EDGE_TYPES = new Set(["INTEGRATES", "EXPOSES_SERVICE", "CONSUMES_SER
 export const SEAM_BUDGET_S_MAX = 0.35;
 
 function defaultTempoForNode(node: EANode): number {
-  if (typeof node.tempo === "number" && node.tempo > 0) return node.tempo;
+  if (isTechnicalEANode(node) && typeof node.tempo === "number" && node.tempo > 0) return node.tempo;
   if (node.type === "Service") return 12;
   if (node.type === "Komponent") return 24;
   return 12;
@@ -162,10 +162,10 @@ export async function applyPolymorphicSeamMove(
   } else if (action === "Synkronisera") {
     const srcTempo = defaultTempoForNode(src);
     const tgtTempo = defaultTempoForNode(tgt);
-    if (tgtTempo >= srcTempo) {
+    if (tgtTempo >= srcTempo && isTechnicalEANode(tgt)) {
       const nextTempo = Math.max(1, Math.min(tgtTempo, Math.max(srcTempo, 3)));
       await store.upsertNode({ ...tgt, tempo: nextTempo });
-    } else {
+    } else if (isTechnicalEANode(src)) {
       const nextTempo = Math.max(1, Math.min(srcTempo, Math.max(tgtTempo, 3)));
       await store.upsertNode({ ...src, tempo: nextTempo });
     }
@@ -180,21 +180,35 @@ export async function applyPolymorphicSeamMove(
     const fastId = `${tgt.id}-fast`;
     const coreId = `${tgt.id}-core`;
 
-    const splitFastNode: EANode = {
-      ...tgt,
-      id: fastId,
-      name: `${tgt.name} (Snabb Front/Adapter)`,
-      tempo: Math.max(1, Math.min(srcTempo, 2)),
-      techDebt: "Low",
-      description: `Snabbt förändringslager klyvt ur ${tgt.name} för att matcha konsumenttempot.`
-    };
-    const splitCoreNode: EANode = {
-      ...tgt,
-      id: coreId,
-      name: `${tgt.name} (Stabil Kärna)`,
-      tempo: Math.max(tgtTempo, 24),
-      description: `Stabil kärndel klyvd ur ${tgt.name} skyddad bakom strikt kontrakt.`
-    };
+    const splitFastNode: EANode = isTechnicalEANode(tgt)
+      ? {
+          ...tgt,
+          id: fastId,
+          name: `${tgt.name} (Snabb Front/Adapter)`,
+          tempo: Math.max(1, Math.min(srcTempo, 2)),
+          techDebt: "Low",
+          description: `Snabbt förändringslager klyvt ur ${tgt.name} för att matcha konsumenttempot.`
+        }
+      : {
+          ...tgt,
+          id: fastId,
+          name: `${tgt.name} (Snabb Front/Adapter)`,
+          description: `Snabbt förändringslager klyvt ur ${tgt.name} för att matcha konsumenttempot.`
+        };
+    const splitCoreNode: EANode = isTechnicalEANode(tgt)
+      ? {
+          ...tgt,
+          id: coreId,
+          name: `${tgt.name} (Stabil Kärna)`,
+          tempo: Math.max(tgtTempo, 24),
+          description: `Stabil kärndel klyvd ur ${tgt.name} skyddad bakom strikt kontrakt.`
+        }
+      : {
+          ...tgt,
+          id: coreId,
+          name: `${tgt.name} (Stabil Kärna)`,
+          description: `Stabil kärndel klyvd ur ${tgt.name} skyddad bakom strikt kontrakt.`
+        };
 
     await store.upsertNode(splitFastNode);
     await store.upsertNode(splitCoreNode);

@@ -1,10 +1,10 @@
 # ADR 0003: Standardisering på PostgreSQL och JSONB som enda databas
 
-- **Status:** Accepterat (ersätter tidigare val av Neo4j + Firestore samt flermotor-adaptrar)
-- **Datum:** 2026-12-16
+- **Status:** Accepterat *(reviderad av [ADR 0025](0025-treklover-cmdb-grans-lcm-och-proveniens.md) och [ADR 0027](0027-diskret-relationsmodell-cti-och-metamodell-v4.md))*
+- **Datum:** 2026-12-16 *(reviderad 2026-12-29)*
 - **Beslutsfattare:** Systemets ägare
 - **Berör moduler:** Metamodell & graf, Förvaltning & kvalitet, Initiativ, krav & upphandling, Ritmiljö (EA Studio), Plattform
-- **Samverkar med:** [ADR 0004](0004-ingen-tyst-in-memory-fallback.md), [ADR 0012](0012-moln-och-ai-portabilitet.md), [ADR 0016](0016-metamodellversionering-och-migreringar.md), [ADR 0019](0019-beteendetester-och-databastester.md)
+- **Samverkar med:** [ADR 0004](0004-ingen-tyst-in-memory-fallback.md), [ADR 0012](0012-moln-och-ai-portabilitet.md), [ADR 0016](0016-metamodellversionering-och-migreringar.md), [ADR 0019](0019-beteendetester-och-databastester.md), [ADR 0027](0027-diskret-relationsmodell-cti-och-metamodell-v4.md)
 
 ## Sammanhang
 
@@ -24,9 +24,8 @@ Under det inledande arkitekturarbetet utreddes att bygga abstrakta portar och ad
 
 2. **Ren standard-PostgreSQL (relationstabeller + `JSONB` + `WITH RECURSIVE`), inga specialtillägg:**
    Kärnschemat använder uteslutande standardfunktioner i PostgreSQL (v16+), utan beroende på Apache AGE eller leverantörsspecifika tillägg, så att koden fungerar likadant i on-premise, Docker, Kubernetes, AWS RDS, Azure Database for PostgreSQL, GCP Cloud SQL, Neon och europeiska moln:
-   - **Graf (`ea_nodes`, `ea_edges`):**
-     - `ea_nodes` har fasta, indexerade kolumner (`id`, `type`, `name`, `description`, `revision`, `updated_at`) med `CHECK`-constraint mot de 11 kanoniska `EAObjectType`, samt `props JSONB` (med GIN-index) för zonspecifika attribut (`TIME`, `vendorDomain`, `K-R-T`, EOL m.m.).
-     - `ea_edges` är en kanonisk kanttabell med främmande nycklar (`REFERENCES ea_nodes(id) ON DELETE CASCADE`), `CHECK`-constraint mot `CanonicalEdgeType`, kolumner för S/L/Ä (`creates`, `reads`, `updates`), `coupling`, `contract`, `move` samt `via_component_ids`. Hierarki (L3→L1) och 1–3-stegs grannskap (`blast radius`) körs med standard-SQL `WITH RECURSIVE`.
+   - **Graf & Entiteter (`ea_nodes`/`ea_edges` -> gradvis CTI-normalisering enligt [ADR 0027](0027-diskret-relationsmodell-cti-och-metamodell-v4.md)):**
+     - I baslinje 0001–0007 används `ea_nodes` (`CHECK` mot de kanoniska `EAObjectType`, utökat till 13 typer inkl. `Process` och `Avvikelse` i v4) och `ea_edges` (`CHECK` mot 44 `CanonicalEdgeType`), vilka under Epic M1–M3 stegvis avvecklas till förmån för Class Table Inheritance (`ea_objects` + 13 diskreta entitetstabeller + diskreta relationstabeller + läsvyer `v_ea_objects`/`v_ea_edges`) så att `JSONB` endast behålls för EA Studios visuella flikgeometri samt oföränderliga händelse-/förslagsdiffar i `audit_events` och `proposals`. Hierarki och 1–3-stegs grannskap (`blast radius`) körs alltid med standard-SQL `WITH RECURSIVE`.
    - **Portfölj & livscykel (`lifecycle_records`, `replacements`, `horizon_signals`):**
      En rad per komponent-/systempost och signal så att Modul 2 äger sina egna data utan sammanblandning med granskningskön.
    - **Förvaltning & styrning (`proposals`, `ignored_dedup_keys`, `audit_events` + kvalitetssigill):**

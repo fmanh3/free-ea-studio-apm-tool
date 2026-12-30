@@ -1,10 +1,15 @@
 import crypto from "crypto";
 import {
+  isCandidateEANode,
+  isDomainScopedEANode,
   resolveVendorDomain,
   type ComponentBreakdownHygieneDto,
   type DataQualityCategoryDto,
   type EAEdge,
   type EANode,
+  type EANodeByType,
+  type EANodeDraft,
+  type EANodeFieldName,
   type EAObjectType,
   type KnownQualityExceptionDto,
   type PlaceholderOwnerAnomalyDto,
@@ -16,7 +21,7 @@ import { SEAL_FRESHNESS_DAYS } from "./sealEngine";
 export type QualityCategory = DataQualityCategoryDto;
 
 export interface ObjectFieldContract {
-  fieldName: keyof EANode & string;
+  fieldName: EANodeFieldName;
   label: string;
   isMust: boolean;
   description: string;
@@ -30,7 +35,7 @@ export interface ObjectTypeContractSpec {
   zone: string;
   cardinalityNotes: string[];
   fields: ObjectFieldContract[];
-  examplePayload: Partial<EANode>;
+  examplePayload: EANodeDraft;
 }
 
 export interface KnownExceptionRule {
@@ -509,6 +514,63 @@ export const OBJECT_TYPE_CONTRACTS: Record<EAObjectType, ObjectTypeContractSpec>
       email: "alex.ciso@example.org",
       employmentType: "Anställd"
     }
+  },
+  Process: {
+    objectType: "Process",
+    displayName: "Process (Värdeflöde)",
+    zone: "Zon 1 (Verksamhet & Värdeflöden)",
+    cardinalityNotes: [
+      "Konceptuell affärsprocess / värdeflöde (uttryckligen ej BPMN)",
+      "Kopplas mot Förmåga, Information och Treklövern"
+    ],
+    fields: [
+      { fieldName: "name", label: "Processnamn", isMust: true, description: "Processens namn" },
+      { fieldName: "processCategory", label: "Processkategori", isMust: true, description: "Core | Supporting | Management" },
+      { fieldName: "domainId", label: "Produktområde", isMust: true, description: "Tillhörande produktområde" },
+      { fieldName: "ownerPersonId", label: "Processägare", isMust: false, description: "Utpekad processägare" },
+      ...PROVENANCE_CONTRACT_FIELDS
+    ],
+    examplePayload: {
+      id: "proc-order-to-cash",
+      type: "Process",
+      name: "Order-to-Cash",
+      description: "Konceptuellt värdeflöde från kundorder till betalning.",
+      code: "PROC-01",
+      processCategory: "Core",
+      domainId: "dom-1",
+      ownerPersonId: "person-3"
+    }
+  },
+  Avvikelse: {
+    objectType: "Avvikelse",
+    displayName: "Avvikelse (Arkitektur-/Säkerhetsdispens)",
+    zone: "Zon 3 (Styrning & Riskacceptans)",
+    cardinalityNotes: [
+      "Tidsbegränsad dispens från arkitekturprincip eller säkerhetskrav",
+      "Kopplas mot påverkade objekt (APPLIES_TO) och beslut (decisionId)"
+    ],
+    fields: [
+      { fieldName: "name", label: "Titel", isMust: true, description: "Kort sammanfattning av dispensen" },
+      { fieldName: "exceptionDomain", label: "Domän", isMust: true, description: "Architecture | Security" },
+      { fieldName: "severity", label: "Allvarlighetsgrad", isMust: true, description: "Low | Medium | High | Critical" },
+      { fieldName: "status", label: "Status", isMust: true, description: "Open | InProgress | Resolved | AcceptedRisk" },
+      { fieldName: "ownerTeamId", label: "Ansvarigt team", isMust: true, description: "Team som ansvarar för åtgärd" },
+      { fieldName: "expiresAt", label: "Utgångsdatum", isMust: false, description: "YYYY-MM-DD" },
+      ...PROVENANCE_CONTRACT_FIELDS
+    ],
+    examplePayload: {
+      id: "avv-legacy-batch",
+      type: "Avvikelse",
+      name: "Tillfällig dispens från krypterad batchkö",
+      description: "Accepterad risk under pågående avveckling.",
+      code: "AVV-2026-01",
+      exceptionDomain: "Security",
+      severity: "High",
+      status: "AcceptedRisk",
+      expiresAt: "2027-06-30",
+      ownerTeamId: "team-3",
+      approvedByPersonId: "person-0"
+    }
   }
 };
 
@@ -581,9 +643,9 @@ export function isFieldValueValid(
 }
 
 function isNodeEligibleForField(node: EANode, fieldContract?: ObjectFieldContract, fieldName?: string): boolean {
-  if (node.isCandidate) return false;
-  if (fieldName === "domainId" && node.intentionallyCrossDomain) return false;
-  if (fieldContract?.requiresTechnicalControl && node.technicalControl === "None") {
+  if (isCandidateEANode(node)) return false;
+  if (fieldName === "domainId" && "intentionallyCrossDomain" in node && node.intentionallyCrossDomain) return false;
+  if (fieldContract?.requiresTechnicalControl && node.type === "Applikation" && node.technicalControl === "None") {
     return false;
   }
   return true;
@@ -616,7 +678,7 @@ export function measureFieldCoverage(
   const missingObjectNames: string[] = [];
 
   for (const n of eligible) {
-    if (fieldName === "domainId" && !n.domainId) {
+    if (fieldName === "domainId" && (!isDomainScopedEANode(n) || !n.domainId)) {
       const domEdge = edges.find(e => e.sourceId === n.id && e.type === "BELONGS_TO_DOMAIN");
       if (domEdge) {
         filledValid++;
@@ -706,7 +768,7 @@ export function detectPlaceholderOwners(nodes: EANode[]): PlaceholderOwnerAnomal
   const anomalies: PlaceholderOwnerAnomaly[] = [];
 
   for (const n of nodes) {
-    if (n.isCandidate) continue;
+    if (isCandidateEANode(n)) continue;
     for (const field of OWNER_FIELDS) {
       const raw = readNodeProperty(n, field);
       if (raw === undefined || raw === null || raw === "") continue;
@@ -735,7 +797,7 @@ export function computeTrustProfileByObjectType(
   const refMs = refDate.getTime();
 
   return types.map(t => {
-    const list = nodes.filter(n => n.type === t && !n.isCandidate);
+    const list = nodes.filter(n => n.type === t && !isCandidateEANode(n));
     let missingSourceOfTruth = 0;
     let missingSourceRef = 0;
     let missingLastVerifiedAt = 0;
@@ -824,7 +886,9 @@ export function evaluateComponentBreakdownHygiene(
 ): ComponentBreakdownHygieneDto {
   const nodeMap = new Map(nodes.map(n => [n.id, n]));
   const reviewMap = new Map(relationReviews.map(r => [r.objectId, r]));
-  const apps = nodes.filter(n => n.type === "Applikation" && !n.isCandidate);
+  const apps = nodes.filter(
+    (n): n is EANodeByType<"Applikation"> => n.type === "Applikation" && !isCandidateEANode(n)
+  );
 
   let exemptSaasOrReviewedCount = 0;
   const missingBreakdownIds: string[] = [];

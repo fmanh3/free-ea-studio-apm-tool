@@ -1,4 +1,13 @@
-import { EANode, EAEdge, GraphStoreAdapter, deriveTechnicalObjectSecurity } from "../types/coreTypes";
+import {
+  EANode,
+  EAEdge,
+  EANodeByType,
+  GraphStoreAdapter,
+  deriveTechnicalObjectSecurity,
+  isDomainScopedEANode,
+  isTeamOwnedEANode,
+  isTechnicalEANode
+} from "../types/coreTypes";
 import { calculatePolymorphicSeams, SEAM_BUDGET_S_MAX } from "./seamsEngine";
 import {
   evaluateAllAppsLifecycle,
@@ -137,14 +146,14 @@ const CONF_RANK: Record<string, number> = { K0: 0, K1: 1, K2: 2, K3: 3, K4: 4 };
 
 export function resolveEffectiveDomainId(node: EANode, nodeMap: Map<string, EANode>, edges: EAEdge[]): string | undefined {
   if (node.type === "Produktomrade") return node.id;
-  if (node.domainId) return node.domainId;
+  if (isDomainScopedEANode(node) && node.domainId) return node.domainId;
   const domEdge = edges.find(e => e.sourceId === node.id && e.type === "BELONGS_TO_DOMAIN");
   if (domEdge) return domEdge.targetId;
   if (node.type === "Service") {
     const ownerAppId = node.owningApplicationId || node.exposedByAppId;
     if (ownerAppId) {
       const provider = nodeMap.get(ownerAppId);
-      if (provider?.domainId) return provider.domainId;
+      if (provider && isDomainScopedEANode(provider) && provider.domainId) return provider.domainId;
     }
   }
   return undefined;
@@ -164,10 +173,10 @@ export function buildProductDomainPortfolio(
   }
 ) {
   const nodeMap = new Map(nodes.map(n => [n.id, n]));
-  const domains = nodes.filter(n => n.type === "Produktomrade");
+  const domains = nodes.filter((n): n is EANodeByType<"Produktomrade"> => n.type === "Produktomrade");
   const domainMap = new Map(domains.map(d => [d.id, d]));
-  const teamMap = new Map(nodes.filter(n => n.type === "Team").map(t => [t.id, t]));
-  const personMap = new Map(nodes.filter(n => n.type === "Person").map(p => [p.id, p]));
+  const teamMap = new Map(nodes.filter((n): n is EANodeByType<"Team"> => n.type === "Team").map(t => [t.id, t]));
+  const personMap = new Map(nodes.filter((n): n is EANodeByType<"Person"> => n.type === "Person").map(p => [p.id, p]));
 
   // Map team -> primary domain
   const teamPrimaryDomain = new Map<string, string>();
@@ -194,8 +203,10 @@ export function buildProductDomainPortfolio(
     }
   }
 
-  const technicalTypes = new Set(["Applikation", "Service", "Komponent"]);
-  const techNodes = nodes.filter(n => technicalTypes.has(n.type));
+  const techNodes = nodes.filter(
+    (n): n is EANodeByType<"Applikation" | "Service" | "Komponent"> =>
+      n.type === "Applikation" || n.type === "Service" || n.type === "Komponent"
+  );
 
   // Build hygiene queues (A8-08)
   const unassignedObjects: UnassignedDomainCandidate[] = [];
@@ -225,7 +236,7 @@ export function buildProductDomainPortfolio(
           const ownerAppId = obj.owningApplicationId || obj.exposedByAppId;
           if (ownerAppId) {
             const prov = nodeMap.get(ownerAppId);
-            if (prov?.domainId && domainMap.has(prov.domainId)) {
+            if (prov && isDomainScopedEANode(prov) && prov.domainId && domainMap.has(prov.domainId)) {
               suggestedDomainId = prov.domainId;
               suggestionReason = `Exponeras av '${prov.name}' i ${domainMap.get(prov.domainId)?.name}`;
             }
@@ -269,7 +280,7 @@ export function buildProductDomainPortfolio(
       action: portAction,
       techDebt: obj.techDebt ?? null,
       criticality: obj.criticality ?? null,
-      annualTcoSek: obj.annualTcoSek || 0,
+      annualTcoSek: obj.type === "Applikation" ? obj.annualTcoSek || 0 : 0,
       derivedSecurity: hw.derivedSecurity,
       derivedConfidentiality: hw.derivedConfidentiality,
       linkedInformationNames: hw.linkedInformationNames,
@@ -322,7 +333,7 @@ export function buildProductDomainPortfolio(
       });
     }
 
-    if (obj.credentialExpiryDate) {
+    if (obj.type === "Applikation" && obj.credentialExpiryDate) {
       const days = Math.round((new Date(obj.credentialExpiryDate).getTime() - Date.now()) / 86400000);
       if (!Number.isNaN(days) && days <= 60) {
         deviations.push({
@@ -344,7 +355,8 @@ export function buildProductDomainPortfolio(
     const obj = nodeMap.get(lcmWarn.objectId);
     const domId = obj ? resolveEffectiveDomainId(obj, nodeMap, edges) : undefined;
     if (!domId || !domainMap.has(domId)) continue;
-    const teamName = (obj?.ownerTeamId && teamMap.get(obj.ownerTeamId)?.name) || "Ej tilldelat team";
+    const objOwnerTeamId = obj && isTeamOwnedEANode(obj) ? obj.ownerTeamId : undefined;
+    const teamName = (objOwnerTeamId && teamMap.get(objOwnerTeamId)?.name) || "Ej tilldelat team";
     deviations.push({
       domainId: domId,
       domainName: domainMap.get(domId)!.name,
@@ -362,6 +374,7 @@ export function buildProductDomainPortfolio(
     if (s.shear > SEAM_BUDGET_S_MAX) {
       const srcNode = nodeMap.get(s.sourceId);
       const domId = srcNode ? resolveEffectiveDomainId(srcNode, nodeMap, edges) : undefined;
+      const srcOwnerTeamId = srcNode && isTeamOwnedEANode(srcNode) ? srcNode.ownerTeamId : undefined;
       if (domId && domainMap.has(domId)) {
         deviations.push({
           domainId: domId,
@@ -372,8 +385,7 @@ export function buildProductDomainPortfolio(
           category: "Kritisk skjuvning (S > 0.35)",
           severity: s.shear >= 0.5 ? "Critical" : "High",
           description: `Söm mot ${s.tgtName}: S = ${s.shear} (${s.seamCategory})`,
-          actionOwnerTeamName:
-            (srcNode?.ownerTeamId && teamMap.get(srcNode.ownerTeamId)?.name) || "Ej tilldelat team"
+          actionOwnerTeamName: (srcOwnerTeamId && teamMap.get(srcOwnerTeamId)?.name) || "Ej tilldelat team"
         });
       }
     }
@@ -486,7 +498,9 @@ export function buildCrossDomainSeamsAndOverlap(
     const src = nodeMap.get(e.sourceId);
     const tgt = nodeMap.get(e.targetId);
     if (!src || !tgt) continue;
-    if (src.intentionallyCrossDomain || tgt.intentionallyCrossDomain) continue;
+    const srcCross = "intentionallyCrossDomain" in src && Boolean(src.intentionallyCrossDomain);
+    const tgtCross = "intentionallyCrossDomain" in tgt && Boolean(tgt.intentionallyCrossDomain);
+    if (srcCross || tgtCross) continue;
 
     const srcDomId = resolveEffectiveDomainId(src, nodeMap, edges);
     const tgtDomId = resolveEffectiveDomainId(tgt, nodeMap, edges);
@@ -495,19 +509,20 @@ export function buildCrossDomainSeamsAndOverlap(
     if (filterDomainId && srcDomId !== filterDomainId && tgtDomId !== filterDomainId) continue;
 
     const seamCalc = seamsByPair.get(`${src.id}->${tgt.id}`);
-    const srcTempo = src.tempo || 6;
-    const tgtTempo = tgt.tempo || 12;
+    const srcTempo = isTechnicalEANode(src) && src.tempo ? src.tempo : 6;
+    const tgtTempo = isTechnicalEANode(tgt) && tgt.tempo ? tgt.tempo : 12;
     const coupling = e.coupling ?? 0.35;
     const deltaTempo = seamCalc ? seamCalc.delta : Number(Math.abs(Math.log10(srcTempo) - Math.log10(tgtTempo)).toFixed(2));
     const shear = seamCalc ? seamCalc.shear : Number((coupling * deltaTempo).toFixed(2));
 
     const srcHw = deriveTechnicalObjectSecurity(src.id, nodes, edges);
     const tgtHw = deriveTechnicalObjectSecurity(tgt.id, nodes, edges);
+    const srcImplementedIn = src.type === "Integration" ? src.implementedIn : undefined;
 
     let patternWarning: string | undefined;
     if ((e.kontrakt || "").toLowerCase().includes("db2") || (e.kontrakt || "").toLowerCase().includes("tabell")) {
       patternWarning = "Direkt databaskoppling över produktområdesgräns (Saknar API-/händelseglidlager)";
-    } else if (src.implementedIn === "ClientScript") {
+    } else if (srcImplementedIn === "ClientScript") {
       patternWarning = "ClientScript-integration över områdesgräns";
     } else if (shear > SEAM_BUDGET_S_MAX) {
       patternWarning = `Hög tempofriktion över områdesgräns (S = ${shear} > ${SEAM_BUDGET_S_MAX})`;
@@ -527,7 +542,7 @@ export function buildCrossDomainSeamsAndOverlap(
       targetDomainName: domainMap.get(tgtDomId)!.name,
       edgeType: e.type,
       protocolOrContract: e.kontrakt || e.type,
-      implementedIn: src.implementedIn,
+      implementedIn: srcImplementedIn,
       shear,
       coupling,
       deltaTempo,
@@ -581,7 +596,12 @@ export function buildCrossDomainSeamsAndOverlap(
       const otherId = e.targetId === target.id ? e.sourceId : e.sourceId === target.id ? e.targetId : null;
       if (!otherId) continue;
       const other = nodeMap.get(otherId);
-      if (!other || !["Applikation", "Service", "Komponent"].includes(other.type)) continue;
+      if (
+        !other ||
+        (other.type !== "Applikation" && other.type !== "Service" && other.type !== "Komponent")
+      ) {
+        continue;
+      }
       if (other.intentionallyCrossDomain) continue;
 
       const domId = resolveEffectiveDomainId(other, nodeMap, edges);
@@ -652,23 +672,34 @@ export async function assignProductDomainBulk(
     const existing = nodeMap.get(item.objectId);
     if (!existing) continue;
 
-    const updated: EANode = {
+    const prevDomainId = isDomainScopedEANode(existing) ? existing.domainId : undefined;
+    const prevCross = "intentionallyCrossDomain" in existing ? existing.intentionallyCrossDomain : undefined;
+    const nextDomainId = item.intentionallyCrossDomain ? undefined : item.domainId ?? prevDomainId;
+    const nextCross =
+      item.intentionallyCrossDomain !== undefined ? item.intentionallyCrossDomain : prevCross;
+
+    const updated = {
       ...existing,
-      domainId: item.intentionallyCrossDomain ? undefined : item.domainId ?? existing.domainId,
-      intentionallyCrossDomain:
-        item.intentionallyCrossDomain !== undefined ? item.intentionallyCrossDomain : existing.intentionallyCrossDomain
-    };
+      ...(isDomainScopedEANode(existing) ? { domainId: nextDomainId } : {}),
+      ...(existing.type === "Applikation" ||
+      existing.type === "Service" ||
+      existing.type === "Komponent" ||
+      existing.type === "Produktomrade"
+        ? { intentionallyCrossDomain: nextCross }
+        : {})
+    } as EANode;
     await store.upsertNode(updated);
 
-    if (updated.domainId) {
+    const updatedDomainId = isDomainScopedEANode(updated) ? updated.domainId : undefined;
+    if (updatedDomainId) {
       const hasEdge = edges.some(
-        e => e.sourceId === updated.id && e.targetId === updated.domainId && e.type === "BELONGS_TO_DOMAIN"
+        e => e.sourceId === updated.id && e.targetId === updatedDomainId && e.type === "BELONGS_TO_DOMAIN"
       );
       if (!hasEdge) {
         await store.upsertEdge({
-          id: `edge-${updated.id}-dom-${updated.domainId}`,
+          id: `edge-${updated.id}-dom-${updatedDomainId}`,
           sourceId: updated.id,
-          targetId: updated.domainId,
+          targetId: updatedDomainId,
           type: "BELONGS_TO_DOMAIN"
         });
       }

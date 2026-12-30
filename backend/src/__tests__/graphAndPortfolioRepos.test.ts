@@ -117,6 +117,7 @@ async function runGraphAndPortfolioSuite(db: SqlDatabase): Promise<void> {
   const savedVendor = await graphRepo.getNodeById("vend-nordic");
   assert.ok(savedVendor);
   assert.equal(savedVendor.revision, 1);
+  if (savedVendor.node.type !== "Leverantor") assert.fail("Expected Leverantor node");
   assert.equal(savedVendor.node.vendorDomain, "nordicsaas.se");
 
   const updatedVendor = await graphRepo.upsertNode(

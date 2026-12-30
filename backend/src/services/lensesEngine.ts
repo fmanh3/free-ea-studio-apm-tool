@@ -1,4 +1,11 @@
-import { EANode, EAEdge, deriveTechnicalObjectSecurity } from "../types/coreTypes";
+import {
+  EANode,
+  EAEdge,
+  deriveTechnicalObjectSecurity,
+  isDomainScopedEANode,
+  isLifecycleEANode,
+  isTechnicalEANode
+} from "../types/coreTypes";
 import { buildLifecycleHorizonReport, AppLifecycleEvaluation, ComponentVersionRecord, AppComponentVersionBinding } from "./lifecycleEngine";
 import { computeNodeQualitySeal } from "./sealEngine";
 import { getInitiativeById, listInitiatives, InitiativeRecord } from "./initiativesEngine";
@@ -181,12 +188,14 @@ export function evaluatePageLens(
 
     for (const n of archNodes) {
       const apm = resolveApmNode(n, graphNodes);
-      const rawAction = String(n.data?.portfolioAction || apm?.portfolioAction || "").trim();
+      const apmAction = isLifecycleEANode(apm) ? apm.portfolioAction : undefined;
+      const apmTempo = isTechnicalEANode(apm) ? apm.tempo : undefined;
+      const rawAction = String(n.data?.portfolioAction || apmAction || "").trim();
       let bucket = "Unclassified";
       if (["Invest", "Tolerate", "Migrate", "Eliminate"].includes(rawAction)) {
         bucket = rawAction;
       } else if (apm?.type === "Applikation" || n.type === "appNode" || n.type === "apmRefNode") {
-        const tempo = Number(n.data?.tempo ?? apm?.tempo ?? NaN);
+        const tempo = Number(n.data?.tempo ?? apmTempo ?? NaN);
         if (Number.isFinite(tempo)) {
           bucket = tempo <= 3 ? "Invest" : tempo <= 12 ? "Tolerate" : tempo <= 24 ? "Migrate" : "Eliminate";
         }
@@ -195,7 +204,7 @@ export function evaluatePageLens(
         n.id,
         bucket,
         !rawAction && bucket !== "Unclassified",
-        rawAction ? `Portföljbeslut: ${rawAction}` : bucket !== "Unclassified" ? `Härledd ur tempo τ=${n.data?.tempo ?? apm?.tempo}m` : "Ej TIME-klassad"
+        rawAction ? `Portföljbeslut: ${rawAction}` : bucket !== "Unclassified" ? `Härledd ur tempo τ=${n.data?.tempo ?? apmTempo}m` : "Ej TIME-klassad"
       );
     }
 
@@ -282,7 +291,7 @@ export function evaluatePageLens(
 
     for (const n of archNodes) {
       const apm = resolveApmNode(n, graphNodes);
-      const rawTempo = n.data?.tempo ?? apm?.tempo;
+      const rawTempo = n.data?.tempo ?? (isTechnicalEANode(apm) ? apm.tempo : undefined);
       const tempo = rawTempo !== undefined ? Number(rawTempo) : NaN;
       if (!Number.isFinite(tempo)) {
         assignStyle(n.id, "no_tempo", false, "Saknar förändringstempo (τ)");
@@ -482,14 +491,15 @@ export function evaluatePageLens(
 
     for (const n of archNodes) {
       const apm = resolveApmNode(n, graphNodes);
-      if (apm?.intentionallyCrossDomain) {
+      if (apm && "intentionallyCrossDomain" in apm && apm.intentionallyCrossDomain) {
         assignStyle(n.id, "cross_domain_platform", true, "Medvetet områdesoberoende plattformskomponent");
         continue;
       }
       const domId = apm ? resolveEffectiveDomainId(apm, graphNodeMap, graphEdges) : undefined;
       if (domId && bucketDefs.has(domId)) {
         const domName = bucketDefs.get(domId)!.label;
-        assignStyle(n.id, domId, domId !== apm?.domainId, `Produktområde: ${domName}`);
+        const apmDomainId = isDomainScopedEANode(apm) ? apm.domainId : undefined;
+        assignStyle(n.id, domId, domId !== apmDomainId, `Produktområde: ${domName}`);
       } else {
         assignStyle(n.id, "unassigned_domain", false, "Saknar kopplat produktområde");
       }

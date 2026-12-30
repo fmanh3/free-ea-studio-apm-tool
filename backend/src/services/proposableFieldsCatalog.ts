@@ -3,6 +3,8 @@ import {
   APPLICATION_TYPES,
   ARCHITECTURE_STATES,
   AVAILABILITY_LEVELS,
+  CAPABILITY_CATEGORIES,
+  CAPABILITY_PERSPECTIVES,
   COMPONENT_TYPES,
   CONFIDENTIALITY_LEVELS,
   CRITICALITY_LEVELS,
@@ -11,11 +13,14 @@ import {
   EA_OBJECT_TYPES,
   ENVIRONMENT_SCOPES,
   EVIDENCE_LEVELS,
+  EXCEPTION_DOMAINS,
+  EXCEPTION_STATUSES,
   INTEGRITY_LEVELS,
   LIFECYCLE_STATES,
   METAMODEL_VERSION,
   OPERATIONAL_STATES,
   ORGANISATION_TYPES,
+  PROCESS_CATEGORIES,
   SECURITY_CLASSIFICATIONS,
   SEMANTIC_CLASSIFICATION_STATUSES,
   SERVICE_KINDS,
@@ -28,6 +33,7 @@ import {
   TIME_ACTIONS,
   WORK_STATES,
   type EANode,
+  type EANodeFieldName,
   type EAObjectType
 } from "../types/coreTypes";
 import { HttpDomainError } from "../db/database";
@@ -36,7 +42,7 @@ import { isSafeUpdatableNodeField } from "./securityEngine";
 export type ProposableValueType = "string" | "number" | "boolean" | "enum" | "enum_array" | "string_array";
 
 export interface ProposableFieldSpec {
-  fieldName: keyof EANode & string;
+  fieldName: EANodeFieldName;
   label: string;
   valueType: ProposableValueType;
   description: string;
@@ -161,14 +167,36 @@ const TYPE_SPECIFIC_FIELDS: Record<EAObjectType, ProposableFieldSpec[]> = {
     { fieldName: "costCenter", label: "Kostnadsställe", valueType: "string", description: "Organisatoriskt kostnadsställe." }
   ],
   Formaga: [
-    { fieldName: "level", label: "Förmågenivå (1–3)", valueType: "number", description: "Hierarkinivå L1..L3." },
+    { fieldName: "code", label: "Domänkod", valueType: "string", description: "Stabil domänkod (t.ex. VF-1.2, ITP-04)." },
+    { fieldName: "perspective", label: "Kartperspektiv", valueType: "enum", options: CAPABILITY_PERSPECTIVES, description: "Business (VF) eller Platform (ITP)." },
+    { fieldName: "level", label: "Förmågenivå (1..N)", valueType: "number", description: "Hierarkinivå L1..LN." },
     { fieldName: "parentId", label: "Föräldraförmåga", valueType: "string", description: "Överordnad förmåga i hierarkin." },
+    { fieldName: "capabilityCategory", label: "Verksamhetskategori", valueType: "enum", options: CAPABILITY_CATEGORIES, description: "Core | Supporting | Management." },
     { fieldName: "strategicType", label: "Strategisk typ", valueType: "enum", options: ["Differentiating", "Core_Operational", "Commodity"], description: "Strategisk betydelse." },
     { fieldName: "criticality", label: "Kritikalitet", valueType: "enum", options: CRITICALITY_LEVELS, description: "Verksamhetskritikalitet." },
     { fieldName: "maturityNow", label: "Mognad nu (1–5)", valueType: "number", description: "Bedömd nuvarande mognad." },
     { fieldName: "maturityTarget", label: "Målmognad (1–5)", valueType: "number", description: "Önskad målmognad." },
+    { fieldName: "maturityNote", label: "Mognadsmotivering", valueType: "string", description: "Motivering bakom mognadsbedömning eller gap." },
+    { fieldName: "isDraft", label: "Utkast", valueType: "boolean", description: "Markerar spekulativt workshoputkast." },
     { fieldName: "downtimeImpactPerHourSek", label: "Avbrottskonsekvens (SEK/h)", valueType: "number", description: "Kostnad per avbrottstimme." },
     { fieldName: "businessOwnerPersonId", label: "Förmågeägare", valueType: "string", description: "Ansvarig person i verksamheten." }
+  ],
+  Process: [
+    { fieldName: "code", label: "Processkod", valueType: "string", description: "Kort spårningskod (t.ex. PROC-01)." },
+    { fieldName: "processCategory", label: "Processkategori", valueType: "enum", options: PROCESS_CATEGORIES, description: "Core | Supporting | Management (ej BPMN)." },
+    { fieldName: "parentProcessId", label: "Överordnad process", valueType: "string", description: "Valfri moderprocess." },
+    { fieldName: "domainId", label: "Produktområde", valueType: "string", description: "Tillhörande Produktområde." },
+    { fieldName: "ownerPersonId", label: "Processägare", valueType: "string", description: "Ansvarig person." }
+  ],
+  Avvikelse: [
+    { fieldName: "code", label: "Dispens-ID", valueType: "string", description: "Spårbar referenskod (t.ex. AVV-2026-01)." },
+    { fieldName: "exceptionDomain", label: "Avvikelsedomän", valueType: "enum", options: EXCEPTION_DOMAINS, description: "Architecture | Security." },
+    { fieldName: "severity", label: "Allvarlighetsgrad", valueType: "enum", options: CRITICALITY_LEVELS, description: "Low | Medium | High | Critical." },
+    { fieldName: "status", label: "Dispensstatus", valueType: "enum", options: EXCEPTION_STATUSES, description: "Open | InProgress | Resolved | AcceptedRisk." },
+    { fieldName: "expiresAt", label: "Utgångsdatum", valueType: "string", description: "YYYY-MM-DD." },
+    { fieldName: "ownerTeamId", label: "Ansvarigt team", valueType: "string", description: "Team ansvarigt för åtgärd." },
+    { fieldName: "approvedByPersonId", label: "Godkänd av", valueType: "string", description: "Person som godkänt dispensen." },
+    { fieldName: "remediationPlan", label: "Åtgärdsplan", valueType: "string", description: "Plan för att avveckla dispensen." }
   ],
   Information: [
     { fieldName: "domain", label: "Informationsdomän", valueType: "string", description: "Sakområdesdomän för informationen." },
@@ -245,7 +273,7 @@ export function getProposableFieldsCatalog(options?: {
   }
 
   const resolvedType = rawType as EAObjectType | undefined;
-  const technicalControl = options?.targetNode?.technicalControl;
+  const technicalControl = options?.targetNode?.type === "Applikation" ? options.targetNode.technicalControl : undefined;
   const blockedByTechnicalControl =
     technicalControl === "None" ? [...TECHNICAL_CONTROL_DEPENDENT_FIELDS] : [];
 
@@ -319,14 +347,15 @@ export function validateFieldProposalAgainstNode(
       `Fältet '${fieldName}' är strikt härlett via deriveTechnicalObjectSecurity från kopplade Information-objekt och får inte föreslås direkt på '${targetNode?.type ?? "tekniskt objekt"}'.`
     );
   }
-  if (targetNode?.technicalControl === "None" && TECHNICAL_CONTROL_SET.has(fieldName)) {
+  if (targetNode?.type === "Applikation" && targetNode.technicalControl === "None" && TECHNICAL_CONTROL_SET.has(fieldName)) {
     throw new HttpDomainError(
       400,
       `Fältet '${fieldName}' kan inte föreslås när targetNode.technicalControl är 'None' (intern kod-/driftinsyn saknas).`
     );
   }
   if (
-    targetNode?.deliveryModel === "SaaS" &&
+    targetNode?.type === "Applikation" &&
+    targetNode.deliveryModel === "SaaS" &&
     fieldName === "deployModel" &&
     proposedValue !== "SaaS" &&
     proposedValue !== "Other"

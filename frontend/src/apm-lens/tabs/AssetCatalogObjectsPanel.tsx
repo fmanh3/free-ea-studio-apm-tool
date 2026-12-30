@@ -1,5 +1,6 @@
 import { Activity, Database, Layers, Network, PlusCircle, Search, Trash2 } from "../ApmIcons";
 import { computeClientCapabilityRealisers } from "../apmCoreTypes";
+import type { EANodeDraft } from "../apmCoreTypes";
 import type { BlastRadiusReport, EAEdge, EANode, EAObjectType } from "../apmQuestionsCatalog";
 import { AssetCatalogNodeEditor } from "./AssetCatalogNodeEditor";
 
@@ -11,8 +12,8 @@ interface AssetCatalogObjectsPanelProps {
   onChangeCatalogType: (t: EAObjectType) => void;
   searchTerm: string;
   onChangeSearchTerm: (s: string) => void;
-  editingNode: Partial<EANode> | null;
-  onSelectEditNode: (node: Partial<EANode> | null) => void;
+  editingNode: EANodeDraft | null;
+  onSelectEditNode: (node: EANodeDraft | null) => void;
   onSaveNode: (e: React.FormEvent) => Promise<void>;
   onDeleteNode: (nodeId: string) => Promise<void>;
   selectedBlastRadiusNodeId: string | null;

@@ -7,6 +7,8 @@ import {
   buildOdsExportSheets,
   mapParsedSheetsToGraphPayload
 } from "../apmSpreadsheetSync";
+import { isTeamOwnedEANode } from "../apmCoreTypes";
+import type { EANodeDraft } from "../apmCoreTypes";
 import type {
   BlastRadiusReport,
   EAEdge,
@@ -34,7 +36,7 @@ export function AssetCatalogTab({ onOpenEnrichModal }: { onOpenEnrichModal: () =
   );
   const [selectedCatalogType, setSelectedCatalogType] = useState<EAObjectType>("Applikation");
   const [searchTerm, setSearchTerm] = useState("");
-  const [editingNode, setEditingNode] = useState<Partial<EANode> | null>(null);
+  const [editingNode, setEditingNode] = useState<EANodeDraft | null>(null);
 
   const [newEdgeSourceId, setNewEdgeSourceId] = useState(() => pendingRelationSourceId || "");
   const [newEdgeTargetId, setNewEdgeTargetId] = useState("");
@@ -168,7 +170,7 @@ export function AssetCatalogTab({ onOpenEnrichModal }: { onOpenEnrichModal: () =
       }
     };
 
-    syncSingleTargetEdge("OWNED_BY", savedNode.ownerTeamId, "edge-owned");
+    syncSingleTargetEdge("OWNED_BY", isTeamOwnedEANode(savedNode) ? savedNode.ownerTeamId : undefined, "edge-owned");
 
     if (savedNode.type === "Formaga") {
       syncSingleTargetEdge("CHILD_OF", savedNode.parentId, "edge-child");

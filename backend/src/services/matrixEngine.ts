@@ -1,4 +1,12 @@
-import { EANode, EAEdge, resolveEdgeContract } from "../types/coreTypes";
+import {
+  EANode,
+  EANodeByType,
+  EAEdge,
+  isDomainScopedEANode,
+  isLifecycleEANode,
+  isTechnicalEANode,
+  resolveEdgeContract
+} from "../types/coreTypes";
 import { computeCapabilityCoverage } from "./capabilityRealisation";
 import {
   AppComponentVersionBinding,
@@ -103,10 +111,10 @@ export function buildCrossMatrix(
 
   if (options.domainId && options.domainId !== "ALL") {
     if (baseRowType === "Applikation" || baseRowType === "Formaga") {
-      rawRows = rawRows.filter(r => r.domainId === options.domainId);
+      rawRows = rawRows.filter(r => isDomainScopedEANode(r) && r.domainId === options.domainId);
     }
     if (baseColType === "Applikation" || baseColType === "Formaga") {
-      rawCols = rawCols.filter(c => c.domainId === options.domainId);
+      rawCols = rawCols.filter(c => isDomainScopedEANode(c) && c.domainId === options.domainId);
     }
   }
 
@@ -239,6 +247,7 @@ export function buildCrossMatrix(
       SUPPORTED_BY: "Support"
     };
     for (const app of rawCols) {
+      if (app.type !== "Applikation") continue;
       const byTeam = new Map<string, Set<string>>();
       const addRole = (teamId: string | undefined, label: string) => {
         if (!teamId) return;
@@ -270,7 +279,9 @@ export function buildCrossMatrix(
       }
     }
   } else if (preset === "app_x_vendor") {
-    const prodMap = new Map(nodes.filter(n => n.type === "Produkt").map(p => [p.id, p]));
+    const prodMap = new Map(
+      nodes.filter((n): n is EANodeByType<"Produkt"> => n.type === "Produkt").map(p => [p.id, p])
+    );
     const seenVendorPairs = new Set<string>();
     const addProductVendorCell = (sourceId: string, prodId: string) => {
       const prod = prodMap.get(prodId);
@@ -292,12 +303,12 @@ export function buildCrossMatrix(
       }
     }
     for (const n of nodes) {
-      if (n.commercialProductId) {
+      if (isTechnicalEANode(n) && n.commercialProductId) {
         addProductVendorCell(n.id, n.commercialProductId);
       }
     }
     // External integration flows to vendors/authorities
-    for (const integ of nodes.filter(n => n.type === "Integration")) {
+    for (const integ of nodes.filter((n): n is EANodeByType<"Integration"> => n.type === "Integration")) {
       const exp = edges.find(e => e.type === "EXPOSED_BY" && e.targetId === integ.id);
       const flw = edges.find(e => e.type === "FLOWS_TO" && e.sourceId === integ.id);
       if (exp && flw) {
@@ -337,7 +348,16 @@ export function buildCrossMatrix(
     id: r.id,
     name: r.name,
     type: r.type,
-    subtitle: r.type === "Formaga" ? `L${r.level || 1}` : r.portfolioAction || r.teamType || r.organisationType,
+    subtitle:
+      r.type === "Formaga"
+        ? `L${r.level || 1}`
+        : isLifecycleEANode(r)
+        ? r.portfolioAction
+        : r.type === "Team"
+        ? r.teamType
+        : r.type === "Leverantor"
+        ? r.organisationType
+        : undefined,
     hasGap: !linkedRowIds.has(r.id)
   }));
 
@@ -345,7 +365,18 @@ export function buildCrossMatrix(
     id: c.id,
     name: c.name,
     type: c.type,
-    subtitle: c.type === "Formaga" ? `L${c.level || 1}` : c.confidentiality || c.version || c.organisationType,
+    subtitle:
+      c.type === "Formaga"
+        ? `L${c.level || 1}`
+        : c.type === "Information"
+        ? c.confidentiality
+        : c.type === "Komponent"
+        ? c.version
+        : c.type === "Produkt"
+        ? c.architectureState
+        : c.type === "Leverantor"
+        ? c.organisationType
+        : undefined,
     hasGap: !linkedColIds.has(c.id),
     anomalyWarning: colAnomalyMap.get(c.id)
   }));

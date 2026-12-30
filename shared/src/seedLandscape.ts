@@ -176,7 +176,6 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       impactNote: `Avbrott påverkar ${f.name.toLowerCase()} med ca ${(f.impactSek / 1000).toFixed(0)} kSEK/h.`,
       maturityNow: f.now,
       maturityTarget: f.tgt,
-      tempo: f.type === "Differentiating" ? 3 : 12,
       businessOwnerPersonId: "person-2",
       domainId: f.dom,
       ...(f.ownerTeam ? { ownerTeamId: f.ownerTeam } : {})
@@ -269,7 +268,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
     crit?: CriticalityLevel;
     debt?: CriticalityLevel;
   }> = [
-    { id: "prod-0", name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cand: false, cap: "cap-0", archState: "AsIs", portAction: "Tolerate", crit: "Medium", debt: "Low" },
+    { id: "prod-0", name: "Salesforce Customer Cloud", vendor: "vendor-2", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cand: false, cap: "cap-0", archState: "AsIs", portAction: "Tolerate", crit: "Medium" },
     { id: "prod-1", name: "SAP S/4 & NetWeaver Pack", vendor: "vendor-0", sla: "99.95%", cat: "COTS_Software", lic: "Enterprise_Flat", cand: false },
     { id: "prod-2", name: "NordicExpense Travel & Receipt SaaS", vendor: "vendor-0", sla: "99.9%", cat: "SaaS_Application", lic: "Named_User_Seats", cand: false },
     { id: "prod-3", name: "Okta Workforce Identity", vendor: "vendor-3", sla: "99.99%", cat: "SaaS_Application", lic: "Named_User_Seats", cand: false },
@@ -568,8 +567,7 @@ export function generateDecoupledLandscape(): { nodes: EANode[]; edges: EAEdge[]
       purgingCapability: "Automated",
       encryptionAtRest: true,
       encryptionInTransit: true,
-      auditLoggingRequired: true,
-      tempo: 24
+      auditLoggingRequired: true
     });
     seedEdges.push({
       id: `edge-${info.id}-master`,
