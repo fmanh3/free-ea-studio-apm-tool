@@ -1,5 +1,25 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { resolveCanvasNodeApmObjectId } from "@shared";
 import type { Edge, Node } from "reactflow";
+
+interface InitiativeOptionSummary {
+  id: string;
+  name: string;
+  deliveryForm?: string;
+}
+
+interface InitiativeSummary {
+  id: string;
+  name: string;
+  level?: string;
+  options?: InitiativeOptionSummary[];
+}
+
+interface CrossInitiativeAlsoInEntry {
+  initiativeId: string;
+  initiativeName: string;
+  changeType: string;
+}
 
 interface ProposeImpactsModalProps {
   pageName: string;
@@ -28,10 +48,10 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
   getApiUrl,
   onClose
 }) => {
-  const [initiatives, setInitiatives] = useState<any[]>([]);
+  const [initiatives, setInitiatives] = useState<InitiativeSummary[]>([]);
   const [selectedInitiativeId, setSelectedInitiativeId] = useState<string>("");
   const [selectedOptionId, setSelectedOptionId] = useState<string>("");
-  const [dryRunWarnings, setDryRunWarnings] = useState<Record<string, Array<{ initiativeId: string; initiativeName: string; changeType: string }>>>({});
+  const [dryRunWarnings, setDryRunWarnings] = useState<Record<string, CrossInitiativeAlsoInEntry[]>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submittedSummary, setSubmittedSummary] = useState<string | null>(null);
   const [impactError, setImpactError] = useState<string | null>(null);
@@ -45,7 +65,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
         const tgt = nodeById.get(e.target);
         if (tgt) {
           replacesMap.set(e.source, {
-            targetId: tgt.data?.reference || tgt.data?.apmId || tgt.id,
+            targetId: resolveCanvasNodeApmObjectId(tgt) || tgt.id,
             targetLabel: tgt.data?.label || tgt.id,
             rationale: e.data?.rationale || e.data?.label
           });
@@ -64,7 +84,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
             : "Avvecklas";
         list.push({
           nodeId: n.id,
-          objectId: n.data?.reference || n.data?.apmId || n.id,
+          objectId: resolveCanvasNodeApmObjectId(n) || n.id,
           objectName: n.data?.label || n.id,
           objectType: n.type === "capabilityNode" ? "Formaga" : n.type === "appServiceNode" ? "Service" : n.type === "componentNode" ? "Komponent" : "Applikation",
           changeType: effectiveChange,
@@ -138,7 +158,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
         });
         if (res.ok) {
           const body = await res.json();
-          const map: Record<string, any[]> = {};
+          const map: Record<string, CrossInitiativeAlsoInEntry[]> = {};
           for (const w of body.crossInitiativeWarnings || []) {
             if (w.objectId && Array.isArray(w.alsoIn) && w.alsoIn.length > 0) {
               map[w.objectId] = w.alsoIn;
@@ -276,7 +296,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
                     className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sky-300 font-bold outline-none focus:border-sky-500"
                   >
                     <option value="">Ovillkorad (Gäller alla alternativ)</option>
-                    {(activeInit?.options || []).map((opt: any) => (
+                    {(activeInit?.options || []).map(opt => (
                       <option key={opt.id} value={opt.id}>
                         {opt.name} ({opt.deliveryForm})
                       </option>

@@ -1,3 +1,4 @@
+import { resolveCanvasNodeApmObjectId } from "@shared";
 import type { Edge, Node } from "reactflow";
 import { routeCanvasEdgesClient, placeEdgeLabelsClient } from "./orthogonalRouter";
 import type { LensEvaluationResult, NodeLensStyle } from "./lensTypes";
@@ -258,7 +259,7 @@ function drawNode(n: Node, lensStyle?: NodeLensStyle): string {
   const textColor = "#f1f5f9";
 
   // Layer & canonical types styling
-  if (n.type === "apmRefNode" || n.data?.reference) {
+  if (n.type === "apmRefNode" || resolveCanvasNodeApmObjectId(n)) {
     borderColor = "#a855f7";
     bg = "#0f172a";
     badgeColor = "#d8b4fe";
@@ -311,13 +312,13 @@ function drawNode(n: Node, lensStyle?: NodeLensStyle): string {
     bg = lensStyle.bg;
     badgeColor = lensStyle.border;
   } else if (overlay === "time") {
-    const tempo = Number(n.data?.tempo || 1);
+    const tempo = Number(n.data?.liveApm?.tempo ?? n.data?.tempo ?? 1);
     if (tempo <= 1) { borderColor = "#10b981"; bg = "#064e3b"; badgeColor = "#6ee7b7"; badgeText = "INVEST"; }
     else if (tempo <= 12) { borderColor = "#f59e0b"; bg = "#451a03"; badgeColor = "#fcd34d"; badgeText = "TOLERATE"; }
     else if (tempo <= 24) { borderColor = "#0284c7"; bg = "#082f49"; badgeColor = "#38bdf8"; badgeText = "MIGRATE"; }
     else { borderColor = "#f43f5e"; bg = "#4c0519"; badgeColor = "#fda4af"; badgeText = "ELIMINATE"; }
   } else if (overlay === "security") {
-    const crit = String(n.data?.criticality || "").toLowerCase();
+    const crit = String(n.data?.liveApm?.criticality ?? n.data?.criticality ?? "").toLowerCase();
     if (crit === "critical") { borderColor = "#f43f5e"; bg = "#4c0519"; badgeColor = "#fda4af"; badgeText = "RESTRICTED (C3)"; }
     else if (crit === "high") { borderColor = "#f59e0b"; bg = "#451a03"; badgeColor = "#fcd34d"; badgeText = "CONFIDENTIAL (C2)"; }
     else { borderColor = "#10b981"; bg = "#064e3b"; badgeColor = "#6ee7b7"; badgeText = "INTERNAL"; }
@@ -329,10 +330,12 @@ function drawNode(n: Node, lensStyle?: NodeLensStyle): string {
     borderColor = "#10b981"; bg = "#064e3b"; badgeColor = "#6ee7b7";
   }
 
-  const tempoCrit = n.data?.tempo ? `
+  const liveTempo = n.data?.liveApm?.tempo ?? n.data?.tempo;
+  const liveCrit = n.data?.liveApm?.criticality ?? n.data?.criticality;
+  const tempoCrit = liveTempo !== undefined ? `
     <line x1="0" y1="${h - 22}" x2="${w}" y2="${h - 22}" stroke="${borderColor}" opacity="0.4" />
-    <text x="12" y="${h - 7}" fill="#94a3b8" font-size="8" font-family="monospace">Tempo: ${n.data.tempo}m</text>
-    <text x="${w - 12}" y="${h - 7}" fill="#94a3b8" font-size="8" font-family="monospace" text-anchor="end">Krit: ${n.data.criticality || "High"}</text>
+    <text x="12" y="${h - 7}" fill="#94a3b8" font-size="8" font-family="monospace">Tempo: ${liveTempo}m</text>
+    <text x="${w - 12}" y="${h - 7}" fill="#94a3b8" font-size="8" font-family="monospace" text-anchor="end">Krit: ${liveCrit || "High"}</text>
   ` : "";
 
   return `

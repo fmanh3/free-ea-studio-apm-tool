@@ -50,10 +50,12 @@ export interface McpToolArgs {
   againstVersion?: number | string;
   agentSource?: string;
   applyGovernanceEffects?: boolean;
+  architectureState?: string;
   area?: string;
   artifacts?: unknown[];
   assessments?: unknown[];
   baseRevision?: number;
+  expectedRevision?: number;
   batchId?: string;
   batchTitle?: string;
   boardId?: string;
@@ -74,6 +76,7 @@ export interface McpToolArgs {
   domainId?: string;
   dryRun?: boolean;
   edgeIds?: string[];
+  edges?: unknown[];
   edgeType?: string;
   entries?: unknown[];
   evidenceLevel?: string;
@@ -97,6 +100,7 @@ export interface McpToolArgs {
   minSeverity?: "Critical" | "High" | "Medium" | "Low";
   name?: string;
   nodeIds?: string[];
+  nodes?: unknown[];
   nodeSpacing?: number;
   objectId?: string;
   objectType?: string;
@@ -117,6 +121,7 @@ export interface McpToolArgs {
   query?: string;
   questionId?: string;
   rationale?: string;
+  reviewStatus?: string;
   rows?: unknown[];
   rowType?: string;
   savedBy?: string;
@@ -201,6 +206,45 @@ export async function persistBoardRecord(context: McpContext, board: McpBoardRec
     });
     board.revision = saved.revision;
   }
+}
+
+export async function persistPageRecord(
+  context: McpContext,
+  boardId: string,
+  page: WorkspaceBoardPage,
+  options?: { expectedRevision?: number }
+): Promise<WorkspaceBoardPage> {
+  if (context.sqlDb || context.requireDatabase) {
+    const pageExtras = page as WorkspaceBoardPage & {
+      sortOrder?: number;
+      description?: string;
+      defaultLensParameterId?: string;
+      defaultLensOptionId?: string;
+      viewport?: { x: number; y: number; zoom: number };
+    };
+    const saved = await createRepositories(requireMcpSqlDb(context)).workspace.upsertBoardPage(
+      {
+        id: page.id,
+        boardId,
+        sortOrder: pageExtras.sortOrder,
+        name: page.name,
+        description: pageExtras.description,
+        architectureState: page.architectureState,
+        reviewStatus: page.reviewStatus,
+        defaultLens: page.defaultLens,
+        defaultLensParameterId: pageExtras.defaultLensParameterId,
+        defaultLensOptionId: pageExtras.defaultLensOptionId,
+        viewport: pageExtras.viewport,
+        nodes: page.nodes,
+        edges: page.edges
+      },
+      options
+    );
+    page.revision = saved.revision;
+    return saved as unknown as WorkspaceBoardPage;
+  }
+  page.revision = (typeof page.revision === "number" ? page.revision : 0) + 1;
+  return page;
 }
 
 export function getBoardPages(board: McpBoardRecord): WorkspaceBoardPage[] {

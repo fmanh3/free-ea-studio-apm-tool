@@ -396,6 +396,47 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       required: ["boardId"]
     }
   },
+  {
+    name: "save_page",
+    description: "Spara eller skapa en enskild flik på en rittavla med sid-granulär revisionskontroll (expectedRevision) utan att påverka andra flikar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string", description: "Tavlans ID eller namn" },
+        pageId: { type: "string", description: "Flikens ID (valfritt vid nyskapande)" },
+        name: { type: "string", description: "Flikens namn" },
+        architectureState: { type: "string", enum: ["AsIs", "Transition", "Target"] },
+        reviewStatus: { type: "string", enum: ["Draft", "InReview", "Approved"] },
+        nodes: { type: "array", items: { type: "object" } },
+        edges: { type: "array", items: { type: "object" } },
+        expectedRevision: { type: "number", description: "Valfritt sid-revisionslås för optimistisk samtidighetskontroll" }
+      },
+      required: ["boardId", "name"]
+    }
+  },
+  {
+    name: "delete_page",
+    description: "Ta bort en specifik flik från en rittavla (kaskadrensar bildelement, versioner och Yjs-historik).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        boardId: { type: "string", description: "Tavlans ID eller namn" },
+        pageId: { type: "string", description: "Flikens ID eller namn" }
+      },
+      required: ["boardId", "pageId"]
+    }
+  },
+  {
+    name: "get_diagram_occurrences",
+    description: "Hämta Where-used-förekomster: alla arkitekturtavlor och flikar i EA Studio där ett givet APM-objekt (objectId) finns ritat.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        objectId: { type: "string", description: "Kanoniskt APM-objekt-ID (t.ex. app-0)" }
+      },
+      required: ["objectId"]
+    }
+  },
 
   // ==================== 2. PORTFÖLJMATRISER, FÖRVALTNING, LIVSCYKEL & OMVÄRLDSRADAR ====================
   {

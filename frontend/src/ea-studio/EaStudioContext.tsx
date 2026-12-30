@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useEdgesState, useNodesState, useReactFlow } from "reactflow";
 import type { Edge, Node } from "reactflow";
 import { buildYjsRoomName } from "@shared";
-import type { NodeContextMenuState, OverlayMode, ViewPage } from "./eaStudioTypes";
+import type { NodeContextMenuState, OverlayMode, StudioJumpTarget, ViewPage } from "./eaStudioTypes";
 import { EaStudioContext, type EaStudioWorkspaceCore } from "./useEaStudio";
 import { useEaStudioBoardStorage } from "./useEaStudioBoardStorage";
 import { useEaStudioCanvasEditing } from "./useEaStudioCanvasEditing";
@@ -11,7 +11,15 @@ import { useEaStudioLensesAndApm } from "./useEaStudioLensesAndApm";
 import { useEaStudioYjsCollab } from "./useEaStudioYjsCollab";
 import { activeYjsRef } from "./yjsBridge";
 
-export function EaStudioProvider({ children }: { children: ReactNode }) {
+export function EaStudioProvider({
+  children,
+  initialTarget,
+  onClearInitialTarget
+}: {
+  children: ReactNode;
+  initialTarget?: StudioJumpTarget | null;
+  onClearInitialTarget?: () => void;
+}) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
@@ -173,7 +181,9 @@ export function EaStudioProvider({ children }: { children: ReactNode }) {
     setSelectedEdgeId,
     setViewport,
     yjsNodes: collab.yjsNodes,
-    yjsEdges: collab.yjsEdges
+    yjsEdges: collab.yjsEdges,
+    initialTarget,
+    onClearInitialTarget
   });
 
   const lenses = useEaStudioLensesAndApm({
@@ -221,7 +231,9 @@ export function EaStudioProvider({ children }: { children: ReactNode }) {
     yjsEdges: collab.yjsEdges,
     lensEvaluation: lenses.lensEvaluation,
     handleSelectLens: lenses.handleSelectLens,
-    resetLensToStandard: lenses.resetLensToStandard
+    resetLensToStandard: lenses.resetLensToStandard,
+    onPageCreated: storage.persistCreatePage,
+    onPageDeleted: storage.persistDeletePage
   });
 
   const value = useMemo(

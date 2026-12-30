@@ -239,15 +239,19 @@ export type {
   BoardPageRecord,
   BoardPageSummaryDto,
   BoardSummaryDto,
+  DetailedDiagramOccurrenceDto,
   DiagramOccurrenceDto,
   LocalChangeStatus,
+  ObjectDiagramOccurrencesResponseDto,
   PageReviewStatus,
   StudioArchitectureState,
   StudioCanvasEdge,
   StudioCanvasEdgeData,
   StudioCanvasNode,
   StudioCanvasNodeData,
-  StudioViewport
+  StudioViewport,
+  WorkspaceCatalogEntryDto,
+  WorkspaceCatalogOccurrenceDto
 } from "./studioTypes";
 
 export { generateDecoupledLandscape } from "./seedLandscape";

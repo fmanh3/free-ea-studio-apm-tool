@@ -1,9 +1,13 @@
+import { resolveCanvasNodeApmObjectId } from "@shared";
+import type { Edge, Node } from "reactflow";
 import type * as Y from "yjs";
 
 export interface SanitizedNodeInput {
   id: string;
   type?: string;
   position?: { x?: number; y?: number };
+  width?: number | null;
+  height?: number | null;
   data?: {
     label?: string;
     description?: string;
@@ -11,12 +15,14 @@ export interface SanitizedNodeInput {
     tint?: string;
     createdBy?: string;
     createdAt?: string;
+    apmObjectId?: unknown;
     tempo?: unknown;
     criticality?: unknown;
     reference?: unknown;
     apmId?: unknown;
     activeOverlay?: unknown;
     changeStatus?: string;
+    [key: string]: unknown;
   };
   style?: object;
 }
@@ -44,6 +50,7 @@ export const activeYjsRef = {
 };
 
 export const sanitizeNodeForYjs = (n: SanitizedNodeInput) => {
+  const apmObjectId = resolveCanvasNodeApmObjectId({ data: n.data });
   return {
     id: n.id,
     type: n.type,
@@ -51,6 +58,8 @@ export const sanitizeNodeForYjs = (n: SanitizedNodeInput) => {
       x: n.position?.x ?? 0,
       y: n.position?.y ?? 0
     },
+    ...(typeof n.width === "number" ? { width: n.width } : {}),
+    ...(typeof n.height === "number" ? { height: n.height } : {}),
     data: {
       label: n.data?.label ?? "",
       description: n.data?.description ?? "",
@@ -58,10 +67,7 @@ export const sanitizeNodeForYjs = (n: SanitizedNodeInput) => {
       tint: n.data?.tint ?? "default",
       createdBy: n.data?.createdBy || "System-initial",
       createdAt: n.data?.createdAt || "2026-10-06 12:00",
-      tempo: n.data?.tempo,
-      criticality: n.data?.criticality,
-      reference: n.data?.reference,
-      apmId: n.data?.apmId,
+      ...(apmObjectId ? { apmObjectId } : {}),
       activeOverlay: n.data?.activeOverlay,
       changeStatus: n.data?.changeStatus
     },
@@ -87,3 +93,11 @@ export const sanitizeEdgeForYjs = (e: SanitizedEdgeInput) => {
     labelBgStyle: e.labelBgStyle
   };
 };
+
+export function sanitizeNodesForPageSave(nodes: readonly Node[]): Node[] {
+  return nodes.map(n => sanitizeNodeForYjs(n as SanitizedNodeInput) as unknown as Node);
+}
+
+export function sanitizeEdgesForPageSave(edges: readonly Edge[]): Edge[] {
+  return edges.map(e => sanitizeEdgeForYjs(e as SanitizedEdgeInput) as unknown as Edge);
+}

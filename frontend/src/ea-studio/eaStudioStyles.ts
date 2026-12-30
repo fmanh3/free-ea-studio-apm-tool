@@ -30,21 +30,21 @@ export const getBgClass = (
   }
 
   if (activeOverlay === "time") {
-    const tempo = Number(data?.tempo || 1);
+    const tempo = Number(data?.liveApm?.tempo ?? data?.tempo ?? 1);
     if (tempo <= 1) return "bg-emerald-950/70 border-emerald-400 text-emerald-100 ring-2 ring-emerald-500/30";
     if (tempo <= 12) return "bg-amber-950/70 border-amber-400 text-amber-100 ring-2 ring-amber-500/30";
     if (tempo <= 24) return "bg-sky-950/70 border-sky-400 text-sky-100 ring-2 ring-sky-500/30";
     return "bg-rose-950/70 border-rose-400 text-rose-100 ring-2 ring-rose-500/30";
   }
   if (activeOverlay === "security") {
-    const crit = String(data?.criticality || "High").toLowerCase();
+    const crit = String(data?.liveApm?.criticality ?? data?.criticality ?? "High").toLowerCase();
     if (crit === "critical") return "bg-rose-950/70 border-rose-400 text-rose-100 ring-2 ring-rose-500/30";
     if (crit === "high") return "bg-amber-950/70 border-amber-400 text-amber-100 ring-2 ring-amber-500/30";
     if (crit === "medium") return "bg-sky-950/70 border-sky-400 text-sky-100 ring-2 ring-sky-500/30";
     return "bg-emerald-950/70 border-emerald-400 text-emerald-100";
   }
   if (activeOverlay === "lifecycle") {
-    const tempo = Number(data?.tempo || 1);
+    const tempo = Number(data?.liveApm?.tempo ?? data?.tempo ?? 1);
     if (tempo >= 24) return "bg-rose-950/70 border-rose-400 text-rose-100 ring-2 ring-rose-500/30";
     if (tempo >= 12) return "bg-amber-950/70 border-amber-400 text-amber-100";
     return "bg-emerald-950/70 border-emerald-400 text-emerald-100";

@@ -3,8 +3,16 @@ import type { Dispatch, SetStateAction } from "react";
 import type { Edge, Node } from "reactflow";
 import type * as Y from "yjs";
 import { getApiUrl, notifyIfUnauthorized } from "../apm-lens/apiClient";
-import type { BoardItem, CheckpointRecord, FolderItem, ViewPage } from "./eaStudioTypes";
-import { sanitizeEdgeForYjs, sanitizeNodeForYjs } from "./yjsBridge";
+import {
+  normalizePageReviewStatus,
+  normalizeStudioArchitectureState,
+  type BoardItem,
+  type CheckpointRecord,
+  type FolderItem,
+  type StudioJumpTarget,
+  type ViewPage
+} from "./eaStudioTypes";
+import { sanitizeEdgeForYjs, sanitizeEdgesForPageSave, sanitizeNodeForYjs, sanitizeNodesForPageSave } from "./yjsBridge";
 
 export interface UseEaStudioBoardStorageParams {
   nodes: Node[];
@@ -30,6 +38,8 @@ export interface UseEaStudioBoardStorageParams {
   setViewport: (viewport: { x: number; y: number; zoom: number }, options?: { duration?: number }) => void;
   yjsNodes: Y.Map<unknown> | null;
   yjsEdges: Y.Map<unknown> | null;
+  initialTarget?: StudioJumpTarget | null;
+  onClearInitialTarget?: () => void;
 }
 
 export function useEaStudioBoardStorage({
@@ -50,12 +60,15 @@ export function useEaStudioBoardStorage({
   setSelectedEdgeId,
   setViewport,
   yjsNodes,
-  yjsEdges
+  yjsEdges,
+  initialTarget,
+  onClearInitialTarget
 }: UseEaStudioBoardStorageParams) {
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [boards, setBoards] = useState<BoardItem[]>([]);
   const [elementSearch, setElementSearch] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveConflict, setSaveConflict] = useState(false);
   const [checkpoints, setCheckpoints] = useState<CheckpointRecord[]>([
     { id: "cp-1", name: "Workshop 1: Kundresan Kartlagd", timestamp: "Torsdag 14:30", nodeCount: 3 }
   ]);
@@ -70,7 +83,7 @@ export function useEaStudioBoardStorage({
   const handleLoadBoard = useCallback(
     async (
       boardId: string,
-      options?: { isInitialAutoLoad?: boolean; targetPageId?: string }
+      options?: { isInitialAutoLoad?: boolean; targetPageId?: string; targetNodeId?: string }
     ) => {
       if (!options?.isInitialAutoLoad) {
         hasExplicitBoardSelectionRef.current = true;
@@ -95,14 +108,16 @@ export function useEaStudioBoardStorage({
           const resolvedPages: ViewPage[] =
             board.pages && board.pages.length > 0
               ? board.pages
-              : [{ id: "page-1", name: "Strategi & Förmågor", nodes: [], edges: [] }];
+              : [{ id: "page-1", name: "Strategi & Förmågor", architectureState: "AsIs", reviewStatus: "Draft", nodes: [], edges: [] }];
           const chosenPage =
             (options?.targetPageId && resolvedPages.find(p => p.id === options.targetPageId)) ||
             resolvedPages[0];
 
+          setSaveError(null);
+          setSaveConflict(false);
           setPages(resolvedPages);
           setActiveBoardName(board.name);
-          setSelectedNodeId(null);
+          setSelectedNodeId(options?.targetNodeId ?? null);
           setSelectedEdgeId(null);
           activateRoomCanvas(
             boardId,
@@ -163,52 +178,161 @@ export function useEaStudioBoardStorage({
   );
 
   useEffect(() => {
-    void loadWorkspaceCatalog("", { openDefaultBoard: true });
-  }, [loadWorkspaceCatalog]);
+    void loadWorkspaceCatalog("", { openDefaultBoard: !initialTarget?.boardId });
+  }, [loadWorkspaceCatalog, initialTarget?.boardId]);
+
+  useEffect(() => {
+    if (!initialTarget?.boardId) return;
+    hasExplicitBoardSelectionRef.current = true;
+    void handleLoadBoard(initialTarget.boardId, {
+      targetPageId: initialTarget.pageId,
+      targetNodeId: initialTarget.canvasNodeId
+    });
+    onClearInitialTarget?.();
+  }, [initialTarget, handleLoadBoard, onClearInitialTarget]);
 
   const handleTriggerSemanticSearch = () => {
     void loadWorkspaceCatalog(elementSearch);
   };
 
-  const handleSaveBoard = async () => {
+  const handleReloadActivePage = useCallback(async () => {
     if (!activeBoardId) return;
+    await handleLoadBoard(activeBoardId, { targetPageId: activePageId });
+  }, [activeBoardId, activePageId, handleLoadBoard]);
 
-    const syncedPages = pages.map(p => {
-      if (p.id === activePageId) {
-        return { ...p, nodes, edges };
+  const persistCreatePage = useCallback(
+    async (newPage: ViewPage, sortOrder: number) => {
+      if (!activeBoardId) return;
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(getApiUrl(`/api/boards/${encodeURIComponent(activeBoardId)}/pages`), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            id: newPage.id,
+            sortOrder,
+            name: newPage.name,
+            architectureState: normalizeStudioArchitectureState(newPage.architectureState),
+            reviewStatus: normalizePageReviewStatus(newPage.reviewStatus),
+            nodes: sanitizeNodesForPageSave(newPage.nodes || []),
+            edges: sanitizeEdgesForPageSave(newPage.edges || [])
+          })
+        });
+        if (checkAuthError(res)) return;
+        if (res.ok) {
+          const saved: ViewPage = await res.json();
+          setPages(prev => prev.map(p => (p.id === saved.id ? { ...p, revision: saved.revision } : p)));
+          void loadWorkspaceCatalog(elementSearch);
+        } else {
+          const errBody = await res.json().catch(() => ({ error: res.statusText }));
+          setSaveError(`Kunde inte skapa flik "${newPage.name}" (${res.status}): ${errBody?.error || "Databasfel."}`);
+        }
+      } catch (err) {
+        console.error("Kunde inte skapa flik:", err);
       }
-      return p;
-    });
+    },
+    [activeBoardId, checkAuthError, elementSearch, loadWorkspaceCatalog, setPages]
+  );
+
+  const persistDeletePage = useCallback(
+    async (pageId: string) => {
+      if (!activeBoardId) return;
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(
+          getApiUrl(`/api/boards/${encodeURIComponent(activeBoardId)}/pages/${encodeURIComponent(pageId)}`),
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${token}` }
+          }
+        );
+        if (checkAuthError(res)) return;
+        if (res.ok || res.status === 404) {
+          void loadWorkspaceCatalog(elementSearch);
+        } else {
+          const errBody = await res.json().catch(() => ({ error: res.statusText }));
+          setSaveError(`Kunde inte ta bort flik (${res.status}): ${errBody?.error || "Databasfel."}`);
+        }
+      } catch (err) {
+        console.error("Kunde inte ta bort flik:", err);
+      }
+    },
+    [activeBoardId, checkAuthError, elementSearch, loadWorkspaceCatalog]
+  );
+
+  const handleSaveBoard = async () => {
+    if (!activeBoardId || !activePageId) return;
+
+    const currentPageIndex = Math.max(0, pages.findIndex(p => p.id === activePageId));
+    const currentPage = pages[currentPageIndex];
+    const cleanNodes = sanitizeNodesForPageSave(nodes);
+    const cleanEdges = sanitizeEdgesForPageSave(edges);
 
     try {
       const token = localStorage.getItem("labb_token");
-      const res = await fetch(getApiUrl("/api/boards"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          id: activeBoardId,
-          name: activeBoardName,
-          folderId: boards.find(b => b.id === activeBoardId)?.folderId || null,
-          pages: syncedPages
-        })
-      });
+      const res = await fetch(
+        getApiUrl(`/api/boards/${encodeURIComponent(activeBoardId)}/pages/${encodeURIComponent(activePageId)}`),
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            name: currentPage?.name || "Flik",
+            sortOrder: currentPageIndex,
+            description: currentPage?.description,
+            architectureState: normalizeStudioArchitectureState(currentPage?.architectureState),
+            reviewStatus: normalizePageReviewStatus(currentPage?.reviewStatus),
+            defaultLens: currentPage?.defaultLens,
+            defaultLensParameterId: currentPage?.defaultLensParameterId,
+            defaultLensOptionId: currentPage?.defaultLensOptionId,
+            nodes: cleanNodes,
+            edges: cleanEdges,
+            ...(typeof currentPage?.revision === "number" ? { expectedRevision: currentPage.revision } : {})
+          })
+        }
+      );
 
       if (checkAuthError(res)) return;
       if (res.ok) {
+        const savedPage: ViewPage = await res.json().catch(() => ({
+          id: activePageId,
+          name: currentPage?.name || "Flik",
+          nodes: cleanNodes,
+          edges: cleanEdges
+        }));
         setSaveError(null);
+        setSaveConflict(false);
+        setPages(prev =>
+          prev.map(p =>
+            p.id === activePageId
+              ? {
+                  ...p,
+                  architectureState: savedPage.architectureState ?? p.architectureState,
+                  reviewStatus: savedPage.reviewStatus ?? p.reviewStatus,
+                  revision: typeof savedPage.revision === "number" ? savedPage.revision : p.revision,
+                  nodes: cleanNodes,
+                  edges: cleanEdges
+                }
+              : p
+          )
+        );
         alert(`Sparat! Din whiteboard "${activeBoardName}" är nu sparad i PostgreSQL.`);
         void loadWorkspaceCatalog(elementSearch);
       } else {
         const errBody = await res.json().catch(() => ({ error: res.statusText }));
+        setSaveConflict(res.status === 409);
         setSaveError(
           `Kunde inte spara "${activeBoardName}" (${res.status}): ${errBody?.error || "Databasfel vid sparning."}`
         );
       }
     } catch (err) {
       console.error("Kunde inte spara board:", err);
+      setSaveConflict(false);
       setSaveError(`Nätverks- eller serverfel vid sparning av "${activeBoardName}". Ändringar har ej sparats i databasen.`);
     }
   };
@@ -218,20 +342,27 @@ export function useEaStudioBoardStorage({
     try {
       const token = localStorage.getItem("labb_token") || "";
       const currPage = pages.find(p => p.id === activePageId);
-      const pruneRetired = currPage?.architectureState === "transition";
-      const syncedPages = pages.map(p => (p.id === activePageId ? { ...p, nodes, edges } : p));
-      const saveRes = await fetch(getApiUrl("/api/boards"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          id: activeBoardId,
-          name: activeBoardName,
-          folderId: boards.find(b => b.id === activeBoardId)?.folderId || null,
-          pages: syncedPages
-        })
-      });
+      const pageIdx = Math.max(0, pages.findIndex(p => p.id === activePageId));
+      const pruneRetired = normalizeStudioArchitectureState(currPage?.architectureState) === "Transition";
+      const saveRes = await fetch(
+        getApiUrl(`/api/boards/${encodeURIComponent(activeBoardId)}/pages/${encodeURIComponent(activePageId)}`),
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            name: currPage?.name || "Flik",
+            sortOrder: pageIdx,
+            architectureState: normalizeStudioArchitectureState(currPage?.architectureState),
+            reviewStatus: normalizePageReviewStatus(currPage?.reviewStatus),
+            nodes: sanitizeNodesForPageSave(nodes),
+            edges: sanitizeEdgesForPageSave(edges),
+            ...(typeof currPage?.revision === "number" ? { expectedRevision: currPage.revision } : {})
+          })
+        }
+      );
       if (!saveRes.ok) {
         const errBody = await saveRes.json().catch(() => ({ error: saveRes.statusText }));
+        setSaveConflict(saveRes.status === 409);
         setSaveError(`Kunde inte spara fliken innan nästa tillstånd skapades (${saveRes.status}): ${errBody?.error || "Databasfel."}`);
         return;
       }
@@ -467,8 +598,7 @@ export function useEaStudioBoardStorage({
           body: JSON.stringify({
             id: boardToUpdate.id,
             name: boardToUpdate.name,
-            folderId: targetFolderId,
-            pages: []
+            folderId: targetFolderId
           })
         });
 
@@ -520,8 +650,7 @@ export function useEaStudioBoardStorage({
           body: JSON.stringify({
             id: boardToUpdate.id,
             name: boardToUpdate.name,
-            folderId: null,
-            pages: []
+            folderId: null
           })
         });
 
@@ -582,10 +711,14 @@ export function useEaStudioBoardStorage({
     elementSearch,
     setElementSearch,
     saveError,
+    saveConflict,
     setSaveError,
     checkpoints,
     loadWorkspaceCatalog,
     handleLoadBoard,
+    handleReloadActivePage,
+    persistCreatePage,
+    persistDeletePage,
     handleTriggerSemanticSearch,
     handleSaveBoard,
     handleCreateNextStatePage,

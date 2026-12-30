@@ -33,7 +33,7 @@ export function EaStudioExplorerSidebar({
     handleSaveCheckpoint,
     handleRestoreCheckpoint
   } = storage;
-  const { isApmLoading, apmCatalog, handleAddApmReference } = lenses;
+  const { isApmLoading, apmCatalog, apmCatalogError, loadApmCatalog, handleAddApmReference } = lenses;
   const {
     presenceUsers,
     collabStatus,
@@ -287,6 +287,23 @@ export function EaStudioExplorerSidebar({
             {isApmLoading && (
               <div className="text-[10px] text-purple-400 font-mono animate-pulse p-2">
                 Hämtar live-katalog från graf...
+              </div>
+            )}
+            {apmCatalogError && (
+              <div role="alert" className="p-3 rounded-lg bg-rose-950/70 border border-rose-500/50 text-rose-100 text-[11px] space-y-2">
+                <div className="font-semibold">⚠️ {apmCatalogError}</div>
+                <button
+                  type="button"
+                  onClick={() => void loadApmCatalog()}
+                  className="px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white font-bold text-[10px] uppercase tracking-wider"
+                >
+                  Försök igen
+                </button>
+              </div>
+            )}
+            {!isApmLoading && !apmCatalogError && apmCatalog.length === 0 && (
+              <div className="text-[10px] text-slate-500 italic p-2 border border-slate-800/70 rounded-lg bg-slate-950/40">
+                Inga registrerade objekt i APM-katalogen.
               </div>
             )}
             {apmCatalog.map(item => (
