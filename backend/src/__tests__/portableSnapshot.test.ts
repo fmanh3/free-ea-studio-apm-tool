@@ -370,6 +370,89 @@ test("exports pre-0008 database as snapshot v1 and losslessly bridges v1 restore
        ('audit-v1', 'V1_EVENT', 'ea_node', 'app-v1', 'Anna', 'test', '{"v":1}'::jsonb)`
     );
 
+    const legacyInit = {
+      id: "init-v1",
+      name: "V1 Betalningslyft",
+      level: "Slag",
+      description: "Legacy V1-initiativ",
+      status: "Utredning",
+      ownerTeamId: "team-v1",
+      scopeAnchorIds: ["cap-v1"],
+      options: [{ id: "opt-init-v1", name: "Alt V1", deliveryForm: "SaaS", summary: "V1 alt", estimatedTcoSekPerYear: 100000, estimatedMonths: 4 }],
+      impacts: [
+        {
+          id: "imp-v1",
+          objectId: "app-v1",
+          objectName: "CorePay V1",
+          objectType: "Applikation",
+          changeType: "Förändras",
+          changeCategories: ["Integration"],
+          optionIds: ["opt-init-v1"]
+        }
+      ],
+      roles: [],
+      selectedLibraryReqIds: ["SEC-V1"],
+      frozenBaselines: [],
+      p25Review: { status: "Ej prövad" }
+    };
+    await legacyDb.query(
+      `INSERT INTO initiatives (id, name, level, status, owner_team_id, payload, revision)
+       VALUES ('init-v1', 'V1 Betalningslyft', 'Slag', 'Utredning', 'team-v1', $1::jsonb, 2)`,
+      [JSON.stringify(legacyInit)]
+    );
+    await legacyDb.query(
+      `INSERT INTO initiative_impacts (id, initiative_id, object_id, object_name, object_type, change_type, payload)
+       VALUES ('imp-v1', 'init-v1', 'app-v1', 'CorePay V1', 'Applikation', 'Förändras', $1::jsonb)`,
+      [JSON.stringify(legacyInit.impacts[0])]
+    );
+    await legacyDb.query(
+      `INSERT INTO scenarios (id, name, description, status, payload, revision)
+       VALUES ('sc-v1', 'V1 Scenario', 'Beskrivning', 'Utkast', $1::jsonb, 1)`,
+      [JSON.stringify({ id: "sc-v1", name: "V1 Scenario", description: "Beskrivning", background: "V1 bakgrund", status: "Utkast", affectedSystems: ["CorePay V1"], decisions: [] })]
+    );
+    await legacyDb.query(
+      `INSERT INTO requirement_libraries (version_number, version_label, published_at, published_by, change_summary, requirements)
+       VALUES (1, 'v1', '2026-01-01T00:00:00.000Z', 'Anna', 'Bas', $1::jsonb)`,
+      [JSON.stringify([{ id: "SEC-V1", area: "Säkerhet", title: "Krav V1", requirementText: "Skall", mustOrShould: "Skall", leveransformer: ["SaaS"], motsvarigheter: [], aiScreenable: true, verificationEvidence: "Cert", aiPromptHint: "Hint", disqualifyingIfMissing: true }])]
+    );
+    await legacyDb.query(
+      `INSERT INTO custom_requirements (id, initiative_id, area, title, requirement_text, must_or_should, delivery_forms, created_by)
+       VALUES ('EGEN-V1', 'init-v1', 'Säkerhet', 'Eget V1', 'Text', 'Skall', '["SaaS"]'::jsonb, 'Anna')`
+    );
+    const legacyProc = {
+      id: "proc-v1",
+      initiativeId: "init-v1",
+      title: "V1 Upphandling",
+      type: "SaaS-upphandling",
+      description: "V1 proc",
+      createdAt: "2026-01-02T00:00:00.000Z",
+      createdBy: "Anna",
+      libraryVersionNumber: 1,
+      kravurvalState: "Utkast",
+      selectedImpactIds: ["imp-v1"],
+      selectedCapabilityIds: ["cap-v1"],
+      requirements: [],
+      reviewedObjects: [],
+      goNoGoDecision: { id: "dec-gng-v1", gateKind: "GoNoGo", title: "GoNoGo", status: "Utredning", options: [] },
+      valDecision: { id: "dec-val-v1", gateKind: "Val", title: "Val", status: "Utredning", options: [{ id: "opt-v1-a", name: "Alt A", deliveryForm: "SaaS", isReference: true }] },
+      events: []
+    };
+    await legacyDb.query(
+      `INSERT INTO procurements (id, initiative_id, title, type, kravurval_state, library_version_number, payload, revision)
+       VALUES ('proc-v1', 'init-v1', 'V1 Upphandling', 'SaaS-upphandling', 'Utkast', 1, $1::jsonb, 1)`,
+      [JSON.stringify(legacyProc)]
+    );
+    await legacyDb.query(
+      `INSERT INTO assessments (id, procurement_id, decision_id, option_id, requirement_id, varde, lage, payload, revision)
+       VALUES ('ass-v1', 'proc-v1', 'dec-val-v1', 'opt-v1-a', 'SEC-V1', 'Uppfyllt', 'Bekräftat', $1::jsonb, 1)`,
+      [JSON.stringify({ id: "ass-v1", procurementId: "proc-v1", decisionId: "dec-val-v1", optionId: "opt-v1-a", requirementId: "SEC-V1", varde: "Uppfyllt", lage: "Bekräftat", nyaBelaggEfterBekraftelse: 0, belagg: [{ id: "bel-v1", varde: "Uppfyllt", kalla: "V1 källa", konfidens: "Hög", ursprung: "RFI", kallklass: "Oberoende", registeredAt: "2026-01-03T00:00:00.000Z" }] })]
+    );
+    await legacyDb.query(
+      `INSERT INTO market_soundings (id, procurement_id, decision_id, option_name, vendor_name, vendor_domain, status, payload)
+       VALUES ('ms-v1', 'proc-v1', 'dec-val-v1', 'Alt A', 'Vendor V1', 'vendor-v1.example.org', 'recorded', $1::jsonb)`,
+      [JSON.stringify({ note: "V1 sounding" })]
+    );
+
     const exportedV1 = await exportPortableSnapshot(legacyDb, {
       sourceInstanceId: "pre0008",
       migrationsDir: pre0008Dir
@@ -416,6 +499,15 @@ test("exports pre-0008 database as snapshot v1 and losslessly bridges v1 restore
     assert.equal(restoredCands[0].currentCost, 1200);
     assert.equal((await tgtRepos.governance.getQualitySeal("app-v1"))?.status, "Bekräftad");
     assert.equal((await tgtRepos.governance.listAuditEvents()).some(e => e.id === "audit-v1"), true);
+    const v1Init = await tgtRepos.transformation.getInitiativeById("init-v1");
+    assert.equal(v1Init?.record.scopeAnchorIds[0], "cap-v1");
+    assert.equal(v1Init?.record.impacts.length, 1);
+    assert.equal((await tgtRepos.transformation.listScenarios()).some(s => s.record.id === "sc-v1"), true);
+    assert.equal((await tgtRepos.transformation.listRequirementLibraryVersions()).length, 1);
+    assert.equal((await tgtRepos.transformation.listCustomRequirements({ initiativeId: "init-v1" })).length, 1);
+    assert.equal((await tgtRepos.transformation.getProcurementById("proc-v1"))?.record.valDecision.options[0]?.isReference, true);
+    assert.equal((await tgtRepos.transformation.listAssessmentsForProcurement("proc-v1"))[0]?.record.belagg.length, 1);
+    assert.equal((await tgtRepos.transformation.listMarketSoundings("proc-v1"))[0]?.note, "V1 sounding");
   } finally {
     await legacyDb.close();
     await targetV4Db.close();
