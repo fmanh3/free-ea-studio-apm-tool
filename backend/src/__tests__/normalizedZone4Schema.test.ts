@@ -532,6 +532,27 @@ describe("Normalized Zone 4 Schema, Canonical zone4Types & Relational Constraint
       const savedDec = await repos.transformation.upsertDecision(decision);
       assert.equal(savedDec.revision, 1);
 
+      await assert.rejects(
+        () => repos.transformation.upsertDecision(decision, { expectedRevision: 99 }),
+        OptimisticLockConflictError
+      );
+
+      const scen: ScenarioRecord = {
+        id: "sc-z4-optlock",
+        name: "Målbild Betalning 2027",
+        description: "Testar scenario + optimistisk låsning",
+        background: "Samordning mellan flera beslut",
+        status: "Utredning",
+        affectedSystems: ["Legacy Ledger", "Target Ledger"],
+        decisionIds: ["dec-z4-arch"]
+      };
+      const savedScen = await repos.transformation.upsertScenario(scen);
+      assert.equal(savedScen.revision, 1);
+      await assert.rejects(
+        () => repos.transformation.upsertScenario(scen, { expectedRevision: 7 }),
+        OptimisticLockConflictError
+      );
+
       // Link architecture_exceptions.decision_id -> dec-z4-arch, verify valid link works and dangling decision_id fails
       await assert.rejects(() =>
         repos.graph.upsertNode({

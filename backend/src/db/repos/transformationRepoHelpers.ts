@@ -37,12 +37,10 @@ import type {
   ProcurementRequirementItem,
   ProcurementSheetName,
   ProcurementType,
-  RequirementLibraryVersion,
   RequirementPlanDependency,
   RequirementSharpness,
   ReviewedInternalObject,
   ScenarioDecisionView,
-  ScenarioRecord,
   StoredCellAssessment
 } from "../../../../shared";
 import {
