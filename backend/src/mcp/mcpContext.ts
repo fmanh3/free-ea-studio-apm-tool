@@ -1,3 +1,4 @@
+import type { AppPermission } from "../../../shared";
 import { MCP_TOOLS } from "./toolDefinitions";
 import type { CanvasSpec } from "./specBuilder";
 import { DatabaseUnavailableError, createRepositories, type SqlDatabase } from "../db";
@@ -167,6 +168,7 @@ export interface McpContext {
     nodes: WorkspaceCanvasNode[],
     edges: WorkspaceCanvasEdge[]
   ) => void;
+  grantedPermissions?: ReadonlySet<AppPermission>;
 }
 
 export type McpToolHandler = (args: McpToolArgs, context: McpContext) => Promise<string>;

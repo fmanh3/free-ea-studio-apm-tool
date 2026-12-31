@@ -34,6 +34,7 @@ async function runApiContractSuite(sqlDb: SqlDatabase): Promise<void> {
     requireDatabase: true,
     nodeEnv: "production",
     sharedPassword: "contract-shared-password",
+    rootAdminEmails: ["alex.kontrakt@example.org"],
     sessionSecret
   });
 
@@ -181,7 +182,16 @@ describe("Runtime API Contract Tests Against @shared Validators (#217)", () => {
   it("validates HTTP API responses against @shared runtime contracts on PostgreSQL when DATABASE_URL is configured", async () => {
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) return;
-    const sqlDb = createPgDatabase({ connectionString: databaseUrl });
-    await runApiContractSuite(sqlDb);
+    const schemaName = `test_api_contract_${Date.now()}`;
+    const adminDb = createPgDatabase({ connectionString: databaseUrl });
+    await adminDb.exec(`CREATE SCHEMA IF NOT EXISTS ${schemaName}`);
+    const pgDb = createPgDatabase({ connectionString: databaseUrl, searchPath: schemaName });
+    try {
+      await runApiContractSuite(pgDb);
+    } finally {
+      await pgDb.close();
+      await adminDb.exec(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
+      await adminDb.close();
+    }
   });
 });

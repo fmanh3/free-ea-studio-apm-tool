@@ -194,6 +194,7 @@ describe("Del M1.3 (#343): Process, Avvikelse & quality_exceptions end-to-end", 
       requireDatabase: true,
       nodeEnv: "production",
       sharedPassword: "m13-shared-password",
+      rootAdminEmails: ["karin.steward@example.org"],
       sessionSecret,
       mcpApiKey
     });

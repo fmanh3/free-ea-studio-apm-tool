@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
+import { DomainRouteContext, requirePermission, resolveRouteErrorStatus } from "./routeContext";
 import { createApiRateLimiter } from "../services/securityEngine";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { createGovernanceRepo } from "../db/repos/governanceRepo";
@@ -34,7 +34,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
   const router = Router();
   router.use(createApiRateLimiter());
 
-  router.get("/api/ingest/entra-overview", async (_req, res) => {
+  router.get("/api/ingest/entra-overview", requirePermission("apm.read"), async (_req, res) => {
     try {
       const { nodes } = await ctx.getActiveGraphData();
       res.json(buildEntraSsoOverview(nodes));
@@ -43,7 +43,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.post("/api/ingest/entra-apps", async (req, res) => {
+  router.post("/api/ingest/entra-apps", requirePermission("apm.write"), async (req, res) => {
     try {
       const db = ctx.requireDb();
       const entries = Array.isArray(req.body?.entries) ? req.body.entries : SAMPLE_ENTRA_APP_DUMP;
@@ -59,11 +59,11 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.get("/api/ingest/version-presets", (_req, res) => {
+  router.get("/api/ingest/version-presets", requirePermission("apm.read"), (_req, res) => {
     res.json({ presets: SAMPLE_MANIFEST_PRESETS });
   });
 
-  router.post("/api/ingest/version-scan", async (req, res) => {
+  router.post("/api/ingest/version-scan", requirePermission("apm.write"), async (req, res) => {
     try {
       const db = ctx.requireDb();
       const { targetObjectId, artifacts, cloudRuntime } = req.body || {};
@@ -84,7 +84,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.get("/api/product-domains", async (req, res) => {
+  router.get("/api/product-domains", requirePermission("apm.read"), async (req, res) => {
     try {
       const db = ctx.requireDb();
       const [{ nodes, edges }, initiatives, { versions, bindings }] = await Promise.all([
@@ -108,7 +108,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.get("/api/product-domains/cross-seams", async (req, res) => {
+  router.get("/api/product-domains/cross-seams", requirePermission("apm.read"), async (req, res) => {
     try {
       const { nodes, edges } = await ctx.getActiveGraphData();
       const domainId = typeof req.query.domainId === "string" ? req.query.domainId : undefined;
@@ -118,7 +118,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.post("/api/product-domains/assign", async (req, res) => {
+  router.post("/api/product-domains/assign", requirePermission("apm.write"), async (req, res) => {
     try {
       ctx.requireDb();
       const assignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
@@ -129,7 +129,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.get("/api/questions", async (req, res) => {
+  router.get("/api/questions", requirePermission("apm.read"), async (req, res) => {
     try {
       const { nodes, edges } = await ctx.getActiveGraphData();
       const personas =
@@ -143,7 +143,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.get("/api/questions/:id", async (req, res) => {
+  router.get("/api/questions/:id", requirePermission("apm.read"), async (req, res) => {
     try {
       const { nodes, edges } = await ctx.getActiveGraphData();
       const detail = getQuestionDetailById(req.params.id, nodes, edges);
@@ -156,7 +156,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.get("/api/information/hierarchy", async (_req, res) => {
+  router.get("/api/information/hierarchy", requirePermission("apm.read"), async (_req, res) => {
     try {
       const [{ nodes, edges }, plannedTransitions] = await Promise.all([
         ctx.getActiveGraphData(),
@@ -168,7 +168,7 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.get("/api/data-quality", async (_req, res) => {
+  router.get("/api/data-quality", requirePermission("apm.read"), async (_req, res) => {
     try {
       const db = ctx.requireDb();
       const [{ nodes, edges }, relationReviews, qualityExceptions] = await Promise.all([
@@ -182,11 +182,11 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
     }
   });
 
-  router.get("/api/data-quality/templates", (_req, res) => {
+  router.get("/api/data-quality/templates", requirePermission("apm.read"), (_req, res) => {
     res.json({ templates: listObjectContractTemplates() });
   });
 
-  router.get("/api/data-quality/templates/:objectType", (req, res) => {
+  router.get("/api/data-quality/templates/:objectType", requirePermission("apm.read"), (req, res) => {
     const tpl = getObjectContractTemplate(req.params.objectType);
     if (!tpl) {
       return res.status(404).json({ error: `Ingen kontraktsmall för '${req.params.objectType}'.` });

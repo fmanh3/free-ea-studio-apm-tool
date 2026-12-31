@@ -18,7 +18,6 @@ import { createPgliteDatabase, createRepositories, runPendingMigrations, seedDat
 import { startServer } from "../server";
 import {
   syncSystemIamDefaultsInDb,
-  updateIamAccessPolicyInDb,
   upsertIamUserInDb
 } from "../services/iamEngine";
 import { createSignedSessionToken } from "../services/securityEngine";
@@ -676,11 +675,6 @@ test("Suite 4 & 5: WebSocket /ws/* Studio gating (4403), binary Yjs read-only en
     status: "active",
     directRoleIds: ["sys-role-studio-modeler"]
   });
-  await updateIamAccessPolicyInDb(sqlDb, {
-    accessMode: "domain_open",
-    defaultGroupId: SYSTEM_DEFAULT_READER_GROUP_ID,
-    actorEmail: "system@example.org"
-  });
 
   process.env.SESSION_SECRET = "suite4-ws-session-secret-0123456789abcdef";
   process.env.ALLOWED_DOMAINS = "example.org";
@@ -699,7 +693,6 @@ test("Suite 4 & 5: WebSocket /ws/* Studio gating (4403), binary Yjs read-only en
   try {
     // Mint sessions via sessionRepo for our 3 permission tiers
     const repos = createRepositories(sqlDb);
-    const { createSignedSessionToken } = await import("../services/securityEngine");
     const secret = process.env.SESSION_SECRET;
     const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
 

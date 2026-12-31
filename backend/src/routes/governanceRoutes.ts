@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { Router, type Response } from "express";
-import { type AuthenticatedRequest, DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
+import { type AuthenticatedRequest, DomainRouteContext, requirePermission, resolveRouteErrorStatus } from "./routeContext";
 import { bindTransactionAsDatabase, toIsoTimestamp } from "../db/database";
 import { createGovernanceRepo } from "../db/repos/governanceRepo";
 import { createGraphRepo } from "../db/repos/graphRepo";
@@ -26,7 +26,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
   const router = Router();
   router.use(createApiRateLimiter());
 
-  router.get("/api/proposals", async (_req, res) => {
+  router.get("/api/proposals", requirePermission("apm.read"), async (_req, res) => {
     try {
       const entries = await createGovernanceRepo(ctx.requireDb()).listProposals({ category: "field" });
       res.json(entries.map(e => e.record));
@@ -35,7 +35,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/proposals", async (req, res) => {
+  router.post("/api/proposals", requirePermission("apm.write"), async (req, res) => {
     try {
       const { objectId, fieldName, proposedValue, source, rationale, confidence, agentSource, title } = req.body || {};
       if (!objectId || !fieldName || proposedValue === undefined) {
@@ -57,7 +57,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/proposals/:id/decide", async (req: AuthenticatedRequest<{ id: string }>, res) => {
+  router.post("/api/proposals/:id/decide", requirePermission("apm.govern"), async (req: AuthenticatedRequest<{ id: string }>, res) => {
     const auth = authorizeHumanGovernanceDecision({
       user: req.user,
       nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
@@ -87,7 +87,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/structural-proposals", async (req, res) => {
+  router.get("/api/structural-proposals", requirePermission("apm.read"), async (req, res) => {
     try {
       const db = ctx.requireDb();
       const govRepo = createGovernanceRepo(db);
@@ -124,7 +124,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/structural-proposals", async (req, res) => {
+  router.post("/api/structural-proposals", requirePermission("apm.write"), async (req, res) => {
     try {
       if (!Array.isArray(req.body?.items)) {
         return res.status(400).json({ error: "items[] krävs." });
@@ -139,7 +139,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/structural-proposals/:id/decide", async (req: AuthenticatedRequest<{ id: string }>, res) => {
+  router.post("/api/structural-proposals/:id/decide", requirePermission("apm.govern"), async (req: AuthenticatedRequest<{ id: string }>, res) => {
     try {
       const auth = authorizeHumanGovernanceDecision({
         user: req.user,
@@ -168,7 +168,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/structural-proposals/batch/:batchId/decide", async (req: AuthenticatedRequest<{ batchId: string }>, res) => {
+  router.post("/api/structural-proposals/batch/:batchId/decide", requirePermission("apm.govern"), async (req: AuthenticatedRequest<{ batchId: string }>, res) => {
     try {
       const auth = authorizeHumanGovernanceDecision({
         user: req.user,
@@ -196,7 +196,14 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.delete("/api/structural-proposals/ignored/:dedupKey", async (req, res) => {
+  router.delete("/api/structural-proposals/ignored/:dedupKey", requirePermission("apm.govern"), async (req: AuthenticatedRequest<{ dedupKey: string }>, res) => {
+    const auth = authorizeHumanGovernanceDecision({
+      user: req.user,
+      nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
+    });
+    if (!auth.allowed) {
+      return res.status(auth.statusCode).json({ error: auth.error });
+    }
     try {
       const removed = await createGovernanceRepo(ctx.requireDb()).unignoreDedupKey(
         decodeURIComponent(req.params.dedupKey)
@@ -207,7 +214,7 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/governance/quality-exceptions", async (_req, res) => {
+  router.get("/api/governance/quality-exceptions", requirePermission("apm.read"), async (_req, res) => {
     try {
       const exceptions = await createGovernanceRepo(ctx.requireDb()).listQualityExceptions();
       res.json({ exceptions });
@@ -303,10 +310,10 @@ export function createGovernanceRouter(ctx: DomainRouteContext): Router {
     }
   };
 
-  router.put("/api/governance/quality-exceptions", handleUpsertQualityException);
-  router.post("/api/governance/quality-exceptions", handleUpsertQualityException);
+  router.put("/api/governance/quality-exceptions", requirePermission("apm.govern"), handleUpsertQualityException);
+  router.post("/api/governance/quality-exceptions", requirePermission("apm.govern"), handleUpsertQualityException);
 
-  router.delete("/api/governance/quality-exceptions/:id", async (req: AuthenticatedRequest<{ id: string }>, res) => {
+  router.delete("/api/governance/quality-exceptions/:id", requirePermission("apm.govern"), async (req: AuthenticatedRequest<{ id: string }>, res) => {
     const auth = authorizeHumanGovernanceDecision({
       user: req.user,
       nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV

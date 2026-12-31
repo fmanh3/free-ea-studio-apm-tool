@@ -3,6 +3,7 @@ import { Router } from "express";
 import {
   type AuthenticatedRequest,
   DomainRouteContext,
+  requirePermission,
   resolveRouteErrorStatus,
   sendRouteError
 } from "./routeContext";
@@ -62,7 +63,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
   const router = Router();
   router.use(createApiRateLimiter());
 
-  router.get("/api/matrix", async (req, res) => {
+  router.get("/api/matrix", requirePermission("apm.read"), async (req, res) => {
     try {
       const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const { nodes, edges } = await ctx.getActiveGraphData();
@@ -92,7 +93,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/lifecycle/horizon", async (_req, res) => {
+  router.get("/api/lifecycle/horizon", requirePermission("apm.read"), async (_req, res) => {
     try {
       const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const [{ nodes, edges }, versions, bindings] = await Promise.all([
@@ -106,7 +107,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/lifecycle/sync", async (req, res) => {
+  router.post("/api/lifecycle/sync", requirePermission("apm.write"), async (req, res) => {
     try {
       const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const [{ nodes }, versions] = await Promise.all([
@@ -124,7 +125,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/lifecycle/versions", async (req, res) => {
+  router.post("/api/lifecycle/versions", requirePermission("apm.write"), async (req, res) => {
     try {
       const { componentId, versionCycle } = req.body || {};
       if (!componentId || !versionCycle) {
@@ -139,7 +140,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/lifecycle/bindings", async (req, res) => {
+  router.get("/api/lifecycle/bindings", requirePermission("apm.read"), async (req, res) => {
     try {
       const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const objectId =
@@ -162,7 +163,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/lifecycle/bindings", async (req, res) => {
+  router.post("/api/lifecycle/bindings", requirePermission("apm.write"), async (req, res) => {
     try {
       const body = (req.body || {}) as {
         id?: string;
@@ -216,7 +217,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.delete("/api/lifecycle/bindings/:id", async (req, res) => {
+  router.delete("/api/lifecycle/bindings/:id", requirePermission("apm.write"), async (req, res) => {
     try {
       const deleted = await createPortfolioRepo(ctx.requireDb()).deleteObjectComponentVersion(req.params.id);
       if (!deleted) {
@@ -228,7 +229,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/stewardship", async (req, res) => {
+  router.get("/api/stewardship", requirePermission("apm.read"), async (req, res) => {
     try {
       const portfolioRepo = createPortfolioRepo(ctx.requireDb());
       const [{ nodes, edges }, versions, bindings] = await Promise.all([
@@ -243,7 +244,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/stewardship/:nodeId/confirm", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/stewardship/:nodeId/confirm", requirePermission("apm.govern"), async (req: AuthenticatedRequest, res) => {
     try {
       const auth = authorizeHumanGovernanceDecision({
         user: req.user,
@@ -263,7 +264,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/stewardship/:nodeId/flag", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/stewardship/:nodeId/flag", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const reason = req.body?.reason || "Behöver förvaltningskontroll";
       const flaggedBy = req.body?.flaggedBy || req.user?.name || "Arkitekt";
@@ -278,7 +279,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/integrations/analysis", async (_req, res) => {
+  router.get("/api/integrations/analysis", requirePermission("apm.read"), async (_req, res) => {
     try {
       const { nodes, edges } = await ctx.getActiveGraphData();
       res.json(analyzeIntegrationsAndExternalFlows(nodes, edges));
@@ -287,7 +288,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/integrations/discover", async (req, res) => {
+  router.post("/api/integrations/discover", requirePermission("apm.write"), async (req, res) => {
     try {
       const { sourceName, targetName } = req.body || {};
       if (!sourceName || !targetName) {
@@ -300,7 +301,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/horizon/alerts", async (_req, res) => {
+  router.get("/api/horizon/alerts", requirePermission("apm.read"), async (_req, res) => {
     try {
       res.json(await getHorizonAlertsSnapshotInDb(ctx.requireDb()));
     } catch (err: unknown) {
@@ -308,7 +309,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/horizon/scan", async (req, res) => {
+  router.post("/api/horizon/scan", requirePermission("apm.write"), async (req, res) => {
     try {
       const report = await runEcosystemHorizonScanInDb(ctx.requireDb(), {
         categories: req.body?.categories,
@@ -322,7 +323,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/horizon/alerts/:id/acknowledge", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/horizon/alerts/:id/acknowledge", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const reviewer = req.body?.reviewerName || req.user?.name || "Arkitekt";
       const updated = await acknowledgeHorizonAlertInDb(ctx.requireDb(), req.params.id, reviewer, req.body?.note);
@@ -332,7 +333,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/portfolio/obsolescence", async (_req, res) => {
+  router.get("/api/portfolio/obsolescence", requirePermission("apm.read"), async (_req, res) => {
     try {
       res.json(await createPortfolioRepo(ctx.requireDb()).listObsolescenceRecords());
     } catch (err: unknown) {
@@ -340,7 +341,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/portfolio/obsolescence", async (req, res) => {
+  router.post("/api/portfolio/obsolescence", requirePermission("apm.write"), async (req, res) => {
     try {
       const item = (req.body || {}) as Partial<PortfolioObsolescenceRecord>;
       if (!item.name) return res.status(400).json({ error: "Komponentnamn saknas." });
@@ -355,7 +356,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/portfolio/replacements", async (_req, res) => {
+  router.get("/api/portfolio/replacements", requirePermission("apm.read"), async (_req, res) => {
     try {
       res.json(await createPortfolioRepo(ctx.requireDb()).listReplacementCandidates());
     } catch (err: unknown) {
@@ -363,7 +364,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/portfolio/replacements", async (req, res) => {
+  router.post("/api/portfolio/replacements", requirePermission("apm.write"), async (req, res) => {
     try {
       const item = (req.body || {}) as Partial<PortfolioReplacementCandidateRecord>;
       if (!item.id && !item.name) return res.status(400).json({ error: "Ogiltig ersättningskandidat." });
@@ -378,7 +379,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/portfolio/technical-objects", async (req, res) => {
+  router.get("/api/portfolio/technical-objects", requirePermission("apm.read"), async (req, res) => {
     try {
       const graphRepo = createGraphRepo(ctx.requireDb());
       const [{ nodes, edges }, reviews] = await Promise.all([
@@ -406,7 +407,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/portfolio/technical-objects/:id/review-relations", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/portfolio/technical-objects/:id/review-relations", requirePermission("apm.govern"), async (req: AuthenticatedRequest, res) => {
     try {
       const auth = authorizeHumanGovernanceDecision({
         user: req.user,
@@ -427,7 +428,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/capabilities/map", async (req, res) => {
+  router.get("/api/capabilities/map", requirePermission("apm.read"), async (req, res) => {
     try {
       const db = ctx.requireDb();
       const levelRaw = req.query.level !== undefined ? Number(req.query.level) : undefined;
@@ -472,7 +473,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/capabilities", async (req, res) => {
+  router.post("/api/capabilities", requirePermission("apm.write"), async (req, res) => {
     try {
       const result = await createCapabilityInDb(ctx.requireDb(), req.body || {});
       res.status(201).json(result);
@@ -481,7 +482,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.put("/api/capabilities/:id", async (req, res) => {
+  router.put("/api/capabilities/:id", requirePermission("apm.write"), async (req, res) => {
     try {
       const result = await updateCapabilityInDb(ctx.requireDb(), req.params.id, req.body || {});
       res.json(result);
@@ -490,7 +491,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.delete("/api/capabilities/:id", async (req, res) => {
+  router.delete("/api/capabilities/:id", requirePermission("apm.write"), async (req, res) => {
     try {
       const result = await deleteCapabilityInDb(ctx.requireDb(), req.params.id);
       res.json({ success: true, ...result });
@@ -499,7 +500,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/capabilities/:id/links", async (req, res) => {
+  router.post("/api/capabilities/:id/links", requirePermission("apm.write"), async (req, res) => {
     try {
       const body = (req.body || {}) as Partial<CapabilityLinkInput> & {
         id?: string;
@@ -524,7 +525,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.get("/api/capabilities/:id/unmapped-findings", async (req, res) => {
+  router.get("/api/capabilities/:id/unmapped-findings", requirePermission("apm.read"), async (req, res) => {
     try {
       const findings = await createGraphRepo(ctx.requireDb()).listUnmappedCapabilityFindings({
         capabilityId: req.params.id
@@ -535,7 +536,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.post("/api/capabilities/:id/unmapped-findings", async (req, res) => {
+  router.post("/api/capabilities/:id/unmapped-findings", requirePermission("apm.write"), async (req, res) => {
     try {
       const body = (req.body || {}) as { id?: string; unmappedSourceName?: string; note?: string | null };
       const result = await addUnmappedCapabilityFindingInDb(ctx.requireDb(), req.params.id, {
@@ -549,7 +550,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.delete("/api/capabilities/:id/unmapped-findings/:findingId", async (req, res) => {
+  router.delete("/api/capabilities/:id/unmapped-findings/:findingId", requirePermission("apm.write"), async (req, res) => {
     try {
       const result = await deleteUnmappedCapabilityFindingInDb(
         ctx.requireDb(),
@@ -562,7 +563,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.delete("/api/capabilities/:id/links/:edgeId", async (req, res) => {
+  router.delete("/api/capabilities/:id/links/:edgeId", requirePermission("apm.write"), async (req, res) => {
     try {
       const result = await unlinkEdgeFromCapabilityInDb(ctx.requireDb(), req.params.id, req.params.edgeId);
       res.json({ success: true, ...result });
@@ -571,7 +572,7 @@ export function createStewardshipAndLifecycleRouter(ctx: DomainRouteContext): Ro
     }
   });
 
-  router.patch("/api/capabilities/objects/:objectId/lifecycle", async (req: AuthenticatedRequest, res) => {
+  router.patch("/api/capabilities/objects/:objectId/lifecycle", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const actor = req.user?.email || req.user?.name || "Arkitekt";
       const result = await overrideOrResetObjectLifecycleInDb(

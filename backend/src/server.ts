@@ -1,7 +1,7 @@
 import dotenv from "dotenv";
 import { Server } from "http";
 import { WebSocketServer } from "ws";
-import { WS_CLOSE_SERVICE_UNAVAILABLE, WS_CLOSE_UNAUTHORIZED } from "../../shared";
+import { WS_CLOSE_FORBIDDEN, WS_CLOSE_SERVICE_UNAVAILABLE, WS_CLOSE_UNAUTHORIZED } from "../../shared";
 import { createAppBundle } from "./app";
 import { createPgDatabase, type SqlDatabase } from "./db/database";
 import { runPendingMigrations } from "./db/migrator";
@@ -22,6 +22,7 @@ export interface StartServerOptions {
   port?: number;
   databaseUrl?: string;
   requireDatabase?: boolean;
+  rootAdminEmails?: string | readonly string[];
   sqlDb?: SqlDatabase;
   migrationsDir?: string;
   runMigrations?: boolean;
@@ -99,6 +100,7 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
     authBrokerUrl: process.env.AUTH_BROKER_URL,
     authBrokerPublicKey: process.env.AUTH_BROKER_PUBLIC_KEY,
     authBrokerIssuer: process.env.AUTH_BROKER_ISSUER,
+    rootAdminEmails: opts.rootAdminEmails ?? process.env.ROOT_ADMIN_EMAILS,
     pushPageUpdate: (boardId, pageId, nodes, edges) =>
       roomManager.applyPageSnapshot(`${boardId}-${pageId}`, nodes, edges),
     sqlDb,
@@ -114,9 +116,11 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
   });
 
   const wss = new WebSocketServer({ noServer: true });
+  const wsCanWriteBySocket = new WeakMap<import("ws").WebSocket, boolean>();
 
   wss.on("connection", (ws, req) => {
-    roomManager.handleConnection(ws, req);
+    const canWrite = wsCanWriteBySocket.get(ws) ?? false;
+    roomManager.handleConnection(ws, req, undefined, { canWrite });
   });
 
   server.on("upgrade", (request, socket, head) => {
@@ -143,7 +147,27 @@ export async function startServer(portOrOptions?: number | StartServerOptions): 
             }
             return;
           }
+          const wsAuthz = await bundle.resolveWsSessionAuthz(session);
+          if (!wsAuthz.allowed) {
+            console.warn("[WS AUTH FAIL] Rejected WebSocket upgrade due to disabled or uninvited user.");
+            if (!socket.destroyed) {
+              wss.handleUpgrade(request, socket, head, (ws) => {
+                ws.close(WS_CLOSE_UNAUTHORIZED, "Unauthorized");
+              });
+            }
+            return;
+          }
+          if (!wsAuthz.canReadStudio) {
+            console.warn("[WS AUTHZ FAIL] Rejected WebSocket upgrade: missing studio.read permission.");
+            if (!socket.destroyed) {
+              wss.handleUpgrade(request, socket, head, (ws) => {
+                ws.close(WS_CLOSE_FORBIDDEN, "Forbidden");
+              });
+            }
+            return;
+          }
           wss.handleUpgrade(request, socket, head, (ws) => {
+            wsCanWriteBySocket.set(ws, wsAuthz.canWriteStudio);
             wss.emit("connection", ws, request);
           });
         } catch (err: unknown) {

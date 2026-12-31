@@ -36,7 +36,8 @@ import {
 } from "./db";
 import { createGovernanceRepo } from "./db/repos/governanceRepo";
 import { createGraphRepo } from "./db/repos/graphRepo";
-import { createAuthBundle } from "./routes/authRoutes";
+import { createAuthBundle, type WsSessionAuthz } from "./routes/authRoutes";
+import { createIamAdminRouter } from "./routes/iamAdminRoutes";
 import { createGraphRouter } from "./routes/graphRoutes";
 import { createWorkspaceRouter } from "./routes/workspaceRoutes";
 import { createStewardshipAndLifecycleRouter } from "./routes/stewardshipAndLifecycleRoutes";
@@ -54,6 +55,7 @@ export interface CreateAppOptions {
   sessionSecret?: string;
   sharedPassword?: string | null;
   allowedDomains?: string[];
+  rootAdminEmails?: string | readonly string[];
   allowedOriginsEnv?: string;
   mcpApiKey?: string;
   googleClientId?: string;
@@ -86,6 +88,7 @@ export interface AppBundle {
   app: express.Express;
   verifySessionToken: (token?: string | null) => Promise<UserSession | null>;
   consumeWsTicket: (ticket?: string | null) => Promise<UserSession | null>;
+  resolveWsSessionAuthz: (session: UserSession) => Promise<WsSessionAuthz>;
   getActiveGraphData: () => Promise<{ nodes: EANode[]; edges: EAEdge[] }>;
   graphStoreAdapter: GraphStoreAdapter;
   closeResources: () => Promise<void>;
@@ -248,6 +251,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     sessionSecret: options.sessionSecret,
     sharedPassword: options.sharedPassword,
     allowedDomains: options.allowedDomains,
+    rootAdminEmails: options.rootAdminEmails,
     mcpApiKey: options.mcpApiKey,
     googleClientId: options.googleClientId,
     oidcIssuer: options.oidcIssuer,
@@ -267,6 +271,16 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
   app.use(authBundle.publicRouter);
   app.use(authBundle.authMiddleware);
   app.use(authBundle.protectedRouter);
+  app.use(
+    createIamAdminRouter({
+      requireDb,
+      nodeEnv,
+      ensureIamBootstrapped: authBundle.ensureIamBootstrapped,
+      appendAuditEvent: async event => {
+        await createGovernanceRepo(requireDb()).appendAuditEvent(event);
+      }
+    })
+  );
 
   const domainRouteCtx: DomainRouteContext = {
     sqlDb,
@@ -345,6 +359,7 @@ export function createAppBundle(options: CreateAppOptions = {}): AppBundle {
     app,
     verifySessionToken: authBundle.verifySessionToken,
     consumeWsTicket: authBundle.consumeWsTicket,
+    resolveWsSessionAuthz: authBundle.resolveWsSessionAuthz,
     getActiveGraphData,
     graphStoreAdapter,
     closeResources

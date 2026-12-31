@@ -8,6 +8,7 @@ app_env         = "production"
 min_instances   = "1"
 max_instances   = "4"
 allowed_domains = "example.org"
+# root_admin_emails = "admin@example.org"
 
 # Rekommenderat för kundproduktion (Fas 2): peka ut Secret Manager secret_id per instans
 # database_url_secret_id = "free-apm-kund-nord-database-url"

@@ -1,5 +1,5 @@
-import type { Request, Response } from "express";
-import type { PlannedMastershipTransitionDto } from "../../../shared";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
+import type { AccessMode, AppPermission, PlannedMastershipTransitionDto } from "../../../shared";
 import type { LlmProvider } from "../adapters/llmProvider";
 import type { SqlDatabase } from "../db/database";
 import type {
@@ -19,8 +19,55 @@ import type { UserSession } from "../services/securityEngine";
 
 export type { CanvasEdgeRecord, CanvasNodeRecord };
 
+export interface RequestAuthzContext {
+  permissions: ReadonlySet<AppPermission>;
+  permissionsList: AppPermission[];
+  isRoot: boolean;
+  accessMode: AccessMode;
+}
+
 export interface AuthenticatedRequest<P = Record<string, string>> extends Request<P> {
   user?: UserSession;
+  authz?: RequestAuthzContext;
+}
+
+export function requirePermission<P = Record<string, string>>(permission: AppPermission): RequestHandler<P> {
+  return (req: Request<P>, res: Response, next: NextFunction): void => {
+    const authReq = req as unknown as AuthenticatedRequest<P>;
+    if (!authReq.user) {
+      res.status(401).json({ error: "Oauktoriserad. Vänligen logga in." });
+      return;
+    }
+    if (authReq.authz?.isRoot || authReq.authz?.permissions.has(permission)) {
+      next();
+      return;
+    }
+    res.status(403).json({
+      error: `Åtkomst nekad: behörigheten '${permission}' krävs för denna åtgärd.`,
+      requiredPermission: permission
+    });
+  };
+}
+
+export function requireAnyPermission<P = Record<string, string>>(permissions: readonly AppPermission[]): RequestHandler<P> {
+  return (req: Request<P>, res: Response, next: NextFunction): void => {
+    const authReq = req as unknown as AuthenticatedRequest<P>;
+    if (!authReq.user) {
+      res.status(401).json({ error: "Oauktoriserad. Vänligen logga in." });
+      return;
+    }
+    if (
+      authReq.authz?.isRoot ||
+      permissions.some(perm => authReq.authz?.permissions.has(perm))
+    ) {
+      next();
+      return;
+    }
+    res.status(403).json({
+      error: `Åtkomst nekad: någon av behörigheterna [${permissions.join(", ")}] krävs.`,
+      requiredPermission: permissions[0]
+    });
+  };
 }
 
 export interface BoardPageRecord {

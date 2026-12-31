@@ -1,6 +1,7 @@
 import type { WsTicketResponseDto } from "./dto";
 
 export const WS_CLOSE_UNAUTHORIZED = 4401;
+export const WS_CLOSE_FORBIDDEN = 4403;
 export const WS_CLOSE_SERVICE_UNAVAILABLE = 4503;
 export const WS_TICKET_TTL_MS = 60_000;
 
@@ -214,6 +215,15 @@ export function startTicketedYjsConnection(
   options.provider.on("connection-close", (closeEvent: unknown) => {
     if (destroyed) return;
     const code = extractCloseCode(closeEvent);
+
+    if (code === WS_CLOSE_FORBIDDEN) {
+      options.onStatusChange(
+        "unauthorized",
+        "Åtkomst nekad till ritytans realtidssynk (4403)."
+      );
+      options.onUnauthorized?.();
+      return;
+    }
 
     if (code === WS_CLOSE_UNAUTHORIZED) {
       if (consecutive4401 === 0) {

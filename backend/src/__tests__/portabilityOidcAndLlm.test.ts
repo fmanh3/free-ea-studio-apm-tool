@@ -9,6 +9,7 @@ import { createLlmProvider } from "../adapters/llmProvider";
 import { createOidcJwksVerifier } from "../adapters/oidcJwksVerifier";
 import { createPgliteDatabase } from "../db/database";
 import { runPendingMigrations } from "../db/migrator";
+import { syncSystemIamDefaultsInDb, updateIamAccessPolicyInDb } from "../services/iamEngine";
 
 function signJwt(
   header: Record<string, unknown>,
@@ -127,6 +128,12 @@ describe("Epic 5 (#179): Portable OIDC JWKS Verification & LlmProvider Adapter (
 
     const db = createPgliteDatabase(new PGlite());
     await runPendingMigrations(db);
+    await syncSystemIamDefaultsInDb(db);
+    await updateIamAccessPolicyInDb(db, {
+      accessMode: "domain_open",
+      defaultGroupId: "sys-grp-readers",
+      actorEmail: "system@example.org"
+    });
 
     const bundleDisabled = createAppBundle({
       nodeEnv: "test",

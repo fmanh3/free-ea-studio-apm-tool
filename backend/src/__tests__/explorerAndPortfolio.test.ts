@@ -66,6 +66,7 @@ async function runExplorerAndPortfolioSuite(sqlDb: SqlDatabase): Promise<void> {
     requireDatabase: true,
     nodeEnv: "production",
     sharedPassword: "explorer-shared-password",
+    rootAdminEmails: ["karin.explorer@example.org"],
     sessionSecret
   });
 
@@ -440,7 +441,12 @@ describe("Epic #316 Del E1 (#317): Explorer, Field Catalog, Safe Bulk-Edit & Tec
       user,
       new Date(Date.now() + 3_600_000).toISOString()
     );
-    const bundle = createAppBundle({ sqlDb, requireDatabase: true, sessionSecret });
+    const bundle = createAppBundle({
+      sqlDb,
+      requireDatabase: true,
+      rootAdminEmails: ["test@example.org"],
+      sessionSecret
+    });
     const server = await new Promise<import("http").Server>(resolve => {
       const s = bundle.app.listen(0, () => resolve(s));
     });

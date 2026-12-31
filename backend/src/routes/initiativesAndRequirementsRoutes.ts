@@ -28,10 +28,11 @@ import {
   prepareImportedRequirementLibraryVersion,
   transitionCustomRequirementLifecycleInDb
 } from "../services/requirementsEngine";
-import { createApiRateLimiter } from "../services/securityEngine";
+import { authorizeHumanGovernanceDecision, createApiRateLimiter } from "../services/securityEngine";
 import {
   type AuthenticatedRequest,
   type DomainRouteContext,
+  requirePermission,
   resolveRouteErrorStatus,
   sendRouteError
 } from "./routeContext";
@@ -55,7 +56,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
   const router = Router();
   router.use(createApiRateLimiter());
 
-  router.get("/api/initiatives", async (_req, res) => {
+  router.get("/api/initiatives", requirePermission("apm.read"), async (_req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [entries, decEntries] = await Promise.all([
@@ -69,7 +70,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/initiatives/hotspots", async (_req, res) => {
+  router.get("/api/initiatives/hotspots", requirePermission("apm.read"), async (_req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes, edges }, initEntries, decEntries] = await Promise.all([
@@ -90,7 +91,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/initiatives/:id", async (req, res) => {
+  router.get("/api/initiatives/:id", requirePermission("apm.read"), async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [entries, decEntries] = await Promise.all([
@@ -147,10 +148,12 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   };
 
-  router.post("/api/initiatives", (req, res) => handleUpsertInitiative(req, res));
-  router.put("/api/initiatives/:id", (req, res) => handleUpsertInitiative(req, res, req.params.id));
+  router.post("/api/initiatives", requirePermission("apm.write"), (req, res) => handleUpsertInitiative(req, res));
+  router.put("/api/initiatives/:id", requirePermission("apm.write"), (req, res) =>
+    handleUpsertInitiative(req, res, req.params.id)
+  );
 
-  router.get("/api/initiatives/:id/steps", async (req, res) => {
+  router.get("/api/initiatives/:id/steps", requirePermission("apm.read"), async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const init = await transRepo.getInitiativeById(req.params.id);
@@ -162,7 +165,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/initiatives/:id/steps", async (req, res) => {
+  router.post("/api/initiatives/:id/steps", requirePermission("apm.write"), async (req, res) => {
     try {
       const db = ctx.requireDb();
       const transRepo = createTransformationRepo(db);
@@ -189,7 +192,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.put("/api/initiatives/:id/steps/:stepId", async (req, res) => {
+  router.put("/api/initiatives/:id/steps/:stepId", requirePermission("apm.write"), async (req, res) => {
     try {
       const db = ctx.requireDb();
       const transRepo = createTransformationRepo(db);
@@ -217,7 +220,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.delete("/api/initiatives/:id/steps/:stepId", async (req, res) => {
+  router.delete("/api/initiatives/:id/steps/:stepId", requirePermission("apm.write"), async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const steps = await transRepo.listInitiativeSteps(req.params.id);
@@ -231,7 +234,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/document-links", async (req, res) => {
+  router.get("/api/document-links", requirePermission("apm.read"), async (req, res) => {
     try {
       const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
       const decisionId = typeof req.query.decisionId === "string" ? req.query.decisionId : undefined;
@@ -245,7 +248,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/document-links", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/document-links", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const link = validateDocumentLinkInput({
         ...req.body,
@@ -267,7 +270,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.delete("/api/document-links/:id", async (req, res) => {
+  router.delete("/api/document-links/:id", requirePermission("apm.write"), async (req, res) => {
     try {
       const deleted = await createTransformationRepo(ctx.requireDb()).deleteDocumentLink(req.params.id);
       if (!deleted) return res.status(404).json({ error: `Dokumentlänk '${req.params.id}' hittades inte.` });
@@ -277,7 +280,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/scenarios", async (_req, res) => {
+  router.get("/api/scenarios", requirePermission("apm.read"), async (_req, res) => {
     try {
       const scenarios = await createTransformationRepo(ctx.requireDb()).listScenarios();
       res.json(scenarios.map(s => s.record));
@@ -286,7 +289,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/scenarios/:scenarioId/decide", async (req, res) => {
+  router.post("/api/scenarios/:scenarioId/decide", requirePermission("apm.write"), async (req, res) => {
     try {
       const { scenarioId } = req.params;
       const { decisionId, alternativeId } = (req.body || {}) as { decisionId?: string; alternativeId?: string };
@@ -320,7 +323,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/initiatives/:id/impacts", async (req, res) => {
+  router.post("/api/initiatives/:id/impacts", requirePermission("apm.write"), async (req, res) => {
     try {
       const { objectId, objectName, objectType, changeType } = req.body || {};
       if (!objectId || !objectName || !changeType) {
@@ -372,7 +375,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/initiatives/:id/derived-impact", async (req, res) => {
+  router.get("/api/initiatives/:id/derived-impact", requirePermission("apm.read"), async (req, res) => {
     try {
       const [{ nodes, edges }, initEntries] = await Promise.all([
         ctx.getActiveGraphData(),
@@ -388,7 +391,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/intersections", async (_req, res) => {
+  router.get("/api/intersections", requirePermission("apm.read"), async (_req, res) => {
     try {
       const [{ nodes, edges }, initEntries] = await Promise.all([
         ctx.getActiveGraphData(),
@@ -400,7 +403,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/initiatives-overlap", async (_req, res) => {
+  router.get("/api/initiatives-overlap", requirePermission("apm.read"), async (_req, res) => {
     try {
       const [{ nodes, edges }, initEntries] = await Promise.all([
         ctx.getActiveGraphData(),
@@ -412,7 +415,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/requirement-libraries", async (_req, res) => {
+  router.get("/api/requirement-libraries", requirePermission("apm.read"), async (_req, res) => {
     try {
       const versions = await createTransformationRepo(ctx.requireDb()).listRequirementLibraryVersions();
       res.json(listRequirementLibraryVersions(versions.length > 0 ? versions : undefined));
@@ -421,7 +424,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/requirement-libraries/requirements", async (req, res) => {
+  router.get("/api/requirement-libraries/requirements", requirePermission("apm.read"), async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [versions, custom] = await Promise.all([
@@ -449,7 +452,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.get("/api/requirement-libraries/compare", async (req, res) => {
+  router.get("/api/requirement-libraries/compare", requirePermission("apm.read"), async (req, res) => {
     try {
       const versions = await createTransformationRepo(ctx.requireDb()).listRequirementLibraryVersions();
       const fromVer = Number(req.query.from || 1);
@@ -460,7 +463,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/requirement-libraries", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/requirement-libraries", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       if (!Array.isArray(req.body?.requirements)) {
         return res.status(400).json({ error: "requirements[] krävs." });
@@ -484,7 +487,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/requirement-libraries/import", async (req, res) => {
+  router.post("/api/requirement-libraries/import", requirePermission("apm.write"), async (req, res) => {
     try {
       if (!Array.isArray(req.body?.requirements)) {
         return res.status(400).json({ error: "requirements[] krävs." });
@@ -504,7 +507,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/requirement-libraries/custom", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/requirement-libraries/custom", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const {
         id,
@@ -552,7 +555,7 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/requirement-libraries/custom/:id/lifecycle", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/requirement-libraries/custom/:id/lifecycle", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const { targetStatus, actor, catalogReqId, publishToLibrary, versionLabel } = req.body || {};
       if (!targetStatus) {
@@ -571,7 +574,10 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/initiatives/:id/baseline", async (req: AuthenticatedRequest, res) => {
+  router.post(
+    "/api/initiatives/:id/baseline",
+    (req, res, next) => requirePermission(req.body?.freeze === true ? "apm.write" : "apm.read")(req, res, next),
+    async (req: AuthenticatedRequest, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes, edges }, initEntry, versions, customReqs] = await Promise.all([
@@ -606,8 +612,15 @@ export function createInitiativesAndRequirementsRouter(ctx: DomainRouteContext):
     }
   });
 
-  router.post("/api/initiatives/:id/p25-review", async (req, res) => {
+  router.post("/api/initiatives/:id/p25-review", requirePermission("apm.govern"), async (req: AuthenticatedRequest<{ id: string }>, res) => {
     try {
+      const auth = authorizeHumanGovernanceDecision({
+        user: req.user,
+        nodeEnv: ctx.nodeEnv ?? process.env.NODE_ENV
+      });
+      if (!auth.allowed) {
+        return res.status(auth.statusCode).json({ error: auth.error });
+      }
       const { reviewerPersonId, reviewerName, decision, comment } = req.body || {};
       if (!reviewerPersonId || !decision) {
         return res.status(400).json({ error: "reviewerPersonId och decision krävs." });

@@ -240,7 +240,8 @@
       "fromPrefixes": [
         "backend/src/services/securityEngine.ts",
         "backend/src/services/iamEngine.ts",
-        "backend/src/routes/authRoutes.ts"
+        "backend/src/routes/authRoutes.ts",
+        "backend/src/routes/iamAdminRoutes.ts"
       ],
       "forbidTargetPrefixes": [
         "backend/src/db/repos/graphRepo",

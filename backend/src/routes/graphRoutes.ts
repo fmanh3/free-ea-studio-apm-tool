@@ -26,7 +26,7 @@ import {
 import { computeCapabilityCoverage } from "../services/capabilityRealisation";
 import { createApiRateLimiter } from "../services/securityEngine";
 import { createGraphRepo } from "../db/repos/graphRepo";
-import { DomainRouteContext, sendRouteError } from "./routeContext";
+import { DomainRouteContext, requirePermission, sendRouteError } from "./routeContext";
 
 /**
  * Modul 1: Metamodell, EA-graf, skjuvsömmar, förmågetäckning & Copilot.
@@ -35,7 +35,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
   const router = Router();
   router.use(createApiRateLimiter());
 
-  router.get("/api/seams", async (req, res) => {
+  router.get("/api/seams", requirePermission("apm.read"), async (req, res) => {
     try {
       const category = typeof req.query.category === "string" ? req.query.category : undefined;
       const { nodes, edges } = await ctx.getActiveGraphData();
@@ -46,7 +46,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/seams/:seamId/action", async (req, res) => {
+  router.post("/api/seams/:seamId/action", requirePermission("apm.write"), async (req, res) => {
     const { seamId } = req.params;
     const { action } = (req.body || {}) as { action: SeamMoveAction };
     if (!["Isolera", "Synkronisera", "Klyva", "Sammanfoga"].includes(action)) {
@@ -62,7 +62,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/capabilities/coverage", async (req, res) => {
+  router.get("/api/capabilities/coverage", requirePermission("apm.read"), async (req, res) => {
     try {
       const perspectiveRaw = typeof req.query.perspective === "string" ? req.query.perspective.trim() : undefined;
       if (perspectiveRaw && !(CAPABILITY_PERSPECTIVES as readonly string[]).includes(perspectiveRaw)) {
@@ -80,7 +80,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/graph/nodes", async (_req, res) => {
+  router.get("/api/graph/nodes", requirePermission("apm.read"), async (_req, res) => {
     try {
       const entries = await createGraphRepo(ctx.requireDb()).listNodes();
       res.json(entries.map(e => e.node));
@@ -89,7 +89,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/graph/edges", async (_req, res) => {
+  router.get("/api/graph/edges", requirePermission("apm.read"), async (_req, res) => {
     try {
       const entries = await createGraphRepo(ctx.requireDb()).listEdges();
       res.json(entries.map(e => e.edge));
@@ -98,7 +98,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/graph/nodes", async (req, res) => {
+  router.post("/api/graph/nodes", requirePermission("apm.write"), async (req, res) => {
     const validation = validateEANodePayload(req.body);
     if (!validation.valid) {
       return res.status(400).json({ error: validation.errors.join(" ") });
@@ -115,7 +115,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.delete("/api/graph/nodes/:id", async (req, res) => {
+  router.delete("/api/graph/nodes/:id", requirePermission("apm.write"), async (req, res) => {
     try {
       await ctx.graphStoreAdapter.deleteNode(req.params.id);
       res.json({ success: true });
@@ -124,7 +124,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/graph/edges", async (req, res) => {
+  router.post("/api/graph/edges", requirePermission("apm.write"), async (req, res) => {
     const validation = validateEAEdgePayload(req.body);
     if (!validation.valid) {
       return res.status(400).json({ error: validation.errors.join(" ") });
@@ -150,7 +150,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.delete("/api/graph/edges/:id", async (req, res) => {
+  router.delete("/api/graph/edges/:id", requirePermission("apm.write"), async (req, res) => {
     try {
       await ctx.graphStoreAdapter.deleteEdge(req.params.id);
       res.json({ success: true });
@@ -159,7 +159,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/graph/seed", async (_req, res) => {
+  router.post("/api/graph/seed", requirePermission("instance.admin"), async (_req, res) => {
     try {
       const data = generateDecoupledLandscape();
       await createGraphRepo(ctx.requireDb()).replaceFullGraph(data);
@@ -172,7 +172,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/graph/bulk-import", async (req, res) => {
+  router.post("/api/graph/bulk-import", requirePermission("instance.admin"), async (req, res) => {
     const { nodes = [], edges = [] } = (req.body || {}) as { nodes?: unknown; edges?: unknown };
     if (!Array.isArray(nodes) || !Array.isArray(edges)) {
       return res.status(400).json({ error: "Ogiltig payload. 'nodes' och 'edges' måste vara listor (arrays)." });
@@ -191,7 +191,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/graph/blast-radius/:nodeId", async (req, res) => {
+  router.get("/api/graph/blast-radius/:nodeId", requirePermission("apm.read"), async (req, res) => {
     const { nodeId } = req.params;
     try {
       const graphRepo = createGraphRepo(ctx.requireDb());
@@ -235,7 +235,7 @@ export function createGraphRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/copilot/chat", async (req, res) => {
+  router.post("/api/copilot/chat", requirePermission("apm.read"), async (req, res) => {
     const { message, query } = (req.body || {}) as { message?: unknown; query?: unknown };
     const promptInput = String(message ?? query ?? "").trim();
     if (!promptInput) {
@@ -305,7 +305,7 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
     }
   });
 
-  router.get("/api/explorer/fields/:objectType", async (req, res) => {
+  router.get("/api/explorer/fields/:objectType", requirePermission("apm.read"), async (req, res) => {
     try {
       ctx.requireDb();
       res.json(getExplorerFieldsForType(req.params.objectType));
@@ -314,7 +314,7 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
     }
   });
 
-  router.get("/api/explorer/objects", async (req, res) => {
+  router.get("/api/explorer/objects", requirePermission("apm.read"), async (req, res) => {
     try {
       const repo = createGraphRepo(ctx.requireDb());
       const { nodes, edges } = await repo.getGraph();
@@ -341,7 +341,7 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
     }
   });
 
-  router.get("/api/explorer/objects/:objectType/:id", async (req, res) => {
+  router.get("/api/explorer/objects/:objectType/:id", requirePermission("apm.read"), async (req, res) => {
     try {
       const repo = createGraphRepo(ctx.requireDb());
       const [{ nodes, edges }, reviews] = await Promise.all([
@@ -354,7 +354,7 @@ Svara på användarens frågor på svenska. Håll dina svar fokuserade, professi
     }
   });
 
-  router.post("/api/explorer/bulk-set-field", async (req, res) => {
+  router.post("/api/explorer/bulk-set-field", requirePermission("apm.write"), async (req, res) => {
     try {
       const body = (req.body || {}) as Partial<BulkSetFieldRequestDto>;
       const result = await bulkSetFieldInDb(ctx.requireDb(), {

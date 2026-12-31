@@ -81,6 +81,7 @@ async function runFullHttpAndMcpBehavioralSuite(sqlDb: SqlDatabase): Promise<voi
     requireDatabase: true,
     nodeEnv: "production",
     sharedPassword: "behav-shared-password",
+    rootAdminEmails: ["alex.arkitekt@example.org"],
     sessionSecret,
     mcpApiKey
   });

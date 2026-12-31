@@ -95,6 +95,7 @@ async function runZone4EnginesApiAndMcpSuite(sqlDb: SqlDatabase): Promise<void> 
     requireDatabase: true,
     nodeEnv: "production",
     sharedPassword: "m32-shared-password",
+    rootAdminEmails: ["alex.m32@example.org"],
     sessionSecret
   });
 
@@ -1098,7 +1099,16 @@ describe("Del M3.2 Zone 4 Engines, HTTP API & MCP (#349)", () => {
   it("runs complete Decision, Steps, Hotspots, Mastership, DocumentLink, Requirements & Intern Prövning flows on PostgreSQL when DATABASE_URL is configured", async () => {
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) return;
-    const sqlDb = createPgDatabase({ connectionString: databaseUrl });
-    await runZone4EnginesApiAndMcpSuite(sqlDb);
+    const schemaName = `test_zone4_m32_${Date.now()}`;
+    const adminDb = createPgDatabase({ connectionString: databaseUrl });
+    await adminDb.exec(`CREATE SCHEMA IF NOT EXISTS ${schemaName}`);
+    const pgDb = createPgDatabase({ connectionString: databaseUrl, searchPath: schemaName });
+    try {
+      await runZone4EnginesApiAndMcpSuite(pgDb);
+    } finally {
+      await pgDb.close();
+      await adminDb.exec(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
+      await adminDb.close();
+    }
   });
 });
