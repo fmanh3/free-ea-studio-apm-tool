@@ -37,7 +37,7 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 
 ---
 
-## Beslutsregister (`0001`–`0027`)
+## Beslutsregister (`0001`–`0028`)
 
 | ADR | Titel | Status | Berör främst |
 |---|---|---|---|
@@ -68,3 +68,4 @@ Se [ADR 0003](0003-standardisering-pa-postgresql-och-jsonb.md), [ADR 0004](0004-
 | [0025](0025-treklover-cmdb-grans-lcm-och-proveniens.md) | Uppstramad treklöver, CMDB-gräns, 5 LCM-axlar & proveniens (`METAMODEL_VERSION = 2`) | Accepterat | Modul 1, 2, 3, 6 |
 | [0026](0026-formagekarta-och-beraknad-time-livscykel.md) | Förmågekarta, täckningsanalys & förändringsdriven `TIME`-livscykel (`METAMODEL_VERSION = 3`) | Accepterat | Modul 1, 2, 3 |
 | [0027](0027-diskret-relationsmodell-cti-och-metamodell-v4.md) | Diskret relationsmodell (CTI), `Process`, `Avvikelse` & diskriminerad union (`METAMODEL_VERSION = 4`) | Accepterat | Alla moduler |
+| [0028](0028-instanslokal-behorighetshantering-iam-och-root.md) | Instanslokal behörighetshantering (IAM/RBAC), Root-konton & Miljöåtkomst | Accepterat | Modul 7 |

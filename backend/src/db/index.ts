@@ -78,6 +78,14 @@ export {
   type SessionRepo
 } from "./repos/sessionRepo";
 
+export {
+  createIamRepo,
+  seedInitialTargetRootInDb,
+  type IamRepo,
+  type StoredIamUserRecord,
+  type UpsertIamUserRowInput
+} from "./repos/iamRepo";
+
 import type { SqlDatabase } from "./database";
 import { createGraphRepo } from "./repos/graphRepo";
 import { createPortfolioRepo } from "./repos/portfolioRepo";
@@ -85,6 +93,7 @@ import { createGovernanceRepo } from "./repos/governanceRepo";
 import { createTransformationRepo } from "./repos/transformationRepo";
 import { createWorkspaceRepo } from "./repos/workspaceRepo";
 import { createSessionRepo } from "./repos/sessionRepo";
+import { createIamRepo } from "./repos/iamRepo";
 
 export function createRepositories(db: SqlDatabase) {
   return {
@@ -93,7 +102,8 @@ export function createRepositories(db: SqlDatabase) {
     governance: createGovernanceRepo(db),
     transformation: createTransformationRepo(db),
     workspace: createWorkspaceRepo(db),
-    session: createSessionRepo(db)
+    session: createSessionRepo(db),
+    iam: createIamRepo(db)
   };
 }
 
@@ -106,9 +116,11 @@ export {
 } from "./seed";
 
 export {
+  IAM_SNAPSHOT_TABLES,
   LEGACY_SNAPSHOT_FORMAT_V1,
   SNAPSHOT_EXCLUDED_TABLES,
   SNAPSHOT_FORMAT,
+  SNAPSHOT_SESSION_EXCLUDED_TABLES,
   SNAPSHOT_TABLE_SPECS,
   SnapshotIntegrityError,
   computeSnapshotPayloadSha256,

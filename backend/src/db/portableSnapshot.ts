@@ -43,7 +43,23 @@ export const SNAPSHOT_FORMAT = "free-apm-portable-snapshot-v2" as const;
 export const LEGACY_SNAPSHOT_FORMAT_V1 = "free-apm-portable-snapshot-v1" as const;
 export type PortableSnapshotFormat = typeof SNAPSHOT_FORMAT | typeof LEGACY_SNAPSHOT_FORMAT_V1;
 
-export const SNAPSHOT_EXCLUDED_TABLES = ["user_sessions", "ws_tickets", "broker_ticket_nonces"] as const;
+export const SNAPSHOT_SESSION_EXCLUDED_TABLES = [
+  "user_sessions",
+  "ws_tickets",
+  "broker_ticket_nonces"
+] as const;
+
+export const IAM_SNAPSHOT_TABLES = [
+  "iam_access_policy",
+  "iam_roles",
+  "iam_role_groups",
+  "iam_users"
+] as const;
+
+export const SNAPSHOT_EXCLUDED_TABLES = [
+  ...SNAPSHOT_SESSION_EXCLUDED_TABLES,
+  ...IAM_SNAPSHOT_TABLES
+] as const;
 const MAX_DECOMPRESSED_SNAPSHOT_BYTES = 100 * 1024 * 1024;
 
 type ColumnKind = "scalar" | "jsonb" | "timestamptz" | "bytea" | "text_array";
@@ -1459,6 +1475,59 @@ export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
   ...ZONE4_SPECS_V2
 ];
 
+const IAM_SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
+  {
+    name: "iam_roles",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("name"),
+      c("description"),
+      c("app_scope"),
+      c("permissions", "jsonb"),
+      c("is_system"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "iam_role_groups",
+    orderBy: "id ASC",
+    columns: [
+      c("id"),
+      c("name"),
+      c("description"),
+      c("role_ids", "jsonb"),
+      c("is_system"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  },
+  {
+    name: "iam_access_policy",
+    orderBy: "id ASC",
+    columns: [c("id"), c("access_mode"), c("default_group_id"), c("updated_by"), c("updated_at", "timestamptz")]
+  },
+  {
+    name: "iam_users",
+    orderBy: "email ASC",
+    columns: [
+      c("email"),
+      c("display_name"),
+      c("status"),
+      c("is_root"),
+      c("is_env_bootstrapped_root"),
+      c("group_ids", "jsonb"),
+      c("direct_role_ids", "jsonb"),
+      c("invited_by"),
+      c("invited_at", "timestamptz"),
+      c("last_login_at", "timestamptz"),
+      c("created_at", "timestamptz"),
+      c("updated_at", "timestamptz")
+    ]
+  }
+];
+
 const LEGACY_SNAPSHOT_TABLE_SPECS_V1: readonly SnapshotTableSpec[] = [
   {
     name: "ea_nodes",
@@ -1555,6 +1624,7 @@ export interface PortableSnapshotEnvelope {
 export interface ExportPortableSnapshotOptions {
   sourceInstanceId?: string | null;
   migrationsDir?: string;
+  includeIamState?: boolean;
 }
 
 export interface RestorePortableSnapshotOptions {
@@ -1562,6 +1632,7 @@ export interface RestorePortableSnapshotOptions {
   appEnv?: string | null;
   confirmProductionReplace?: boolean;
   migrationsDir?: string;
+  restoreIamState?: boolean;
 }
 
 export interface RestorePortableSnapshotResult {
@@ -1707,7 +1778,9 @@ export async function exportPortableSnapshot(
     const ctiCheck = await tx.query<{ reg: string | null }>("SELECT to_regclass('ea_objects') AS reg");
     const hasCtiSchema = Boolean(ctiCheck.rows[0]?.reg);
     const format: PortableSnapshotFormat = hasCtiSchema ? SNAPSHOT_FORMAT : LEGACY_SNAPSHOT_FORMAT_V1;
-    const specs = hasCtiSchema ? SNAPSHOT_TABLE_SPECS : LEGACY_SNAPSHOT_TABLE_SPECS_V1;
+    const includeIam = hasCtiSchema && options.includeIamState === true;
+    const baseSpecs = hasCtiSchema ? SNAPSHOT_TABLE_SPECS : LEGACY_SNAPSHOT_TABLE_SPECS_V1;
+    const specs = includeIam ? [...baseSpecs, ...IAM_SNAPSHOT_TABLE_SPECS] : baseSpecs;
 
     const systemMetadata: Record<string, string> = {};
     for (const row of metaRows.rows) {
@@ -1743,7 +1816,7 @@ export async function exportPortableSnapshot(
         schemaVersion: readiness.schemaVersion,
         appliedMigrations: migRows.rows.map((r) => r.version),
         metamodelVersion: readiness.metamodelVersion ?? METAMODEL_VERSION,
-        excludedTables: [...SNAPSHOT_EXCLUDED_TABLES],
+        excludedTables: includeIam ? [...SNAPSHOT_SESSION_EXCLUDED_TABLES] : [...SNAPSHOT_EXCLUDED_TABLES],
         rowCounts,
         sha256
       },
@@ -2553,7 +2626,7 @@ export async function restorePortableSnapshot(
     );
   }
 
-  for (const excluded of SNAPSHOT_EXCLUDED_TABLES) {
+  for (const excluded of SNAPSHOT_SESSION_EXCLUDED_TABLES) {
     if (Object.hasOwn(tables, excluded)) {
       throw new SnapshotIntegrityError(`Snapshot innehåller förbjuden sessionstabell '${excluded}'.`);
     }
@@ -2655,6 +2728,26 @@ export async function restorePortableSnapshot(
       restoredTables.push(spec.name);
       rowCounts[spec.name] = rows.length;
       totalRowsRestored += rows.length;
+    }
+
+    if (options.restoreIamState === true) {
+      if (mode === "empty-only") {
+        const iamUserCnt = await tx.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM iam_users`);
+        if (Number(iamUserCnt.rows[0]?.cnt ?? 0) > 0) {
+          throw new Error(
+            "Måldatabasen har redan användare i 'iam_users'. Använd mode='replace' om överskrivning är avsiktlig."
+          );
+        }
+      }
+      await tx.exec(`TRUNCATE TABLE iam_users, iam_access_policy, iam_role_groups, iam_roles RESTART IDENTITY CASCADE`);
+      for (const spec of IAM_SNAPSHOT_TABLE_SPECS) {
+        if (!Object.hasOwn(tables, spec.name)) continue;
+        const rows = Array.isArray(tables[spec.name]) ? tables[spec.name] : [];
+        await restoreTableFromRows(tx, spec, rows);
+        restoredTables.push(spec.name);
+        rowCounts[spec.name] = rows.length;
+        totalRowsRestored += rows.length;
+      }
     }
 
     return {

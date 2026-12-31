@@ -134,10 +134,10 @@ All persistens hanteras via sex tunna moduler ovanpå `pg` (`Pool | PoolClient`)
    * Relationer + `JSONB` för versionsfrysta krav- och bedömningsstrukturer med `revision`.
 5. **`workspaceRepo` *(Modul 5 – `folders`, `boards`, `page_versions`, `yjs_room_updates`)*:**
    * Varaktiga mappar, tavlor (`JSONB` + `revision`) och oföränderliga sidversioner. Yjs hanterar realtidssynkronisering under aktiv session via instansisolerad `yjsWsRoomManager` och `yjsSyncBridge` över PostgreSQL `LISTEN / NOTIFY` samt `yjs_room_updates` ([ADR 0005](adr/0005-realtidssamarbete-med-yjs.md)).
-6. **`sessionRepo` *(Modul 7 – `user_sessions`, `ws_tickets`, `broker_ticket_nonces`)*:**
-   * Lagrar aktiva sessioner (`token_hash`, `user_email`, `user_name`, `auth_method`, `expires_at`, `revoked_at`) samt engångsnonces för WebSocket och central Ed25519 SSO-broker i PostgreSQL ([ADR 0021](adr/0021-sessionshantering-i-postgresql.md), [ADR 0024](adr/0024-fleet-control-plane-ttl-och-sso-broker.md)).
+6. **`sessionRepo` & `iamRepo` *(Modul 7 – `user_sessions`, `ws_tickets`, `broker_ticket_nonces`, `iam_access_policy`, `iam_roles`, `iam_role_groups`, `iam_users`)*:**
+   * Lagrar aktiva sessioner (`token_hash`, `user_email`, `user_name`, `auth_method`, `expires_at`, `revoked_at`), engångsnonces för WebSocket och SSO-broker ([ADR 0021](adr/0021-sessionshantering-i-postgresql.md), [ADR 0024](adr/0024-fleet-control-plane-ttl-och-sso-broker.md)) samt instanslokala roller, rollgrupper, användare och åtkomstpolicy i PostgreSQL ([ADR 0028](adr/0028-instanslokal-behorighetshantering-iam-och-root.md)).
 
-> *Databasarkitektur:* Dessa sex SQL-moduler (`graphRepo`, `portfolioRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`, `sessionRepo`) utgör systemets enda persistenta lagringsmotor över PostgreSQL (`DATABASE_URL`); engångsmigreringen från den tidigare Firestore-prototypen är slutförd och dess engångsskript pensionerade.
+> *Databasarkitektur:* Dessa SQL-moduler (`graphRepo`, `portfolioRepo`, `governanceRepo`, `transformationRepo`, `workspaceRepo`, `sessionRepo`, `iamRepo`) utgör systemets enda persistenta lagringsmotor över PostgreSQL (`DATABASE_URL`); engångsmigreringen från den tidigare Firestore-prototypen är slutförd och dess engångsskript pensionerade.
 
 ### 3.3 ACID-transaktioner och synlig felhantering (`503`)
 
