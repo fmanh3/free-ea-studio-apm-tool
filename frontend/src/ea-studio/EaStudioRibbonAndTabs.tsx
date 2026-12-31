@@ -1,6 +1,7 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { InitiativeRecord } from "@shared";
 import { getApiUrl } from "../apm-lens/apiClient";
+import { useAuthPermissions } from "../auth/authPermissionsHook";
 import { objectTypes, paletteGroups } from "./architectureModel";
 import {
   DownloadCloud,
@@ -93,6 +94,7 @@ export function EaStudioRibbonAndTabs({
       cancelled = true;
     };
   }, []);
+  const { canWriteStudio, canWriteApm } = useAuthPermissions();
   const { core, collab, storage, lenses, editing } = useEaStudio();
   const { selectedNodeId, selectedEdgeId, pages, activePageId, activeBoardName, nodes } = core;
   const nodesCount = nodes.length;
@@ -191,8 +193,10 @@ export function EaStudioRibbonAndTabs({
                 />
               ) : (
                 <span
-                  onDoubleClick={(e) => handleStartRenamePage(page.id, page.name, e)}
-                  title="Dubbelklicka för att byta namn"
+                  onDoubleClick={(e) => {
+                    if (canWriteStudio) handleStartRenamePage(page.id, page.name, e);
+                  }}
+                  title={canWriteStudio ? "Dubbelklicka för att byta namn" : "Skrivskyddat läsläge"}
                 >
                   {page.name}
                 </span>
@@ -200,9 +204,11 @@ export function EaStudioRibbonAndTabs({
 
               {/* Delete cross */}
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={(e) => handleDeletePage(page.id, e)}
-                className="text-slate-500 hover:text-rose-400 text-[10px] ml-1 p-0.5 rounded hover:bg-slate-800"
-                title="Ta bort denna vy"
+                className="text-slate-500 hover:text-rose-400 disabled:opacity-40 disabled:cursor-not-allowed text-[10px] ml-1 p-0.5 rounded hover:bg-slate-800"
+                title={canWriteStudio ? "Ta bort denna vy" : "Kräver skrivrättighet i EA Studio (studio.write)"}
               >
                 &times;
               </button>
@@ -211,17 +217,25 @@ export function EaStudioRibbonAndTabs({
 
           {/* New page button */}
           <button
+            type="button"
+            disabled={!canWriteStudio}
             onClick={handleAddPage}
-            className="bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 px-2 py-1.5 rounded-lg transition-colors font-bold text-xs flex items-center justify-center gap-1 shrink-0"
-            title="Skapa ny tom vy"
+            className="bg-slate-950 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-slate-400 hover:text-white border border-slate-800 px-2 py-1.5 rounded-lg transition-colors font-bold text-xs flex items-center justify-center gap-1 shrink-0"
+            title={canWriteStudio ? "Skapa ny tom vy" : "Kräver skrivrättighet i EA Studio (studio.write)"}
           >
             <Plus /> Ny vy
           </button>
 
           <button
+            type="button"
+            disabled={!canWriteStudio}
             onClick={handleCreateNextStatePage}
-            className="bg-slate-950 hover:bg-purple-950/60 text-purple-300 hover:text-white border border-purple-500/30 px-2.5 py-1.5 rounded-lg transition-colors font-bold text-[11px] flex items-center justify-center gap-1 shrink-0"
-            title="Klona aktiv flik till nästa arkitekturläge (Nuläge → Omställning → Målbild) med bibehållna APM-IDn"
+            className="bg-slate-950 hover:bg-purple-950/60 disabled:opacity-40 disabled:cursor-not-allowed text-purple-300 hover:text-white border border-purple-500/30 px-2.5 py-1.5 rounded-lg transition-colors font-bold text-[11px] flex items-center justify-center gap-1 shrink-0"
+            title={
+              canWriteStudio
+                ? "Klona aktiv flik till nästa arkitekturläge (Nuläge → Omställning → Målbild) med bibehållna APM-IDn"
+                : "Kräver skrivrättighet i EA Studio (studio.write)"
+            }
           >
             ⏭️ Skapa nästa läge
           </button>
@@ -231,9 +245,10 @@ export function EaStudioRibbonAndTabs({
         <div className="flex items-center gap-2 shrink-0">
           <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg p-0.5 select-none">
             <select
+              disabled={!canWriteStudio}
               value={normalizeStudioArchitectureState(pages.find(p => p.id === activePageId)?.architectureState)}
               onChange={e => handleUpdatePageArchitectureState(activePageId, e.target.value as ArchitectureState)}
-              className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 px-1.5 rounded hover:bg-slate-800"
+              className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed py-0.5 px-1.5 rounded hover:bg-slate-800"
               title="Arkitekturstatus: Nuläge, Omställning eller Målbild"
             >
               <option value="Target">🎯 Målbild</option>
@@ -244,9 +259,10 @@ export function EaStudioRibbonAndTabs({
             <span className="text-slate-700">|</span>
 
             <select
+              disabled={!canWriteStudio}
               value={normalizePageReviewStatus(pages.find(p => p.id === activePageId)?.reviewStatus)}
               onChange={e => handleUpdatePageReviewStatus(activePageId, e.target.value as ReviewStatus)}
-              className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer py-0.5 px-1.5 rounded hover:bg-slate-800"
+              className="bg-transparent text-[10px] font-bold text-slate-300 outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed py-0.5 px-1.5 rounded hover:bg-slate-800"
               title="Granskningsstatus: Utkast, Granskning eller Fastställd"
             >
               <option value="Draft">✏️ Utkast</option>
@@ -340,26 +356,31 @@ export function EaStudioRibbonAndTabs({
           {toolbarTab === "start" && (
             <div className="flex flex-wrap items-center gap-2 min-w-0 animate-in fade-in duration-150">
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={() => setShowPalette(prev => !prev)}
-                className={`font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border shadow-xs ${
+                className={`font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border shadow-xs disabled:opacity-40 disabled:cursor-not-allowed ${
                   showPalette
                     ? "bg-purple-950 border-purple-400 text-purple-200 ring-2 ring-purple-500/30"
                     : "bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700"
                 }`}
-                title="Öppna/stäng TOGAF-verktygslådan för noder (Kortkommando: P)"
+                title={canWriteStudio ? "Öppna/stäng TOGAF-verktygslådan för noder (Kortkommando: P)" : "Kräver skrivrättighet i EA Studio (studio.write)"}
               >
                 🎨 Palett <kbd className="text-[8px] px-1 bg-slate-950 border border-slate-700 rounded text-slate-400 font-mono">P</kbd>
               </button>
 
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={handleSaveBoard}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
-                title="Spara board till PostgreSQL"
+                className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                title={canWriteStudio ? "Spara board till PostgreSQL" : "Kräver skrivrättighet i EA Studio (studio.write)"}
               >
                 <Save /> Spara tavla
               </button>
 
               <button
+                type="button"
                 onClick={handleExportSvg}
                 className="bg-sky-600 hover:bg-sky-500 text-white font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
                 title="Exportera aktiv flik som vektoriserad SVG-grafik"
@@ -368,33 +389,45 @@ export function EaStudioRibbonAndTabs({
               </button>
 
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={() => handleAutoLayout("TB")}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
-                title="Organisera canvas-noder automatiskt med korsningsfri hierarkisk layout (Dagre)"
+                className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                title={canWriteStudio ? "Organisera canvas-noder automatiskt med korsningsfri hierarkisk layout (Dagre)" : "Kräver skrivrättighet i EA Studio (studio.write)"}
               >
                 <Sparkles /> Auto-Layout
               </button>
 
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={handleRunOrthogonalAutoRoute}
-                className="bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/40 font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
-                title="Kör A* ortogonal auto-router, portseparering och kollisionsfri etikettplacering utan att flytta noder"
+                className="bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-sky-300 border border-sky-500/40 font-extrabold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 shadow-xs"
+                title={canWriteStudio ? "Kör A* ortogonal auto-router, portseparering och kollisionsfri etikettplacering utan att flytta noder" : "Kräver skrivrättighet i EA Studio (studio.write)"}
               >
                 🔀 Auto-routa (A*)
               </button>
 
               <button
+                type="button"
+                disabled={!canWriteStudio || !canWriteApm}
                 onClick={handlePrepareBatchPublish}
-                className="bg-purple-700 hover:bg-purple-600 text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
-                title="Verifiera och publicera skissade noder till officiella APM-registret"
+                className="bg-purple-700 hover:bg-purple-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold px-3 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1.5 border border-purple-500/30 shadow-xs"
+                title={
+                  canWriteStudio && canWriteApm
+                    ? "Verifiera och publicera skissade noder till officiella APM-registret"
+                    : "Kräver studio.write och apm.write"
+                }
               >
                 <UploadCloud /> Publicera till APM
               </button>
 
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={handleDeleteActiveBoard}
-                className="bg-rose-950/80 hover:bg-rose-900 border border-rose-500/30 text-rose-300 font-bold px-2 py-1 rounded-lg text-[10px] transition-colors"
-                title="Radera board permanent"
+                className="bg-rose-950/80 hover:bg-rose-900 disabled:opacity-40 disabled:cursor-not-allowed border border-rose-500/30 text-rose-300 font-bold px-2 py-1 rounded-lg text-[10px] transition-colors"
+                title={canWriteStudio ? "Radera board permanent" : "Kräver skrivrättighet i EA Studio (studio.write)"}
               >
                 Radera
               </button>
@@ -429,9 +462,15 @@ export function EaStudioRibbonAndTabs({
               </button>
 
               <button
+                type="button"
+                disabled={!canWriteApm}
                 onClick={() => setShowProposeImpactsModal(true)}
-                className="bg-slate-900 hover:bg-slate-800 text-emerald-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-emerald-500/30 shadow-xs"
-                title="Skicka markerad förändringsstatus & Ersätts av-relationer som påverkansförslag till ett Initiativ i APM Lens"
+                className="bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider transition-colors flex items-center gap-1 border border-emerald-500/30 shadow-xs"
+                title={
+                  canWriteApm
+                    ? "Skicka markerad förändringsstatus & Ersätts av-relationer som påverkansförslag till ett Initiativ i APM Lens"
+                    : "Kräver skrivrättighet i APM Lens (apm.write)"
+                }
               >
                 📤 Föreslå påverkan
               </button>

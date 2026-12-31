@@ -34,6 +34,7 @@ export interface UseEaStudioYjsCollabParams {
   nodesRoomRef: MutableRefObject<string | null>;
   edgesRoomRef: MutableRefObject<string | null>;
   setViewport: (viewport: { x: number; y: number; zoom: number }, options?: { duration?: number }) => void;
+  canWriteStudio?: boolean;
 }
 
 const getWsUrl = () => {
@@ -55,7 +56,8 @@ export function useEaStudioYjsCollab({
   activeRoomRef,
   nodesRoomRef,
   edgesRoomRef,
-  setViewport
+  setViewport,
+  canWriteStudio = true
 }: UseEaStudioYjsCollabParams) {
   const [yjsNodes, setYjsNodes] = useState<Y.Map<unknown> | null>(null);
   const [yjsEdges, setYjsEdges] = useState<Y.Map<unknown> | null>(null);
@@ -129,7 +131,7 @@ export function useEaStudioYjsCollab({
     const yedges = ydoc.getMap<unknown>("edges");
 
     const seedInitialCanvas = () => {
-      if (!isRoomCurrent()) return;
+      if (!canWriteStudio || !isRoomCurrent()) return;
       if (nodesRoomRef.current === roomName && nodesRef.current.length > 0) {
         nodesRef.current.forEach(n => {
           if (ynodes.get(n.id) === undefined) {
@@ -295,12 +297,12 @@ export function useEaStudioYjsCollab({
       if (providerRef.current === provider) providerRef.current = null;
       setOtherCursors([]);
     };
-  }, [activeBoardId, activePageId, activeRoomRef, edgesRef, edgesRoomRef, nodesRef, nodesRoomRef, setEdges, setNodes, setViewport]);
+  }, [activeBoardId, activePageId, activeRoomRef, canWriteStudio, edgesRef, edgesRoomRef, nodesRef, nodesRoomRef, setEdges, setNodes, setViewport]);
 
   const onNodesChangeWithSync = useCallback(
     (changes: NodeChange[]) => {
       onNodesChange(changes);
-      if (effectiveYjsNodes && nodesRoomRef.current === activeRoomRef.current) {
+      if (canWriteStudio && effectiveYjsNodes && nodesRoomRef.current === activeRoomRef.current) {
         if (nodesRef.current.length > 0) {
           nodesRef.current.forEach(n => {
             if (effectiveYjsNodes.get(n.id) === undefined) {
@@ -344,13 +346,13 @@ export function useEaStudioYjsCollab({
         });
       }
     },
-    [activeRoomRef, effectiveYjsNodes, nodesRef, nodesRoomRef, onNodesChange]
+    [activeRoomRef, canWriteStudio, effectiveYjsNodes, nodesRef, nodesRoomRef, onNodesChange]
   );
 
   const onEdgesChangeWithSync = useCallback(
     (changes: EdgeChange[]) => {
       onEdgesChange(changes);
-      if (effectiveYjsEdges && edgesRoomRef.current === activeRoomRef.current) {
+      if (canWriteStudio && effectiveYjsEdges && edgesRoomRef.current === activeRoomRef.current) {
         if (edgesRef.current.length > 0) {
           edgesRef.current.forEach(e => {
             if (effectiveYjsEdges.get(e.id) === undefined) {
@@ -366,7 +368,7 @@ export function useEaStudioYjsCollab({
         });
       }
     },
-    [activeRoomRef, edgesRef, edgesRoomRef, effectiveYjsEdges, onEdgesChange]
+    [activeRoomRef, canWriteStudio, edgesRef, edgesRoomRef, effectiveYjsEdges, onEdgesChange]
   );
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {

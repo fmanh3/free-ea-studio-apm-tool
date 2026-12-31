@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
+import { useAuthPermissions } from "../auth/authPermissionsHook";
 import { getApiUrl } from "./apiClient";
 import {
   type AgentProposalItem,
@@ -18,6 +19,7 @@ export type {
 };
 
 export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: () => void }) {
+  const { canGovernApm } = useAuthPermissions();
   const [proposals, setProposals] = useState<AgentProposalItem[]>([]);
   const [structuralProposals, setStructuralProposals] = useState<StructuralProposalRecord[]>([]);
   const [ignoredKeys, setIgnoredKeys] = useState<IgnoredProposalKeyEntry[]>([]);
@@ -354,6 +356,7 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
               totalFilteredCount={filteredStructuralProposals.length}
               filterStatus={filterStatus}
               busyActionId={busyActionId}
+              canGovern={canGovernApm}
               onBatchDecision={handleBatchDecision}
               onStructuralDecision={handleStructuralDecision}
             />
@@ -365,6 +368,7 @@ export function ReviewQueueView({ onProposalAccepted }: { onProposalAccepted?: (
             filteredFieldProposals={filteredFieldProposals}
             ignoredKeys={ignoredKeys}
             busyActionId={busyActionId}
+            canGovern={canGovernApm}
             onFieldDecision={handleFieldDecision}
             onRestoreIgnoredKey={handleRestoreIgnoredKey}
           />

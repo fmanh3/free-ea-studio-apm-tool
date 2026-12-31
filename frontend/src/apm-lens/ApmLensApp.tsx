@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { useAuthPermissions } from "../auth/authPermissionsHook";
 import { AiExecutiveSummaryModal } from "./AiExecutiveSummaryModal";
 import { ApmGraphProvider } from "./ApmGraphContext";
 import { useApmGraph } from "./useApmGraph";
@@ -50,6 +51,7 @@ const CapabilityMapView = lazy(() =>
 export type { EAObjectType, EANode, EAEdge };
 
 function ApmLensWorkspace() {
+  const { canWriteApm, accessMode } = useAuthPermissions();
   const data = useApmGraph();
   const [showEnrichModal, setShowEnrichModal] = useState(false);
   const [showAiSummaryModal, setShowAiSummaryModal] = useState(false);
@@ -118,6 +120,19 @@ function ApmLensWorkspace() {
         />
 
         <main className="flex-1 p-6 overflow-y-auto space-y-6 bg-slate-950">
+          {!canWriteApm && (
+            <div
+              data-testid="apm-readonly-banner"
+              role="status"
+              className="bg-sky-950/60 border border-sky-500/40 text-sky-200 px-4 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-3"
+            >
+              <span>
+                👁️ <strong>Skrivskyddat läsläge ({accessMode === "domain_open" ? "Domänöppet läge" : "Endast läsrättighet"}):</strong>{" "}
+                du har <code>apm.read</code>-behörighet och kan utforska all portföljdata, medan redigering och granskningsbeslut är inaktiverade.
+              </span>
+            </div>
+          )}
+
           {tabQuestions.length > 0 && (
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-md">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Välj en specifik EA-Fråga</h3>

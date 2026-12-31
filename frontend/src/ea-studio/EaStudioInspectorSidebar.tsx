@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { useAuthPermissions } from "../auth/authPermissionsHook";
 import { EaStudioEdgeInspector } from "./EaStudioEdgeInspector";
 import { PanelRightClose, Plus, Save } from "./eaStudioIconsAndStencils";
 import { resolveCanvasNodeApmObjectId, type EaNodeData } from "./eaStudioTypes";
@@ -16,6 +17,7 @@ export function EaStudioInspectorSidebar({
   toggleInspector,
   setShowChildrenModal
 }: EaStudioInspectorSidebarProps) {
+  const { canWriteStudio } = useAuthPermissions();
   const { core, storage, lenses, editing } = useEaStudio();
   const {
     selectedEdgeId,
@@ -84,6 +86,7 @@ export function EaStudioInspectorSidebar({
           </button>
         </div>
 
+        <fieldset disabled={!canWriteStudio} className="contents">
         {selectedEdgeId ? (
           <EaStudioEdgeInspector
             selectedEdge={selectedEdge}
@@ -443,6 +446,7 @@ export function EaStudioInspectorSidebar({
             </form>
           </>
         )}
+        </fieldset>
       </div>
 
       {/* Quick WCAG Accessibility Check footer */}

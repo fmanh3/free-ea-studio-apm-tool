@@ -436,6 +436,19 @@ function createApiRouter(overrides = {}) {
       const board = boardsById[id];
       return board ? jsonResponse(board) : jsonResponse({ error: "Not found" }, 404);
     }
+    if (method === "GET" && parsedUrl.pathname === "/api/auth/me") {
+      return jsonResponse({
+        success: true,
+        accessMode: "invite_only",
+        user: {
+          name: "Test Arkitekt",
+          email: "arkitekt@example.org",
+          authMethod: "oidc",
+          isRoot: false,
+          permissions: ["apm.read", "apm.write", "apm.govern", "apm.mcp", "studio.read", "studio.write"]
+        }
+      });
+    }
     if (method === "POST" && parsedUrl.pathname === "/api/auth/logout") {
       return jsonResponse({ success: true });
     }
@@ -488,7 +501,13 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
           return jsonResponse({
             success: true,
             token: "session-jwt-valid",
-            user: { name: "Test Arkitekt", email: "arkitekt@example.org" }
+            accessMode: "invite_only",
+            user: {
+              name: "Test Arkitekt",
+              email: "arkitekt@example.org",
+              isRoot: false,
+              permissions: ["apm.read", "apm.write", "apm.govern", "apm.mcp", "studio.read", "studio.write"]
+            }
           });
         }
         return null;
@@ -833,7 +852,14 @@ describe("Frontend UI Critical Behavioral Flows (#251)", () => {
           return jsonResponse({
             success: true,
             token: "broker-session-token-1",
-            user: { name: "Broker Arkitekt", email: "broker@example.org", authMethod: "oidc" }
+            accessMode: "invite_only",
+            user: {
+              name: "Broker Arkitekt",
+              email: "broker@example.org",
+              authMethod: "oidc",
+              isRoot: false,
+              permissions: ["apm.read", "apm.write", "apm.govern", "apm.mcp", "studio.read", "studio.write"]
+            }
           });
         }
         return null;

@@ -340,6 +340,19 @@ describe("Del S2 (#353): EA Studio Shadow Removal, Live Hydration, 409 Conflict 
           pages: [{ id: "page-1", name: "Nuläge", architectureState: "AsIs", reviewStatus: "Draft", revision: 1, nodes: [], edges: [] }]
         });
       }
+      if (parsed.pathname === "/api/auth/me") {
+        return jsonResponse({
+          success: true,
+          accessMode: "invite_only",
+          user: {
+            name: "Saga Arkitekt",
+            email: "saga@example.org",
+            authMethod: "oidc",
+            isRoot: false,
+            permissions: ["apm.read", "apm.write", "apm.govern", "apm.mcp", "studio.read", "studio.write"]
+          }
+        });
+      }
       if (parsed.pathname === "/api/auth/ws-ticket") {
         return jsonResponse({ ticket: "ticket-shadow-check", expiresInMs: 60000 });
       }
@@ -692,6 +705,19 @@ describe("Del S2 (#353): EA Studio Shadow Removal, Live Hydration, 409 Conflict 
               edges: []
             }
           ]
+        });
+      }
+      if (parsed.pathname === "/api/auth/me") {
+        return jsonResponse({
+          success: true,
+          accessMode: "invite_only",
+          user: {
+            name: "Saga Arkitekt",
+            email: "saga@example.org",
+            authMethod: "oidc",
+            isRoot: false,
+            permissions: ["apm.read", "apm.write", "apm.govern", "apm.mcp", "studio.read", "studio.write"]
+          }
         });
       }
       if (parsed.pathname === "/api/auth/ws-ticket") {

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useAuthPermissions } from "../../auth/authPermissionsHook";
 import { getApiUrl, getAuthHeaders, notifyIfUnauthorized } from "../apiClient";
 import type { ExplorerDeepLinkFilter } from "../useApmGraph";
 import { isCandidateEANode } from "../apmCoreTypes";
@@ -87,6 +88,7 @@ export function CapabilityInspectorPanel({
   onSelectCapabilityId,
   onOpenInExplorer
 }: CapabilityInspectorPanelProps) {
+  const { canWriteApm } = useAuthPermissions();
   const [draft, setDraft] = useState<CapabilityEditorDraft>(() =>
     createInitialDraft(mode, capability, presetParent, defaultPerspective)
   );
@@ -376,6 +378,7 @@ export function CapabilityInspectorPanel({
         </div>
       )}
 
+      <fieldset disabled={!canWriteApm} className="contents">
       <CapabilityFormSection
         mode={mode}
         capability={capability}
@@ -418,6 +421,7 @@ export function CapabilityInspectorPanel({
           />
         </>
       )}
+      </fieldset>
     </aside>
   );
 }
