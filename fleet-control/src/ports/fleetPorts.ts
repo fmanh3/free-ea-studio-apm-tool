@@ -142,3 +142,5 @@ export interface TargetInstanceDbOperatorPort {
   }): Promise<{ gzBuffer: Buffer; sha256: string }>;
   runMigrations(input: { unpooledUrl: string }): Promise<{ appliedMigrations: string[] }>;
 }
+
+export * from "./fleetIamTypes";

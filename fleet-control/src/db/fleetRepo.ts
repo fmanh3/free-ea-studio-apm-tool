@@ -342,6 +342,15 @@ export function createFleetRepo(db: SqlDatabase) {
         [tokenHash]
       );
       return (res.rowCount ?? 0) > 0;
+    },
+
+    async revokeAdminSessionsForEmail(email: string): Promise<number> {
+      const normalizedEmail = email.trim().toLowerCase();
+      const res = await db.query(
+        "DELETE FROM fleet_admin_sessions WHERE LOWER(email) = $1",
+        [normalizedEmail]
+      );
+      return res.rowCount ?? 0;
     }
   };
 }
