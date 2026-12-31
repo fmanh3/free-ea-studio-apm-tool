@@ -203,6 +203,8 @@ function ApmLensWorkspace() {
               activeScenario={data.activeScenario}
               onOpenAiSummary={() => setShowAiSummaryModal(true)}
               onCommitDecision={data.handleCommitDecision}
+              nodes={data.nodes}
+              onRefreshData={data.loadGraphData}
             />
           )}
 

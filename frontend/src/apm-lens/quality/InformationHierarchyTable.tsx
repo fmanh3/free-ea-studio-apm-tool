@@ -1,4 +1,7 @@
-import type { InformationTriStateFlagName } from "../sharedDtoTypes";
+import type {
+  InformationTriStateFlagName,
+  PlannedMastershipTransitionDto
+} from "../sharedDtoTypes";
 
 export type SecurityLevel = "Public" | "Internal" | "Confidential" | "Restricted";
 
@@ -36,6 +39,7 @@ export interface InformationHierarchyRow {
   effectiveConfidentiality: string | null;
   owner: string;
   triStateFlags: Record<InformationTriStateFlagName, boolean | null>;
+  plannedMastershipTransitions?: PlannedMastershipTransitionDto[];
 }
 
 const TRI_STATE_COLUMNS: ReadonlyArray<{
@@ -151,6 +155,20 @@ export function InformationHierarchyTable({
                       <div>
                         <div className="font-bold text-white text-xs">{info.name}</div>
                         <div className="text-[10px] text-slate-500">{info.domain}</div>
+                        {(info.plannedMastershipTransitions || []).length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {(info.plannedMastershipTransitions || []).map(tr => (
+                              <span
+                                key={`${tr.initiativeId}-${tr.objectId}-${tr.stepId || ""}`}
+                                className="inline-block px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-500/40 text-amber-200 text-[9px] font-mono"
+                              >
+                                🔄 Planerat masterskapsbyte: {tr.objectName} ({tr.changeType}) · {tr.initiativeName}
+                                {tr.stepTitle ? ` · ${tr.stepTitle}` : ""}
+                                {tr.targetDate ? ` (${tr.targetDate})` : ""} [{tr.lage}]
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </td>

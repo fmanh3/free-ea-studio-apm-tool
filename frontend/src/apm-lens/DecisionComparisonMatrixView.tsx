@@ -1,11 +1,27 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, type FormEvent } from "react";
 import { downloadAuthenticatedFile, getApiUrl } from "./apiClient";
+import {
+  formatPlanDependencyLabel,
+  type DecisionComparisonMatrixResponse,
+  type EvidenceSourceClass,
+  type MatrixCellView,
+  type MatrixRequirementRow,
+  type ProcurementSummaryListItem
+} from "./initiatives/zone4UiTypes";
+
+function getMatrixCellKey(cell: MatrixCellView): string {
+  return cell.reviewedObjectId ? `rev:${cell.reviewedObjectId}` : `opt:${cell.optionId}`;
+}
 
 export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: string }) {
-  const [procurements, setProcurements] = useState<any[]>([]);
+  const [procurements, setProcurements] = useState<ProcurementSummaryListItem[]>([]);
   const [selectedProcId, setSelectedProcId] = useState<string>("proc-billing-1");
-  const [matrix, setMatrix] = useState<any | null>(null);
-  const [activeCell, setActiveCell] = useState<{ req: any; cell: any; altName: string } | null>(null);
+  const [matrix, setMatrix] = useState<DecisionComparisonMatrixResponse | null>(null);
+  const [activeCell, setActiveCell] = useState<{
+    req: MatrixRequirementRow;
+    cell: MatrixCellView;
+    altName: string;
+  } | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [exportingXlsx, setExportingXlsx] = useState(false);
 
@@ -16,7 +32,7 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
   const [editBekrafta, setEditBekrafta] = useState<boolean>(false);
   const [belKalla, setBelKalla] = useState<string>("");
   const [belCitat, setBelCitat] = useState<string>("");
-  const [belKallklass, setBelKallklass] = useState<"Oberoende" | "Leverantörens" | "Egen">("Oberoende");
+  const [belKallklass, setBelKallklass] = useState<EvidenceSourceClass>("Oberoende");
 
   const headers = useMemo(() => {
     const token = localStorage.getItem("labb_token") || "";
@@ -31,31 +47,48 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
       headers
     });
     if (res.ok) {
-      const data = await res.json();
+      const data = (await res.json()) as { procurements?: ProcurementSummaryListItem[] };
       const list = data.procurements || [];
       setProcurements(list);
-      if (list.length > 0 && !list.some((p: any) => p.id === selectedProcId)) {
+      if (list.length > 0 && !list.some(p => p.id === selectedProcId)) {
         setSelectedProcId(list[0].id);
       }
     }
   }, [initiativeId, selectedProcId, headers]);
 
-  const loadMatrix = useCallback(async () => {
-    if (!selectedProcId) return;
+  const loadMatrix = useCallback(async (): Promise<DecisionComparisonMatrixResponse | null> => {
+    if (!selectedProcId) return null;
     const res = await fetch(getApiUrl(`/api/decisions/${encodeURIComponent(selectedProcId)}/assessments`), {
       headers
     });
     if (res.ok) {
-      setMatrix(await res.json());
+      const next = (await res.json()) as DecisionComparisonMatrixResponse;
+      setMatrix(next);
+      return next;
     }
+    return null;
   }, [selectedProcId, headers]);
 
   useEffect(() => {
-    loadProcurements();
+    let cancelled = false;
+    const run = async () => {
+      if (!cancelled) await loadProcurements();
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
   }, [loadProcurements]);
 
   useEffect(() => {
-    loadMatrix();
+    let cancelled = false;
+    const run = async () => {
+      if (!cancelled) await loadMatrix();
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
   }, [loadMatrix]);
 
   const handleSetReference = async (optionId: string) => {
@@ -68,8 +101,8 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
     await loadMatrix();
   };
 
-  const handleOpenCell = (req: any, cell: any, altName: string) => {
-    const val = cell.value ?? cell.varde;
+  const handleOpenCell = (req: MatrixRequirementRow, cell: MatrixCellView, altName: string) => {
+    const val = cell.value ?? cell.varde ?? "Ej bedömt";
     setActiveCell({ req, cell, altName });
     setEditVarde(val === "Ej bedömt" ? "Uppfyllt" : val);
     setEditAtgard(cell.action ?? cell.atgard ?? "ingen");
@@ -80,7 +113,36 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
     setStatusMsg(null);
   };
 
-  const handleSaveCell = async (e: React.FormEvent) => {
+  const handleDeleteEvidence = async (assessmentId: string, evidenceId: string) => {
+    if (!activeCell) return;
+    setStatusMsg(null);
+    const res = await fetch(
+      getApiUrl(
+        `/api/assessments/${encodeURIComponent(assessmentId)}/evidences/${encodeURIComponent(evidenceId)}`
+      ),
+      {
+        method: "DELETE",
+        headers
+      }
+    );
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setStatusMsg({ ok: false, text: body.error || `Kunde inte ta bort belägg (HTTP ${res.status}).` });
+      return;
+    }
+    setStatusMsg({ ok: true, text: "Belägg borttaget." });
+    const nextMatrix = await loadMatrix();
+    if (nextMatrix) {
+      const updatedRow = nextMatrix.rows.find(r => r.requirementId === activeCell.req.requirementId);
+      const targetKey = getMatrixCellKey(activeCell.cell);
+      const updatedCell = updatedRow?.cells.find(c => getMatrixCellKey(c) === targetKey);
+      if (updatedRow && updatedCell) {
+        setActiveCell({ req: updatedRow, cell: updatedCell, altName: activeCell.altName });
+      }
+    }
+  };
+
+  const handleSaveCell = async (e: FormEvent) => {
     e.preventDefault();
     if (!activeCell || !matrix) return;
     setStatusMsg(null);
@@ -98,11 +160,16 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
         ]
       : undefined;
 
+    const targetPayload = activeCell.cell.reviewedObjectId
+      ? { reviewedObjectId: activeCell.cell.reviewedObjectId }
+      : { optionId: activeCell.cell.optionId };
+
     const res = await fetch(getApiUrl(`/api/decisions/${encodeURIComponent(matrix.decisionId)}/assessments`), {
       method: "POST",
       headers,
       body: JSON.stringify({
-        optionId: activeCell.cell.optionId,
+        ...targetPayload,
+        procurementId: matrix.procurementId,
         actor: "Arkitekt / Bedömare",
         dryRun: false,
         rows: [
@@ -118,14 +185,18 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
       })
     });
 
-    const body = await res.json().catch(() => ({}));
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      retainedConfirmedKeys?: string[];
+      behollnaBekraftade?: string[];
+    };
     if (!res.ok) {
       setStatusMsg({ ok: false, text: body.error || `Bedömning nekades (HTTP ${res.status})` });
     } else {
       const keptKeys = body.retainedConfirmedKeys ?? body.behollnaBekraftade;
       const kept =
-        keptKeys?.length > 0
-          ? ` (Obs: bekräftat cellvärde skyddades från överskrivning; belägg tillagt!)`
+        keptKeys && keptKeys.length > 0
+          ? " (Obs: bekräftat cellvärde skyddades från överskrivning; belägg tillagt!)"
           : "";
       setStatusMsg({ ok: true, text: `Sparade bedömning!${kept}` });
       await loadMatrix();
@@ -133,12 +204,16 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
     }
   };
 
+  const optionColumnsForRef = useMemo(
+    () => (matrix?.alternatives || []).filter(a => a.columnKind !== "reviewedObject" && !a.reviewedObjectId),
+    [matrix]
+  );
+
   return (
     <div className="space-y-5">
-      {/* Header & Export */}
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-xs font-bold text-slate-400">Jämförelsematris för Upphandling:</span>
+          <span className="text-xs font-bold text-slate-400">Jämförelsematris för Upphandling / Prövning:</span>
           <select
             value={selectedProcId}
             onChange={e => setSelectedProcId(e.target.value)}
@@ -151,15 +226,15 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
             ))}
           </select>
 
-          {matrix && (
+          {matrix && optionColumnsForRef.length > 0 && (
             <>
               <span className="text-xs text-slate-400">Referenslinje (Nuläge):</span>
               <select
                 value={matrix.referenceOptionId ?? matrix.referensAlternativId ?? ""}
-                onChange={e => handleSetReference(e.target.value)}
+                onChange={e => void handleSetReference(e.target.value)}
                 className="bg-slate-950 border border-sky-500/50 rounded-lg px-2.5 py-1.5 text-xs font-bold text-sky-300"
               >
-                {(matrix.alternatives || []).map((a: any) => (
+                {optionColumnsForRef.map(a => (
                   <option key={a.id} value={a.id}>
                     {a.name}
                   </option>
@@ -210,13 +285,12 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
         </div>
       )}
 
-      {/* Metodiska iakttagelser (P11, S11) */}
       {matrix && (matrix.observations ?? matrix.iakttagelser ?? []).length > 0 && (
         <div className="p-4 rounded-xl bg-amber-950/25 border border-amber-500/50 space-y-1.5 text-xs">
           <div className="font-extrabold text-amber-300">
             🔍 Automatiska metodiska iakttagelser (Referenslinje, Drivkrafter &amp; Evidensasymmetri)
           </div>
-          {(matrix.observations ?? matrix.iakttagelser).map((obs: any, idx: number) => (
+          {(matrix.observations ?? matrix.iakttagelser ?? []).map((obs, idx) => (
             <div key={idx} className="text-amber-100/90">
               • <strong>[{obs.kind ?? obs.typ}]</strong> {obs.text}
             </div>
@@ -224,7 +298,6 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
         </div>
       )}
 
-      {/* Comparison Matrix Table */}
       {matrix && (
         <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
           <div className="overflow-x-auto">
@@ -232,19 +305,28 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
               <thead className="bg-slate-950 text-[11px] text-slate-300 border-b border-slate-800">
                 <tr>
                   <th className="p-3.5 min-w-[260px]">Krav (🎯 = Drivkraft)</th>
-                  {(matrix.alternatives || []).map((alt: any) => (
+                  {(matrix.alternatives || []).map(alt => (
                     <th
                       key={alt.id}
                       className={`p-3.5 min-w-[185px] border-l border-slate-800 ${
                         alt.isReference ? "bg-sky-950/30" : ""
                       }`}
                     >
-                      <div className="font-extrabold text-white">{alt.name}</div>
-                      <div className="text-[10px] font-mono text-purple-300 mt-0.5">{alt.sourceClassSummary ?? alt.kallklassSummary}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-extrabold text-white">{alt.name}</span>
+                        {(alt.columnKind === "reviewedObject" || alt.reviewedObjectId) && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40 text-[9px] font-mono">
+                            Intern prövning
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-purple-300 mt-0.5">
+                        {alt.sourceClassSummary ?? alt.kallklassSummary}
+                      </div>
                       {alt.vsReference && (
                         <div className="text-[10px] font-mono text-slate-400 mt-1">
-                          <span className="text-emerald-300">↑{alt.vsReference.better}</span>{" "}
-                          <span className="text-rose-300">↓{alt.vsReference.worse}</span>{" "}
+                          <span className="text-emerald-300">&uarr;{alt.vsReference.better}</span>{" "}
+                          <span className="text-rose-300">&darr;{alt.vsReference.worse}</span>{" "}
                           <span>={alt.vsReference.equal}</span>
                         </div>
                       )}
@@ -258,7 +340,7 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
-                {(matrix.rows || []).map((row: any) => (
+                {(matrix.rows || []).map(row => (
                   <tr key={row.requirementId} className="hover:bg-slate-800/20">
                     <td className="p-3.5 align-top">
                       <div className="font-bold text-white">
@@ -266,8 +348,20 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                         {row.key ? `[${row.key}] ` : ""}
                         {row.title}
                       </div>
-                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">
-                        {row.requirementType ?? row.typ} • {row.sheet}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-400 mt-0.5">
+                        <span>
+                          {row.requirementType ?? row.typ} &bull; {row.sheet}
+                        </span>
+                        {row.weight !== undefined && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
+                            Vikt {row.weight}/5
+                          </span>
+                        )}
+                        {row.planDependency && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-700/50">
+                            {formatPlanDependencyLabel(row.planDependency)}
+                          </span>
+                        )}
                       </div>
                       {row.acceptanceCriterion && (
                         <div className="text-[10px] text-emerald-300/90 mt-1">
@@ -276,8 +370,13 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                       )}
                     </td>
 
-                    {(row.cells || []).map((cell: any) => {
-                      const alt = matrix.alternatives.find((a: any) => a.id === cell.optionId);
+                    {(row.cells || []).map(cell => {
+                      const cellKey = getMatrixCellKey(cell);
+                      const alt = matrix.alternatives.find(a =>
+                        cell.reviewedObjectId
+                          ? a.reviewedObjectId === cell.reviewedObjectId
+                          : !a.reviewedObjectId && a.id === cell.optionId
+                      );
                       const cellValue = cell.value ?? cell.varde;
                       const cellStatus = cell.status ?? cell.lage;
                       const cellAction = cell.action ?? cell.atgard;
@@ -286,8 +385,9 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                       const hasConflict = Boolean(cell.conflictingEvidence ?? cell.motstridiga);
                       return (
                         <td
-                          key={cell.optionId}
-                          onClick={() => handleOpenCell(row, cell, alt?.name || cell.optionId)}
+                          key={cellKey}
+                          data-cell-key={cellKey}
+                          onClick={() => handleOpenCell(row, cell, alt?.name || cell.reviewedObjectId || cell.optionId)}
                           className={`p-3.5 border-l border-slate-800 align-top cursor-pointer hover:bg-purple-950/20 transition-colors ${
                             alt?.isReference ? "bg-sky-950/15" : ""
                           }`}
@@ -302,8 +402,8 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                                   cellVsRef === "Bättre"
                                     ? "bg-emerald-950 text-emerald-300"
                                     : cellVsRef === "Sämre"
-                                    ? "bg-rose-950 text-rose-300"
-                                    : "bg-slate-800 text-slate-300"
+                                      ? "bg-rose-950 text-rose-300"
+                                      : "bg-slate-800 text-slate-300"
                                 }`}
                               >
                                 {cellVsRef === "Bättre" ? "↑ Bättre" : cellVsRef === "Sämre" ? "↓ Sämre" : "= Lika"}
@@ -321,12 +421,10 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                                 {cellStatus}
                               </span>
                             )}
-                            {evCount > 0 && (
-                              <span className="text-purple-300">• {evCount} belägg</span>
-                            )}
+                            {evCount > 0 && <span className="text-purple-300">&bull; {evCount} belägg</span>}
                             {hasConflict && (
                               <span className="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/60 font-bold">
-                                ⚠ Motstridiga ({cell.belaggVarden.join("/")})
+                                ⚠ Motstridiga ({(cell.belaggVarden || []).join("/")})
                               </span>
                             )}
                             {cellAction && (
@@ -346,7 +444,6 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
         </div>
       )}
 
-      {/* Cell Evidence & Assessment Drawer */}
       {activeCell && (
         <div className="p-5 rounded-2xl bg-slate-900 border border-purple-500/60 space-y-4 text-xs">
           <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
@@ -355,7 +452,7 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
                 Kravbedömning &amp; Beläggskedja (#113)
               </span>
               <h4 className="text-sm font-extrabold text-white">
-                {activeCell.altName} × {activeCell.req.title}
+                {activeCell.altName} &times; {activeCell.req.title}
               </h4>
             </div>
             <button
@@ -367,24 +464,49 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
             </button>
           </div>
 
-          {((activeCell.cell.evidence ?? activeCell.cell.belagg) || []).length > 0 && (
+          {(activeCell.cell.evidence ?? activeCell.cell.belagg ?? []).length > 0 && (
             <div className="space-y-2">
-              <div className="font-bold text-slate-300">Registrerade belägg ({(activeCell.cell.evidence ?? activeCell.cell.belagg).length}):</div>
-              {(activeCell.cell.evidence ?? activeCell.cell.belagg).map((b: any) => (
-                <div key={b.id} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-slate-300">
+                Registrerade belägg ({(activeCell.cell.evidence ?? activeCell.cell.belagg ?? []).length}):
+              </div>
+              {(activeCell.cell.evidence ?? activeCell.cell.belagg ?? []).map(b => (
+                <div
+                  key={b.id}
+                  className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
+                >
                   <div>
                     <strong className="text-white">{b.value ?? b.varde}</strong> — {b.source ?? b.kalla}
-                    {(b.quote ?? b.citat) && <div className="text-[11px] text-slate-400 italic">"{b.quote ?? b.citat}"</div>}
+                    {(b.quote ?? b.citat) && (
+                      <div className="text-[11px] text-slate-400 italic">"{b.quote ?? b.citat}"</div>
+                    )}
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-purple-950 text-purple-200 border border-purple-500/40 font-mono text-[10px]">
-                    {b.sourceClass ?? b.kallklass} · {b.origin ?? b.ursprung}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-purple-950 text-purple-200 border border-purple-500/40 font-mono text-[10px]">
+                      {b.sourceClass ?? b.kallklass} &middot; {b.origin ?? b.ursprung}
+                    </span>
+                    {activeCell.cell.assessmentId && (
+                      <button
+                        type="button"
+                        aria-label={`Ta bort belägg ${b.id}`}
+                        onClick={() =>
+                          void handleDeleteEvidence(activeCell.cell.assessmentId || "", b.id)
+                        }
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        Ta bort belägg
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
           )}
 
-          <form onSubmit={handleSaveCell} className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
+          <form
+            aria-label="Kravbedömningsformulär"
+            onSubmit={e => void handleSaveCell(e)}
+            className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-800"
+          >
             <div>
               <label className="block text-[10px] font-bold text-slate-400 mb-1">Bedömning</label>
               <select
@@ -425,7 +547,7 @@ export function DecisionComparisonMatrixView({ initiativeId }: { initiativeId: s
               <label className="block text-[10px] font-bold text-slate-400 mb-1">Källklass</label>
               <select
                 value={belKallklass}
-                onChange={e => setBelKallklass(e.target.value as any)}
+                onChange={e => setBelKallklass(e.target.value as EvidenceSourceClass)}
                 className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white"
               >
                 <option value="Oberoende">Oberoende</option>
