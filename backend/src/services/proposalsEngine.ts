@@ -138,8 +138,12 @@ export interface StructuralProposalRecord {
     objectType: string;
     changeType: "Införs" | "Förändras" | "Avvecklas" | "Tar över" | "Ej påverkad";
     changeCategories?: string[];
+    stepId?: string;
+    optionId?: string;
     optionIds?: string[];
     replacesObjectId?: string;
+    hasMastershipChange?: boolean;
+    informationId?: string;
   };
   requirementPayload?: {
     initiativeId: string;
@@ -149,9 +153,11 @@ export interface StructuralProposalRecord {
     area: string;
     sheet?: "1 Baskrav" | "2 Funktionella krav" | "3 Leverans- & SaaS-krav";
     requirementText: string;
-    catalogTyp?: "Skall" | "Bör";
+    catalogTyp?: "Skall" | "Bör" | "Redogör";
     typ: "Skall" | "Bör" | "Redogör";
     typMotivering?: string;
+    weight?: 1 | 2 | 3 | 4 | 5;
+    planDependency?: "Included" | "AddOn" | "Unknown";
     isDriver?: boolean;
     acceptanceCriterion?: string;
     duplicateWarnings?: string[];

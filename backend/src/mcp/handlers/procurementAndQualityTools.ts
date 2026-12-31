@@ -1,4 +1,10 @@
+import type { DecisionScope } from "../../../../shared";
 import { createRepositories } from "../../db";
+import { HttpDomainError } from "../../db/database";
+import {
+  getEnrichedDecisionInDb,
+  listEnrichedDecisionsInDb
+} from "../../services/decisionsEngine";
 import {
   isEAObjectType,
   QUALITY_EXCEPTION_SCOPES,
@@ -51,6 +57,24 @@ const proposeMarketSoundingHandler: McpToolHandler = async (args, context) => {
 };
 
 export const procurementAndQualityHandlers: Record<string, McpToolHandler> = {
+  list_decisions: async (args, context) => {
+    const db = requireMcpSqlDb(context);
+    const items = await listEnrichedDecisionsInDb(db, {
+      scope: args.scope ? (String(args.scope) as DecisionScope) : undefined,
+      initiativeId: args.initiativeId ? String(args.initiativeId) : undefined
+    });
+    return JSON.stringify({ decisions: items.map(i => i.decision), items }, null, 2);
+  },
+
+  get_decision: async (args, context) => {
+    const db = requireMcpSqlDb(context);
+    const id = String(args.id || "").trim();
+    if (!id) throw new HttpDomainError(400, "id krävs.");
+    const detail = await getEnrichedDecisionInDb(db, id);
+    if (!detail) throw new HttpDomainError(404, `Beslut '${id}' hittades inte.`);
+    return JSON.stringify(detail, null, 2);
+  },
+
   get_procurement: async (args, context) => {
     const graph = await resolveMcpGraph(context);
     const repos = context.sqlDb ? createRepositories(context.sqlDb) : null;
@@ -168,13 +192,19 @@ export const procurementAndQualityHandlers: Record<string, McpToolHandler> = {
     let procs;
     let inits;
     let assessments;
+    let versions;
+    let customReqs;
     if (repos) {
-      const [pList, iList] = await Promise.all([
+      const [pList, iList, vList, cList] = await Promise.all([
         repos.transformation.listProcurements(),
-        repos.transformation.listInitiatives()
+        repos.transformation.listInitiatives(),
+        repos.transformation.listRequirementLibraryVersions(),
+        repos.transformation.listCustomRequirements()
       ]);
       procs = pList.map(p => p.record);
       inits = iList.map(i => i.record);
+      versions = vList;
+      customReqs = cList;
       const target = findProcurementAndDecision(
         String(args.decisionOrProcId),
         args.procurementId ? String(args.procurementId) : undefined,
@@ -190,7 +220,9 @@ export const procurementAndQualityHandlers: Record<string, McpToolHandler> = {
       args.procurementId ? String(args.procurementId) : undefined,
       procs,
       assessments,
-      inits
+      inits,
+      versions,
+      customReqs
     );
     return JSON.stringify(matrix, null, 2);
   },
@@ -198,7 +230,8 @@ export const procurementAndQualityHandlers: Record<string, McpToolHandler> = {
   submit_decision_assessment: async (args, context) => {
     const input = {
       decisionOrProcId: String(args.decisionOrProcId),
-      optionId: String(args.optionId),
+      optionId: args.optionId ? String(args.optionId) : undefined,
+      reviewedObjectId: args.reviewedObjectId ? String(args.reviewedObjectId) : undefined,
       actor: args.actor ? String(args.actor) : "MCP Bedömningsagent",
       dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
       rows: (Array.isArray(args.rows) ? args.rows : []) as Parameters<

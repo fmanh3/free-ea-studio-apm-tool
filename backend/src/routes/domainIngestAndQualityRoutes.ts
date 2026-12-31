@@ -158,8 +158,11 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
 
   router.get("/api/information/hierarchy", async (_req, res) => {
     try {
-      const { nodes, edges } = await ctx.getActiveGraphData();
-      res.json(buildInformationHierarchyReport(nodes, edges));
+      const [{ nodes, edges }, plannedTransitions] = await Promise.all([
+        ctx.getActiveGraphData(),
+        ctx.getPlannedMastershipTransitions ? ctx.getPlannedMastershipTransitions() : Promise.resolve([])
+      ]);
+      res.json(buildInformationHierarchyReport(nodes, edges, undefined, plannedTransitions));
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }

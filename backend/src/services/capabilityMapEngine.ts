@@ -143,17 +143,29 @@ function resolveP1ChangeDecision(
   }
 
   for (const init of initiatives) {
-    if (init.status === "Genomförd") continue;
+    if (init.status === "Genomförd" || init.status === "Avbruten") continue;
     for (const impact of init.impacts) {
       if (deriveImpactLage(impact, init.selectedOptionId) === "Bortvald") continue;
       if (impact.replacesObjectId === node.id) {
         reasonsDecom.push(`P1 (Zon 4): Ersätts av ${impact.objectName} i initiativ '${init.name}'.`);
       }
+      if (
+        (impact.hasMastershipChange || impact.changeCategories?.includes("Masterskap")) &&
+        impact.informationId === node.id
+      ) {
+        reasonsChange.push(
+          `P1 (Zon 4 Masterskap): Planerat masterskapsbyte kring '${impact.objectName}' (${impact.changeType}) i initiativ '${init.name}'.`
+        );
+      }
       if (impact.objectId !== node.id || impact.changeType === "Ej påverkad") continue;
       if (impact.changeType === "Avvecklas") {
         reasonsDecom.push(`P1 (Zon 4): Utpekad för avveckling i initiativ '${init.name}'.`);
       } else if (impact.changeType === "Förändras") {
-        reasonsChange.push(`P1 (Zon 4): Förändras i initiativ '${init.name}'.`);
+        const masterNote =
+          impact.hasMastershipChange && impact.informationId
+            ? ` inkl. masterskapsbyte (${impact.informationId})`
+            : "";
+        reasonsChange.push(`P1 (Zon 4): Förändras i initiativ '${init.name}'${masterNote}.`);
       } else if (impact.changeType === "Införs" || impact.changeType === "Tar över") {
         reasonsIntroduce.push(`P1 (Zon 4): ${impact.changeType} via initiativ '${init.name}'.`);
       }

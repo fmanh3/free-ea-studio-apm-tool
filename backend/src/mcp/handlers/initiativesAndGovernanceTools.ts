@@ -19,23 +19,136 @@ import {
   type DeliveryForm
 } from "../../services/requirementsEngine";
 import type { EAEdge, EANode } from "../../types/coreTypes";
-import { requireMcpSqlDb, resolveMcpGraph, type McpToolHandler } from "../mcpContext";
+import { HttpDomainError } from "../../db/database";
+import { requireMcpSqlDb, resolveMcpGraph, type McpToolArgs, type McpToolHandler } from "../mcpContext";
+
+async function submitImpactProposalsViaMcp(
+  args: McpToolArgs,
+  context: Parameters<McpToolHandler>[1],
+  options: { defaultDryRun: boolean }
+) {
+  const graph = await resolveMcpGraph(context);
+  const nodesById = new Map(graph.nodes.map(n => [n.id, n]));
+  const inits =
+    context.sqlDb || context.requireDatabase
+      ? (await createRepositories(requireMcpSqlDb(context)).transformation.listInitiatives()).map(i => i.record)
+      : createDefaultInitiatives();
+
+  const rawList: Array<Record<string, unknown>> = Array.isArray(args.impacts)
+    ? (args.impacts as Array<Record<string, unknown>>)
+    : [
+        {
+          objectId: args.objectId,
+          objectName: args.objectName,
+          objectType: args.objectType,
+          changeType: args.changeType,
+          changeCategories: args.changeCategories,
+          stepId: args.stepId,
+          optionId: args.optionId,
+          optionIds: args.optionIds,
+          replacesObjectId: args.replacesObjectId,
+          hasMastershipChange: args.hasMastershipChange,
+          informationId: args.informationId,
+          rationale: args.rationale
+        }
+      ];
+
+  const items = rawList.map((imp) => {
+    const objectId = String(imp.objectId || "");
+    const gNode = nodesById.get(objectId);
+    const categories = Array.isArray(imp.changeCategories) ? (imp.changeCategories as string[]) : undefined;
+    const hasMastership = Boolean(imp.hasMastershipChange || categories?.includes("Masterskap"));
+    const infoId = imp.informationId ? String(imp.informationId) : undefined;
+    if (hasMastership) {
+      const infoNode = infoId ? nodesById.get(infoId) : undefined;
+      if (!infoNode || infoNode.type !== "Information") {
+        throw new HttpDomainError(
+          400,
+          "Påverkan med 'Masterskap' (eller hasMastershipChange: true) måste ange ett giltigt informationId till ett Informationsobjekt."
+        );
+      }
+    }
+    return {
+      proposalKind: "Paverkan" as const,
+      confidence: 88,
+      rationale: String(imp.rationale || `Föreslagen påverkan (${String(imp.changeType || "")})`),
+      impactPayload: {
+        initiativeId: String(args.initiativeId || ""),
+        objectId,
+        objectName: String(imp.objectName || gNode?.name || objectId),
+        objectType: String(imp.objectType || gNode?.type || "Applikation"),
+        changeType: String(imp.changeType || "Förändras") as
+          | "Införs"
+          | "Förändras"
+          | "Avvecklas"
+          | "Tar över"
+          | "Ej påverkad",
+        changeCategories: categories,
+        stepId: imp.stepId ? String(imp.stepId) : undefined,
+        optionId: imp.optionId ? String(imp.optionId) : undefined,
+        optionIds: imp.optionIds as string[] | undefined,
+        replacesObjectId: imp.replacesObjectId ? String(imp.replacesObjectId) : undefined,
+        ...(hasMastership ? { hasMastershipChange: true } : {}),
+        ...(infoId ? { informationId: infoId } : {})
+      }
+    };
+  });
+
+  const batchInput = {
+    batchId: args.batchId ? String(args.batchId) : undefined,
+    batchTitle: args.batchTitle ? String(args.batchTitle) : `Påverkansförslag för ${String(args.initiativeId || "")}`,
+    agentSource: "MCP Impact Agent",
+    dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : options.defaultDryRun,
+    alsoAffectedLookup: (objId: string, excludeId: string) =>
+      findOtherInitiativesTouchingObject(objId, excludeId, inits),
+    items
+  };
+  const res = context.sqlDb
+    ? await submitStructuralProposalsBatchInDb(context.sqlDb, batchInput)
+    : buildStructuralProposalsBatch(batchInput);
+  return JSON.stringify({ ...res, created: res.proposals }, null, 2);
+}
 
 export const initiativesAndGovernanceHandlers: Record<string, McpToolHandler> = {
   list_initiatives: async (_args, context) => {
-    const inits = context.sqlDb
-      ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
-      : undefined;
-    return JSON.stringify(listInitiatives(undefined, inits), null, 2);
+    const repo = context.sqlDb ? createRepositories(context.sqlDb).transformation : null;
+    const [inits, decs] = repo
+      ? await Promise.all([
+          repo.listInitiatives().then(l => l.map(i => i.record)),
+          repo.listDecisions().then(l => new Map(l.map(d => [d.record.id, d.record])))
+        ])
+      : [undefined, undefined];
+    return JSON.stringify(listInitiatives(undefined, inits, decs), null, 2);
+  },
+
+  list_initiative_steps: async (args, context) => {
+    const db = requireMcpSqlDb(context);
+    const initiativeId = String(args.initiativeId || "").trim();
+    if (!initiativeId) throw new HttpDomainError(400, "initiativeId krävs.");
+    const steps = await createRepositories(db).transformation.listInitiativeSteps(initiativeId);
+    return JSON.stringify({ initiativeId, steps }, null, 2);
+  },
+
+  list_document_links: async (args, context) => {
+    const db = requireMcpSqlDb(context);
+    const documentLinks = await createRepositories(db).transformation.listDocumentLinks({
+      initiativeId: args.initiativeId ? String(args.initiativeId) : undefined,
+      decisionId: args.decisionId ? String(args.decisionId) : undefined
+    });
+    return JSON.stringify({ documentLinks }, null, 2);
   },
 
   list_intersections: async (_args, context) => {
     const graph = await resolveMcpGraph(context);
-    const inits = context.sqlDb
-      ? (await createRepositories(context.sqlDb).transformation.listInitiatives()).map(i => i.record)
-      : undefined;
+    const repo = context.sqlDb ? createRepositories(context.sqlDb).transformation : null;
+    const [inits, decs] = repo
+      ? await Promise.all([
+          repo.listInitiatives().then(l => l.map(i => i.record)),
+          repo.listDecisions().then(l => new Map(l.map(d => [d.record.id, d.record])))
+        ])
+      : [undefined, undefined];
     return JSON.stringify(
-      { intersections: detectPortfolioIntersections(graph.nodes, graph.edges, inits) },
+      { intersections: detectPortfolioIntersections(graph.nodes, graph.edges, inits, decs) },
       null,
       2
     );
@@ -209,42 +322,9 @@ export const initiativesAndGovernanceHandlers: Record<string, McpToolHandler> = 
     return JSON.stringify(res, null, 2);
   },
 
-  propose_impacts: async (args, context) => {
-    const inits =
-      context.sqlDb || context.requireDatabase
-        ? (await createRepositories(requireMcpSqlDb(context)).transformation.listInitiatives()).map(i => i.record)
-        : createDefaultInitiatives();
-    const batchInput = {
-      batchId: args.batchId,
-      batchTitle: args.batchTitle || `Påverkansförslag för ${args.initiativeId}`,
-      agentSource: "MCP Impact Agent",
-      dryRun: Boolean(args.dryRun),
-      alsoAffectedLookup: (objId: string, excludeId: string) =>
-        findOtherInitiativesTouchingObject(objId, excludeId, inits),
-      items: (args.impacts || []).map((imp: Record<string, unknown>) => ({
-        proposalKind: "Paverkan" as const,
-        confidence: 88,
-        rationale: String(imp.rationale || `Föreslagen påverkan (${String(imp.changeType || "")})`),
-        impactPayload: {
-          initiativeId: String(args.initiativeId || ""),
-          objectId: String(imp.objectId || ""),
-          objectName: String(imp.objectName || ""),
-          objectType: String(imp.objectType || "Applikation"),
-          changeType: String(imp.changeType || "Förändras") as
-            | "Införs"
-            | "Förändras"
-            | "Avvecklas"
-            | "Tar över"
-            | "Ej påverkad",
-          changeCategories: imp.changeCategories as string[] | undefined,
-          optionIds: imp.optionIds as string[] | undefined,
-          replacesObjectId: imp.replacesObjectId as string | undefined
-        }
-      }))
-    };
-    const res = context.sqlDb
-      ? await submitStructuralProposalsBatchInDb(context.sqlDb, batchInput)
-      : buildStructuralProposalsBatch(batchInput);
-    return JSON.stringify(res, null, 2);
-  }
+  propose_impacts: async (args, context) =>
+    submitImpactProposalsViaMcp(args, context, { defaultDryRun: false }),
+
+  propose_initiative_impact: async (args, context) =>
+    submitImpactProposalsViaMcp(args, context, { defaultDryRun: true })
 };

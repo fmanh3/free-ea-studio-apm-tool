@@ -81,6 +81,8 @@
 
 # Modul 4: Initiativ, krav & upphandling (transformationRepo, scenarier & Zon 4-effekter)
 /backend/src/db/repos/transformationRepo.ts @fmanh3
+/backend/src/db/repos/transformationRepoHelpers.ts @fmanh3
+/backend/src/services/decisionsEngine.ts @fmanh3
 /backend/src/services/initiativesEngine.ts @fmanh3
 /backend/src/services/requirementsEngine.ts @fmanh3
 /backend/src/services/procurementEngine.ts @fmanh3

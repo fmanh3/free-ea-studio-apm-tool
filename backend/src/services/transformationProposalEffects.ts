@@ -3,7 +3,12 @@ import { resolveVendorDomain } from "../types/coreTypes";
 import { HttpDomainError, SqlDatabase } from "../db/database";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { createTransformationRepo } from "../db/repos/transformationRepo";
-import { applyInitiativeImpactToRecord, findOtherInitiativesTouchingObject } from "./initiativesEngine";
+import {
+  applyInitiativeImpactToRecord,
+  collectPlannedMastershipTransitions,
+  findOtherInitiativesTouchingObject
+} from "./initiativesEngine";
+import type { PlannedMastershipTransitionDto } from "../../../shared";
 import {
   applyUpsertProcurementRequirement,
   buildP24ReviewProposalForImpactRow,
@@ -15,6 +20,21 @@ import {
   type StructuralProposalRecord,
   type SubmitStructuralBatchInput
 } from "./proposalsEngine";
+
+export async function resolvePlannedMastershipTransitionsInDb(
+  sqlDb: SqlDatabase
+): Promise<PlannedMastershipTransitionDto[]> {
+  const transRepo = createTransformationRepo(sqlDb);
+  const [initEntries, decEntries] = await Promise.all([
+    transRepo.listInitiatives(),
+    transRepo.listDecisions()
+  ]);
+  const decisionsById = new Map(decEntries.map((d) => [d.record.id, d.record]));
+  return collectPlannedMastershipTransitions(
+    initEntries.map((i) => i.record),
+    decisionsById
+  );
+}
 
 export async function resolveTransformationAlsoAffectedLookup(
   txDb: SqlDatabase
@@ -49,7 +69,13 @@ export async function applyApprovedTransformationProposalInTx(
       objectName: imp.objectName,
       objectType: imp.objectType,
       changeType: imp.changeType,
-      changeCategories: imp.changeCategories
+      changeCategories: imp.changeCategories,
+      stepId: imp.stepId,
+      optionIds: imp.optionIds,
+      replacesObjectId: imp.replacesObjectId,
+      hasMastershipChange: imp.hasMastershipChange,
+      informationId: imp.informationId,
+      rationale: current.rationale
     });
     await transRepo.upsertInitiative(updatedInitiative, { expectedRevision: initEntry.revision });
 
@@ -86,6 +112,8 @@ export async function applyApprovedTransformationProposalInTx(
         requirementText: rp.requirementText,
         typ: rp.typ,
         typMotivering: rp.typMotivering || "Godkänt ur granskningskön",
+        ...(rp.weight !== undefined ? { weight: rp.weight } : {}),
+        ...(rp.planDependency ? { planDependency: rp.planDependency } : {}),
         isDriver: rp.isDriver,
         acceptanceCriterion: rp.acceptanceCriterion
       });
@@ -106,7 +134,7 @@ export async function applyApprovedTransformationProposalInTx(
         triggerReason: rv.triggerReason,
         addedAt: new Date().toISOString()
       });
-      if (!updatedProc.valDecision.options.some(o => o.targetObjectId === rv.objectId)) {
+      if (updatedProc.type !== "Intern prövning" && !updatedProc.valDecision.options.some(o => o.targetObjectId === rv.objectId)) {
         updatedProc.valDecision.options.push({
           id: `opt-rev-${rv.objectId}`,
           name: `Befintligt objekt: ${rv.objectName}`,

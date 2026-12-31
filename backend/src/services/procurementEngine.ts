@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { EANode } from "../types/coreTypes";
-import { SqlDatabase, bindTransactionAsDatabase } from "../db/database";
+import { HttpDomainError, SqlDatabase, bindTransactionAsDatabase } from "../db/database";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { createTransformationRepo } from "../db/repos/transformationRepo";
 import {
@@ -10,6 +10,7 @@ import {
 } from "./initiativesEngine";
 import {
   compareRequirementVersions,
+  createDefaultRequirementLibraryVersions,
   CustomRequirementRecord,
   DeliveryForm,
   getRequirementsForVersion,
@@ -287,30 +288,49 @@ export function evaluateVendorConcentrationWarnings(
 
   for (const opt of options) {
     if (opt.isReference) continue; // Jämför konkurrerande vägval
-    let vId = opt.vendorId;
-    if (!vId && opt.targetObjectId && productMap.has(opt.targetObjectId)) {
-      vId = productMap.get(opt.targetObjectId)?.vendorId;
+    const vendorIds = new Set<string>();
+    if (opt.vendorId && vendorMap.has(opt.vendorId)) {
+      vendorIds.add(opt.vendorId);
     }
-    if (!vId || !vendorMap.has(vId)) continue;
-    const vendor = vendorMap.get(vId)!;
-
-    // 1. Corporate group chain
-    const corpRoot = getCorporateRootVendor(vendor.id, vendorMap);
-    if (corpRoot) {
-      if (!byCorpRoot.has(corpRoot.id)) {
-        byCorpRoot.set(corpRoot.id, { rootName: corpRoot.name, opts: [] });
+    if (opt.targetObjectId && productMap.has(opt.targetObjectId)) {
+      const pVendorId = productMap.get(opt.targetObjectId)?.vendorId;
+      if (pVendorId && vendorMap.has(pVendorId)) vendorIds.add(pVendorId);
+    }
+    for (const link of opt.objectLinks ?? []) {
+      if (vendorMap.has(link.objectId)) {
+        vendorIds.add(link.objectId);
       }
-      byCorpRoot.get(corpRoot.id)!.opts.push(opt);
+      const linkedProduct = productMap.get(link.objectId);
+      if (linkedProduct?.vendorId && vendorMap.has(linkedProduct.vendorId)) {
+        vendorIds.add(linkedProduct.vendorId);
+      }
     }
 
-    // 2. Underlying cloud / infrastructure owner
-    const infraId = vendor.infraOwnerId || (vendor.id === "vendor-5" || vendor.id === "vendor-1" ? vendor.id : undefined);
-    if (infraId && vendorMap.has(infraId)) {
-      const infraVendor = vendorMap.get(infraId)!;
-      if (!byInfra.has(infraVendor.id)) {
-        byInfra.set(infraVendor.id, { infraName: infraVendor.name, opts: [] });
+    for (const vId of vendorIds) {
+      const vendor = vendorMap.get(vId);
+      if (!vendor) continue;
+
+      // 1. Corporate group chain
+      const corpRoot = getCorporateRootVendor(vendor.id, vendorMap);
+      if (corpRoot) {
+        const group = byCorpRoot.get(corpRoot.id) ?? { rootName: corpRoot.name, opts: [] };
+        if (!group.opts.some(existing => existing.id === opt.id)) {
+          group.opts.push(opt);
+        }
+        byCorpRoot.set(corpRoot.id, group);
       }
-      byInfra.get(infraVendor.id)!.opts.push(opt);
+
+      // 2. Underlying cloud / infrastructure owner
+      const infraId =
+        vendor.infraOwnerId || (vendor.id === "vendor-5" || vendor.id === "vendor-1" ? vendor.id : undefined);
+      if (infraId && vendorMap.has(infraId)) {
+        const infraVendor = vendorMap.get(infraId)!;
+        const group = byInfra.get(infraVendor.id) ?? { infraName: infraVendor.name, opts: [] };
+        if (!group.opts.some(existing => existing.id === opt.id)) {
+          group.opts.push(opt);
+        }
+        byInfra.set(infraVendor.id, group);
+      }
     }
   }
 
@@ -473,6 +493,7 @@ export function getProcurementDetail(
 
   return {
     ...proc,
+    procurement: proc,
     requirementSelectionState: proc.kravurvalState,
     requirements: proc.requirements.map(r => ({
       ...r,
@@ -490,6 +511,79 @@ export function getProcurementDetail(
   };
 }
 
+function sheetForArea(area: string): ProcurementSheetName {
+  const lower = area.toLowerCase();
+  if (lower.includes("säkerhet") || lower.includes("gdpr") || lower.includes("identitet") || lower.includes("nis2")) {
+    return "1 Baskrav";
+  }
+  if (lower.includes("drift") || lower.includes("saas") || lower.includes("resiliens") || lower.includes("integration")) {
+    return "3 Leverans- & SaaS-krav";
+  }
+  return "2 Funktionella krav";
+}
+
+function assembleInitialProcurementRequirements(
+  initiative: InitiativeRecord | undefined,
+  latestVersion: RequirementLibraryVersion,
+  customRequirements: readonly CustomRequirementRecord[],
+  type: ProcurementRecord["type"]
+): ProcurementRequirementItem[] {
+  const deliveryFilter: DeliveryForm | undefined =
+    type === "Intern prövning" ? "Egen drift" : type === "SaaS-upphandling" ? "SaaS" : undefined;
+
+  const selectedIds = new Set(initiative?.selectedLibraryReqIds ?? []);
+  const libReqs = latestVersion.requirements.filter((r) => {
+    const forms = r.deliveryForms ?? r.leveransformer ?? [];
+    if (deliveryFilter && forms.length > 0 && !forms.includes(deliveryFilter)) return false;
+    return selectedIds.size === 0 || selectedIds.has(r.id) || r.mustOrShould === "Redogör";
+  });
+  const effectiveLib = libReqs.length > 0 ? libReqs : latestVersion.requirements.slice(0, 5);
+
+  const items: ProcurementRequirementItem[] = effectiveLib.map((r) => ({
+    id: `preq-${r.id.toLowerCase()}`,
+    source: "Bibliotek",
+    key: r.id,
+    title: r.title,
+    sheet: sheetForArea(r.area),
+    area: r.area,
+    requirementText: r.requirementText,
+    catalogType: r.mustOrShould,
+    requirementType: r.mustOrShould,
+    typeChanged: false,
+    catalogTyp: r.mustOrShould,
+    typ: r.mustOrShould,
+    typChanged: false,
+    ...(r.weight !== undefined ? { weight: r.weight } : {}),
+    ...(r.planDependency ? { planDependency: r.planDependency } : {}),
+    isDriver: false
+  }));
+
+  for (const c of customRequirements) {
+    if (c.status === "Retired") continue;
+    if (c.initiativeId && initiative && c.initiativeId !== initiative.id) continue;
+    items.push({
+      id: `preq-${c.id.toLowerCase()}`,
+      source: "Manuell",
+      key: c.id,
+      title: c.title,
+      sheet: sheetForArea(c.area),
+      area: c.area,
+      requirementText: c.requirementText,
+      catalogType: c.mustOrShould,
+      requirementType: c.mustOrShould,
+      typeChanged: false,
+      catalogTyp: c.mustOrShould,
+      typ: c.mustOrShould,
+      typChanged: false,
+      ...(c.weight !== undefined ? { weight: c.weight } : {}),
+      ...(c.planDependency ? { planDependency: c.planDependency } : {}),
+      isDriver: false
+    });
+  }
+
+  return items;
+}
+
 export function createOrUpdateProcurement(
   input: {
     id?: string;
@@ -498,50 +592,93 @@ export function createOrUpdateProcurement(
     type?: ProcurementRecord["type"];
     description?: string;
     actor?: string;
+    reviewedObjects?: Array<{
+      objectId: string;
+      objectName?: string;
+      objectType?: string;
+      triggerReason?: string;
+      addedAt?: string;
+    }>;
   },
   existingProc?: ProcurementRecord,
-  versions?: readonly RequirementLibraryVersion[]
+  versions?: readonly RequirementLibraryVersion[],
+  options?: {
+    customRequirements?: readonly CustomRequirementRecord[];
+    initiative?: InitiativeRecord;
+    nodes?: readonly EANode[];
+  }
 ): ProcurementRecord {
+  const nodeMap = new Map((options?.nodes ?? []).map((n) => [n.id, n]));
+  const now = new Date().toISOString();
+  const normalizedReviewed = (input.reviewedObjects ?? []).map((rev) => {
+    const gNode = nodeMap.get(rev.objectId);
+    if (nodeMap.size > 0 && !gNode) {
+      throw new HttpDomainError(400, `Prövningsobjekt '${rev.objectId}' hittades inte i arkitekturgrafen.`);
+    }
+    return {
+      objectId: rev.objectId,
+      objectName: gNode?.name || rev.objectName || rev.objectId,
+      objectType: gNode?.type || rev.objectType || "Applikation",
+      triggerReason: rev.triggerReason || "Manuellt tillagd i prövning (P24)",
+      addedAt: rev.addedAt || now
+    };
+  });
+
   if (existingProc) {
+    const mergedReviewed = [...existingProc.reviewedObjects];
+    for (const rev of normalizedReviewed) {
+      if (!mergedReviewed.some((r) => r.objectId === rev.objectId)) {
+        mergedReviewed.push(rev);
+      }
+    }
     return {
       ...structuredClone(existingProc),
       title: input.title || existingProc.title,
       type: input.type || existingProc.type,
-      description: input.description ?? existingProc.description
+      description: input.description ?? existingProc.description,
+      reviewedObjects: mergedReviewed
     };
   }
 
-  const libMeta = listRequirementLibraryVersions(versions);
-  const latestVer = libMeta.versions.reduce((max, v) => Math.max(max, v.versionNumber), 1);
+  const activeVersions =
+    versions && versions.length > 0 ? versions : createDefaultRequirementLibraryVersions();
+  const latestVersion = activeVersions[activeVersions.length - 1];
+  const procType = input.type || "Hybrid utvärdering";
   const actor = input.actor || "Arkitekt";
-  const now = new Date().toISOString();
+  const id = input.id?.trim() || `proc-${crypto.randomUUID().split("-")[0]}`;
+  const initialRequirements = assembleInitialProcurementRequirements(
+    options?.initiative,
+    latestVersion,
+    options?.customRequirements ?? [],
+    procType
+  );
 
   return {
-    id: `proc-${crypto.randomUUID().split("-")[0]}`,
+    id,
     initiativeId: input.initiativeId,
     title: input.title,
-    type: input.type || "Hybrid utvärdering",
+    type: procType,
     description: input.description || "",
     createdAt: now,
     createdBy: actor,
-    libraryVersionNumber: latestVer,
+    libraryVersionNumber: latestVersion.versionNumber,
     kravurvalState: "Utkast",
     selectedImpactIds: [],
     selectedCapabilityIds: [],
-    requirements: [],
-    reviewedObjects: [],
+    requirements: initialRequirements,
+    reviewedObjects: normalizedReviewed,
     goNoGoDecision: {
-      id: `dec-gng-${crypto.randomUUID().split("-")[0]}`,
+      id: `dec-gng-${id}`,
       gateKind: "GoNoGo",
       title: `Beslut 1 (Go/No-Go): ${input.title}`,
       status: "Utredning",
       options: [
-        { id: "gng-go", name: "Go — Genomför prövning", deliveryForm: "SaaS", isRecommended: true },
-        { id: "gng-nogo", name: "No-Go — Avstå", deliveryForm: "On-prem" }
+        { id: `gng-go-${id}`, name: "Go — Genomför prövning", deliveryForm: "SaaS", isRecommended: true },
+        { id: `gng-nogo-${id}`, name: "No-Go — Avstå", deliveryForm: "On-prem" }
       ]
     },
     valDecision: {
-      id: `dec-val-${crypto.randomUUID().split("-")[0]}`,
+      id: `dec-val-${id}`,
       gateKind: "Val",
       title: `Beslut 2 (Val): ${input.title}`,
       status: "Utredning",
@@ -560,17 +697,82 @@ export async function upsertProcurementInDb(
     type?: ProcurementRecord["type"];
     description?: string;
     actor?: string;
+    reviewedObjects?: Array<{
+      objectId: string;
+      objectName?: string;
+      objectType?: string;
+      triggerReason?: string;
+    }>;
   }
 ): Promise<ProcurementRecord> {
   const repo = createTransformationRepo(sqlDb);
-  const existing = input.id ? await repo.getProcurementById(input.id) : null;
-  const versions = await repo.listRequirementLibraryVersions();
-  const next = createOrUpdateProcurement(input, existing?.record, versions.length > 0 ? versions : undefined);
+  const graphRepo = createGraphRepo(sqlDb);
+  const [existing, versions, customReqs, initEntry, graph] = await Promise.all([
+    input.id ? repo.getProcurementById(input.id) : Promise.resolve(null),
+    repo.listRequirementLibraryVersions(),
+    repo.listCustomRequirements(),
+    repo.getInitiativeById(input.initiativeId),
+    graphRepo.getGraph()
+  ]);
+  const next = createOrUpdateProcurement(
+    input,
+    existing?.record,
+    versions.length > 0 ? versions : undefined,
+    {
+      customRequirements: customReqs,
+      initiative: initEntry?.record,
+      nodes: graph.nodes
+    }
+  );
   const saved = await repo.upsertProcurement(
     next,
     existing ? { expectedRevision: existing.revision } : undefined
   );
   return saved.record;
+}
+
+export async function addReviewedObjectToProcurementInDb(
+  sqlDb: SqlDatabase,
+  procurementId: string,
+  input: { objectId: string; triggerReason?: string; actor?: string }
+): Promise<ProcurementRecord> {
+  return sqlDb.withTransaction(async (tx) => {
+    const txDb = bindTransactionAsDatabase(tx, sqlDb.dialect);
+    const repo = createTransformationRepo(txDb);
+    const graphRepo = createGraphRepo(txDb);
+    const [existing, graph] = await Promise.all([
+      repo.getProcurementById(procurementId),
+      graphRepo.getGraph()
+    ]);
+    if (!existing) throw new HttpDomainError(404, `Upphandling '${procurementId}' hittades inte.`);
+    const node = graph.nodes.find((n) => n.id === input.objectId);
+    if (!node) {
+      throw new HttpDomainError(400, `Objekt '${input.objectId}' hittades inte i arkitekturgrafen.`);
+    }
+    const nextProc = structuredClone(existing.record);
+    if (!nextProc.reviewedObjects.some((r) => r.objectId === node.id)) {
+      nextProc.reviewedObjects.push({
+        objectId: node.id,
+        objectName: node.name,
+        objectType: node.type,
+        triggerReason: input.triggerReason || "Manuellt tillagd för prövning",
+        addedAt: new Date().toISOString()
+      });
+    }
+    if (
+      nextProc.type !== "Intern prövning" &&
+      !nextProc.valDecision.options.some((o) => o.targetObjectId === node.id)
+    ) {
+      nextProc.valDecision.options.push({
+        id: `opt-rev-${node.id}`,
+        name: `Befintligt objekt: ${node.name}`,
+        deliveryForm: "Egen drift",
+        targetObjectId: node.id
+      });
+    }
+    const saved = await repo.upsertProcurement(nextProc, { expectedRevision: existing.revision });
+    return saved.record;
+  });
 }
 
 export interface UpsertProcurementRequirementInput {
@@ -581,12 +783,14 @@ export interface UpsertProcurementRequirementInput {
   sheet?: ProcurementSheetName;
   area?: string;
   requirementText: string;
-  catalogType?: "Skall" | "Bör";
-  catalogTyp?: "Skall" | "Bör";
+  catalogType?: ProcurementReqType;
+  catalogTyp?: ProcurementReqType;
   requirementType?: ProcurementReqType;
   typ?: ProcurementReqType;
   typeOverrideRationale?: string;
   typMotivering?: string;
+  weight?: 1 | 2 | 3 | 4 | 5;
+  planDependency?: "Included" | "AddOn" | "Unknown";
   isDriver?: boolean;
   acceptanceCriterion?: string;
   actor?: string;
@@ -643,6 +847,16 @@ export function applyUpsertProcurementRequirement(
     typ: resolvedTyp,
     typChanged,
     typMotivering: trimmedRationale,
+    ...(input.weight !== undefined
+      ? { weight: input.weight }
+      : existing?.weight !== undefined
+      ? { weight: existing.weight }
+      : {}),
+    ...(input.planDependency !== undefined
+      ? { planDependency: input.planDependency }
+      : existing?.planDependency
+      ? { planDependency: existing.planDependency }
+      : {}),
     isDriver: Boolean(input.isDriver ?? existing?.isDriver),
     acceptanceCriterion: input.acceptanceCriterion?.trim() ?? existing?.acceptanceCriterion
   };
@@ -765,22 +979,23 @@ export function applyProcurementVersionChoice(
   rationale: string,
   actor: string,
   versions?: readonly RequirementLibraryVersion[],
-  customRequirements?: readonly CustomRequirementRecord[]
+  customRequirements?: readonly CustomRequirementRecord[],
+  targetVersionNumber?: number
 ): ProcurementRecord {
-  if (!rationale || !rationale.trim()) {
-    const err = new Error("Motivering krävs vid val mellan 'Följ med' och 'Stanna kvar'.") as Error & {
-      statusCode?: number;
-    };
-    err.statusCode = 400;
-    throw err;
-  }
-
   const nextProc = structuredClone(proc);
-  const libMeta = listRequirementLibraryVersions(versions);
-  const latestVer = libMeta.versions.reduce((max, v) => Math.max(max, v.versionNumber), 1);
+  const libMeta = listRequirementLibraryVersions(versions, customRequirements);
+  const latestVer =
+    targetVersionNumber ?? libMeta.versions.reduce((max, v) => Math.max(max, v.versionNumber), 1);
   const now = new Date().toISOString();
 
   if (choice === "stay") {
+    if (!rationale || !rationale.trim()) {
+      const err = new Error("Motivering krävs vid val att 'Stanna kvar'.") as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 400;
+      throw err;
+    }
     nextProc.stayedAtVersionBefore = latestVer;
     nextProc.versionDecisionRationale = rationale.trim();
     nextProc.events.push({
@@ -791,29 +1006,42 @@ export function applyProcurementVersionChoice(
       comment: rationale.trim()
     });
   } else {
-    const latestReqs = getRequirementsForVersion(
+    const targetReqs = getRequirementsForVersion(
       { versionNumber: latestVer },
       versions,
       customRequirements
     ).requirements;
-    const latestByKey = new Map(latestReqs.map(r => [r.id, r]));
+    const byKey = new Map(targetReqs.map(r => [r.id, r]));
+    const byPreviousKey = new Map(
+      targetReqs.filter(r => Boolean(r.previousReqId)).map(r => [r.previousReqId!, r])
+    );
+
     for (const req of nextProc.requirements) {
-      if (req.key && latestByKey.has(req.key)) {
-        const libR = latestByKey.get(req.key)!;
+      if (!req.key) continue;
+      const libR = byKey.get(req.key) ?? byPreviousKey.get(req.key);
+      if (libR) {
+        req.key = libR.id;
         req.title = libR.title;
         req.requirementText = libR.requirementText;
         req.catalogTyp = libR.mustOrShould;
+        req.catalogType = libR.mustOrShould;
+        if (!req.typChanged) {
+          req.typ = libR.mustOrShould;
+          req.requirementType = libR.mustOrShould;
+        }
+        if (libR.weight !== undefined) req.weight = libR.weight;
+        if (libR.planDependency) req.planDependency = libR.planDependency;
       }
     }
     nextProc.libraryVersionNumber = latestVer;
     nextProc.stayedAtVersionBefore = undefined;
-    nextProc.versionDecisionRationale = rationale.trim();
+    nextProc.versionDecisionRationale = rationale?.trim() || "Uppgraderad till senaste kravkatalog";
     nextProc.events.push({
       timestamp: now,
       event: `Uppgraderade kravurval till kravbibliotek v${latestVer} (Följ med)`,
       actor,
       source: "Versionsval",
-      comment: rationale.trim()
+      comment: nextProc.versionDecisionRationale
     });
   }
   return nextProc;
@@ -824,7 +1052,8 @@ export async function resolveProcurementVersionChoiceInDb(
   procurementId: string,
   choice: "follow" | "stay",
   rationale: string,
-  actor: string
+  actor: string,
+  targetVersionNumber?: number
 ): Promise<ProcurementRecord> {
   return sqlDb.withTransaction(async tx => {
     const repo = createTransformationRepo(bindTransactionAsDatabase(tx, sqlDb.dialect));
@@ -838,11 +1067,50 @@ export async function resolveProcurementVersionChoiceInDb(
       rationale,
       actor,
       versions.length > 0 ? versions : undefined,
-      customReqs.length > 0 ? customReqs : undefined
+      customReqs.length > 0 ? customReqs : undefined,
+      targetVersionNumber
     );
     const saved = await repo.upsertProcurement(updated, { expectedRevision: existing.revision });
     return saved.record;
   });
+}
+
+/**
+ * Envägsbefordran (#112 / #349): När ett beslutsalternativ vinner befordras
+ * kandidatobjekt (`Produkt` & `Leverantor`) ur `isCandidate: true` över
+ * `targetObjectId`, `vendorId` samt polymorfa `objectLinks`.
+ */
+export function promoteDecisionOptionCandidates(
+  opt: DecisionOptionRecord,
+  nodes: readonly EANode[]
+): EANode[] {
+  const promotedNodes: EANode[] = [];
+  const promotedSet = new Set<string>();
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  const linkObjectIds = (opt.objectLinks ?? []).map(link => link.objectId);
+  const promoteIds = Array.from(
+    new Set([opt.targetObjectId, opt.vendorId, ...linkObjectIds].filter(Boolean) as string[])
+  );
+
+  const promoteNode = (node: EANode | undefined) => {
+    if (!node || (node.type !== "Produkt" && node.type !== "Leverantor")) return;
+    if (!node.isCandidate || promotedSet.has(node.id)) return;
+    promotedNodes.push({
+      ...node,
+      isCandidate: false,
+      description: node.description.replace(/\s*\[Kandidat[^\]]*\]/gi, "").trim()
+    });
+    promotedSet.add(node.id);
+  };
+
+  for (const id of promoteIds) {
+    const n = nodeMap.get(id);
+    promoteNode(n);
+    if (n?.type === "Produkt" && n.vendorId) {
+      promoteNode(nodeMap.get(n.vendorId));
+    }
+  }
+  return promotedNodes;
 }
 
 export function applyProcurementGateDecision(
@@ -867,36 +1135,11 @@ export function applyProcurementGateDecision(
   gate.decidedBy = actor;
   gate.decidedAt = now;
 
-  // Envägsbefordran (#112): Om ett kandidatobjekt vinner i Beslut 2 (Val) befordras Produkt + Leverantör ur isCandidate!
-  const promotedNodes: EANode[] = [];
-  const promotedSet = new Set<string>();
-  if (gateKind === "Val" && gate.status === "Beslutat") {
-    const nodeMap = new Map(nodes.map(n => [n.id, n]));
-    const promoteIds = Array.from(new Set([opt.targetObjectId, opt.vendorId].filter(Boolean) as string[]));
-    for (const id of promoteIds) {
-      const n = nodeMap.get(id);
-      if (n && (n.type === "Produkt" || n.type === "Leverantor") && n.isCandidate && !promotedSet.has(n.id)) {
-        promotedNodes.push({
-          ...n,
-          isCandidate: false,
-          description: n.description.replace(/\s*\[Kandidat[^\]]*\]/gi, "").trim()
-        });
-        promotedSet.add(n.id);
-      }
-      if (n?.type === "Produkt" && n.vendorId) {
-        const v = nodeMap.get(n.vendorId);
-        if (v && (v.type === "Produkt" || v.type === "Leverantor") && v.isCandidate && !promotedSet.has(v.id)) {
-          promotedNodes.push({
-            ...v,
-            isCandidate: false,
-            description: v.description.replace(/\s*\[Kandidat[^\]]*\]/gi, "").trim()
-          });
-          promotedSet.add(v.id);
-        }
-      }
-    }
-  }
-  const promotedIds = Array.from(promotedSet);
+  const promotedNodes =
+    gateKind === "Val" && gate.status === "Beslutat"
+      ? promoteDecisionOptionCandidates(opt, nodes)
+      : [];
+  const promotedIds = promotedNodes.map(n => n.id);
 
   nextProc.events.push({
     timestamp: now,
@@ -977,6 +1220,8 @@ export function prepareRequirementProposalInput(
       typ?: ProcurementReqType;
       typeOverrideRationale?: string;
       typMotivering?: string;
+      weight?: 1 | 2 | 3 | 4 | 5;
+      planDependency?: "Included" | "AddOn" | "Unknown";
       isDriver?: boolean;
       acceptanceCriterion?: string;
       conflictImpactNote?: string;
@@ -1032,6 +1277,8 @@ export function prepareRequirementProposalInput(
         requirementText: raw.requirementText,
         typ: raw.requirementType ?? raw.typ ?? "Skall",
         typMotivering: raw.typeOverrideRationale ?? raw.typMotivering,
+        ...(raw.weight !== undefined ? { weight: raw.weight } : {}),
+        ...(raw.planDependency ? { planDependency: raw.planDependency } : {}),
         isDriver: raw.isDriver,
         acceptanceCriterion: raw.acceptanceCriterion,
         duplicateWarnings: itemDupes,
