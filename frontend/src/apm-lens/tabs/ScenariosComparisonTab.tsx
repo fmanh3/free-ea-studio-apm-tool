@@ -1,5 +1,7 @@
 import { Check, Columns, Play, Star } from "../ApmIcons";
 import type { ScenarioRecord } from "../apmQuestionsCatalog";
+import { UnifiedDecisionsSection } from "../initiatives/UnifiedDecisionsSection";
+import type { GraphNodeSummary } from "../initiatives/zone4UiTypes";
 
 interface ScenariosComparisonTabProps {
   scenariosList: ScenarioRecord[];
@@ -8,6 +10,8 @@ interface ScenariosComparisonTabProps {
   activeScenario: ScenarioRecord;
   onOpenAiSummary: () => void;
   onCommitDecision: (altId: string) => Promise<void>;
+  nodes?: GraphNodeSummary[];
+  onRefreshData?: () => void;
 }
 
 export function ScenariosComparisonTab({
@@ -16,7 +20,9 @@ export function ScenariosComparisonTab({
   onChangeSelectedScenarioId,
   activeScenario,
   onOpenAiSummary,
-  onCommitDecision
+  onCommitDecision,
+  nodes = [],
+  onRefreshData
 }: ScenariosComparisonTabProps) {
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -158,6 +164,12 @@ export function ScenariosComparisonTab({
           </table>
         </div>
       </div>
+
+      <UnifiedDecisionsSection
+        defaultScope="Scenario"
+        nodes={nodes}
+        onDecisionChanged={onRefreshData}
+      />
     </div>
   );
 }

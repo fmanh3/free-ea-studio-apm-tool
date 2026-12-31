@@ -386,6 +386,9 @@ describe("Del M3.3 (#350): Frontend Zon 4 — Enhetliga beslut, Initiativsteg, M
         if (u.endsWith("/api/boards") && method === "GET") {
           return jsonResponse({ boards: [{ id: "board-1", name: "Huvudritning" }] });
         }
+        if (u.endsWith("/api/catalog") && method === "GET") {
+          return jsonResponse([]);
+        }
         if (u.endsWith("/api/boards/board-1") && method === "GET") {
           return jsonResponse({
             board: { id: "board-1", name: "Huvudritning" },
@@ -398,7 +401,7 @@ describe("Del M3.3 (#350): Frontend Zon 4 — Enhetliga beslut, Initiativsteg, M
           return jsonResponse({ deleted: true, id: "doc-2" });
         }
         if (u.includes("/api/document-links") && method === "GET") {
-          return jsonResponse({ documentLinks });
+          return jsonResponse({ documentLinks: docLinks });
         }
         if (u.includes("/api/document-links") && method === "POST") {
           const created = {
@@ -607,6 +610,7 @@ describe("Del M3.3 (#350): Frontend Zon 4 — Enhetliga beslut, Initiativsteg, M
             decision: {
               id: "dec-new-2",
               ...body,
+              options: (body.options || []).map((o, idx) => ({ id: o.id || `opt-new-${idx + 1}`, ...o })),
               status: "Utredning"
             },
             revision: 1,
@@ -838,54 +842,49 @@ describe("Del M3.3 (#350): Frontend Zon 4 — Enhetliga beslut, Initiativsteg, M
       },
       renderElement: async React => {
         const mod = await viteServer.ssrLoadModule("/src/apm-lens/initiatives/HotspotsAndLibrarySection.tsx");
-        const { useState } = React;
-        function Wrapper() {
-          const [reqs, setReqs] = useState(customReqs);
-          return React.createElement(mod.HotspotsAndLibrarySection, {
-            mode: "library",
-            intersections: [],
-            overlap: [],
-            libMeta: { versions: [{ versionNumber: 2, versionLabel: "v2", requirementsCount: 1 }] },
-            selectedVer: 2,
-            onSelectVer: () => {},
-            deliveryFilter: "ALL",
-            onDeliveryFilterChange: () => {},
-            verDiff: { added: [], modified: [], renamed: [{ fromId: "SEC-001", toId: "SAAS-SEC-001", title: "Kryptering" }] },
-            libReqs: {
-              requirements: [
-                {
-                  id: "SAAS-SEC-001",
-                  previousReqId: "SEC-001",
-                  area: "Säkerhet",
-                  leveransformer: ["SaaS"],
-                  title: "Kryptering i vila",
-                  requirementText: "Redogör för nyckelhantering.",
-                  mustOrShould: "Redogör",
-                  weight: 3,
-                  planDependency: "AddOn"
-                }
-              ],
-              customRequirements: reqs
-            },
-            customArea: "Arkitektur",
-            onCustomAreaChange: () => {},
-            customTitle: "",
-            onCustomTitleChange: () => {},
-            customText: "",
-            onCustomTextChange: () => {},
-            onCreateCustomReq: e => e.preventDefault(),
-            onTransitionCustomReqLifecycle: async (reqId, targetStatus, publishToLibrary) => {
-              const res = await fetch(`/api/requirement-libraries/custom/${reqId}/lifecycle`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ targetStatus, publishToLibrary })
-              });
-              const d = await res.json();
-              setReqs([d.customRequirement]);
-            }
-          });
-        }
-        return React.createElement(Wrapper);
+        return React.createElement(mod.HotspotsAndLibrarySection, {
+          mode: "library",
+          intersections: [],
+          overlap: [],
+          libMeta: { versions: [{ versionNumber: 2, versionLabel: "v2", requirementsCount: 1 }] },
+          selectedVer: 2,
+          onSelectVer: () => {},
+          deliveryFilter: "ALL",
+          onDeliveryFilterChange: () => {},
+          verDiff: { added: [], modified: [], renamed: [{ fromId: "SEC-001", toId: "SAAS-SEC-001", title: "Kryptering" }] },
+          libReqs: {
+            requirements: [
+              {
+                id: "SAAS-SEC-001",
+                previousReqId: "SEC-001",
+                area: "Säkerhet",
+                leveransformer: ["SaaS"],
+                title: "Kryptering i vila",
+                requirementText: "Redogör för nyckelhantering.",
+                mustOrShould: "Redogör",
+                weight: 3,
+                planDependency: "AddOn"
+              }
+            ],
+            customRequirements: customReqs
+          },
+          customArea: "Arkitektur",
+          onCustomAreaChange: () => {},
+          customTitle: "",
+          onCustomTitleChange: () => {},
+          customText: "",
+          onCustomTextChange: () => {},
+          onCreateCustomReq: e => e.preventDefault(),
+          onTransitionCustomReqLifecycle: async (reqId, targetStatus, publishToLibrary) => {
+            const res = await fetch(`/api/requirement-libraries/custom/${reqId}/lifecycle`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ targetStatus, publishToLibrary })
+            });
+            const d = await res.json();
+            customReqs[0] = d.customRequirement;
+          }
+        });
       }
     });
 
@@ -903,6 +902,7 @@ describe("Del M3.3 (#350): Frontend Zon 4 — Enhetliga beslut, Initiativsteg, M
       );
       assert.ok(proposeBtn, "Custom requirement lifecycle button 'Föreslå till katalog' should exist");
       await libHarness.click(proposeBtn);
+      await libHarness.render();
       await libHarness.wait(
         () => (libHarness.container.textContent || "").includes("Föreslaget"),
         "custom req transitions to Proposed"
@@ -939,6 +939,9 @@ describe("Del M3.3 (#350): Frontend Zon 4 — Enhetliga beslut, Initiativsteg, M
         }
         if (u.endsWith("/api/procurements/proc-int-1") && method === "GET") {
           return jsonResponse(procStore);
+        }
+        if (u.includes("/api/procurements/proc-billing-1") || u.includes("/api/decisions/proc-billing-1/assessments")) {
+          return jsonResponse({ error: "Hittades ej" }, 404);
         }
         if (u.includes("/api/decisions/proc-int-1/assessments") && method === "GET") {
           return jsonResponse(matrixData);
@@ -1148,27 +1151,16 @@ describe("Del M3.3 (#350): Frontend Zon 4 — Enhetliga beslut, Initiativsteg, M
           proposalsPosted.push(body);
           return jsonResponse({ createdCount: 1, crossInitiativeWarnings: [] });
         }
-        if (u.includes("/api/boards")) {
-          return jsonResponse({ boards: [] });
+        if (u.endsWith("/api/boards") && method === "GET") {
+          return jsonResponse({ boards: [{ id: "board-1", name: "Huvudritning" }] });
         }
-        return jsonResponse({});
-      },
-      renderElement: async React => {
-        const rfMod = await viteServer.ssrLoadModule("reactflow");
-        const ctxMod = await viteServer.ssrLoadModule("/src/ea-studio/EaStudioContext.tsx");
-        const ribMod = await viteServer.ssrLoadModule("/src/ea-studio/EaStudioRibbonAndTabs.tsx");
-        const modalMod = await viteServer.ssrLoadModule("/src/ea-studio/ProposeImpactsModal.tsx");
-        const { useEaStudio } = await viteServer.ssrLoadModule("/src/ea-studio/useEaStudio.ts");
-        const { useEffect, useRef } = React;
-
-        function StudioProbe() {
-          const { core } = useEaStudio();
-          const { setPages, setActivePageId } = core;
-          const didInitRef = useRef(false);
-          useEffect(() => {
-            if (didInitRef.current) return;
-            didInitRef.current = true;
-            setPages([
+        if (u.endsWith("/api/catalog") && method === "GET") {
+          return jsonResponse([]);
+        }
+        if (u.includes("/api/boards/board-1") && method === "GET") {
+          return jsonResponse({
+            board: { id: "board-1", name: "Huvudritning" },
+            pages: [
               {
                 id: "wf-page-1",
                 name: "Omställning Q3",
@@ -1177,48 +1169,55 @@ describe("Del M3.3 (#350): Frontend Zon 4 — Enhetliga beslut, Initiativsteg, M
                 nodes: [],
                 edges: []
               }
-            ]);
-            setActivePageId("wf-page-1");
-          }, [setPages, setActivePageId]);
-          return React.createElement(
-            "div",
-            null,
-            React.createElement(ribMod.EaStudioRibbonAndTabs, {
-              isLeftSidebarOpen: false,
-              toggleLeftSidebar: () => {},
-              isInspectorOpen: false,
-              toggleInspector: () => {},
-              showPalette: false,
-              setShowPalette: () => {},
-              setShowMatrixModal: () => {},
-              setShowCompareModal: () => {},
-              setShowPageCompareModal: () => {},
-              setShowProposeImpactsModal: () => {},
-              setWorkspaceModalTab: () => {},
-              setShowGuideModal: () => {}
-            }),
-            React.createElement(modalMod.ProposeImpactsModal, {
-              pageName: "Omställning Q3",
-              activePageId: "wf-page-1",
-              nodes: [
-                {
-                  id: "n-1",
-                  type: "systemNode",
-                  position: { x: 0, y: 0 },
-                  data: { label: "SAP Invoice Scheduler", apmObjectId: "app-3", changeStatus: "Avvecklas" }
-                }
-              ],
-              edges: [],
-              getApiUrl: p => p,
-              onClose: () => {}
-            })
-          );
+            ]
+          });
         }
+        return jsonResponse({});
+      },
+      renderElement: async React => {
+        const rfMod = await viteServer.ssrLoadModule("reactflow");
+        const ctxMod = await viteServer.ssrLoadModule("/src/ea-studio/EaStudioContext.tsx");
+        const ribMod = await viteServer.ssrLoadModule("/src/ea-studio/EaStudioRibbonAndTabs.tsx");
+        const modalMod = await viteServer.ssrLoadModule("/src/ea-studio/ProposeImpactsModal.tsx");
+
+        const children = React.createElement(
+          "div",
+          null,
+          React.createElement(ribMod.EaStudioRibbonAndTabs, {
+            isLeftSidebarOpen: false,
+            toggleLeftSidebar: () => {},
+            isInspectorOpen: false,
+            toggleInspector: () => {},
+            showPalette: false,
+            setShowPalette: () => {},
+            setShowMatrixModal: () => {},
+            setShowCompareModal: () => {},
+            setShowPageCompareModal: () => {},
+            setShowProposeImpactsModal: () => {},
+            setWorkspaceModalTab: () => {},
+            setShowGuideModal: () => {}
+          }),
+          React.createElement(modalMod.ProposeImpactsModal, {
+            pageName: "Omställning Q3",
+            activePageId: "wf-page-1",
+            nodes: [
+              {
+                id: "n-1",
+                type: "systemNode",
+                position: { x: 0, y: 0 },
+                data: { label: "SAP Invoice Scheduler", apmObjectId: "app-3", changeStatus: "Avvecklas" }
+              }
+            ],
+            edges: [],
+            getApiUrl: p => p,
+            onClose: () => {}
+          })
+        );
 
         return React.createElement(
           rfMod.ReactFlowProvider,
           null,
-          React.createElement(ctxMod.EaStudioProvider, null, React.createElement(StudioProbe))
+          React.createElement(ctxMod.EaStudioProvider, null, children)
         );
       }
     });

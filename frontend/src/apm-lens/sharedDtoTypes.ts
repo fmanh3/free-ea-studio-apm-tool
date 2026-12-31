@@ -36,6 +36,7 @@ export type {
   ObjectRelationGroupDto,
   ObjectRelationTargetDto,
   PlaceholderOwnerAnomalyDto,
+  PlannedMastershipTransitionDto,
   PriorityActionClassDto,
   PriorityActionDto,
   QualityExceptionDto,

@@ -1,4 +1,6 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import type { InitiativeRecord } from "@shared";
+import { getApiUrl } from "../apm-lens/apiClient";
 import { objectTypes, paletteGroups } from "./architectureModel";
 import {
   DownloadCloud,
@@ -52,6 +54,45 @@ export function EaStudioRibbonAndTabs({
   const [toolbarTab, setToolbarTab] = useState<ToolbarTab>("start");
   const [activePaletteGroup, setActivePaletteGroup] = useState<string>("business");
   const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+  const [stepByPageId, setStepByPageId] = useState<
+    Record<string, { stepTitle: string; status: string; initiativeName: string }>
+  >({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadInitiativeSteps = async () => {
+      try {
+        const token = localStorage.getItem("labb_token") || "";
+        const res = await fetch(getApiUrl("/api/initiatives"), {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok || cancelled) return;
+        const list = (await res.json()) as InitiativeRecord[] | { initiatives?: InitiativeRecord[] };
+        const arr = Array.isArray(list) ? list : list.initiatives || [];
+        const map: Record<string, { stepTitle: string; status: string; initiativeName: string }> = {};
+        for (const init of arr) {
+          for (const step of init.steps || []) {
+            if (step.eaBoardPageId) {
+              map[step.eaBoardPageId] = {
+                stepTitle: step.title,
+                status: step.status,
+                initiativeName: init.name
+              };
+            }
+          }
+        }
+        if (!cancelled) {
+          setStepByPageId(map);
+        }
+      } catch (err) {
+        console.error("[EaStudioRibbonAndTabs] Kunde inte hämta initiativsteg:", err);
+      }
+    };
+    void loadInitiativeSteps();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const { core, collab, storage, lenses, editing } = useEaStudio();
   const { selectedNodeId, selectedEdgeId, pages, activePageId, activeBoardName, nodes } = core;
   const nodesCount = nodes.length;
@@ -123,6 +164,15 @@ export function EaStudioRibbonAndTabs({
 
               {normalizePageReviewStatus(page.reviewStatus) === "Approved" && (
                 <span className="text-[9px] text-purple-400" title="Granskad / Fastställd vy (Låst)">🔒</span>
+              )}
+
+              {stepByPageId[page.id] && (
+                <span
+                  className="px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-500/40 text-purple-200 text-[9px] font-mono"
+                  title={`${stepByPageId[page.id].initiativeName} (${stepByPageId[page.id].status})`}
+                >
+                  🎯 {stepByPageId[page.id].stepTitle}
+                </span>
               )}
 
               {editingPageId === page.id ? (

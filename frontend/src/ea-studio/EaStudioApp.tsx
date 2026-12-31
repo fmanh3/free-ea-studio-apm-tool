@@ -252,6 +252,7 @@ function EaStudioAppContent() {
       {showProposeImpactsModal && (
         <ProposeImpactsModal
           pageName={activePage?.name || "Aktiv flik"}
+          activePageId={activePageId}
           nodes={nodes}
           edges={edges}
           getApiUrl={getApiUrl}

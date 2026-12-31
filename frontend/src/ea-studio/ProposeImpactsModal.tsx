@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { resolveCanvasNodeApmObjectId } from "@shared";
+import { resolveCanvasNodeApmObjectId, type InitiativeStepRecord } from "@shared";
 import type { Edge, Node } from "reactflow";
 
 interface InitiativeOptionSummary {
@@ -13,6 +13,7 @@ interface InitiativeSummary {
   name: string;
   level?: string;
   options?: InitiativeOptionSummary[];
+  steps?: InitiativeStepRecord[];
 }
 
 interface CrossInitiativeAlsoInEntry {
@@ -23,6 +24,7 @@ interface CrossInitiativeAlsoInEntry {
 
 interface ProposeImpactsModalProps {
   pageName: string;
+  activePageId?: string;
   nodes: Node[];
   edges: Edge[];
   getApiUrl: (path: string) => string;
@@ -43,6 +45,7 @@ interface CandidateImpact {
 
 export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
   pageName,
+  activePageId,
   nodes,
   edges,
   getApiUrl,
@@ -51,6 +54,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
   const [initiatives, setInitiatives] = useState<InitiativeSummary[]>([]);
   const [selectedInitiativeId, setSelectedInitiativeId] = useState<string>("");
   const [selectedOptionId, setSelectedOptionId] = useState<string>("");
+  const [selectedStepId, setSelectedStepId] = useState<string>("");
   const [dryRunWarnings, setDryRunWarnings] = useState<Record<string, CrossInitiativeAlsoInEntry[]>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submittedSummary, setSubmittedSummary] = useState<string | null>(null);
@@ -103,24 +107,37 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
   const [candidates, setCandidates] = useState<CandidateImpact[]>(initialCandidates);
 
   useEffect(() => {
+    let cancelled = false;
     const loadInits = async () => {
       try {
         const token = localStorage.getItem("labb_token") || "";
         const res = await fetch(getApiUrl("/api/initiatives"), {
           headers: { Authorization: `Bearer ${token}` }
         });
-        if (res.ok) {
+        if (res.ok && !cancelled) {
           const list = await res.json();
-          const arr = Array.isArray(list) ? list : list.initiatives || [];
+          const arr: InitiativeSummary[] = Array.isArray(list) ? list : list.initiatives || [];
           setInitiatives(arr);
-          if (arr.length > 0) setSelectedInitiativeId(arr[0].id);
+          const matchedInit = activePageId
+            ? arr.find(i => (i.steps || []).some(s => s.eaBoardPageId === activePageId))
+            : undefined;
+          if (matchedInit) {
+            setSelectedInitiativeId(matchedInit.id);
+            const matchedStep = (matchedInit.steps || []).find(s => s.eaBoardPageId === activePageId);
+            if (matchedStep) setSelectedStepId(matchedStep.id);
+          } else if (arr.length > 0) {
+            setSelectedInitiativeId(arr[0].id);
+          }
         }
       } catch (err) {
         console.error("Kunde inte hämta initiativ:", err);
       }
     };
-    loadInits();
-  }, [getApiUrl]);
+    void loadInits();
+    return () => {
+      cancelled = true;
+    };
+  }, [getApiUrl, activePageId]);
 
   // Run dry-run collision check ("Även i") whenever initiative or candidates change
   useEffect(() => {
@@ -150,6 +167,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
                 objectName: c.objectName,
                 objectType: c.objectType,
                 changeType: c.changeType,
+                ...(selectedStepId ? { stepId: selectedStepId } : {}),
                 optionIds: selectedOptionId ? [selectedOptionId] : undefined,
                 replacesObjectId: c.replacesObjectId
               }
@@ -175,7 +193,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
       }
     };
     runDry();
-  }, [selectedInitiativeId, selectedOptionId, candidates, getApiUrl]);
+  }, [selectedInitiativeId, selectedOptionId, selectedStepId, candidates, getApiUrl]);
 
   const activeInit = initiatives.find(i => i.id === selectedInitiativeId);
 
@@ -205,6 +223,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
               objectName: c.objectName,
               objectType: c.objectType,
               changeType: c.changeType,
+              ...(selectedStepId ? { stepId: selectedStepId } : {}),
               optionIds: selectedOptionId ? [selectedOptionId] : undefined,
               replacesObjectId: c.replacesObjectId
             }
@@ -269,7 +288,7 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-950 p-3.5 rounded-xl border border-slate-800">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-950 p-3.5 rounded-xl border border-slate-800">
                 <div>
                   <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Målinitiativ (Zon 4)</label>
                   <select
@@ -277,12 +296,37 @@ export const ProposeImpactsModal: React.FC<ProposeImpactsModalProps> = ({
                     onChange={e => {
                       setSelectedInitiativeId(e.target.value);
                       setSelectedOptionId("");
+                      const nextInit = initiatives.find(i => i.id === e.target.value);
+                      const matched = activePageId
+                        ? (nextInit?.steps || []).find(s => s.eaBoardPageId === activePageId)
+                        : undefined;
+                      setSelectedStepId(matched?.id || "");
                     }}
                     className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-white font-bold outline-none focus:border-purple-500"
                   >
                     {initiatives.map(i => (
                       <option key={i.id} value={i.id}>
                         [{i.level}] {i.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                    Initiativsteg (valfritt)
+                  </label>
+                  <select
+                    aria-label="Initiativsteg för påverkansförslag"
+                    value={selectedStepId}
+                    onChange={e => setSelectedStepId(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-purple-300 font-bold outline-none focus:border-purple-500"
+                  >
+                    <option value="">Inget specifikt steg</option>
+                    {(activeInit?.steps || []).map(st => (
+                      <option key={st.id} value={st.id}>
+                        #{st.sortOrder} {st.title}
+                        {st.eaBoardPageId === activePageId ? " (Denna flik)" : ""}
                       </option>
                     ))}
                   </select>

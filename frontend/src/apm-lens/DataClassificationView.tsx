@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getApiUrl, getAuthHeaders, notifyIfUnauthorized } from "./apiClient";
 import {
   deriveTechnicalObjectSecurity,
@@ -12,7 +12,11 @@ import {
   type InformationHierarchyRow,
   type SecurityLevel
 } from "./quality/InformationHierarchyTable";
-import type { InformationTriStateFlagName } from "./sharedDtoTypes";
+import type {
+  InformationHierarchyReportDto,
+  InformationTriStateFlagName,
+  PlannedMastershipTransitionDto
+} from "./sharedDtoTypes";
 
 export type { InformationGraphNodeRef as GraphNodeRef, SecurityLevel };
 
@@ -57,6 +61,37 @@ export function DataClassificationView({
   const [optimisticNodes, setOptimisticNodes] = useState<Record<string, InformationGraphNodeRef>>({});
   const [savingNodeId, setSavingNodeId] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [transitionsByInfoId, setTransitionsByInfoId] = useState<
+    Record<string, PlannedMastershipTransitionDto[]>
+  >({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadHierarchyTransitions = async () => {
+      try {
+        const res = await fetch(getApiUrl("/api/information/hierarchy"), {
+          headers: getAuthHeaders()
+        });
+        if (!res.ok || cancelled) return;
+        const report = (await res.json()) as Partial<InformationHierarchyReportDto>;
+        const map: Record<string, PlannedMastershipTransitionDto[]> = {};
+        for (const node of report.flatNodes || []) {
+          if (node.plannedMastershipTransitions && node.plannedMastershipTransitions.length > 0) {
+            map[node.id] = node.plannedMastershipTransitions;
+          }
+        }
+        if (!cancelled) {
+          setTransitionsByInfoId(map);
+        }
+      } catch (err) {
+        console.error("[DataClassificationView] Kunde inte hämta masterskapsövergångar:", err);
+      }
+    };
+    void loadHierarchyTransitions();
+    return () => {
+      cancelled = true;
+    };
+  }, [nodes.length]);
 
   const effectiveNodes = useMemo(
     () => nodes.map(n => optimisticNodes[n.id] ?? n),
@@ -125,7 +160,8 @@ export function DataClassificationView({
         effectiveLevel: treeSecurity.effectiveSecurity as SecurityLevel | null,
         effectiveConfidentiality: treeSecurity.effectiveConfidentiality,
         owner: ownerNode?.name || "Informationsägare",
-        triStateFlags
+        triStateFlags,
+        plannedMastershipTransitions: transitionsByInfoId[n.id] || []
       });
     }
 
@@ -152,7 +188,7 @@ export function DataClassificationView({
       if (!visitedOut.has(r.id)) appendSubtree(r);
     }
     return ordered;
-  }, [effectiveNodes, edges]);
+  }, [effectiveNodes, edges, transitionsByInfoId]);
 
   const derivedSystemClassifications = useMemo(() => {
     const typedNodes = effectiveNodes as unknown as EANode[];

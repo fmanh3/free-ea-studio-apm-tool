@@ -2,54 +2,81 @@ import { useState, useEffect, useCallback, useMemo, type FormEvent } from "react
 import { ProcurementWorkspacePanel } from "./ProcurementWorkspacePanel";
 import { DecisionComparisonMatrixView } from "./DecisionComparisonMatrixView";
 import { getApiUrl } from "./apiClient";
-import { HotspotsAndLibrarySection } from "./initiatives/HotspotsAndLibrarySection";
+import {
+  HotspotsAndLibrarySection,
+  type CapabilityOverlapItem,
+  type IntersectionHotspotItem,
+  type RequirementLibraryData,
+  type RequirementLibraryMeta,
+  type RequirementVersionDiff
+} from "./initiatives/HotspotsAndLibrarySection";
 import {
   BaselineAndP25Section,
-  type BaselineDeliveryForm
+  type BaselineDeliveryForm,
+  type BaselinePreviewData
 } from "./initiatives/BaselineAndP25Section";
+import { DocumentLinksPanel } from "./initiatives/DocumentLinksPanel";
+import { InitiativeGovernanceCard } from "./initiatives/InitiativeGovernanceCard";
+import { InitiativeStepsSection } from "./initiatives/InitiativeStepsSection";
+import { InitiativeImpactsTable } from "./initiatives/InitiativeImpactsTable";
+import { UnifiedDecisionsSection } from "./initiatives/UnifiedDecisionsSection";
+import type {
+  CustomRequirementStatus,
+  DerivedImpactBfsResult,
+  EnrichedInitiativeDetail,
+  GraphNodeSummary,
+  InitiativeRecord,
+  RequirementPlanDependency,
+  RequirementSharpness
+} from "./initiatives/zone4UiTypes";
 
-type SubTab = "initiatives" | "hotspots" | "library" | "baseline_p25" | "procurement" | "comparison_matrix";
+type SubTab =
+  | "initiatives"
+  | "decisions"
+  | "hotspots"
+  | "library"
+  | "baseline_p25"
+  | "procurement"
+  | "comparison_matrix";
 
 export function InitiativesHubView({
   nodes = [],
   onDataChanged
 }: {
-  nodes?: any[];
+  nodes?: GraphNodeSummary[];
   onDataChanged?: () => void;
 }) {
   const [subTab, setSubTab] = useState<SubTab>("initiatives");
-  const [initiatives, setInitiatives] = useState<any[]>([]);
+  const [initiatives, setInitiatives] = useState<InitiativeRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string>("init-slag-1");
   const [inspectOptionId, setInspectOptionId] = useState<string>("");
-  const [detail, setDetail] = useState<any>(null);
-  const [derivedBfs, setDerivedBfs] = useState<any>(null);
+  const [detail, setDetail] = useState<EnrichedInitiativeDetail | null>(null);
+  const [derivedBfs, setDerivedBfs] = useState<DerivedImpactBfsResult | null>(null);
   const [maxHops, setMaxHops] = useState<number>(2);
 
   // Hotspots & Overlap
-  const [intersections, setIntersections] = useState<any[]>([]);
-  const [overlap, setOverlap] = useState<any[]>([]);
+  const [intersections, setIntersections] = useState<IntersectionHotspotItem[]>([]);
+  const [overlap, setOverlap] = useState<CapabilityOverlapItem[]>([]);
 
   // Requirement Library
-  const [libMeta, setLibMeta] = useState<any>(null);
+  const [libMeta, setLibMeta] = useState<RequirementLibraryMeta | null>(null);
   const [selectedVer, setSelectedVer] = useState<number>(2);
   const [deliveryFilter, setDeliveryFilter] = useState<string>("ALL");
-  const [libReqs, setLibReqs] = useState<any>({ requirements: [], customRequirements: [] });
-  const [verDiff, setVerDiff] = useState<any>(null);
+  const [libReqs, setLibReqs] = useState<RequirementLibraryData>({ requirements: [], customRequirements: [] });
+  const [verDiff, setVerDiff] = useState<RequirementVersionDiff | null>(null);
   const [customTitle, setCustomTitle] = useState("");
   const [customText, setCustomText] = useState("");
   const [customArea, setCustomArea] = useState("Verksamhetsspecifikt");
+  const [customSharpness, setCustomSharpness] = useState<RequirementSharpness>("Skall");
+  const [customWeight, setCustomWeight] = useState<number>(3);
+  const [customPlanDependency, setCustomPlanDependency] = useState<RequirementPlanDependency>("Unknown");
 
   // Baseline & P25
   const [baselineDelivery, setBaselineDelivery] = useState<BaselineDeliveryForm>("Egen drift");
-  const [baselinePreview, setBaselinePreview] = useState<any>(null);
+  const [baselinePreview, setBaselinePreview] = useState<BaselinePreviewData | null>(null);
   const [p25ReviewerId, setP25ReviewerId] = useState<string>("person-1");
   const [p25Comment, setP25Comment] = useState<string>("");
   const [p25ResultMsg, setP25ResultMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
-  // Add Impact Form
-  const [newImpObjId, setNewImpObjId] = useState<string>("");
-  const [newImpType, setNewImpType] = useState<string>("Förändras");
-  const [newImpRationale, setNewImpRationale] = useState<string>("");
 
   const headers = useMemo(() => {
     const token = localStorage.getItem("labb_token") || "";
@@ -63,8 +90,8 @@ export function InitiativesHubView({
     try {
       const res = await fetch(getApiUrl("/api/initiatives"), { headers });
       if (res.ok) {
-        const list = await res.json();
-        setInitiatives(list);
+        const list = (await res.json()) as InitiativeRecord[];
+        setInitiatives(Array.isArray(list) ? list : []);
       }
     } catch (err) {
       console.error("Kunde inte hämta initiativ:", err);
@@ -76,18 +103,18 @@ export function InitiativesHubView({
     try {
       const q = inspectOptionId ? `?optionId=${encodeURIComponent(inspectOptionId)}` : "";
       const [detRes, bfsRes] = await Promise.all([
-        fetch(getApiUrl(`/api/initiatives/${selectedId}${q}`), { headers }),
+        fetch(getApiUrl(`/api/initiatives/${encodeURIComponent(selectedId)}${q}`), { headers }),
         fetch(
           getApiUrl(
-            `/api/initiatives/${selectedId}/derived-impact?maxHops=${maxHops}${
+            `/api/initiatives/${encodeURIComponent(selectedId)}/derived-impact?maxHops=${maxHops}${
               inspectOptionId ? `&optionId=${encodeURIComponent(inspectOptionId)}` : ""
             }`
           ),
           { headers }
         )
       ]);
-      if (detRes.ok) setDetail(await detRes.json());
-      if (bfsRes.ok) setDerivedBfs(await bfsRes.json());
+      if (detRes.ok) setDetail((await detRes.json()) as EnrichedInitiativeDetail);
+      if (bfsRes.ok) setDerivedBfs((await bfsRes.json()) as DerivedImpactBfsResult);
     } catch (err) {
       console.error("Kunde inte ladda initiativdetalj:", err);
     }
@@ -96,15 +123,18 @@ export function InitiativesHubView({
   const loadHotspotsAndOverlap = useCallback(async () => {
     try {
       const [intRes, ovRes] = await Promise.all([
-        fetch(getApiUrl("/api/intersections"), { headers }),
+        fetch(getApiUrl("/api/initiatives/hotspots"), { headers }),
         fetch(getApiUrl("/api/initiatives-overlap"), { headers })
       ]);
       if (intRes.ok) {
-        const d = await intRes.json();
-        setIntersections(d.intersections || []);
+        const d = (await intRes.json()) as {
+          hotspots?: IntersectionHotspotItem[];
+          intersections?: IntersectionHotspotItem[];
+        };
+        setIntersections(d.hotspots || d.intersections || []);
       }
       if (ovRes.ok) {
-        const d = await ovRes.json();
+        const d = (await ovRes.json()) as { overlap?: CapabilityOverlapItem[] };
         setOverlap(d.overlap || []);
       }
     } catch (err) {
@@ -123,9 +153,9 @@ export function InitiativesHubView({
         fetch(getApiUrl(`/api/requirement-libraries/requirements?${q.toString()}`), { headers }),
         fetch(getApiUrl("/api/requirement-libraries/compare?from=1&to=2"), { headers })
       ]);
-      if (metaRes.ok) setLibMeta(await metaRes.json());
-      if (reqRes.ok) setLibReqs(await reqRes.json());
-      if (diffRes.ok) setVerDiff(await diffRes.json());
+      if (metaRes.ok) setLibMeta((await metaRes.json()) as RequirementLibraryMeta);
+      if (reqRes.ok) setLibReqs((await reqRes.json()) as RequirementLibraryData);
+      if (diffRes.ok) setVerDiff((await diffRes.json()) as RequirementVersionDiff);
     } catch (err) {
       console.error("Kunde inte ladda kravbibliotek:", err);
     }
@@ -134,14 +164,14 @@ export function InitiativesHubView({
   const loadBaselinePreview = useCallback(async () => {
     if (!selectedId) return;
     try {
-      const res = await fetch(getApiUrl(`/api/initiatives/${selectedId}/baseline`), {
+      const res = await fetch(getApiUrl(`/api/initiatives/${encodeURIComponent(selectedId)}/baseline`), {
         method: "POST",
         headers,
         body: JSON.stringify({ deliveryForm: baselineDelivery, freeze: false })
       });
       if (res.ok) {
-        const d = await res.json();
-        setBaselinePreview(d.preview);
+        const d = (await res.json()) as { preview?: BaselinePreviewData };
+        setBaselinePreview(d.preview ?? null);
       }
     } catch (err) {
       console.error("Kunde inte förhandsgranska kravbild:", err);
@@ -149,17 +179,39 @@ export function InitiativesHubView({
   }, [selectedId, baselineDelivery, headers]);
 
   useEffect(() => {
-    loadInitiatives();
+    let cancelled = false;
+    const run = async () => {
+      if (!cancelled) await loadInitiatives();
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
   }, [loadInitiatives]);
 
   useEffect(() => {
-    loadSelectedDetail();
+    let cancelled = false;
+    const run = async () => {
+      if (!cancelled) await loadSelectedDetail();
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
   }, [loadSelectedDetail]);
 
   useEffect(() => {
-    if (subTab === "hotspots") loadHotspotsAndOverlap();
-    if (subTab === "library") loadLibrary();
-    if (subTab === "baseline_p25") loadBaselinePreview();
+    let cancelled = false;
+    const run = async () => {
+      if (cancelled) return;
+      if (subTab === "hotspots") await loadHotspotsAndOverlap();
+      if (subTab === "library") await loadLibrary();
+      if (subTab === "baseline_p25") await loadBaselinePreview();
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
   }, [subTab, loadHotspotsAndOverlap, loadLibrary, loadBaselinePreview]);
 
   const handleSelectWinningOption = async (optionId: string | undefined) => {
@@ -174,29 +226,6 @@ export function InitiativesHubView({
     await loadSelectedDetail();
   };
 
-  const handleAddImpact = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!newImpObjId || !selectedId) return;
-    const obj = nodes.find(n => n.id === newImpObjId);
-    if (!obj) return;
-    await fetch(getApiUrl(`/api/initiatives/${selectedId}/impacts`), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        objectId: obj.id,
-        objectName: obj.name,
-        objectType: obj.type,
-        changeType: newImpType,
-        changeCategories: ["Integration"],
-        rationale: newImpRationale || "Registrerad via Initiativ-hubben"
-      })
-    });
-    setNewImpObjId("");
-    setNewImpRationale("");
-    await loadSelectedDetail();
-    onDataChanged?.();
-  };
-
   const handleCreateCustomReq = async (e: FormEvent) => {
     e.preventDefault();
     if (!customTitle.trim() || !customText.trim()) return;
@@ -208,7 +237,9 @@ export function InitiativesHubView({
         area: customArea,
         title: customTitle.trim(),
         requirementText: customText.trim(),
-        mustOrShould: "Skall",
+        mustOrShould: customSharpness,
+        weight: customWeight,
+        planDependency: customPlanDependency,
         leveransformer: ["SaaS", "Egen drift", "On-prem"]
       })
     });
@@ -217,8 +248,21 @@ export function InitiativesHubView({
     await loadLibrary();
   };
 
+  const handleTransitionCustomReqLifecycle = async (
+    reqId: string,
+    targetStatus: CustomRequirementStatus,
+    publishToLibrary = false
+  ) => {
+    await fetch(getApiUrl(`/api/requirement-libraries/custom/${encodeURIComponent(reqId)}/lifecycle`), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ targetStatus, publishToLibrary })
+    });
+    await loadLibrary();
+  };
+
   const handleFreezeBaseline = async () => {
-    const res = await fetch(getApiUrl(`/api/initiatives/${selectedId}/baseline`), {
+    const res = await fetch(getApiUrl(`/api/initiatives/${encodeURIComponent(selectedId)}/baseline`), {
       method: "POST",
       headers,
       body: JSON.stringify({ deliveryForm: baselineDelivery, freeze: true })
@@ -232,7 +276,7 @@ export function InitiativesHubView({
   const handleSubmitP25 = async (decision: "Godkänd" | "Återremitterad") => {
     setP25ResultMsg(null);
     const person = nodes.find(n => n.id === p25ReviewerId);
-    const res = await fetch(getApiUrl(`/api/initiatives/${selectedId}/p25-review`), {
+    const res = await fetch(getApiUrl(`/api/initiatives/${encodeURIComponent(selectedId)}/p25-review`), {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -242,11 +286,14 @@ export function InitiativesHubView({
         comment: p25Comment
       })
     });
-    const data = await res.json();
+    const data = (await res.json()) as { error?: string };
     if (res.status === 409) {
-      setP25ResultMsg({ ok: false, text: data.error });
+      setP25ResultMsg({ ok: false, text: data.error || "Jävsspärr aktiverad." });
     } else if (res.ok) {
-      setP25ResultMsg({ ok: true, text: `Oberoende P25-beslut '${decision}' registrerat av ${person?.name || p25ReviewerId}!` });
+      setP25ResultMsg({
+        ok: true,
+        text: `Oberoende P25-beslut '${decision}' registrerat av ${person?.name || p25ReviewerId}!`
+      });
       await loadSelectedDetail();
     } else {
       setP25ResultMsg({ ok: false, text: data.error || "Fel vid P25-prövning." });
@@ -258,37 +305,44 @@ export function InitiativesHubView({
     return list.length > 0
       ? list
       : [
-          { id: "person-0", name: "Alex Exempel", roleTitle: "CISO (Oberoende)" },
-          { id: "person-1", name: "Kim Exempel", roleTitle: "Lösningsarkitekt" },
-          { id: "person-3", name: "Sam Exempel", roleTitle: "Initiativägare" }
+          { id: "person-0", type: "Person", name: "Alex Exempel", roleTitle: "CISO (Oberoende)" },
+          { id: "person-1", type: "Person", name: "Kim Exempel", roleTitle: "Lösningsarkitekt" },
+          { id: "person-3", type: "Person", name: "Sam Exempel", roleTitle: "Initiativägare" }
         ];
   }, [nodes]);
 
+  const refreshInitiativeAndGraph = useCallback(async () => {
+    await loadInitiatives();
+    await loadSelectedDetail();
+    onDataChanged?.();
+  }, [loadInitiatives, loadSelectedDetail, onDataChanged]);
+
   return (
     <div className="space-y-6 animate-fadeIn font-sans">
-      {/* Header & Sub-navigation */}
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <span className="text-[10px] font-extrabold uppercase tracking-widest text-purple-400 font-mono">
-            Zon 4: Initiativ-, Påverkans- &amp; Upphandlingsmotor (Issues #83–#88)
+            Zon 4: Initiativ-, Besluts-, Påverkans- &amp; Upphandlingsmotor
           </span>
           <h2 className="text-lg font-extrabold text-white mt-0.5">
-            Kampanjer, Hotspots, Kravbibliotek &amp; Fryst Kravbild (P25)
+            Kampanjer, Steg, Enhetliga Beslut, Hotspots &amp; Kravbild
           </h2>
         </div>
         <div className="flex flex-wrap gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
           {[
-            { id: "initiatives", label: "1. Initiativ & Alternativmatris" },
-            { id: "hotspots", label: "2. Skärningspunkter & Överlapp" },
-            { id: "library", label: "3. Kravbibliotek & Egna krav" },
-            { id: "baseline_p25", label: "4. Fryst Kravbild & Jäv (P25)" },
-            { id: "procurement", label: "5. Upphandling & Kandidater (#111–#112)" },
-            { id: "comparison_matrix", label: "6. Jämförelsematris & RFI .xlsx (#113–#114)" }
+            { id: "initiatives", label: "1. Initiativ, Steg & Påverkan" },
+            { id: "decisions", label: "2. Beslut & Vägval" },
+            { id: "hotspots", label: "3. Skärningspunkter & Överlapp" },
+            { id: "library", label: "4. Kravbibliotek & Egna krav" },
+            { id: "baseline_p25", label: "5. Fryst Kravbild & Jäv (P25)" },
+            { id: "procurement", label: "6. Upphandling & Intern prövning" },
+            { id: "comparison_matrix", label: "7. Jämförelsematris & RFI .xlsx" }
           ].map(t => (
             <button
               key={t.id}
+              type="button"
               onClick={() => setSubTab(t.id as SubTab)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 subTab === t.id ? "bg-purple-600 text-white shadow" : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -301,7 +355,7 @@ export function InitiativesHubView({
       {/* Initiative Selector Bar */}
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-xs font-bold text-slate-400">Aktivt Initiativ (Kampanj › Slag):</span>
+          <span className="text-xs font-bold text-slate-400">Aktivt Initiativ (Kampanj &rsaquo; Slag):</span>
           <select
             value={selectedId}
             onChange={e => {
@@ -314,21 +368,22 @@ export function InitiativesHubView({
             {initiatives.map(init => (
               <option key={init.id} value={init.id}>
                 {init.level === "Slag" && init.parentInitiativeId ? "↳ " : ""}
-                [{init.level}] {init.name} ({init.startQuarter ? `${init.startQuarter}–${init.endQuarter}` : "Okänd tid"})
+                [{init.level}] {init.name} (
+                {init.startQuarter ? `${init.startQuarter}–${init.endQuarter}` : "Okänd tid"})
               </option>
             ))}
           </select>
         </div>
-        {detail?.options?.length > 0 && (
+        {detail && detail.options.length > 0 && (
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-slate-400">Inspektera/besluta alternativ:</span>
             <select
               value={inspectOptionId || detail.selectedOptionId || ""}
-              onChange={e => handleSelectWinningOption(e.target.value || undefined)}
+              onChange={e => void handleSelectWinningOption(e.target.value || undefined)}
               className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-emerald-300 font-bold"
             >
               <option value="">-- Ännu ej valt (visar Villkorad) --</option>
-              {detail.options.map((o: any) => (
+              {detail.options.map(o => (
                 <option key={o.id} value={o.id}>
                   {o.name} ({o.deliveryForm})
                 </option>
@@ -338,109 +393,31 @@ export function InitiativesHubView({
         )}
       </div>
 
-      {/* SUBTAB 1: INITIATIV, VILLKORAD PÅVERKAN, ALTERNATIVMATRIS & BFS 1-3 LED */}
+      {/* SUBTAB 1: INITIATIV, STYRNING, STEG, PÅVERKAN & DOKUMENTLÄNKAR */}
       {subTab === "initiatives" && detail && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Impacts Table */}
-            <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-              <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                <h3 className="text-sm font-bold text-white">Påverkansrader ({detail.impacts?.length || 0} objekt)</h3>
-                <span className="text-[10px] font-mono text-slate-400">Dynamiskt läge: Gäller / Villkorad / Bortvald</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-800 text-slate-500 uppercase text-[10px]">
-                      <th className="py-2 px-2">Objekt</th>
-                      <th className="py-2 px-2">Förändring</th>
-                      <th className="py-2 px-2">Förändringsslag</th>
-                      <th className="py-2 px-2">Läge</th>
-                      <th className="py-2 px-2">Motivering</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/50">
-                    {(detail.impacts || []).map((imp: any) => (
-                      <tr key={imp.id} className={imp.lage === "Bortvald" ? "opacity-45" : ""}>
-                        <td className="py-2.5 px-2">
-                          <div className="font-bold text-white">{imp.objectName}</div>
-                          <div className="text-[10px] text-slate-500 font-mono">{imp.objectType}</div>
-                        </td>
-                        <td className="py-2.5 px-2">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              imp.changeType === "Avvecklas"
-                                ? "bg-rose-950 text-rose-300 border-rose-500/40"
-                                : imp.changeType === "Införs"
-                                  ? "bg-emerald-950 text-emerald-300 border-emerald-500/40"
-                                  : imp.changeType === "Ej påverkad"
-                                    ? "bg-slate-800 text-slate-400 border-slate-700"
-                                    : "bg-amber-950 text-amber-300 border-amber-500/40"
-                            }`}
-                          >
-                            {imp.changeType}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-2 text-[10px] text-slate-300 font-mono">
-                          {(imp.changeCategories || []).join(", ") || "—"}
-                        </td>
-                        <td className="py-2.5 px-2">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              imp.lage === "Gäller"
-                                ? "bg-emerald-500/15 text-emerald-300"
-                                : imp.lage === "Villkorad"
-                                  ? "bg-amber-500/15 text-amber-300"
-                                  : "bg-slate-800 text-slate-500 line-through"
-                            }`}
-                          >
-                            {imp.lage}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-2 text-[11px] text-slate-400">{imp.rationale || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <InitiativeGovernanceCard
+            detail={detail}
+            nodes={nodes}
+            headers={headers}
+            onSaved={refreshInitiativeAndGraph}
+          />
 
-              {/* Add Impact Form */}
-              <form onSubmit={handleAddImpact} className="pt-3 border-t border-slate-800 grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
-                <select
-                  value={newImpObjId}
-                  onChange={e => setNewImpObjId(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                >
-                  <option value="">-- Välj objekt i grafen --</option>
-                  {nodes.map(n => (
-                    <option key={n.id} value={n.id}>
-                      {n.name} ({n.type})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={newImpType}
-                  onChange={e => setNewImpType(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                >
-                  <option value="Förändras">Förändras</option>
-                  <option value="Införs">Införs</option>
-                  <option value="Avvecklas">Avvecklas</option>
-                  <option value="Tar över">Tar över</option>
-                  <option value="Ej påverkad">Ej påverkad (Avgränsad)</option>
-                </select>
-                <input
-                  type="text"
-                  placeholder="Kort motivering..."
-                  value={newImpRationale}
-                  onChange={e => setNewImpRationale(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded p-2 text-white"
-                />
-                <button type="submit" className="bg-purple-600 hover:bg-purple-500 text-white font-bold rounded p-2">
-                  + Registrera påverkan
-                </button>
-              </form>
-            </div>
+          <InitiativeStepsSection
+            initiativeId={selectedId}
+            steps={detail.steps || []}
+            headers={headers}
+            onStepsChanged={refreshInitiativeAndGraph}
+          />
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <InitiativeImpactsTable
+              initiativeId={selectedId}
+              detail={detail}
+              nodes={nodes}
+              headers={headers}
+              onImpactsChanged={refreshInitiativeAndGraph}
+            />
 
             {/* Derived Impact BFS 1-3 Hops */}
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
@@ -461,17 +438,23 @@ export function InitiativesHubView({
                   <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-xs space-y-1">
                     <div className="flex justify-between">
                       <span className="text-slate-400">Grafstyrka i berörd radie:</span>
-                      <span className="font-mono font-bold text-purple-300">{derivedBfs.graphStrength?.scorePct}% bekräftad</span>
+                      <span className="font-mono font-bold text-purple-300">
+                        {derivedBfs.graphStrength?.scorePct}% bekräftad
+                      </span>
                     </div>
-                    {derivedBfs.graphStrength?.blindSpots?.length > 0 && (
+                    {derivedBfs.graphStrength?.blindSpots && derivedBfs.graphStrength.blindSpots.length > 0 && (
                       <div className="text-[10px] text-amber-400 pt-1">
-                        Kunskapsluckor ({derivedBfs.graphStrength.blindSpots.length}): {derivedBfs.graphStrength.blindSpots[0]}
+                        Kunskapsluckor ({derivedBfs.graphStrength.blindSpots.length}):{" "}
+                        {derivedBfs.graphStrength.blindSpots[0]}
                       </div>
                     )}
                   </div>
                   <div className="max-h-[260px] overflow-y-auto space-y-1.5">
-                    {(derivedBfs.derivedCandidates || []).map((cand: any) => (
-                      <div key={cand.nodeId} className="bg-slate-950 p-2.5 rounded border border-slate-800 flex justify-between items-center text-xs">
+                    {(derivedBfs.derivedCandidates || []).map(cand => (
+                      <div
+                        key={cand.nodeId}
+                        className="bg-slate-950 p-2.5 rounded border border-slate-800 flex justify-between items-center text-xs"
+                      >
                         <div>
                           <div className="font-bold text-slate-200">{cand.name}</div>
                           <div className="text-[10px] text-slate-500">
@@ -489,8 +472,7 @@ export function InitiativesHubView({
             </div>
           </div>
 
-          {/* Option Comparison Matrix (Alternativmatris) */}
-          {detail.options?.length > 0 && (
+          {detail.options.length > 0 && (
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
               <h3 className="text-sm font-bold text-white">Alternativmatris (Jämför påverkan per beslutsalternativ)</h3>
               <div className="overflow-x-auto">
@@ -498,7 +480,7 @@ export function InitiativesHubView({
                   <thead>
                     <tr className="border-b border-slate-800 text-slate-400">
                       <th className="py-2 px-3">Berört objekt</th>
-                      {detail.options.map((opt: any) => (
+                      {detail.options.map(opt => (
                         <th key={opt.id} className="py-2 px-3">
                           {opt.name} ({opt.deliveryForm} &bull; {(opt.estimatedTcoSekPerYear / 1000).toFixed(0)} kSEK/år)
                         </th>
@@ -506,12 +488,13 @@ export function InitiativesHubView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/50">
-                    {(detail.optionMatrix || []).map((row: any) => (
+                    {(detail.optionMatrix || []).map(row => (
                       <tr key={row.objectId}>
                         <td className="py-2 px-3 font-bold text-white">
-                          {row.objectName} <span className="text-[10px] text-slate-500 font-mono">({row.objectType})</span>
+                          {row.objectName}{" "}
+                          <span className="text-[10px] text-slate-500 font-mono">({row.objectType})</span>
                         </td>
-                        {detail.options.map((opt: any) => {
+                        {detail.options.map(opt => {
                           const cell = row.perOption?.[opt.id];
                           return (
                             <td key={opt.id} className="py-2 px-3 font-mono">
@@ -528,10 +511,28 @@ export function InitiativesHubView({
               </div>
             </div>
           )}
+
+          <DocumentLinksPanel
+            initiativeId={selectedId}
+            title={`Dokumentlänkar för ${detail.name}`}
+            onChanged={() => {
+              void loadSelectedDetail();
+            }}
+          />
         </div>
       )}
 
-      {/* SUBTAB 2 & 3: HOTSPOTS & KRAVBIBLIOTEK */}
+      {subTab === "decisions" && (
+        <UnifiedDecisionsSection
+          initiativeId={selectedId}
+          defaultScope="Initiative"
+          nodes={nodes}
+          onDecisionChanged={() => {
+            void refreshInitiativeAndGraph();
+          }}
+        />
+      )}
+
       {(subTab === "hotspots" || subTab === "library") && (
         <HotspotsAndLibrarySection
           mode={subTab}
@@ -550,24 +551,30 @@ export function InitiativesHubView({
           onCustomTitleChange={setCustomTitle}
           customText={customText}
           onCustomTextChange={setCustomText}
-          onCreateCustomReq={handleCreateCustomReq}
+          customSharpness={customSharpness}
+          onCustomSharpnessChange={setCustomSharpness}
+          customWeight={customWeight}
+          onCustomWeightChange={setCustomWeight}
+          customPlanDependency={customPlanDependency}
+          onCustomPlanDependencyChange={setCustomPlanDependency}
+          onCreateCustomReq={e => void handleCreateCustomReq(e)}
+          onTransitionCustomReqLifecycle={handleTransitionCustomReqLifecycle}
         />
       )}
 
-      {/* SUBTAB 4: FRYST KRAVBILD UR 3 KÄLLOR & OBEROENDE P25-JÄVSPRÖVNING */}
       {subTab === "baseline_p25" && detail && (
         <BaselineAndP25Section
           detail={detail}
           baselineDelivery={baselineDelivery}
           onBaselineDeliveryChange={setBaselineDelivery}
-          onFreezeBaseline={handleFreezeBaseline}
+          onFreezeBaseline={() => void handleFreezeBaseline()}
           baselinePreview={baselinePreview}
           p25ReviewerId={p25ReviewerId}
           onP25ReviewerChange={setP25ReviewerId}
           peopleNodes={peopleNodes}
           p25Comment={p25Comment}
           onP25CommentChange={setP25Comment}
-          onSubmitP25={handleSubmitP25}
+          onSubmitP25={dec => void handleSubmitP25(dec)}
           p25ResultMsg={p25ResultMsg}
         />
       )}
@@ -576,6 +583,7 @@ export function InitiativesHubView({
         <ProcurementWorkspacePanel
           initiativeId={selectedId}
           peopleNodes={peopleNodes}
+          nodes={nodes}
           onDataChanged={onDataChanged}
         />
       )}
