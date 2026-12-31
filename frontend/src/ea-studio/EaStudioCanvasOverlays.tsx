@@ -1,13 +1,15 @@
 import type { Dispatch, SetStateAction } from "react";
+import { useAuthPermissions } from "../auth/authPermissionsHook";
 import { Check } from "./eaStudioIconsAndStencils";
 import { LensLegendPanel } from "./LensLegendPanel";
 import { useEaStudio } from "./useEaStudio";
 
 export interface EaStudioCanvasBannersProps {
   isReviewedLocked: boolean;
+  isPermissionReadOnly?: boolean;
 }
 
-export function EaStudioCanvasBanners({ isReviewedLocked }: EaStudioCanvasBannersProps) {
+export function EaStudioCanvasBanners({ isReviewedLocked, isPermissionReadOnly = false }: EaStudioCanvasBannersProps) {
   const { core, collab, storage, editing } = useEaStudio();
   const { activePageId } = core;
   const { collabError, handleRetryCollabConnection: onRetryCollab } = collab;
@@ -66,18 +68,32 @@ export function EaStudioCanvasBanners({ isReviewedLocked }: EaStudioCanvasBanner
         </div>
       )}
 
+      {isPermissionReadOnly && (
+        <div
+          data-testid="studio-readonly-banner"
+          className="bg-sky-950/70 border-b border-sky-500/40 px-4 py-1.5 text-[10px] text-sky-200 flex items-center justify-between z-10 font-medium"
+        >
+          <span className="flex items-center gap-1.5">
+            <span>👁️</span>
+            <span>Skrivskyddat läsläge (<code>studio.read</code>): du kan navigera rittavlor, linser och exportera SVG, men ändringar är inaktiverade.</span>
+          </span>
+        </div>
+      )}
+
       {isReviewedLocked && (
         <div className="bg-purple-950/70 border-b border-purple-500/40 px-4 py-1.5 text-[10px] text-purple-200 flex items-center justify-between z-10 font-medium">
           <span className="flex items-center gap-1.5">
             <span>🔒</span>
             <span>Denna vy är <strong>fastställd och granskad</strong>. Innehållet är skrivskyddat för att förhindra oavsiktliga ändringar.</span>
           </span>
-          <button
-            onClick={() => handleUpdatePageReviewStatus(activePageId, "Draft")}
-            className="text-[9px] underline font-bold text-purple-300 hover:text-white"
-          >
-            Lås upp för redigering
-          </button>
+          {!isPermissionReadOnly && (
+            <button
+              onClick={() => handleUpdatePageReviewStatus(activePageId, "Draft")}
+              className="text-[9px] underline font-bold text-purple-300 hover:text-white"
+            >
+              Lås upp för redigering
+            </button>
+          )}
         </div>
       )}
     </>
@@ -85,6 +101,7 @@ export function EaStudioCanvasBanners({ isReviewedLocked }: EaStudioCanvasBanner
 }
 
 export function EaStudioCanvasOverlays() {
+  const { canWriteStudio } = useAuthPermissions();
   const { core, collab, lenses, editing } = useEaStudio();
   const { otherCursors } = collab;
   const { nodeContextMenu, nodes, historyNodeId, setHistoryNodeId, selectedNodeId, activeOverlay } = core;
@@ -171,8 +188,9 @@ export function EaStudioCanvasOverlays() {
           </div>
 
           <button
+            disabled={!canWriteStudio}
             onClick={() => handleUpdateNodeZIndex(nodeContextMenu.id, "front")}
-            className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 font-semibold flex items-center gap-2 transition-all"
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 disabled:opacity-40 font-semibold flex items-center gap-2 transition-all"
           >
             <svg className="w-3.5 h-3.5 text-purple-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="18 15 12 9 6 15" />
@@ -181,8 +199,9 @@ export function EaStudioCanvasOverlays() {
           </button>
 
           <button
+            disabled={!canWriteStudio}
             onClick={() => handleUpdateNodeZIndex(nodeContextMenu.id, "forward")}
-            className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 font-semibold flex items-center gap-2 transition-all"
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 disabled:opacity-40 font-semibold flex items-center gap-2 transition-all"
           >
             <svg className="w-3.5 h-3.5 text-purple-400/70 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="18 15 12 9 6 15" />
@@ -191,8 +210,9 @@ export function EaStudioCanvasOverlays() {
           </button>
 
           <button
+            disabled={!canWriteStudio}
             onClick={() => handleUpdateNodeZIndex(nodeContextMenu.id, "backward")}
-            className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 font-semibold flex items-center gap-2 transition-all"
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 disabled:opacity-40 font-semibold flex items-center gap-2 transition-all"
           >
             <svg className="w-3.5 h-3.5 text-slate-500/70 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="6 9 12 15 18 9" />
@@ -201,8 +221,9 @@ export function EaStudioCanvasOverlays() {
           </button>
 
           <button
+            disabled={!canWriteStudio}
             onClick={() => handleUpdateNodeZIndex(nodeContextMenu.id, "back")}
-            className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 font-semibold flex items-center gap-2 transition-all"
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 disabled:opacity-40 font-semibold flex items-center gap-2 transition-all"
           >
             <svg className="w-3.5 h-3.5 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="6 9 12 15 18 9" />
@@ -213,8 +234,9 @@ export function EaStudioCanvasOverlays() {
           <div className="border-t border-slate-850/60 my-1"></div>
 
           <button
+            disabled={!canWriteStudio}
             onClick={() => handleDeleteNodeById(nodeContextMenu.id)}
-            className="w-full text-left px-2.5 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 font-bold flex items-center gap-2 transition-all"
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 disabled:opacity-40 font-bold flex items-center gap-2 transition-all"
           >
             <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="3 6 5 6 21 6" />

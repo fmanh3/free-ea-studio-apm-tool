@@ -1,3 +1,4 @@
+import { useAuthPermissions } from "../../auth/authPermissionsHook";
 import { Activity, Database, Layers, Network, PlusCircle, Search, Trash2 } from "../ApmIcons";
 import { computeClientCapabilityRealisers } from "../apmCoreTypes";
 import type { EANodeDraft } from "../apmCoreTypes";
@@ -49,6 +50,7 @@ export function AssetCatalogObjectsPanel({
   onExportODS,
   onImportODS
 }: AssetCatalogObjectsPanelProps) {
+  const { canWriteApm, canAdminInstance } = useAuthPermissions();
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fadeIn">
       {/* Left Panel: Selector + Master List + ODS */}
@@ -94,8 +96,11 @@ export function AssetCatalogObjectsPanel({
             className="bg-transparent text-xs text-white placeholder-slate-500 outline-none w-full"
           />
           <button
+            type="button"
+            disabled={!canWriteApm}
             onClick={() => onSelectEditNode({ type: selectedCatalogType, name: "", description: "" })}
-            className="bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-bold px-2.5 py-1.5 rounded flex items-center gap-1 transition-all"
+            className="bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[10px] font-bold px-2.5 py-1.5 rounded flex items-center gap-1 transition-all"
+            title={canWriteApm ? "Skapa ny EA-tillgång" : "Kräver skrivrättighet i APM Lens (apm.write)"}
           >
             <PlusCircle className="w-3 h-3" /> Skapa Ny
           </button>
@@ -153,19 +158,23 @@ export function AssetCatalogObjectsPanel({
                   </td>
                   <td className="py-3 px-3 text-center">
                     <button
+                      type="button"
+                      disabled={!canWriteApm}
                       onClick={() => {
                         onSelectBlastRadiusNode(null);
                         onSelectEditNode(node);
                       }}
-                      className="text-purple-400 hover:text-purple-300 font-bold hover:underline"
+                      className="text-purple-400 hover:text-purple-300 disabled:opacity-40 disabled:cursor-not-allowed font-bold hover:underline"
                     >
                       Redigera
                     </button>
                   </td>
                   <td className="py-3 px-3 text-center">
                     <button
+                      type="button"
+                      disabled={!canWriteApm}
                       onClick={() => void onDeleteNode(node.id)}
-                      className="text-slate-500 hover:text-rose-400 p-1 rounded hover:bg-slate-800 transition-colors"
+                      className="text-slate-500 hover:text-rose-400 disabled:opacity-40 disabled:cursor-not-allowed p-1 rounded hover:bg-slate-800 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -221,13 +230,16 @@ export function AssetCatalogObjectsPanel({
                 <input
                   type="file"
                   accept=".ods, .xlsx"
+                  disabled={!canAdminInstance}
                   onChange={onImportODS}
                   id="ods-import-file"
                   className="hidden"
                 />
                 <label
                   htmlFor="ods-import-file"
-                  className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-[10px] font-bold text-purple-300 border border-purple-500/25 rounded cursor-pointer transition-colors flex items-center justify-center gap-1"
+                  className={`w-full py-2 bg-slate-900 text-[10px] font-bold text-purple-300 border border-purple-500/25 rounded transition-colors flex items-center justify-center gap-1 ${
+                    canAdminInstance ? "hover:bg-slate-800 cursor-pointer" : "opacity-40 cursor-not-allowed"
+                  }`}
                 >
                   <Layers className="w-3.5 h-3.5 text-purple-400" /> Välj ODS/Excel fil
                 </label>

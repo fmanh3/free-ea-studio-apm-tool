@@ -8,6 +8,7 @@ interface StructuralProposalBatchesSectionProps {
   totalFilteredCount: number;
   filterStatus: "ALL" | "pending" | "accepted" | "rejected";
   busyActionId: string | null;
+  canGovern?: boolean;
   onBatchDecision: (batchId: string, decision: "accepted" | "rejected") => void;
   onStructuralDecision: (id: string, decision: "accepted" | "rejected") => void;
 }
@@ -17,6 +18,7 @@ export function StructuralProposalBatchesSection({
   totalFilteredCount,
   filterStatus,
   busyActionId,
+  canGovern = true,
   onBatchDecision,
   onStructuralDecision
 }: StructuralProposalBatchesSectionProps) {
@@ -80,7 +82,7 @@ export function StructuralProposalBatchesSection({
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        disabled={isBatchBusy}
+                        disabled={isBatchBusy || !canGovern}
                         onClick={() => onBatchDecision(batch.batchId, "rejected")}
                         className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950/80 disabled:opacity-50 border border-rose-500/40 text-rose-300 text-xs font-extrabold transition-colors cursor-pointer"
                       >
@@ -88,7 +90,7 @@ export function StructuralProposalBatchesSection({
                       </button>
                       <button
                         type="button"
-                        disabled={isBatchBusy}
+                        disabled={isBatchBusy || !canGovern}
                         onClick={() => onBatchDecision(batch.batchId, "accepted")}
                         className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold shadow-md shadow-emerald-600/20 transition-colors cursor-pointer"
                       >
@@ -323,7 +325,7 @@ export function StructuralProposalBatchesSection({
                               <div className="flex gap-2 w-full mt-1">
                                 <button
                                   type="button"
-                                  disabled={isBusy}
+                                  disabled={isBusy || !canGovern}
                                   onClick={() => onStructuralDecision(sprop.id, "rejected")}
                                   className="flex-1 py-1.5 px-3 bg-slate-800 hover:bg-rose-950 hover:text-rose-300 hover:border-rose-700/60 disabled:opacity-50 border border-slate-700 text-slate-300 font-bold rounded-lg text-xs transition-colors cursor-pointer"
                                 >
@@ -331,7 +333,7 @@ export function StructuralProposalBatchesSection({
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={isBusy}
+                                  disabled={isBusy || !canGovern}
                                   onClick={() => onStructuralDecision(sprop.id, "accepted")}
                                   className="flex-1 py-1.5 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold rounded-lg text-xs transition-colors shadow-md shadow-emerald-600/20 cursor-pointer"
                                 >

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useAuthPermissions } from "../../auth/authPermissionsHook";
 import { getApiUrl } from "../apiClient";
 import {
   FIELD_CATALOG_SECTIONS,
@@ -29,6 +30,7 @@ export function ObjectExplorerBulkPanel({
   onClearSelection,
   onApplied
 }: ObjectExplorerBulkPanelProps) {
+  const { canWriteApm } = useAuthPermissions();
   const targetTypes = useMemo(() => {
     if (activeFilterType !== "ALL") return [activeFilterType];
     return Array.from(new Set(selectedItems.map(item => item.type)));
@@ -262,9 +264,10 @@ export function ObjectExplorerBulkPanel({
 
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !canWriteApm}
               onClick={() => void handleApplyBulk()}
-              className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-slate-950 font-bold text-xs px-4 py-2 rounded-lg transition-colors"
+              title={canWriteApm ? undefined : "Kräver skrivrättighet i APM Lens (apm.write)"}
+              className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-xs px-4 py-2 rounded-lg transition-colors"
             >
               {busy ? "Uppdaterar..." : "Sätt fält på markerade"}
             </button>

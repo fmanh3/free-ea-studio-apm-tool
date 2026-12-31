@@ -148,6 +148,8 @@
 /frontend/src/App.tsx @fmanh3
 /frontend/src/main.tsx @fmanh3
 /frontend/src/WorkspaceErrorBoundary.tsx @fmanh3
+/frontend/src/auth/ @fmanh3
+/frontend/src/admin/ @fmanh3
 /frontend/src/apm-lens/ApmLensApp.tsx @fmanh3
 /frontend/src/apm-lens/ApmLensSidebar.tsx @fmanh3
 /frontend/src/apm-lens/ApmIcons.tsx @fmanh3

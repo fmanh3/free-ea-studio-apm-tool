@@ -6,6 +6,7 @@ interface FieldProposalsAndIgnoredSectionProps {
   filteredFieldProposals: AgentProposalItem[];
   ignoredKeys: IgnoredProposalKeyEntry[];
   busyActionId: string | null;
+  canGovern?: boolean;
   onFieldDecision: (id: string, decision: "accepted" | "rejected") => void;
   onRestoreIgnoredKey: (dedupKey: string) => void;
 }
@@ -16,6 +17,7 @@ export function FieldProposalsAndIgnoredSection({
   filteredFieldProposals,
   ignoredKeys,
   busyActionId,
+  canGovern = true,
   onFieldDecision,
   onRestoreIgnoredKey
 }: FieldProposalsAndIgnoredSectionProps) {
@@ -120,7 +122,7 @@ export function FieldProposalsAndIgnoredSection({
                         <div className="flex gap-2 w-full mt-2">
                           <button
                             type="button"
-                            disabled={isBusy}
+                            disabled={isBusy || !canGovern}
                             onClick={() => onFieldDecision(prop.id, "rejected")}
                             className="flex-1 py-1.5 px-3 bg-slate-800 hover:bg-rose-950 hover:text-rose-300 hover:border-rose-700/60 disabled:opacity-50 border border-slate-700 text-slate-300 font-bold rounded-lg text-xs transition-colors cursor-pointer"
                           >
@@ -128,7 +130,7 @@ export function FieldProposalsAndIgnoredSection({
                           </button>
                           <button
                             type="button"
-                            disabled={isBusy}
+                            disabled={isBusy || !canGovern}
                             onClick={() => onFieldDecision(prop.id, "accepted")}
                             className="flex-1 py-1.5 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold rounded-lg text-xs transition-colors shadow-md shadow-emerald-600/20 cursor-pointer"
                           >
@@ -204,7 +206,7 @@ export function FieldProposalsAndIgnoredSection({
 
                       <button
                         type="button"
-                        disabled={isBusy}
+                        disabled={isBusy || !canGovern}
                         onClick={() => onRestoreIgnoredKey(entry.dedupKey)}
                         className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-purple-950/80 disabled:opacity-50 border border-purple-500/50 text-purple-300 text-xs font-extrabold transition-colors shrink-0 cursor-pointer"
                       >

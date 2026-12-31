@@ -8,6 +8,7 @@ import ReactFlow, {
 } from "reactflow";
 import "reactflow/dist/style.css";
 import { getApiUrl } from "../apm-lens/apiClient";
+import { useAuthPermissions } from "../auth/authPermissionsHook";
 import { ApmChildrenModal } from "./ApmChildrenModal";
 import { ApmCompareModal } from "./ApmCompareModal";
 import {
@@ -30,6 +31,8 @@ import { WorkspaceToolsModal } from "./WorkspaceToolsModal";
 import { normalizePageReviewStatus, type StudioJumpTarget } from "./eaStudioTypes";
 
 function EaStudioAppContent() {
+  const { canWriteStudio } = useAuthPermissions();
+  const isPermissionReadOnly = !canWriteStudio;
   const { core, collab, storage, lenses, editing } = useEaStudio();
   const {
     nodes,
@@ -91,13 +94,15 @@ function EaStudioAppContent() {
         e.preventDefault();
         toggleInspector();
       } else if (e.key.toLowerCase() === "p" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        setShowPalette(prev => !prev);
+        if (!isPermissionReadOnly) {
+          e.preventDefault();
+          setShowPalette(prev => !prev);
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [toggleLeftSidebar, toggleInspector]);
+  }, [toggleLeftSidebar, toggleInspector, isPermissionReadOnly]);
 
   const rf = useReactFlow();
 
@@ -111,6 +116,7 @@ function EaStudioAppContent() {
   const selectedNode = nodes.find(n => n.id === selectedNodeId);
   const activePage = pages.find(p => p.id === activePageId);
   const isReviewedLocked = normalizePageReviewStatus(activePage?.reviewStatus) === "Approved";
+  const isCanvasReadOnly = isReviewedLocked || isPermissionReadOnly;
 
   return (
     <div className="flex h-full w-full bg-slate-950 text-slate-100 font-sans overflow-hidden">
@@ -139,15 +145,15 @@ function EaStudioAppContent() {
           setShowGuideModal={setShowGuideModal}
         />
 
-        <EaStudioCanvasBanners isReviewedLocked={isReviewedLocked} />
+        <EaStudioCanvasBanners isReviewedLocked={isReviewedLocked} isPermissionReadOnly={isPermissionReadOnly} />
 
         <CanvasRoutingContext.Provider value={lenses.routingAndLensContext}>
           <ReactFlow
             nodes={lenses.renderedNodes}
             edges={edges}
-            nodesDraggable={!isReviewedLocked}
-            nodesConnectable={!isReviewedLocked}
-            edgesUpdatable={!isReviewedLocked}
+            nodesDraggable={!isCanvasReadOnly}
+            nodesConnectable={!isCanvasReadOnly}
+            edgesUpdatable={!isCanvasReadOnly}
             onReconnect={editing.onReconnect}
             onNodesChange={collab.onNodesChangeWithSync}
             onEdgesChange={collab.onEdgesChangeWithSync}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAuthPermissions } from "../auth/authPermissionsHook";
 import { PanelLeftClose, Plus, Save } from "./eaStudioIconsAndStencils";
 import { useEaStudio } from "./useEaStudio";
 
@@ -11,6 +12,7 @@ export function EaStudioExplorerSidebar({
   isLeftSidebarOpen,
   toggleLeftSidebar
 }: EaStudioExplorerSidebarProps) {
+  const { canWriteStudio } = useAuthPermissions();
   const [leftSidebarTab, setLeftSidebarTab] = useState<"boards" | "apm">("boards");
   const [sidebarSearch, setSidebarSearch] = useState("");
   const { core, collab, storage, lenses } = useEaStudio();
@@ -62,10 +64,14 @@ export function EaStudioExplorerSidebar({
         >
           {/* Folder Header row (precise drop target & click selection) */}
           <div
-            draggable={true}
-            onDragStart={(e) => handleDragStart(e, "folder", folder.id)}
+            draggable={canWriteStudio}
+            onDragStart={(e) => {
+              if (canWriteStudio) handleDragStart(e, "folder", folder.id);
+            }}
             onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => handleDropOnFolder(e, folder.id)}
+            onDrop={(e) => {
+              if (canWriteStudio) handleDropOnFolder(e, folder.id);
+            }}
             onClick={(e) => {
               e.stopPropagation();
               setSelectedFolderId(folder.id);
@@ -83,15 +89,19 @@ export function EaStudioExplorerSidebar({
             </span>
             <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={() => handleCreateNewBoard(folder.id)}
-                className="text-[8px] bg-slate-900 hover:bg-slate-850 text-slate-400 hover:text-white px-1.5 py-0.5 rounded font-bold border border-slate-800"
+                className="text-[8px] bg-slate-900 hover:bg-slate-850 disabled:opacity-40 text-slate-400 hover:text-white px-1.5 py-0.5 rounded font-bold border border-slate-800"
                 title="Skapa ny board i mappen"
               >
                 + Board
               </button>
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={() => handleCreateSubFolder(folder.id, folder.name)}
-                className="text-[8px] bg-slate-900 hover:bg-slate-850 text-slate-400 hover:text-white px-1.5 py-0.5 rounded font-bold border border-slate-800"
+                className="text-[8px] bg-slate-900 hover:bg-slate-850 disabled:opacity-40 text-slate-400 hover:text-white px-1.5 py-0.5 rounded font-bold border border-slate-800"
                 title="Skapa undermapp"
               >
                 + Mapp
@@ -104,8 +114,10 @@ export function EaStudioExplorerSidebar({
             {folderBoards.map(board => (
               <div
                 key={board.id}
-                draggable={true}
-                onDragStart={(e) => handleDragStart(e, "board", board.id)}
+                draggable={canWriteStudio}
+                onDragStart={(e) => {
+                  if (canWriteStudio) handleDragStart(e, "board", board.id);
+                }}
                 onClick={() => handleLoadBoard(board.id)}
                 className={`flex justify-between items-center text-xs p-1.5 rounded cursor-grab active:cursor-grabbing group transition-all ${
                   activeBoardId === board.id
@@ -225,14 +237,18 @@ export function EaStudioExplorerSidebar({
           {/* Directory Controls: Create folder/board */}
           <div className="flex gap-2 text-[10px] font-bold">
             <button
+              type="button"
+              disabled={!canWriteStudio}
               onClick={handleCreateNewFolder}
-              className="flex-1 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 py-1.5 rounded-lg transition-colors flex items-center justify-center gap-1"
+              className="flex-1 bg-slate-950 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-800 text-slate-300 py-1.5 rounded-lg transition-colors flex items-center justify-center gap-1"
             >
               <Plus /> Ny Domän-mapp
             </button>
             <button
+              type="button"
+              disabled={!canWriteStudio}
               onClick={() => handleCreateNewBoard(null)}
-              className="flex-1 bg-purple-600/80 hover:bg-purple-600 text-white py-1.5 rounded-lg transition-colors flex items-center justify-center gap-1"
+              className="flex-1 bg-purple-600/80 hover:bg-purple-600 disabled:opacity-40 disabled:cursor-not-allowed text-white py-1.5 rounded-lg transition-colors flex items-center justify-center gap-1"
             >
               <Plus /> Ny Rittavla
             </button>
@@ -242,7 +258,9 @@ export function EaStudioExplorerSidebar({
           <div
             className="space-y-3 pt-2 min-h-[250px] border border-dashed border-slate-800/40 rounded-xl p-2 bg-slate-950/20"
             onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => handleDropOnRoot(e)}
+            onDrop={(e) => {
+              if (canWriteStudio) handleDropOnRoot(e);
+            }}
             title="Dra hit boards eller domäner för att flytta ut dem till rot-nivån"
           >
             {renderFolderTree(null)}
@@ -254,8 +272,10 @@ export function EaStudioExplorerSidebar({
                 {boards.filter(b => !b.folderId && b.name.toLowerCase().includes(sidebarSearch.toLowerCase())).map(board => (
                   <div
                     key={board.id}
-                    draggable={true}
-                    onDragStart={(e) => handleDragStart(e, "board", board.id)}
+                    draggable={canWriteStudio}
+                    onDragStart={(e) => {
+                      if (canWriteStudio) handleDragStart(e, "board", board.id);
+                    }}
                     onClick={() => handleLoadBoard(board.id)}
                     className={`flex justify-between items-center text-xs p-1.5 rounded cursor-grab active:cursor-grabbing group transition-all ${
                       activeBoardId === board.id
@@ -309,8 +329,12 @@ export function EaStudioExplorerSidebar({
             {apmCatalog.map(item => (
               <div
                 key={item.id}
-                onClick={() => handleAddApmReference(item)}
-                className="bg-slate-950 hover:bg-slate-800/80 p-3 rounded-lg border border-slate-800/80 hover:border-purple-500/50 cursor-pointer transition-all flex justify-between items-center group"
+                onClick={() => {
+                  if (canWriteStudio) handleAddApmReference(item);
+                }}
+                className={`bg-slate-950 p-3 rounded-lg border border-slate-800/80 transition-all flex justify-between items-center group ${
+                  canWriteStudio ? "hover:bg-slate-800/80 hover:border-purple-500/50 cursor-pointer" : "opacity-60 cursor-not-allowed"
+                }`}
               >
                 <div className="flex flex-col">
                   <span className="text-xs font-bold text-slate-200 group-hover:text-purple-300">{item.name}</span>
@@ -330,8 +354,10 @@ export function EaStudioExplorerSidebar({
             <div className="flex justify-between items-center">
               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Milstolpar & Versioner</span>
               <button
+                type="button"
+                disabled={!canWriteStudio}
                 onClick={handleSaveCheckpoint}
-                className="text-purple-400 hover:text-purple-300 text-[10px] font-bold flex items-center gap-0.5"
+                className="text-purple-400 hover:text-purple-300 disabled:opacity-40 text-[10px] font-bold flex items-center gap-0.5"
               >
                 <Save /> checkpoint
               </button>
@@ -341,7 +367,9 @@ export function EaStudioExplorerSidebar({
               {checkpoints.map(cp => (
                 <div
                   key={cp.id}
-                  onClick={() => handleRestoreCheckpoint(cp)}
+                  onClick={() => {
+                    if (canWriteStudio) handleRestoreCheckpoint(cp);
+                  }}
                   className="bg-slate-950 hover:bg-slate-850 p-2.5 rounded border border-slate-800/60 text-[11px] flex justify-between items-center cursor-pointer transition-colors"
                   title={cp.nodes ? "Klicka för att återställa denna milstolpe" : undefined}
                 >

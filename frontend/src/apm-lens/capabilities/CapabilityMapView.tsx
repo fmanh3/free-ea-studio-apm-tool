@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuthPermissions } from "../../auth/authPermissionsHook";
 import { getApiUrl, getAuthHeaders, notifyIfUnauthorized } from "../apiClient";
 import { useApmGraph } from "../useApmGraph";
 import { CapabilityDomainCardGrid } from "./CapabilityDomainCardGrid";
@@ -15,6 +16,7 @@ import {
 } from "./capabilityViewTypes";
 
 export function CapabilityMapView() {
+  const { canWriteApm } = useAuthPermissions();
   const { nodes, loadGraphData, openInExplorer } = useApmGraph();
 
   const [report, setReport] = useState<CapabilityMapReportDto | null>(null);
@@ -177,8 +179,10 @@ export function CapabilityMapView() {
 
         <button
           type="button"
+          disabled={!canWriteApm}
           onClick={handleStartCreateL1}
-          className="self-start px-3.5 py-2 rounded-xl text-xs font-extrabold bg-sky-600 hover:bg-sky-500 text-white shadow-sm"
+          title={canWriteApm ? "Skapa ny L1-förmåga" : "Kräver skrivrättighet i APM Lens (apm.write)"}
+          className="self-start px-3.5 py-2 rounded-xl text-xs font-extrabold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm"
         >
           + Ny L1-förmåga
         </button>

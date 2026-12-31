@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useEdgesState, useNodesState, useReactFlow } from "reactflow";
 import type { Edge, Node } from "reactflow";
 import { buildYjsRoomName } from "@shared";
+import { useAuthPermissions } from "../auth/authPermissionsHook";
 import type { NodeContextMenuState, OverlayMode, StudioJumpTarget, ViewPage } from "./eaStudioTypes";
 import { EaStudioContext, type EaStudioWorkspaceCore } from "./useEaStudio";
 import { useEaStudioBoardStorage } from "./useEaStudioBoardStorage";
@@ -148,6 +149,7 @@ export function EaStudioProvider({
     ]
   );
 
+  const { canWriteStudio } = useAuthPermissions();
   const collab = useEaStudioYjsCollab({
     activeBoardId,
     activePageId,
@@ -160,7 +162,8 @@ export function EaStudioProvider({
     activeRoomRef,
     nodesRoomRef,
     edgesRoomRef,
-    setViewport
+    setViewport,
+    canWriteStudio
   });
 
   const storage = useEaStudioBoardStorage({
