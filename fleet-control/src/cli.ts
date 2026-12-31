@@ -54,7 +54,7 @@ function printUsage(): string {
   return [
     "Användning: npm --prefix fleet-control run fleet -- <kommando> [flaggor]",
     "Kommandon:",
-    "  create        --id <ephem-x|cust-x> --kind <ephemeral|customer> --name <namn> --domains <example.org> [--sha <40-hex>] [--ttl <timmar>] [--channel <pinned|canary|stable>] [--seed <empty|sample-landscape|archive-snapshot>] [--snapshot <fil.json.gz>] [--test-password]",
+    "  create        --id <ephem-x|cust-x> --kind <ephemeral|customer> --name <namn> --domains <example.org> [--root-email <epost>] [--sha <40-hex>] [--ttl <timmar>] [--channel <pinned|canary|stable>] [--seed <empty|sample-landscape|archive-snapshot>] [--snapshot <fil.json.gz>] [--test-password]",
     "  list          [--kind <ephemeral|customer>] [--status <...>] [--channel <...>] [--json]",
     "  rollout       --channel <canary|stable> --sha <40-hex> [--batch <n>] [--json]",
     "  extend-ttl    --id <ephem-x> [--hours <n>] [--json]",
@@ -106,6 +106,8 @@ export async function runFleetCli(argv: string[], deps: FleetCliDeps): Promise<F
         ? await fs.readFile(path.resolve(snapshotPath))
         : undefined;
 
+      const rootAdminEmail = getStringFlag(flags, "root-email");
+
       const result = await deps.engine.provisionInstance({
         instanceId: id,
         kind,
@@ -117,7 +119,8 @@ export async function runFleetCli(argv: string[], deps: FleetCliDeps): Promise<F
         seedMode: seedRaw,
         snapshotGzBuffer,
         enableTestPassword: getBoolFlag(flags, "test-password"),
-        actorEmail
+        actorEmail,
+        rootAdminEmail
       });
 
       const payload = {
@@ -127,6 +130,7 @@ export async function runFleetCli(argv: string[], deps: FleetCliDeps): Promise<F
         serviceUrl: result.instance.serviceUrl,
         releaseSha: result.instance.currentReleaseSha,
         expiresAt: result.instance.expiresAt,
+        rootAdminEmail: result.rootAdminEmail,
         ...(result.generatedTestPassword
           ? { generatedTestPassword: result.generatedTestPassword }
           : {})

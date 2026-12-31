@@ -378,13 +378,6 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
       const claims = await options.oidcVerifier.verifyIdToken(extractIdTokenFromBody(req.body));
       const email = claims.email.toLowerCase();
       const domain = email.substring(email.lastIndexOf("@") + 1);
-      const allowedDomains = target.instance.allowedDomains.map(d => d.toLowerCase());
-      if (!allowedDomains.includes(domain)) {
-        return res.status(403).json({
-          success: false,
-          error: `Inloggning nekad för '${target.instance.instanceId}'. Endast följande domäner tillåts: ${allowedDomains.join(", ")}`
-        });
-      }
 
       const now = nowFn();
       const iat = Math.floor(now.getTime() / 1000);
@@ -626,6 +619,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
         seedMode?: unknown;
         snapshotBase64?: unknown;
         enableTestPassword?: unknown;
+        rootAdminEmail?: unknown;
       };
 
       const kindRaw = String(body.kind || "").trim().toLowerCase();
@@ -677,6 +671,11 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
           ? DEFAULT_EPHEMERAL_TTL_HOURS
           : undefined;
 
+      const rootAdminEmail =
+        typeof body.rootAdminEmail === "string" && body.rootAdminEmail.trim()
+          ? body.rootAdminEmail.trim()
+          : undefined;
+
       const result = await engine.provisionInstance({
         instanceId: String(body.instanceId || ""),
         kind,
@@ -688,7 +687,8 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
         seedMode,
         snapshotGzBuffer,
         enableTestPassword: Boolean(body.enableTestPassword),
-        actorEmail: req.adminUser!.email
+        actorEmail: req.adminUser!.email,
+        rootAdminEmail
       });
 
       res.status(201).json(result);

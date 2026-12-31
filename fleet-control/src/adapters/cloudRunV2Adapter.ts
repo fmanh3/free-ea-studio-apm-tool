@@ -96,6 +96,12 @@ export function createCloudRunV2Adapter(options: CloudRunV2AdapterOptions): Comp
           valueSource: { secretKeyRef: { secret: input.secretRefs.sharedPasswordSecretId, version: "latest" } }
         });
       }
+      if (input.rootAdminEmail && input.rootAdminEmail.trim()) {
+        envEntries.push({
+          name: "ROOT_ADMIN_EMAILS",
+          value: input.rootAdminEmail.trim().toLowerCase()
+        });
+      }
 
       const payload = {
         ingress: "INGRESS_TRAFFIC_ALL",

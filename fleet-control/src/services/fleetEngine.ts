@@ -51,6 +51,15 @@ export function isValidCommitSha(raw: string): boolean {
   return true;
 }
 
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizeEmailOrNull(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized || !SIMPLE_EMAIL_REGEX.test(normalized)) return null;
+  return normalized;
+}
+
 function normalizeDomains(domains: string[]): string[] {
   return domains
     .map(d => d.trim().toLowerCase())
@@ -117,11 +126,13 @@ export interface ProvisionInstanceInput {
   minInstances?: number;
   maxInstances?: number;
   actorEmail: string;
+  rootAdminEmail?: string;
 }
 
 export interface ProvisionInstanceResult {
   instance: FleetInstanceRecord;
   generatedTestPassword: string | null;
+  rootAdminEmail: string;
 }
 
 export interface RolloutChannelInput {
@@ -163,6 +174,7 @@ export function createFleetEngine(deps: FleetEngineDeps) {
     expiresAt: string | null;
     seedMode: SeedMode;
     enableTestPassword: boolean;
+    rootAdminEmail: string;
   } {
     const instanceId = String(input.instanceId || "").trim().toLowerCase();
     if (RESERVED_INSTANCE_IDS.has(instanceId)) {
@@ -205,6 +217,14 @@ export function createFleetEngine(deps: FleetEngineDeps) {
         );
       }
       const expiresAt = new Date(nowFn().getTime() + ttlHours * 3_600_000).toISOString();
+      const rawRoot =
+        typeof input.rootAdminEmail === "string" && input.rootAdminEmail.trim()
+          ? input.rootAdminEmail
+          : input.actorEmail;
+      const rootAdminEmail = normalizeEmailOrNull(rawRoot);
+      if (!rootAdminEmail) {
+        throw new FleetValidationError("rootAdminEmail måste vara en giltig e-postadress.");
+      }
       return {
         instanceId,
         appEnv: "staging",
@@ -212,7 +232,8 @@ export function createFleetEngine(deps: FleetEngineDeps) {
         allowedDomains,
         expiresAt,
         seedMode,
-        enableTestPassword: Boolean(input.enableTestPassword)
+        enableTestPassword: Boolean(input.enableTestPassword),
+        rootAdminEmail
       };
     }
 
@@ -224,6 +245,12 @@ export function createFleetEngine(deps: FleetEngineDeps) {
         "Exempeldata (sample-landscape) är förbjudet för produktionskundinstanser (cust-*, ADR 0023)."
       );
     }
+    const customerRootEmail = normalizeEmailOrNull(input.rootAdminEmail);
+    if (!customerRootEmail) {
+      throw new FleetValidationError(
+        "rootAdminEmail måste anges som en giltig e-postadress för kundinstanser (cust-*)."
+      );
+    }
     return {
       instanceId,
       appEnv: "production",
@@ -231,7 +258,8 @@ export function createFleetEngine(deps: FleetEngineDeps) {
       allowedDomains,
       expiresAt: null,
       seedMode,
-      enableTestPassword: false
+      enableTestPassword: false,
+      rootAdminEmail: customerRootEmail
     };
   }
 
@@ -304,7 +332,8 @@ export function createFleetEngine(deps: FleetEngineDeps) {
           instanceId: v.instanceId,
           appEnv: v.appEnv,
           seedMode: v.seedMode,
-          snapshotGzBuffer: input.snapshotGzBuffer
+          snapshotGzBuffer: input.snapshotGzBuffer,
+          rootAdminEmail: v.rootAdminEmail
         });
 
         const secretRefs = await deps.secretStore.ensureInstanceSecrets({
@@ -329,7 +358,8 @@ export function createFleetEngine(deps: FleetEngineDeps) {
           secretRefs,
           minInstances: input.minInstances ?? 0,
           maxInstances: input.maxInstances ?? 2,
-          allowPublicAccess: true
+          allowPublicAccess: true,
+          rootAdminEmail: v.rootAdminEmail
         });
         serviceCreated = true;
 
@@ -365,12 +395,13 @@ export function createFleetEngine(deps: FleetEngineDeps) {
             appEnv: v.appEnv,
             releaseSha: input.releaseSha,
             seedMode: v.seedMode,
-            serviceUrl: deployed.serviceUrl
+            serviceUrl: deployed.serviceUrl,
+            rootAdminEmail: v.rootAdminEmail
           },
           nowIso: doneIso
         });
 
-        return { instance: saved, generatedTestPassword };
+        return { instance: saved, generatedTestPassword, rootAdminEmail: v.rootAdminEmail };
       } catch (err) {
         if (serviceCreated) {
           await deps.computeProvisioner.deleteService(v.instanceId).catch(() => {});
@@ -531,7 +562,8 @@ export function createFleetEngine(deps: FleetEngineDeps) {
         if (inst.kind === "customer") {
           const snap = await deps.targetDbOperator.exportSnapshotGzip({
             unpooledUrl,
-            sourceInstanceId: inst.instanceId
+            sourceInstanceId: inst.instanceId,
+            includeIamState: true
           });
           const stamp = formatArchiveStamp(nowFn());
           await deps.archiveStorage.uploadArchive(
@@ -642,7 +674,8 @@ export function createFleetEngine(deps: FleetEngineDeps) {
       // 1. Export & upload verified archive BEFORE deleting any cloud or database resources
       const exported = await deps.targetDbOperator.exportSnapshotGzip({
         unpooledUrl,
-        sourceInstanceId: instanceId
+        sourceInstanceId: instanceId,
+        includeIamState: true
       });
       const stamp = formatArchiveStamp(nowFn());
       const objectPath = `${archivePrefix}/${instanceId}/offboard-${instanceId}-${existing.currentReleaseSha.slice(0, 7)}-${stamp}.json.gz`;
