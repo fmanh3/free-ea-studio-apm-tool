@@ -126,7 +126,8 @@
         "backend/src/db/repos/governanceRepo",
         "backend/src/db/repos/transformationRepo",
         "backend/src/db/repos/workspaceRepo",
-        "backend/src/db/repos/sessionRepo"
+        "backend/src/db/repos/sessionRepo",
+        "backend/src/db/repos/iamRepo"
       ],
       "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
     },
@@ -147,7 +148,8 @@
         "backend/src/db/repos/governanceRepo",
         "backend/src/db/repos/transformationRepo",
         "backend/src/db/repos/workspaceRepo",
-        "backend/src/db/repos/sessionRepo"
+        "backend/src/db/repos/sessionRepo",
+        "backend/src/db/repos/iamRepo"
       ],
       "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
     },
@@ -168,7 +170,8 @@
         "backend/src/db/repos/portfolioRepo",
         "backend/src/db/repos/transformationRepo",
         "backend/src/db/repos/workspaceRepo",
-        "backend/src/db/repos/sessionRepo"
+        "backend/src/db/repos/sessionRepo",
+        "backend/src/db/repos/iamRepo"
       ],
       "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
     },
@@ -203,7 +206,8 @@
         "backend/src/db/repos/portfolioRepo",
         "backend/src/db/repos/governanceRepo",
         "backend/src/db/repos/workspaceRepo",
-        "backend/src/db/repos/sessionRepo"
+        "backend/src/db/repos/sessionRepo",
+        "backend/src/db/repos/iamRepo"
       ],
       "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
     },
@@ -219,21 +223,23 @@
         "backend/src/db/repos/portfolioRepo",
         "backend/src/db/repos/governanceRepo",
         "backend/src/db/repos/transformationRepo",
-        "backend/src/db/repos/sessionRepo"
+        "backend/src/db/repos/sessionRepo",
+        "backend/src/db/repos/iamRepo"
       ],
       "forbidExactTargets": ["backend/src/db", "backend/src/db/index", "backend/src/db/index.ts"]
     },
     {
       "id": "domain-6-mcp-no-session-repo",
-      "description": "Modul 6 (MCP-gränssnittet) får aldrig importera sessionRepo.",
+      "description": "Modul 6 (MCP-gränssnittet) får aldrig importera sessionRepo eller iamRepo.",
       "fromPrefixes": ["backend/src/mcp/"],
-      "forbidTargetPrefixes": ["backend/src/db/repos/sessionRepo"]
+      "forbidTargetPrefixes": ["backend/src/db/repos/sessionRepo", "backend/src/db/repos/iamRepo"]
     },
     {
       "id": "domain-7-platform-repos",
-      "description": "Modul 7 (Plattform & Auth) får endast importera sessionRepo, inte domänrepositories 1–5 eller db-paraplyet.",
+      "description": "Modul 7 (Plattform & Auth) får endast importera sessionRepo och iamRepo, inte domänrepositories 1–5 eller db-paraplyet.",
       "fromPrefixes": [
         "backend/src/services/securityEngine.ts",
+        "backend/src/services/iamEngine.ts",
         "backend/src/routes/authRoutes.ts"
       ],
       "forbidTargetPrefixes": [

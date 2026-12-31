@@ -346,3 +346,36 @@ export type {
   ScenarioRecord,
   StoredCellAssessment
 } from "./zone4Types";
+
+export {
+  ACCESS_MODES,
+  APP_PERMISSIONS,
+  FLEET_PERMISSIONS,
+  IAM_ROLE_SCOPES,
+  IAM_USER_STATUSES,
+  SYSTEM_DEFAULT_READER_GROUP_ID,
+  SYSTEM_IAM_ROLE_GROUPS,
+  SYSTEM_IAM_ROLES,
+  isAccessMode,
+  isAppPermission,
+  isFleetPermission,
+  isIamRoleScope,
+  isIamUserStatus,
+  normalizeIamEmail
+} from "./iam";
+
+export type {
+  AccessMode,
+  AppPermission,
+  FleetPermission,
+  IamAccessPolicyDto,
+  IamAdminSummaryDto,
+  IamRoleDto,
+  IamRoleGroupDto,
+  IamRoleScope,
+  IamUserDto,
+  IamUserStatus,
+  SystemIamRoleDefinition,
+  SystemIamRoleGroupDefinition,
+  UserSessionPermissionsDto
+} from "./iam";

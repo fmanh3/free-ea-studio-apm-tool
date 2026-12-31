@@ -1,6 +1,6 @@
 # AGENTS.md — Riktlinjer för AI-agenter och utvecklare i `free-apm-tool`
 
-Detta dokument (tillsammans med modulvisa `AGENTS.md` i `backend/`, `frontend/` och `shared/`) är den **enda normerande källan** för all kodutveckling och alla agentverktyg (Copilot, Cursor, Antigravity, Claude Code, Codex m.fl.) i detta arkiv. Pekarfiler (`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) får enbart hänvisa hit, och att införa egna verktygsspecifika regelkataloger (t.ex. `.cursor/rules`, `.agents/rules`) kräver ett föregående arkitekturbeslut (ADR). Läs alltid [docs/PRINCIPLES.md](docs/PRINCIPLES.md) och [docs/adr/README.md](docs/adr/README.md) (`0001`–`0027`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
+Detta dokument (tillsammans med modulvisa `AGENTS.md` i `backend/`, `frontend/` och `shared/`) är den **enda normerande källan** för all kodutveckling och alla agentverktyg (Copilot, Cursor, Antigravity, Claude Code, Codex m.fl.) i detta arkiv. Pekarfiler (`CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) får enbart hänvisa hit, och att införa egna verktygsspecifika regelkataloger (t.ex. `.cursor/rules`, `.agents/rules`) kräver ett föregående arkitekturbeslut (ADR). Läs alltid [docs/PRINCIPLES.md](docs/PRINCIPLES.md) och [docs/adr/README.md](docs/adr/README.md) (`0001`–`0028`) innan du ändrar arkitektur, persistens, datamodell, autentisering eller tester.
 
 ---
 
@@ -23,7 +23,7 @@ Systemet är organiserat i 7 domänmoduler. Databasåtkomst sker enbart via 6 tu
 4. **Initiativ, krav & upphandling** → `transformationRepo` (`initiatives`, `initiative_impacts`, `scenarios`, `requirement_libraries`, `procurements`, `assessments`, `market_soundings`)
 5. **Ritmiljö (EA Studio)** → `workspaceRepo` (`folders`, `boards`, `page_versions`)
 6. **AI- och agentgränssnitt** → MCP-server (`POST /api/mcp`) och `LlmProvider`
-7. **Plattform** → `sessionRepo` (`user_sessions`), autentisering, hälsokontroller och CI/CD
+7. **Plattform** → `sessionRepo` (`user_sessions`), `iamRepo` (`iam_access_policy`, `iam_roles`, `iam_role_groups`, `iam_users`), autentisering, hälsokontroller och CI/CD
 
 Domänmotorerna under `backend/src/services/` ska vara rena, tillståndslösa funktioner utan muterbara globala arrayer i RAM.
 
