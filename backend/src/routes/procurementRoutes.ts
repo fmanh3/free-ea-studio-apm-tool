@@ -29,7 +29,12 @@ import {
 } from "../services/procurementEngine";
 import { createApiRateLimiter } from "../services/securityEngine";
 import { generateProcurementRfiXlsx } from "../services/xlsxExporter";
-import { type AuthenticatedRequest, type DomainRouteContext, resolveRouteErrorStatus } from "./routeContext";
+import {
+  type AuthenticatedRequest,
+  type DomainRouteContext,
+  requirePermission,
+  resolveRouteErrorStatus
+} from "./routeContext";
 
 /**
  * Modul 4B: Upphandlingar, kravurval, kandidatsondering, evidensbedömning & RFI-export (Zon 4).
@@ -38,7 +43,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
   const router = Router();
   router.use(createApiRateLimiter());
 
-  router.get("/api/procurements", async (req, res) => {
+  router.get("/api/procurements", requirePermission("apm.read"), async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes }, procs, inits, versions] = await Promise.all([
@@ -62,7 +67,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/procurements", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const { id, initiativeId, title, type, description, actor, reviewedObjects } = req.body || {};
       if (!initiativeId || !title) {
@@ -84,7 +89,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements/:id/reviewed-objects", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/procurements/:id/reviewed-objects", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const { objectId, triggerReason, actor } = req.body || {};
       if (!objectId) return res.status(400).json({ error: "objectId krävs." });
@@ -100,7 +105,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/procurements/:id", async (req, res) => {
+  router.get("/api/procurements/:id", requirePermission("apm.read"), async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes }, procEntry, inits, versions] = await Promise.all([
@@ -124,7 +129,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements/:id/requirements", async (req, res) => {
+  router.post("/api/procurements/:id/requirements", requirePermission("apm.write"), async (req, res) => {
     try {
       res.json(await upsertProcurementRequirementInDb(ctx.requireDb(), req.params.id, req.body || {}));
     } catch (err: unknown) {
@@ -132,7 +137,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements/:id/state", async (req, res) => {
+  router.post("/api/procurements/:id/state", requirePermission("apm.write"), async (req, res) => {
     try {
       const { action, actorPersonId = "person-0", actorName = "Alex Exempel", comment } = req.body || {};
       res.json(
@@ -143,7 +148,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements/:id/version-choice", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/procurements/:id/version-choice", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const { choice, action, targetVersionNumber, rationale = "", actor } = req.body || {};
       const resolvedChoice = (action ?? choice) === "stay" ? "stay" : "follow";
@@ -162,7 +167,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements/:id/version-decision", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/procurements/:id/version-decision", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const { choice, action, targetVersionNumber, rationale = "", actor } = req.body || {};
       const resolvedChoice = (action ?? choice) === "stay" ? "stay" : "follow";
@@ -181,7 +186,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements/:id/gates/:gateKind/decide", async (req, res) => {
+  router.post("/api/procurements/:id/gates/:gateKind/decide", requirePermission("apm.write"), async (req, res) => {
     try {
       const gateKind = req.params.gateKind === "GoNoGo" ? "GoNoGo" : "Val";
       const { selectedOptionId, actor = "Beslutsfattare" } = req.body || {};
@@ -193,7 +198,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/initiatives/:id/requirements/proposals", async (req, res) => {
+  router.post("/api/initiatives/:id/requirements/proposals", requirePermission("apm.write"), async (req, res) => {
     try {
       res.json(
         await proposeRequirementsWithChecksInDb(ctx.requireDb(), {
@@ -209,7 +214,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/initiatives/:id/review-proposals", async (req, res) => {
+  router.post("/api/initiatives/:id/review-proposals", requirePermission("apm.write"), async (req, res) => {
     try {
       res.json(
         await proposeProcurementReviewsForRoleChangesInDb(ctx.requireDb(), req.params.id, {
@@ -222,7 +227,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/procurements/:id/candidate-proposals", async (req, res) => {
+  router.post("/api/procurements/:id/candidate-proposals", requirePermission("apm.write"), async (req, res) => {
     try {
       res.json(
         await proposeMarketCandidateInDb(ctx.requireDb(), {
@@ -236,7 +241,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/decisions", async (req, res) => {
+  router.get("/api/decisions", requirePermission("apm.read"), async (req, res) => {
     try {
       const scope = typeof req.query.scope === "string" ? (req.query.scope as DecisionScope) : undefined;
       const initiativeId = typeof req.query.initiativeId === "string" ? req.query.initiativeId : undefined;
@@ -250,7 +255,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/decisions/:id", async (req, res) => {
+  router.get("/api/decisions/:id", requirePermission("apm.read"), async (req, res) => {
     try {
       const detail = await getEnrichedDecisionInDb(ctx.requireDb(), req.params.id);
       if (!detail) return res.status(404).json({ error: `Beslut '${req.params.id}' hittades inte.` });
@@ -260,7 +265,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/decisions", async (req, res) => {
+  router.post("/api/decisions", requirePermission("apm.write"), async (req, res) => {
     try {
       const result = await upsertDecisionWithLinksInDb(ctx.requireDb(), req.body || {});
       res.json(result);
@@ -269,7 +274,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.put("/api/decisions/:id", async (req, res) => {
+  router.put("/api/decisions/:id", requirePermission("apm.write"), async (req, res) => {
     try {
       const result = await upsertDecisionWithLinksInDb(ctx.requireDb(), {
         ...req.body,
@@ -281,7 +286,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/decisions/:id/decide", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/decisions/:id/decide", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const result = await decideOrReopenDecisionInDb(ctx.requireDb(), req.params.id, {
         ...req.body,
@@ -293,7 +298,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.delete("/api/decisions/:id", async (req, res) => {
+  router.delete("/api/decisions/:id", requirePermission("apm.write"), async (req, res) => {
     try {
       const deleted = await deleteDecisionInDb(ctx.requireDb(), req.params.id);
       if (!deleted) return res.status(404).json({ error: `Beslut '${req.params.id}' hittades inte.` });
@@ -303,7 +308,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/decisions/:id/assessments", async (req, res) => {
+  router.get("/api/decisions/:id/assessments", requirePermission("apm.read"), async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [{ nodes }, procs, inits, versions, customReqs] = await Promise.all([
@@ -344,7 +349,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/decisions/:id/assessments", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/decisions/:id/assessments", requirePermission("apm.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const { optionId, reviewedObjectId, rows = [], actor, dryRun, procurementId } = req.body || {};
       if (!optionId && !reviewedObjectId) {
@@ -366,7 +371,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.delete("/api/assessments/:assessmentId/evidences/:evidenceId", async (req, res) => {
+  router.delete("/api/assessments/:assessmentId/evidences/:evidenceId", requirePermission("apm.write"), async (req, res) => {
     try {
       res.json(
         await deleteAssessmentEvidenceInDb(
@@ -380,7 +385,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/decisions/:id/reference-option", async (req, res) => {
+  router.post("/api/decisions/:id/reference-option", requirePermission("apm.write"), async (req, res) => {
     try {
       const { optionId } = req.body || {};
       if (!optionId) return res.status(400).json({ error: "optionId krävs." });
@@ -390,7 +395,7 @@ export function createProcurementRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/procurements/:id/requirements-matrix.xlsx", async (req, res) => {
+  router.get("/api/procurements/:id/requirements-matrix.xlsx", requirePermission("apm.read"), async (req, res) => {
     try {
       const transRepo = createTransformationRepo(ctx.requireDb());
       const [procEntry, inits, versions] = await Promise.all([

@@ -13,6 +13,7 @@ import {
 import { exportPortableSnapshot } from "../db/portableSnapshot";
 import { createPgliteDatabase } from "../db/database";
 import { runPendingMigrations } from "../db/migrator";
+import { syncSystemIamDefaultsInDb, updateIamAccessPolicyInDb } from "../services/iamEngine";
 
 describe("Del 1 (#280): Ed25519 SSO Broker Verification & Replay Guard (ADR 0024)", () => {
   it("verifies Ed25519 assertions across PEM and base64 DER formats and rejects wrong audience, expiry, lifetime, and jti", () => {
@@ -140,6 +141,12 @@ describe("Del 1 (#280): Ed25519 SSO Broker Verification & Replay Guard (ADR 0024
     const keys = generateBrokerKeyPair();
     const sqlDb = createPgliteDatabase(new PGlite());
     await runPendingMigrations(sqlDb);
+    await syncSystemIamDefaultsInDb(sqlDb);
+    await updateIamAccessPolicyInDb(sqlDb, {
+      accessMode: "domain_open",
+      defaultGroupId: "sys-grp-readers",
+      actorEmail: "system@example.org"
+    });
 
     const sessionSecret = "broker-http-test-secret-0123456789abcdef";
     const prodBundle = createAppBundle({
@@ -270,6 +277,12 @@ describe("Del 1 (#280): Ed25519 SSO Broker Verification & Replay Guard (ADR 0024
   it("reports passwordLoginEnabled=true and authBrokerUrl=null when sharedPassword is set without broker", async () => {
     const sqlDb = createPgliteDatabase(new PGlite());
     await runPendingMigrations(sqlDb);
+    await syncSystemIamDefaultsInDb(sqlDb);
+    await updateIamAccessPolicyInDb(sqlDb, {
+      accessMode: "domain_open",
+      defaultGroupId: "sys-grp-readers",
+      actorEmail: "system@example.org"
+    });
     const bundle = createAppBundle({
       sqlDb,
       requireDatabase: true,

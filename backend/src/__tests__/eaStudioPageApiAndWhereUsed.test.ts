@@ -85,6 +85,7 @@ async function withServer(
     requireDatabase: true,
     nodeEnv: "production",
     sharedPassword: "s2-shared-password",
+    rootAdminEmails: ["saga.arkitekt@example.org"],
     sessionSecret,
     mcpApiKey
   });

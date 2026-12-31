@@ -129,6 +129,136 @@ export type EvaluateIamLoginResult =
       accessMode: AccessMode;
     };
 
+export type SessionAuthzResult =
+  | {
+      allowed: true;
+      permissions: AppPermission[];
+      isRoot: boolean;
+      accessMode: AccessMode;
+    }
+  | {
+      allowed: false;
+      status: 403;
+      reason: string;
+      accessMode: AccessMode;
+    };
+
+export async function resolveSessionPermissionsInDb(
+  db: SqlDatabase,
+  session: { email: string; authMethod?: string },
+  options: { nodeEnv?: string; allowedDomains?: readonly string[] } = {}
+): Promise<SessionAuthzResult> {
+  const repo = createIamRepo(db);
+  if (session.authMethod === "dev_password") {
+    const policy = await repo.getAccessPolicy();
+    if (options.nodeEnv === "production") {
+      return {
+        allowed: true,
+        permissions: ["apm.read", "apm.write", "apm.mcp", "studio.read", "studio.write"],
+        isRoot: false,
+        accessMode: policy.accessMode
+      };
+    }
+    return {
+      allowed: true,
+      permissions: [...APP_PERMISSIONS],
+      isRoot: true,
+      accessMode: policy.accessMode
+    };
+  }
+
+  const normalizedEmail = normalizeIamEmail(session.email);
+  const emailDomain = normalizedEmail.slice(normalizedEmail.indexOf("@") + 1);
+  const allowedDomains = (options.allowedDomains ?? [])
+    .map(d => String(d || "").trim().toLowerCase())
+    .filter(Boolean);
+
+  const [policy, roles, groups, existingUser] = await Promise.all([
+    repo.getAccessPolicy(),
+    repo.listRoles(),
+    repo.listRoleGroups(),
+    repo.getUserByEmail(normalizedEmail)
+  ]);
+  const rolesById = new Map(roles.map(r => [r.id, r]));
+  const groupsById = new Map(groups.map(g => [g.id, g]));
+
+  if (existingUser?.status === "disabled") {
+    return {
+      allowed: false,
+      status: 403,
+      reason: `Användarkontot '${normalizedEmail}' är spärrat i denna miljö.`,
+      accessMode: policy.accessMode
+    };
+  }
+
+  if (existingUser) {
+    const unionGroupIds =
+      policy.accessMode === "domain_open" &&
+      allowedDomains.includes(emailDomain) &&
+      !existingUser.groupIds.includes(policy.defaultGroupId)
+        ? [...existingUser.groupIds, policy.defaultGroupId]
+        : existingUser.groupIds;
+    const permissions = computeEffectivePermissions(
+      { ...existingUser, groupIds: unionGroupIds },
+      rolesById,
+      groupsById
+    );
+    if (permissions.length === 0) {
+      return {
+        allowed: false,
+        status: 403,
+        reason: `Användaren '${normalizedEmail}' saknar aktiva behörighetsroller.`,
+        accessMode: policy.accessMode
+      };
+    }
+    return {
+      allowed: true,
+      permissions,
+      isRoot: existingUser.isRoot,
+      accessMode: policy.accessMode
+    };
+  }
+
+  if (policy.accessMode === "domain_open" && allowedDomains.includes(emailDomain)) {
+    const virtualRecord: StoredIamUserRecord = {
+      email: normalizedEmail,
+      displayName: null,
+      status: "active",
+      isRoot: false,
+      isEnvBootstrappedRoot: false,
+      groupIds: [policy.defaultGroupId || SYSTEM_DEFAULT_READER_GROUP_ID],
+      directRoleIds: [],
+      invitedBy: null,
+      invitedAt: null,
+      lastLoginAt: null,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString()
+    };
+    const permissions = computeEffectivePermissions(virtualRecord, rolesById, groupsById);
+    if (permissions.length === 0) {
+      return {
+        allowed: false,
+        status: 403,
+        reason: `Standardgruppen '${policy.defaultGroupId}' saknar giltiga behörigheter.`,
+        accessMode: policy.accessMode
+      };
+    }
+    return {
+      allowed: true,
+      permissions,
+      isRoot: false,
+      accessMode: policy.accessMode
+    };
+  }
+
+  return {
+    allowed: false,
+    status: 403,
+    reason: `Åtkomst nekad: miljön är i läge '${policy.accessMode}' och '${normalizedEmail}' saknar aktivt medlemskap.`,
+    accessMode: policy.accessMode
+  };
+}
+
 export async function evaluateIamLoginInDb(
   db: SqlDatabase,
   input: {

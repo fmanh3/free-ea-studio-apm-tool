@@ -92,6 +92,7 @@ describe("Epic #320 Del Q1 (#321): Context-Aware Data Quality Engine v2, Trust M
         requireDatabase: true,
         nodeEnv: "production",
         sharedPassword: "dq-v2-shared-password",
+        rootAdminEmails: ["dq@example.org"],
         sessionSecret
       });
 

@@ -203,6 +203,7 @@ export type {
 } from "./fieldCatalog";
 
 export {
+  WS_CLOSE_FORBIDDEN,
   WS_CLOSE_SERVICE_UNAVAILABLE,
   WS_CLOSE_UNAUTHORIZED,
   WS_TICKET_TTL_MS,

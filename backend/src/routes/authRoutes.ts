@@ -1,5 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { WS_TICKET_TTL_MS } from "../../../shared";
+import { type AppPermission, WS_TICKET_TTL_MS } from "../../../shared";
 import type { LlmProviderMode } from "../adapters/llmProvider";
 import {
   OidcVerificationError,
@@ -14,6 +14,12 @@ import type { SqlDatabase } from "../db/database";
 import { checkDatabaseReadiness } from "../db/migrator";
 import { createSessionRepo } from "../db/repos/sessionRepo";
 import {
+  bootstrapRootEmailsInDb,
+  evaluateIamLoginInDb,
+  resolveSessionPermissionsInDb,
+  syncSystemIamDefaultsInDb
+} from "../services/iamEngine";
+import {
   type UserSession,
   createApiRateLimiter,
   createFixedWindowRateLimiter,
@@ -26,7 +32,7 @@ import {
   timingSafeSecretEquals,
   verifySignedSessionToken
 } from "../services/securityEngine";
-import { type AuthenticatedRequest, sendRouteError } from "./routeContext";
+import { type AuthenticatedRequest, requirePermission, sendRouteError } from "./routeContext";
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -38,6 +44,7 @@ export interface AuthBundleOptions {
   sessionSecret?: string;
   sharedPassword?: string | null;
   allowedDomains?: string[];
+  rootAdminEmails?: string | readonly string[];
   mcpApiKey?: string;
   googleClientId?: string;
   oidcIssuer?: string;
@@ -53,12 +60,20 @@ export interface AuthBundleOptions {
   requireDb: () => SqlDatabase;
 }
 
+export interface WsSessionAuthz {
+  allowed: boolean;
+  canReadStudio: boolean;
+  canWriteStudio: boolean;
+}
+
 export interface AuthBundle {
   publicRouter: Router;
   protectedRouter: Router;
   authMiddleware: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   verifySessionToken: (token?: string | null) => Promise<UserSession | null>;
   consumeWsTicket: (ticket?: string | null) => Promise<UserSession | null>;
+  ensureIamBootstrapped: () => Promise<void>;
+  resolveWsSessionAuthz: (session: UserSession) => Promise<WsSessionAuthz>;
 }
 
 /**
@@ -148,6 +163,32 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     }
   }
   const authRateLimiter = createFixedWindowRateLimiter({ windowMs: 60_000, maxAttempts: 15 });
+  const configuredRootEmails =
+    options.rootAdminEmails !== undefined ? options.rootAdminEmails : process.env.ROOT_ADMIN_EMAILS;
+  let iamBootstrapPromise: Promise<void> | null = null;
+
+  async function ensureIamBootstrapped(): Promise<void> {
+    if (!iamBootstrapPromise) {
+      const db = options.requireDb();
+      const rawRoots =
+        options.rootAdminEmails !== undefined ? options.rootAdminEmails : process.env.ROOT_ADMIN_EMAILS;
+      const hasRoots = Array.isArray(rawRoots)
+        ? rawRoots.some(r => String(r).trim().length > 0)
+        : typeof rawRoots === "string" && rawRoots.trim().length > 0;
+      const run = hasRoots
+        ? bootstrapRootEmailsInDb(db, rawRoots).then(() => undefined)
+        : syncSystemIamDefaultsInDb(db);
+      iamBootstrapPromise = run.catch(err => {
+        iamBootstrapPromise = null;
+        throw err;
+      });
+    } else if (configuredRootEmails === undefined && process.env.ROOT_ADMIN_EMAILS?.trim()) {
+      await iamBootstrapPromise;
+      await bootstrapRootEmailsInDb(options.requireDb(), process.env.ROOT_ADMIN_EMAILS);
+      return;
+    }
+    return iamBootstrapPromise;
+  }
 
   async function verifySessionToken(token?: string | null): Promise<UserSession | null> {
     if (!token) return null;
@@ -163,7 +204,33 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     return createSessionRepo(options.requireDb()).consumeWsTicket(ticket);
   }
 
-  async function isAuthorizedMcp(req: Request): Promise<boolean> {
+  async function resolveWsSessionAuthz(session: UserSession): Promise<WsSessionAuthz> {
+    if (session.scope === "mcp") {
+      return { allowed: false, canReadStudio: false, canWriteStudio: false };
+    }
+    await ensureIamBootstrapped();
+    const resolved = await resolveSessionPermissionsInDb(options.requireDb(), session, {
+      nodeEnv,
+      allowedDomains: ALLOWED_DOMAINS
+    });
+    if (!resolved.allowed) {
+      return { allowed: false, canReadStudio: false, canWriteStudio: false };
+    }
+    const permSet = new Set(resolved.permissions);
+    const canReadStudio = resolved.isRoot || permSet.has("studio.read");
+    const canWriteStudio = resolved.isRoot || permSet.has("studio.write");
+    return {
+      allowed: true,
+      canReadStudio,
+      canWriteStudio
+    };
+  }
+
+  type McpAuthCheckResult =
+    | { authorized: true; user?: UserSession; permissions: AppPermission[]; isRoot: boolean; accessMode: "invite_only" | "domain_open" }
+    | { authorized: false; status: 401 | 403; message: string };
+
+  async function authorizeMcpRequest(req: Request): Promise<McpAuthCheckResult> {
     const authHeader = req.headers.authorization;
     const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     const headerApiKey =
@@ -178,11 +245,45 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
         configuredMcpApiKey: MCP_API_KEY
       })
     ) {
-      return true;
+      return {
+        authorized: true,
+        permissions: ["apm.read", "apm.write", "apm.mcp", "studio.read", "studio.write"],
+        isRoot: false,
+        accessMode: "invite_only"
+      };
     }
 
-    const candidateBearerToken = bearerToken;
-    return Boolean(await verifySessionToken(candidateBearerToken));
+    const session = await verifySessionToken(bearerToken);
+    if (!session) {
+      return {
+        authorized: false,
+        status: 401,
+        message: "Oauktoriserad MCP-åtkomst. Ange giltig kortlivad MCP-token (POST /api/auth/mcp-token) eller aktiv sessionstoken."
+      };
+    }
+
+    await ensureIamBootstrapped();
+    const resolved = await resolveSessionPermissionsInDb(options.requireDb(), session, {
+      nodeEnv,
+      allowedDomains: ALLOWED_DOMAINS
+    });
+    if (!resolved.allowed) {
+      return { authorized: false, status: 403, message: resolved.reason };
+    }
+    if (!resolved.isRoot && !resolved.permissions.includes("apm.mcp")) {
+      return {
+        authorized: false,
+        status: 403,
+        message: "Åtkomst nekad: behörigheten 'apm.mcp' krävs för MCP-åtkomst."
+      };
+    }
+    return {
+      authorized: true,
+      user: session,
+      permissions: resolved.permissions,
+      isRoot: resolved.isRoot,
+      accessMode: resolved.accessMode
+    };
   }
 
   const publicRouter = Router();
@@ -247,12 +348,21 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     const body = (req.body || {}) as { password?: unknown };
     if (typeof body.password === "string" && timingSafeSecretEquals(body.password, APP_SHARED_PASSWORD)) {
       try {
-        const sessionRepo = createSessionRepo(options.requireDb());
+        const db = options.requireDb();
+        await ensureIamBootstrapped();
+        const sessionRepo = createSessionRepo(db);
         const userSession: UserSession = {
           name: "Team Medlem",
           email: "dev@example.org",
           authMethod: "dev_password"
         };
+        const resolved = await resolveSessionPermissionsInDb(db, userSession, {
+          nodeEnv,
+          allowedDomains: ALLOWED_DOMAINS
+        });
+        if (!resolved.allowed) {
+          return res.status(403).json({ success: false, error: resolved.reason });
+        }
         const sessionToken = createSignedSessionToken(userSession, SESSION_SECRET);
         await sessionRepo.createSession(
           sessionToken,
@@ -263,7 +373,12 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
         res.json({
           success: true,
           token: sessionToken,
-          user: userSession
+          accessMode: resolved.accessMode,
+          user: {
+            ...userSession,
+            isRoot: resolved.isRoot,
+            permissions: resolved.permissions
+          }
         });
       } catch (err: unknown) {
         sendRouteError(res, err, "POST /api/auth/login");
@@ -299,20 +414,26 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     try {
       const claims = await oidcVerifier.verifyIdToken(rawIdToken);
       const email = claims.email;
-      const domain = email.substring(email.lastIndexOf("@") + 1).toLowerCase();
-      const isDomainAllowed = ALLOWED_DOMAINS.some(d => domain === d);
-      if (!isDomainAllowed) {
-        res.status(403).json({
+      const db = options.requireDb();
+      await ensureIamBootstrapped();
+      const iamDecision = await evaluateIamLoginInDb(db, {
+        email,
+        displayName: claims.name || null,
+        allowedDomains: ALLOWED_DOMAINS
+      });
+      if (!iamDecision.allowed) {
+        res.status(iamDecision.status).json({
           success: false,
-          error: `Inloggning misslyckades. Endast e-postadresser som tillhör följande domäner tillåts: ${ALLOWED_DOMAINS.join(", ")}`
+          error: iamDecision.reason,
+          accessMode: iamDecision.accessMode
         });
         return;
       }
 
-      const sessionRepo = createSessionRepo(options.requireDb());
+      const sessionRepo = createSessionRepo(db);
       const userSession: UserSession = {
-        name: claims.name || "Namnlös användare",
-        email,
+        name: claims.name || iamDecision.user.displayName || "Namnlös användare",
+        email: iamDecision.user.email,
         authMethod: "oidc",
         picture: claims.picture
       };
@@ -324,14 +445,19 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       );
 
       authRateLimiter.reset(`oidc:${clientIp}`);
-      const safeEmail = email.replace(/[\r\n]/g, " ");
+      const safeEmail = iamDecision.user.email.replace(/[\r\n]/g, " ");
       const safeName = userSession.name.replace(/[\r\n]/g, " ");
       console.log("[AUTH OIDC] Successful SSO login:", { email: safeEmail, name: safeName });
 
       res.json({
         success: true,
         token: sessionToken,
-        user: userSession
+        accessMode: iamDecision.accessMode,
+        user: {
+          ...userSession,
+          isRoot: iamDecision.user.isRoot,
+          permissions: iamDecision.permissions
+        }
       });
     } catch (err: unknown) {
       if (err instanceof OidcVerificationError) {
@@ -386,17 +512,9 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
         expectedIssuer: AUTH_BROKER_ISSUER || undefined
       });
 
-      const email = claims.email;
-      const domain = email.substring(email.lastIndexOf("@") + 1).toLowerCase();
-      const isDomainAllowed = ALLOWED_DOMAINS.some(d => domain === d);
-      if (!isDomainAllowed) {
-        return res.status(403).json({
-          success: false,
-          error: `Inloggning misslyckades. Endast e-postadresser som tillhör följande domäner tillåts: ${ALLOWED_DOMAINS.join(", ")}`
-        });
-      }
-
-      const sessionRepo = createSessionRepo(options.requireDb());
+      const db = options.requireDb();
+      await ensureIamBootstrapped();
+      const sessionRepo = createSessionRepo(db);
       const consumed = await sessionRepo.consumeBrokerNonce(
         claims.jti,
         new Date(claims.exp * 1000).toISOString()
@@ -408,9 +526,22 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
         });
       }
 
+      const iamDecision = await evaluateIamLoginInDb(db, {
+        email: claims.email,
+        displayName: claims.name || null,
+        allowedDomains: ALLOWED_DOMAINS
+      });
+      if (!iamDecision.allowed) {
+        return res.status(iamDecision.status).json({
+          success: false,
+          error: iamDecision.reason,
+          accessMode: iamDecision.accessMode
+        });
+      }
+
       const userSession: UserSession = {
-        name: claims.name || "Namnlös användare",
-        email,
+        name: claims.name || iamDecision.user.displayName || "Namnlös användare",
+        email: iamDecision.user.email,
         authMethod: "oidc",
         picture: claims.picture
       };
@@ -422,7 +553,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       );
 
       authRateLimiter.reset(`broker:${clientIp}`);
-      const safeEmail = email.replace(/[\r\n]/g, " ");
+      const safeEmail = iamDecision.user.email.replace(/[\r\n]/g, " ");
       const safeName = userSession.name.replace(/[\r\n]/g, " ");
       console.log("[AUTH BROKER] Successful SSO exchange:", {
         email: safeEmail,
@@ -433,7 +564,12 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       return res.json({
         success: true,
         token: sessionToken,
-        user: userSession
+        accessMode: iamDecision.accessMode,
+        user: {
+          ...userSession,
+          isRoot: iamDecision.user.isRoot,
+          permissions: iamDecision.permissions
+        }
       });
     } catch (err: unknown) {
       if (err instanceof BrokerVerificationError) {
@@ -463,9 +599,30 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     try {
       if (req.path.startsWith("/api/mcp")) {
         const clientIp = req.ip || "unknown";
-        if (await isAuthorizedMcp(req)) {
+        const mcpAuth = await authorizeMcpRequest(req);
+        if (mcpAuth.authorized) {
           authRateLimiter.reset(`mcp:${clientIp}`);
+          const authReq = req as AuthenticatedRequest;
+          if (mcpAuth.user) authReq.user = mcpAuth.user;
+          authReq.authz = {
+            permissions: new Set(mcpAuth.permissions),
+            permissionsList: mcpAuth.permissions,
+            isRoot: mcpAuth.isRoot,
+            accessMode: mcpAuth.accessMode
+          };
           next();
+          return;
+        }
+        if (mcpAuth.status === 403) {
+          res.status(403).json({
+            jsonrpc: "2.0",
+            id: (req.body as { id?: unknown } | undefined)?.id ?? null,
+            error: {
+              code: -32003,
+              message: mcpAuth.message,
+              data: { statusCode: 403 }
+            }
+          });
           return;
         }
         const rateCheck = authRateLimiter.consume(`mcp:${clientIp}`);
@@ -487,7 +644,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
           id: (req.body as { id?: unknown } | undefined)?.id ?? null,
           error: {
             code: -32001,
-            message: "Oauktoriserad MCP-åtkomst. Ange giltig kortlivad MCP-token (POST /api/auth/mcp-token) eller aktiv sessionstoken."
+            message: mcpAuth.message
           }
         });
         return;
@@ -513,14 +670,35 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
       }
 
       if (session) {
-        if (session.scope === "mcp" && !(req.path === "/api/auth/logout" && req.method === "POST")) {
+        if (req.path === "/api/auth/logout" && req.method === "POST") {
+          (req as AuthenticatedRequest).user = session;
+          next();
+          return;
+        }
+        if (session.scope === "mcp") {
           res.status(403).json({
             success: false,
             error: "Kortlivad MCP-token har endast åtkomst till /api/mcp och får inte anropa mänskliga API- eller beslutsendpoints (ADR 0009, ADR 0022)."
           });
           return;
         }
-        (req as AuthenticatedRequest).user = session;
+        await ensureIamBootstrapped();
+        const resolved = await resolveSessionPermissionsInDb(options.requireDb(), session, {
+          nodeEnv,
+          allowedDomains: ALLOWED_DOMAINS
+        });
+        if (!resolved.allowed) {
+          res.status(403).json({ success: false, error: resolved.reason });
+          return;
+        }
+        const authReq = req as AuthenticatedRequest;
+        authReq.user = session;
+        authReq.authz = {
+          permissions: new Set(resolved.permissions),
+          permissionsList: resolved.permissions,
+          isRoot: resolved.isRoot,
+          accessMode: resolved.accessMode
+        };
         next();
       } else {
         console.warn("[AUTH FAIL] Unauthorized API request.");
@@ -534,7 +712,28 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
   const protectedRouter = Router();
   protectedRouter.use(createApiRateLimiter());
 
-  protectedRouter.post("/api/auth/mcp-token", async (req, res) => {
+  protectedRouter.get("/api/auth/me", (req, res) => {
+    const authReq = req as AuthenticatedRequest;
+    const currentUser = authReq.user;
+    const authz = authReq.authz;
+    if (!currentUser || !authz) {
+      return res.status(401).json({ success: false, error: "Oauktoriserad. Vänligen logga in." });
+    }
+    return res.json({
+      success: true,
+      accessMode: authz.accessMode,
+      user: {
+        name: currentUser.name,
+        email: currentUser.email,
+        picture: currentUser.picture,
+        authMethod: currentUser.authMethod,
+        isRoot: authz.isRoot,
+        permissions: authz.permissionsList
+      }
+    });
+  });
+
+  protectedRouter.post("/api/auth/mcp-token", requirePermission("apm.mcp"), async (req, res) => {
     try {
       const currentUser = (req as AuthenticatedRequest).user;
       if (!currentUser || currentUser.scope === "mcp") {
@@ -579,7 +778,7 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     }
   });
 
-  protectedRouter.post("/api/auth/ws-ticket", async (req, res) => {
+  protectedRouter.post("/api/auth/ws-ticket", requirePermission("studio.read"), async (req, res) => {
     try {
       const authHeader = req.headers.authorization;
       const token = authHeader && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
@@ -615,6 +814,8 @@ export function createAuthBundle(options: AuthBundleOptions): AuthBundle {
     protectedRouter,
     authMiddleware,
     verifySessionToken,
-    consumeWsTicket
+    consumeWsTicket,
+    ensureIamBootstrapped,
+    resolveWsSessionAuthz
   };
 }

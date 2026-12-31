@@ -268,6 +268,7 @@ async function executePromotion(options = {}) {
   if (options.gcpRegion) tfEnv.TF_VAR_gcp_region = String(options.gcpRegion);
   if (options.googleClientId) tfEnv.TF_VAR_google_client_id = String(options.googleClientId);
   if (options.allowedDomains) tfEnv.TF_VAR_allowed_domains = String(options.allowedDomains);
+  if (options.rootAdminEmails !== undefined) tfEnv.TF_VAR_root_admin_emails = String(options.rootAdminEmails);
   if (options.databaseUrl) tfEnv.TF_VAR_database_url = String(options.databaseUrl);
   if (options.sessionSecret) tfEnv.TF_VAR_session_secret = String(options.sessionSecret);
   if (options.appSharedPassword !== undefined) {
@@ -318,6 +319,7 @@ function parseCliFlags(argv) {
     appEnv: process.env.APP_ENV || "",
     imageSha: process.env.IMAGE_SHA || "",
     backupGcsUri: process.env.BACKUP_GCS_URI || "",
+    rootAdminEmails: process.env.ROOT_ADMIN_EMAILS,
     minInstances: process.env.MIN_INSTANCES,
     maxInstances: process.env.MAX_INSTANCES
   };

@@ -201,6 +201,7 @@ describe("Governance Attestation, 403 Guards & Optimistic Locking (#169)", () =>
       nodeEnv: "production",
       sessionSecret: secret,
       sharedPassword: "demo-shared-password",
+      rootAdminEmails: ["alex.ciso@example.org"],
       mcpApiKey: mcpKey,
       serveStatic: false,
       sqlDb,

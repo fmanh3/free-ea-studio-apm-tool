@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { APP_PERMISSIONS } from "../../../shared";
 import { createWorkspaceRepo } from "../db/repos/workspaceRepo";
 import { handleMcpJsonRpc, MCP_TOOLS } from "../mcp/mcpServer";
 import { generateCanvasSvg } from "../canvasRenderer";
@@ -19,6 +20,8 @@ import {
   type CanvasEdgeRecord,
   type CanvasNodeRecord,
   DomainRouteContext,
+  requireAnyPermission,
+  requirePermission,
   resolveRouteErrorStatus,
   sendRouteError
 } from "./routeContext";
@@ -34,7 +37,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     ctx.pushPageUpdateToYjs?.(boardId, pageId, nodes, edges);
   }
 
-  router.get("/api/folders", async (_req, res) => {
+  router.get("/api/folders", requirePermission("studio.read"), async (_req, res) => {
     try {
       const list = await createWorkspaceRepo(ctx.requireDb()).listFolders();
       res.json(list.map(f => ({ id: f.id, name: f.name, parentId: f.parentId ?? null })));
@@ -43,7 +46,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/folders", async (req, res) => {
+  router.post("/api/folders", requirePermission("studio.write"), async (req, res) => {
     const { id, name, parentId } = (req.body || {}) as { id?: string; name?: string; parentId?: string };
     if (!name) return res.status(400).json({ error: "Namn saknas." });
     const folderId = id || `fold-${Date.now()}`;
@@ -59,7 +62,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.delete("/api/folders/:id", async (req, res) => {
+  router.delete("/api/folders/:id", requirePermission("studio.write"), async (req, res) => {
     try {
       await createWorkspaceRepo(ctx.requireDb()).deleteFolder(req.params.id);
       res.json({ success: true });
@@ -68,7 +71,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/boards", async (req, res) => {
+  router.get("/api/boards", requirePermission("studio.read"), async (req, res) => {
     const { searchElement } = req.query;
     try {
       const query = typeof searchElement === "string" ? searchElement : undefined;
@@ -87,7 +90,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/boards/:id", async (req, res) => {
+  router.get("/api/boards/:id", requirePermission("studio.read"), async (req, res) => {
     try {
       const board = await createWorkspaceRepo(ctx.requireDb()).getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
@@ -97,7 +100,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/boards/:id/pages/:pageId/preview", async (req, res) => {
+  router.get("/api/boards/:id/pages/:pageId/preview", requirePermission("studio.read"), async (req, res) => {
     const { id, pageId } = req.params;
     try {
       const db = ctx.requireDb();
@@ -151,7 +154,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/boards", async (req, res) => {
+  router.post("/api/boards", requirePermission("studio.write"), async (req, res) => {
     const { id, name, folderId, pages, expectedRevision } = (req.body || {}) as {
       id?: string;
       name?: string;
@@ -177,7 +180,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.delete("/api/boards/:id", async (req, res) => {
+  router.delete("/api/boards/:id", requirePermission("studio.write"), async (req, res) => {
     try {
       await createWorkspaceRepo(ctx.requireDb()).deleteBoard(req.params.id);
       res.json({ success: true });
@@ -186,7 +189,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/boards/:id/pages", async (req, res) => {
+  router.post("/api/boards/:id/pages", requirePermission("studio.write"), async (req, res) => {
     try {
       const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
       const board = await workspaceRepo.getBoardById(req.params.id);
@@ -238,7 +241,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.put("/api/boards/:id/pages/:pageId", async (req, res) => {
+  router.put("/api/boards/:id/pages/:pageId", requirePermission("studio.write"), async (req, res) => {
     try {
       const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
       const board = await workspaceRepo.getBoardById(req.params.id);
@@ -294,7 +297,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.delete("/api/boards/:id/pages/:pageId", async (req, res) => {
+  router.delete("/api/boards/:id/pages/:pageId", requirePermission("studio.write"), async (req, res) => {
     try {
       const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
       const board = await workspaceRepo.getBoardById(req.params.id);
@@ -311,7 +314,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/lenses/evaluate", async (req, res) => {
+  router.post("/api/lenses/evaluate", requirePermission("studio.read"), async (req, res) => {
     try {
       const {
         nodes: pageNodes = [],
@@ -346,7 +349,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/boards/:id/pages/:pageId/lens", async (req, res) => {
+  router.post("/api/boards/:id/pages/:pageId/lens", requirePermission("studio.write"), async (req, res) => {
     try {
       const db = ctx.requireDb();
       const workspaceRepo = createWorkspaceRepo(db);
@@ -405,7 +408,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/boards/:id/compare", async (req, res) => {
+  router.get("/api/boards/:id/compare", requirePermission("studio.read"), async (req, res) => {
     try {
       const board = await createWorkspaceRepo(ctx.requireDb()).getBoardById(req.params.id);
       if (!board) return res.status(404).json({ error: "Board hittades inte." });
@@ -417,7 +420,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/workspace/catalog", async (req, res) => {
+  router.get("/api/workspace/catalog", requirePermission("studio.read"), async (req, res) => {
     try {
       const q = typeof req.query.q === "string" ? req.query.q : "";
       const entries = await createWorkspaceRepo(ctx.requireDb()).queryWorkspaceCatalogEntries(q);
@@ -427,17 +430,21 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/objects/:id/diagram-occurrences", async (req, res) => {
-    try {
-      const objectId = req.params.id;
-      const occurrences = await createWorkspaceRepo(ctx.requireDb()).listDetailedDiagramOccurrencesForObject(objectId);
-      res.json({ objectId, occurrences });
-    } catch (err: unknown) {
-      sendRouteError(res, err, "GET /api/objects/:id/diagram-occurrences");
+  router.get(
+    "/api/objects/:id/diagram-occurrences",
+    requireAnyPermission(["apm.read", "studio.read"]),
+    async (req, res) => {
+      try {
+        const objectId = req.params.id;
+        const occurrences = await createWorkspaceRepo(ctx.requireDb()).listDetailedDiagramOccurrencesForObject(objectId);
+        res.json({ objectId, occurrences });
+      } catch (err: unknown) {
+        sendRouteError(res, err, "GET /api/objects/:id/diagram-occurrences");
+      }
     }
-  });
+  );
 
-  router.post("/api/boards/:id/pages/:pageId/next-state", async (req, res) => {
+  router.post("/api/boards/:id/pages/:pageId/next-state", requirePermission("studio.write"), async (req, res) => {
     try {
       const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
       const board = await workspaceRepo.getBoardById(req.params.id);
@@ -465,7 +472,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/ea/expand-node", async (req, res) => {
+  router.post("/api/ea/expand-node", requirePermission("studio.read"), async (req, res) => {
     try {
       const { anchorNodeId, anchorX = 200, anchorY = 200, apmId, label, nodeType, existingApmIds = [] } =
         (req.body || {}) as {
@@ -490,7 +497,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/boards/:id/pages/:pageId/versions", async (req, res) => {
+  router.get("/api/boards/:id/pages/:pageId/versions", requirePermission("studio.read"), async (req, res) => {
     try {
       const versions = await createWorkspaceRepo(ctx.requireDb()).listPageVersions(req.params.id, req.params.pageId);
       res.json({ versions });
@@ -499,7 +506,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/boards/:id/pages/:pageId/versions", async (req: AuthenticatedRequest, res) => {
+  router.post("/api/boards/:id/pages/:pageId/versions", requirePermission("studio.write"), async (req: AuthenticatedRequest, res) => {
     try {
       const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
       const board = await workspaceRepo.getBoardById(req.params.id);
@@ -520,7 +527,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.post("/api/boards/:id/pages/:pageId/versions/:versionNumber/restore", async (req, res) => {
+  router.post("/api/boards/:id/pages/:pageId/versions/:versionNumber/restore", requirePermission("studio.write"), async (req, res) => {
     try {
       const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
       const board = await workspaceRepo.getBoardById(req.params.id);
@@ -561,7 +568,7 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     }
   });
 
-  router.get("/api/boards/:id/pages/:pageId/diff", async (req, res) => {
+  router.get("/api/boards/:id/pages/:pageId/diff", requirePermission("studio.read"), async (req, res) => {
     try {
       const workspaceRepo = createWorkspaceRepo(ctx.requireDb());
       const board = await workspaceRepo.getBoardById(req.params.id);
@@ -615,18 +622,25 @@ export function createWorkspaceRouter(ctx: DomainRouteContext): Router {
     });
   });
 
-  router.post("/api/mcp", async (req, res) => {
+  router.post("/api/mcp", async (req: AuthenticatedRequest, res) => {
     try {
+      const grantedPermissions = req.authz
+        ? req.authz.isRoot
+          ? new Set(APP_PERMISSIONS)
+          : req.authz.permissions
+        : undefined;
       const response = (await handleMcpJsonRpc(req.body, {
         sqlDb: ctx.sqlDb,
         requireDatabase: true,
         getGraph: ctx.getActiveGraphData,
         graphStoreAdapter: ctx.graphStoreAdapter,
         createProposal: ctx.createProposalRecord,
-        onPageUpdated: pushToYjs
+        onPageUpdated: pushToYjs,
+        grantedPermissions
       })) as { error?: { data?: { statusCode?: number } } } | null;
-      if (response?.error?.data?.statusCode === 503) {
-        return res.status(503).json(response);
+      const errStatus = response?.error?.data?.statusCode;
+      if (errStatus === 503 || errStatus === 403) {
+        return res.status(errStatus).json(response);
       }
       res.json(response);
     } catch (err: unknown) {

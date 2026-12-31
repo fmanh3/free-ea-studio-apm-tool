@@ -20,6 +20,7 @@ async function startTestApp(sqlDb: ReturnType<typeof createPgliteDatabase>) {
     requireDatabase: true,
     nodeEnv: "production",
     sharedPassword: "cap-map-test-password",
+    rootAdminEmails: ["cap.architect@example.org"],
     sessionSecret
   });
   const server = await new Promise<import("http").Server>(resolve => {

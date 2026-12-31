@@ -26,7 +26,9 @@ interface DecodingModule {
 }
 
 interface SyncProtocolModule {
+  messageYjsSyncStep1: number;
   writeSyncStep1: (encoder: EncoderLike, doc: Y.Doc) => void;
+  readSyncStep1: (decoder: DecoderLike, encoder: EncoderLike, doc: Y.Doc) => void;
   readSyncMessage: (
     decoder: DecoderLike,
     encoder: EncoderLike,
@@ -94,9 +96,18 @@ export interface YjsWsRoomManagerOptions {
   onActiveConnectionsChanged?: (activeConnections: number) => void;
 }
 
+export interface YjsConnectionOptions {
+  canWrite?: boolean;
+}
+
 export interface YjsWsRoomManager {
   readonly docs: Map<string, Y.Doc>;
-  handleConnection: (ws: WebSocket, req: IncomingMessage, overrideRoomKey?: string) => void;
+  handleConnection: (
+    ws: WebSocket,
+    req: IncomingMessage,
+    overrideRoomKey?: string,
+    connOptions?: YjsConnectionOptions
+  ) => void;
   applyRemoteUpdate: (roomKey: string, update: Uint8Array) => Promise<void>;
   applyPageSnapshot: (
     roomKey: string,
@@ -169,7 +180,12 @@ export function createYjsWsRoomManager(options: YjsWsRoomManagerOptions = {}): Y
     }
   }
 
-  function handleProtocolMessage(room: ManagedYDoc, conn: WebSocket, rawMessage: Uint8Array): void {
+  function handleProtocolMessage(
+    room: ManagedYDoc,
+    conn: WebSocket,
+    rawMessage: Uint8Array,
+    canWrite: boolean
+  ): void {
     try {
       const encoder = encoding.createEncoder();
       const decoder = decoding.createDecoder(rawMessage);
@@ -177,7 +193,16 @@ export function createYjsWsRoomManager(options: YjsWsRoomManagerOptions = {}): Y
 
       if (messageType === MESSAGE_SYNC) {
         encoding.writeVarUint(encoder, MESSAGE_SYNC);
-        syncProtocol.readSyncMessage(decoder, encoder, room.doc, conn);
+        if (canWrite) {
+          syncProtocol.readSyncMessage(decoder, encoder, room.doc, conn);
+        } else {
+          // Skrivskyddade anslutningar (enbart studio.read) får be om serverns tillstånd (SyncStep1),
+          // men inkommande SyncStep2 och Update ignoreras utan att mutera room.doc (ADR 0028).
+          const syncSubtype = decoding.readVarUint(decoder);
+          if (syncSubtype === syncProtocol.messageYjsSyncStep1) {
+            syncProtocol.readSyncStep1(decoder, encoder, room.doc);
+          }
+        }
         if (encoding.length(encoder) > 1) {
           sendBytes(room, conn, encoding.toUint8Array(encoder));
         }
@@ -273,12 +298,18 @@ export function createYjsWsRoomManager(options: YjsWsRoomManagerOptions = {}): Y
     return room;
   }
 
-  function handleConnection(ws: WebSocket, req: IncomingMessage, overrideRoomKey?: string): void {
+  function handleConnection(
+    ws: WebSocket,
+    req: IncomingMessage,
+    overrideRoomKey?: string,
+    connOptions: YjsConnectionOptions = {}
+  ): void {
     if (closed) {
       ws.close(1001, "Server shutting down");
       return;
     }
 
+    const canWrite = connOptions.canWrite !== false;
     ws.binaryType = "arraybuffer";
     const roomKey = normalizeYjsRoomKey(overrideRoomKey ?? (req.url || "default"));
     activeConnectionsCount += 1;
@@ -301,7 +332,7 @@ export function createYjsWsRoomManager(options: YjsWsRoomManagerOptions = {}): Y
         pendingMessages.push(data);
         return;
       }
-      handleProtocolMessage(room, ws, data);
+      handleProtocolMessage(room, ws, data, canWrite);
     });
 
     let pongReceived = true;
@@ -361,7 +392,7 @@ export function createYjsWsRoomManager(options: YjsWsRoomManagerOptions = {}): Y
 
       initialized = true;
       for (const buffered of pendingMessages) {
-        handleProtocolMessage(room, ws, buffered);
+        handleProtocolMessage(room, ws, buffered, canWrite);
       }
       pendingMessages.length = 0;
     });

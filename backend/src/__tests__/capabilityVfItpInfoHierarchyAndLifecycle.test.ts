@@ -119,6 +119,7 @@ describe("Del M2.1 (#346): VF/ITP 1..N Förmågekarta, Information-hierarki & Ok
       requireDatabase: true,
       nodeEnv: "production",
       sharedPassword: "m21-shared-password",
+      rootAdminEmails: ["elsa.arkitekt@example.org"],
       sessionSecret
     });
 

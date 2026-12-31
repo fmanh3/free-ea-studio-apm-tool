@@ -109,6 +109,12 @@ variable "allowed_domains" {
   default     = "example.org"
 }
 
+variable "root_admin_emails" {
+  type        = string
+  description = "Comma-separated list of immutable Root admin emails bootstrapped at instance startup (ADR 0028)"
+  default     = ""
+}
+
 variable "app_shared_password" {
   type        = string
   description = "Shared team fallback password injected via CI/CD secrets"
@@ -307,6 +313,10 @@ resource "google_cloud_run_service" "free_apm_app" {
         env {
           name  = "ALLOWED_DOMAINS"
           value = var.allowed_domains
+        }
+        env {
+          name  = "ROOT_ADMIN_EMAILS"
+          value = var.root_admin_emails
         }
         env {
           name  = "VERTEX_AI_MODEL"
