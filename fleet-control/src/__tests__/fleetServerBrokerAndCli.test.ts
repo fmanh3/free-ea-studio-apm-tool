@@ -543,7 +543,8 @@ describe("Del 3 (#282): Admin-webbapp, Ed25519 SSO-broker, TTL-reaper endpoint &
           kind: "customer",
           displayName: "Kund Nord AB",
           allowedDomains: ["example.org"],
-          releaseChannel: "stable"
+          releaseChannel: "stable",
+          rootAdminEmail: "alice@example.org"
         })
       });
       assert.equal(createCust.status, 201);
@@ -587,7 +588,8 @@ describe("Del 3 (#282): Admin-webbapp, Ed25519 SSO-broker, TTL-reaper endpoint &
       });
       assert.equal(evilComplete.status, 403);
 
-      // Domain not in inst.allowedDomains rejected with 403
+      // Harmonized SSO broker (#311): broker signs 60s JWS for OIDC user regardless of domain;
+      // target instance /api/auth/broker-exchange enforces invite_only / domain_open policy.
       const wrongDomainComplete = await fetch(`${baseUrl}/auth/broker/complete`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -597,7 +599,13 @@ describe("Del 3 (#282): Admin-webbapp, Ed25519 SSO-broker, TTL-reaper endpoint &
           returnOrigin: "https://free-apm-cust-nord.run.app"
         })
       });
-      assert.equal(wrongDomainComplete.status, 403);
+      assert.equal(wrongDomainComplete.status, 200);
+      const wrongDomainJson = (await wrongDomainComplete.json()) as {
+        success: boolean;
+        ticket?: string;
+      };
+      assert.equal(wrongDomainJson.success, true);
+      assert.ok(wrongDomainJson.ticket);
 
       // Valid SSO broker completion returns 60s Ed25519 JWS bound to aud=cust-nord
       const validComplete = await fetch(`${baseUrl}/auth/broker/complete`, {
@@ -742,6 +750,8 @@ describe("Del 3 (#282): Admin-webbapp, Ed25519 SSO-broker, TTL-reaper endpoint &
           SHA_1,
           "--channel",
           "canary",
+          "--root-email",
+          "root@example.org",
           "--actor",
           "ops@example.org",
           "--json"
