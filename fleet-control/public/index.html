@@ -6,6 +6,7 @@
     <title>Free EA Studio — Fleet Control Plane</title>
     <link rel="stylesheet" href="/styles.css" />
     <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="/iamPanel.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -18,6 +19,7 @@
         </div>
         <div id="user-bar" class="actions-row hidden">
           <span id="user-label" class="muted"></span>
+          <span id="role-badge" class="badge hidden"></span>
           <button id="refresh-btn" type="button">Uppdatera</button>
           <button id="reap-now-btn" type="button">Kör TTL-städning nu</button>
           <button id="logout-btn" type="button">Logga ut</button>
@@ -29,15 +31,22 @@
       <section id="login-view" class="card center-card">
         <h2>Administratörsinloggning</h2>
         <p class="muted">
-          Åtkomst kräver Google SSO med ett konto listat i <span class="mono">CONTROL_ADMIN_EMAILS</span>.
+          Åtkomst kräver Google SSO med ett Root-konto i <span class="mono">CONTROL_ADMIN_EMAILS</span> eller ett
+          inbjudet brukskonto i Fleet IAM.
         </p>
         <div id="google-signin-button"></div>
         <p id="login-hint" class="muted"></p>
       </section>
 
       <main id="admin-view" class="hidden">
+        <div class="tabs-bar">
+          <button id="tab-btn-fleet" type="button" class="tab-btn active">Miljöflotta</button>
+          <button id="tab-btn-iam" type="button" class="tab-btn hidden">Åtkomst &amp; Brukskonton</button>
+        </div>
+
+        <div id="fleet-panel">
         <div class="grid-2">
-          <section class="card">
+          <section id="create-instance-card" class="card">
             <h2>Skapa ny miljö (ephem-* eller cust-*)</h2>
             <form id="create-form">
               <div class="form-grid">
@@ -100,7 +109,7 @@
             <div id="generated-pw-box" class="notice notice-ok hidden"></div>
           </section>
 
-          <section class="card">
+          <section id="rollout-card" class="card">
             <h2>Vågutrullning av applikationskärnan</h2>
             <form id="rollout-form">
               <div class="form-grid">
@@ -158,6 +167,125 @@
             </thead>
             <tbody id="audit-tbody"></tbody>
           </table>
+        </section>
+        </div>
+
+        <section id="iam-panel" class="hidden">
+          <section class="card">
+            <h2>Brukskonton (Google SSO-inbjudningar)</h2>
+            <p class="muted">
+              Root-konton i <span class="mono">CONTROL_ADMIN_EMAILS</span> är alltid oföränderliga Root-administratörer
+              och visas inte som brukskonton.
+            </p>
+            <form id="iam-invite-form">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="iam-user-email">E-postadress</label>
+                  <input id="iam-user-email" name="email" type="email" required placeholder="operator@example.org" />
+                </div>
+                <div class="field">
+                  <label for="iam-user-name">Visningsnamn (valfritt)</label>
+                  <input id="iam-user-name" name="displayName" placeholder="Anna Operatör" />
+                </div>
+              </div>
+              <div class="grid-2" style="margin-top: 12px">
+                <div>
+                  <div class="muted" style="margin-bottom: 6px">Rollgrupper</div>
+                  <div id="iam-invite-groups" class="checkbox-grid"></div>
+                </div>
+                <div>
+                  <div class="muted" style="margin-bottom: 6px">Direktroller</div>
+                  <div id="iam-invite-roles" class="checkbox-grid"></div>
+                </div>
+              </div>
+              <div class="actions-row">
+                <button id="iam-user-submit-btn" type="submit" class="primary">Bjud in brukskonto</button>
+                <button id="iam-user-cancel-btn" type="button" class="hidden">Avbryt redigering</button>
+              </div>
+            </form>
+            <table style="margin-top: 16px">
+              <thead>
+                <tr>
+                  <th>Användare</th>
+                  <th>Status</th>
+                  <th>Grupper &amp; Direktroller</th>
+                  <th>Senast aktiv</th>
+                  <th>Åtgärder</th>
+                </tr>
+              </thead>
+              <tbody id="iam-users-tbody"></tbody>
+            </table>
+          </section>
+
+          <div class="grid-2">
+            <section class="card">
+              <h2>Rollgrupper</h2>
+              <form id="iam-group-form">
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="iam-group-name">Gruppnamn</label>
+                    <input id="iam-group-name" required placeholder="Egen driftgrupp" />
+                  </div>
+                  <div class="field">
+                    <label for="iam-group-desc">Beskrivning</label>
+                    <input id="iam-group-desc" placeholder="Vad gruppen ger åtkomst till" />
+                  </div>
+                </div>
+                <div style="margin-top: 10px">
+                  <div class="muted" style="margin-bottom: 6px">Ingående roller</div>
+                  <div id="iam-group-roles" class="checkbox-grid"></div>
+                </div>
+                <div class="actions-row">
+                  <button id="iam-group-submit-btn" type="submit" class="primary">Skapa rollgrupp</button>
+                  <button id="iam-group-cancel-btn" type="button" class="hidden">Avbryt redigering</button>
+                </div>
+              </form>
+              <table style="margin-top: 14px">
+                <thead>
+                  <tr>
+                    <th>Rollgrupp</th>
+                    <th>Roller</th>
+                    <th>Åtgärder</th>
+                  </tr>
+                </thead>
+                <tbody id="iam-groups-tbody"></tbody>
+              </table>
+            </section>
+
+            <section class="card">
+              <h2>Roller &amp; Behörigheter</h2>
+              <form id="iam-role-form">
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="iam-role-name">Rollnamn</label>
+                    <input id="iam-role-name" required placeholder="Egen roll" />
+                  </div>
+                  <div class="field">
+                    <label for="iam-role-desc">Beskrivning</label>
+                    <input id="iam-role-desc" placeholder="Syfte med rollen" />
+                  </div>
+                </div>
+                <div style="margin-top: 10px">
+                  <div class="muted" style="margin-bottom: 6px">Fleet-behörigheter</div>
+                  <div id="iam-role-perms" class="checkbox-grid"></div>
+                </div>
+                <div class="actions-row">
+                  <button id="iam-role-submit-btn" type="submit" class="primary">Skapa roll</button>
+                  <button id="iam-role-cancel-btn" type="button" class="hidden">Avbryt redigering</button>
+                </div>
+              </form>
+              <table style="margin-top: 14px">
+                <thead>
+                  <tr>
+                    <th>Roll</th>
+                    <th>Behörigheter</th>
+                    <th>Åtgärder</th>
+                  </tr>
+                </thead>
+                <tbody id="iam-roles-tbody"></tbody>
+              </table>
+            </section>
+          </div>
         </section>
       </main>
     </div>

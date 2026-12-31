@@ -4,13 +4,23 @@
   const TOKEN_KEY = "fleet_control_admin_token";
   let authToken = localStorage.getItem(TOKEN_KEY) || "";
   let publicConfig = null;
+  let currentUser = null;
+  let activeTab = "fleet";
   let gsiInitialized = false;
 
   const loginView = document.getElementById("login-view");
   const adminView = document.getElementById("admin-view");
   const userBar = document.getElementById("user-bar");
   const userLabel = document.getElementById("user-label");
+  const roleBadge = document.getElementById("role-badge");
   const driverBadge = document.getElementById("driver-badge");
+  const reapNowBtn = document.getElementById("reap-now-btn");
+  const tabBtnFleet = document.getElementById("tab-btn-fleet");
+  const tabBtnIam = document.getElementById("tab-btn-iam");
+  const fleetPanel = document.getElementById("fleet-panel");
+  const iamPanel = document.getElementById("iam-panel");
+  const createInstanceCard = document.getElementById("create-instance-card");
+  const rolloutCard = document.getElementById("rollout-card");
   const statusBanner = document.getElementById("status-banner");
   const loginHint = document.getElementById("login-hint");
   const generatedPwBox = document.getElementById("generated-pw-box");
@@ -116,17 +126,68 @@
     snapshotField.classList.toggle("hidden", seedSelect.value !== "archive-snapshot");
   }
 
+  function hasPerm(perm) {
+    return Boolean(currentUser && Array.isArray(currentUser.permissions) && currentUser.permissions.includes(perm));
+  }
+
+  function setActiveTab(nextTab) {
+    activeTab = nextTab === "iam" && hasPerm("fleet.iam.admin") ? "iam" : "fleet";
+    const showIam = activeTab === "iam";
+    fleetPanel.classList.toggle("hidden", showIam);
+    iamPanel.classList.toggle("hidden", !showIam);
+    tabBtnFleet.classList.toggle("active", !showIam);
+    tabBtnIam.classList.toggle("active", showIam);
+  }
+
   function renderAuthState(user) {
-    if (user && authToken) {
+    currentUser = user && authToken ? user : null;
+    if (currentUser) {
       loginView.classList.add("hidden");
       adminView.classList.remove("hidden");
       userBar.classList.remove("hidden");
-      userLabel.textContent = user.name + " (" + user.email + ")";
+      userLabel.textContent = currentUser.name + " (" + currentUser.email + ")";
+      roleBadge.textContent = currentUser.isRoot
+        ? "Root"
+        : (currentUser.roleLabels || []).join(", ") || "Begränsad";
+      roleBadge.className = currentUser.isRoot ? "badge badge-prod" : "badge badge-stage";
+
+      const canEphem = hasPerm("fleet.ephemeral.manage");
+      const canCust = hasPerm("fleet.customer.manage");
+      const canRollout = hasPerm("fleet.rollout.execute");
+      const canIam = hasPerm("fleet.iam.admin");
+
+      reapNowBtn.classList.toggle("hidden", !canEphem);
+      createInstanceCard.classList.toggle("hidden", !canEphem && !canCust);
+      rolloutCard.classList.toggle("hidden", !canRollout);
+      tabBtnIam.classList.toggle("hidden", !canIam);
+
+      const ephemOpt = kindSelect.querySelector("option[value='ephemeral']");
+      const custOpt = kindSelect.querySelector("option[value='customer']");
+      if (ephemOpt) ephemOpt.disabled = !canEphem;
+      if (custOpt) custOpt.disabled = !canCust;
+      if (kindSelect.value === "ephemeral" && !canEphem && canCust) {
+        kindSelect.value = "customer";
+        syncFormKind();
+      } else if (kindSelect.value === "customer" && !canCust && canEphem) {
+        kindSelect.value = "ephemeral";
+        syncFormKind();
+      }
+
+      if (!canIam && activeTab === "iam") {
+        setActiveTab("fleet");
+      }
     } else {
       loginView.classList.remove("hidden");
       adminView.classList.add("hidden");
       userBar.classList.add("hidden");
       userLabel.textContent = "";
+      roleBadge.textContent = "";
+      roleBadge.className = "badge hidden";
+      tabBtnIam.classList.add("hidden");
+      setActiveTab("fleet");
+      if (iamController) {
+        iamController.reset();
+      }
     }
   }
 
@@ -231,28 +292,35 @@
       row.className = "actions-row";
       row.style.marginTop = "0";
 
+      const canManageKind =
+        inst.kind === "ephemeral" ? hasPerm("fleet.ephemeral.manage") : hasPerm("fleet.customer.manage");
+
       if (inst.status === "active") {
-        addActionButton(row, "Hälsocheck", "", async () => {
-          try {
-            const h = await apiFetch("/api/admin/instances/" + encodeURIComponent(inst.instanceId) + "/health");
-            showNotice(
-              inst.instanceId + ": ready=" + String(h.ready) + " (sha=" + (h.releaseSha ? String(h.releaseSha).slice(0, 7) : "-") + ")",
-              h.ready ? "ok" : "error"
-            );
-          } catch (err) {
-            showNotice(err.message || String(err), "error");
-          }
-        });
-        addActionButton(row, "Pausa", "", () =>
-          runInstanceAction("/api/admin/instances/" + encodeURIComponent(inst.instanceId) + "/suspend", {}, "Pausade " + inst.instanceId)
-        );
-      } else if (inst.status === "suspended") {
+        if (hasPerm("fleet.read")) {
+          addActionButton(row, "Hälsocheck", "", async () => {
+            try {
+              const h = await apiFetch("/api/admin/instances/" + encodeURIComponent(inst.instanceId) + "/health");
+              showNotice(
+                inst.instanceId + ": ready=" + String(h.ready) + " (sha=" + (h.releaseSha ? String(h.releaseSha).slice(0, 7) : "-") + ")",
+                h.ready ? "ok" : "error"
+              );
+            } catch (err) {
+              showNotice(err.message || String(err), "error");
+            }
+          });
+        }
+        if (canManageKind) {
+          addActionButton(row, "Pausa", "", () =>
+            runInstanceAction("/api/admin/instances/" + encodeURIComponent(inst.instanceId) + "/suspend", {}, "Pausade " + inst.instanceId)
+          );
+        }
+      } else if (inst.status === "suspended" && canManageKind) {
         addActionButton(row, "Återuppta", "primary", () =>
           runInstanceAction("/api/admin/instances/" + encodeURIComponent(inst.instanceId) + "/resume", {}, "Återupptog " + inst.instanceId)
         );
       }
 
-      if (inst.kind === "ephemeral" && (inst.status === "active" || inst.status === "suspended")) {
+      if (inst.kind === "ephemeral" && (inst.status === "active" || inst.status === "suspended") && hasPerm("fleet.ephemeral.manage")) {
         addActionButton(row, "+4h TTL", "", () =>
           runInstanceAction(
             "/api/admin/instances/" + encodeURIComponent(inst.instanceId) + "/extend-ttl",
@@ -269,7 +337,7 @@
         );
       }
 
-      if (inst.kind === "customer" && (inst.status === "active" || inst.status === "suspended")) {
+      if (inst.kind === "customer" && (inst.status === "active" || inst.status === "suspended") && hasPerm("fleet.customer.manage")) {
         addActionButton(row, "Avveckla med arkiv", "danger", () =>
           runInstanceAction(
             "/api/admin/instances/" + encodeURIComponent(inst.instanceId) + "/offboard",
@@ -279,7 +347,7 @@
         );
       }
 
-      if (inst.kind === "customer" && inst.status === "decommissioned" && inst.archiveGcsUri) {
+      if (inst.kind === "customer" && inst.status === "decommissioned" && inst.archiveGcsUri && hasPerm("fleet.customer.manage")) {
         addActionButton(row, "Återöppna (Re-hydrate)", "primary", () =>
           runInstanceAction(
             "/api/admin/instances/" + encodeURIComponent(inst.instanceId) + "/rehydrate",
@@ -447,8 +515,35 @@
     }
   });
 
+  const iamController =
+    typeof window.initFleetIamPanel === "function"
+      ? window.initFleetIamPanel({
+          apiFetch,
+          showNotice,
+          clearChildren,
+          createTextEl,
+          addActionButton
+        })
+      : null;
+
+  tabBtnFleet.addEventListener("click", () => {
+    setActiveTab("fleet");
+  });
+  tabBtnIam.addEventListener("click", async () => {
+    setActiveTab("iam");
+    if (iamController) {
+      try {
+        await iamController.loadSummary();
+      } catch (err) {
+        showNotice(err.message || String(err), "error");
+      }
+    }
+  });
+
   document.getElementById("refresh-btn").addEventListener("click", () => {
-    loadOverview().catch(err => showNotice(err.message || String(err), "error"));
+    const loader =
+      activeTab === "iam" && iamController ? iamController.loadSummary() : loadOverview();
+    loader.catch(err => showNotice(err.message || String(err), "error"));
   });
   document.getElementById("reap-now-btn").addEventListener("click", async () => {
     try {

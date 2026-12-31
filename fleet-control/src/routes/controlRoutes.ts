@@ -5,7 +5,9 @@ import type { SqlDatabase } from "../db/database";
 import { FleetDatabaseError } from "../db/database";
 import { checkFleetDatabaseReadiness } from "../db/migrator";
 import type { FleetAdminSessionRecord, FleetRepo } from "../db/fleetRepo";
+import { createFleetIamRepo } from "../db/fleetIamRepo";
 import type { DatabaseDriverType, FleetInstanceRecord, InstanceKind, ReleaseChannel, SeedMode } from "../ports/fleetPorts";
+import { FLEET_PERMISSIONS, type FleetEffectiveAuthz, type FleetPermission } from "../ports/fleetIamTypes";
 import {
   DEFAULT_EPHEMERAL_TTL_HOURS,
   FleetValidationError,
@@ -14,6 +16,7 @@ import {
   isValidFleetInstanceSlug,
   type FleetEngine
 } from "../services/fleetEngine";
+import { createFleetIamEngine, type FleetIamEngine } from "../services/fleetIamEngine";
 import {
   DEFAULT_BROKER_ISSUER,
   DEFAULT_BROKER_TICKET_TTL_SEC,
@@ -21,11 +24,13 @@ import {
   timingSafeSecretEquals
 } from "../adapters/brokerSigner";
 import { OidcVerificationError, type OidcTokenVerifier } from "../adapters/oidcJwksVerifier";
+import { isFleetIamError, mountFleetIamRoutes } from "./fleetIamRoutes";
 
 const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface FleetAuthenticatedRequest extends Request {
   adminUser?: FleetAdminSessionRecord;
+  fleetAuthz?: FleetEffectiveAuthz;
 }
 
 export interface FleetControlRoutesOptions {
@@ -136,7 +141,12 @@ async function resolveVerifiedBrokerTarget(
 }
 
 function sendControlRouteError(res: Response, err: unknown, label: string): void {
-  if (err instanceof FleetValidationError || err instanceof BrokerTargetError || err instanceof OidcVerificationError) {
+  if (
+    err instanceof FleetValidationError ||
+    err instanceof BrokerTargetError ||
+    err instanceof OidcVerificationError ||
+    isFleetIamError(err)
+  ) {
     res.status(err.statusCode).json({ success: false, error: err.message });
     return;
   }
@@ -207,6 +217,48 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     return options.repo;
   }
 
+  let cachedIamEngine: FleetIamEngine | null = null;
+  function getIamEngineOrNull(): FleetIamEngine | null {
+    if (cachedIamEngine) return cachedIamEngine;
+    if (!options.sqlDb || !options.repo) return null;
+    cachedIamEngine = createFleetIamEngine({
+      iamRepo: createFleetIamRepo(options.sqlDb),
+      fleetRepo: options.repo,
+      adminAllowlist,
+      now: nowFn
+    });
+    return cachedIamEngine;
+  }
+
+  function requireIamEngine(): FleetIamEngine {
+    const iam = getIamEngineOrNull();
+    if (!iam) {
+      throw new FleetDatabaseError("Kontrollplanets databas och IAM-motor är inte initierade.");
+    }
+    return iam;
+  }
+
+  function hasPermission(req: FleetAuthenticatedRequest, permission: FleetPermission): boolean {
+    return Boolean(req.fleetAuthz?.permissions.includes(permission));
+  }
+
+  function resolveInstancePermission(kind: InstanceKind): FleetPermission {
+    return kind === "ephemeral" ? "fleet.ephemeral.manage" : "fleet.customer.manage";
+  }
+
+  function requireFleetPermission(permission: FleetPermission) {
+    return (req: FleetAuthenticatedRequest, res: Response, next: NextFunction): void => {
+      if (!hasPermission(req, permission)) {
+        res.status(403).json({
+          success: false,
+          error: `Åtkomst nekad. Behörigheten '${permission}' krävs.`
+        });
+        return;
+      }
+      next();
+    };
+  }
+
   async function adminAuthMiddleware(
     req: FleetAuthenticatedRequest,
     res: Response,
@@ -219,14 +271,26 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
         res.status(401).json({ success: false, error: "Oauktoriserad. Ogiltig eller utgången adminsession." });
         return;
       }
-      if (!adminAllowlist.has(session.email.toLowerCase())) {
+      const iamEngine = getIamEngineOrNull();
+      const authz: FleetEffectiveAuthz | null = iamEngine
+        ? await iamEngine.resolveEffectivePermissions(session.email)
+        : adminAllowlist.has(session.email.toLowerCase())
+        ? {
+            isRoot: true,
+            status: "root",
+            permissions: [...FLEET_PERMISSIONS],
+            roleLabels: ["Root"]
+          }
+        : null;
+      if (!authz) {
         res.status(403).json({
           success: false,
-          error: "Kontot finns inte längre i CONTROL_ADMIN_EMAILS."
+          error: "Kontot saknar aktiv behörighet i CONTROL_ADMIN_EMAILS eller Fleet IAM."
         });
         return;
       }
       req.adminUser = session;
+      req.fleetAuthz = authz;
       next();
     } catch (err) {
       sendControlRouteError(res, err, "adminAuthMiddleware");
@@ -369,10 +433,26 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
       const repo = requireRepo();
       const claims = await options.oidcVerifier.verifyIdToken(extractIdTokenFromBody(req.body));
       const normalizedEmail = claims.email.trim().toLowerCase();
-      if (!adminAllowlist.has(normalizedEmail)) {
+      const iamEngine = getIamEngineOrNull();
+      const authz: FleetEffectiveAuthz | null = iamEngine
+        ? await iamEngine.activateAccountOnOidcLogin({
+            email: normalizedEmail,
+            oidcSubject: claims.sub,
+            displayName: claims.name
+          })
+        : adminAllowlist.has(normalizedEmail)
+        ? {
+            isRoot: true,
+            status: "root",
+            permissions: [...FLEET_PERMISSIONS],
+            roleLabels: ["Root"]
+          }
+        : null;
+
+      if (!authz) {
         return res.status(403).json({
           success: false,
-          error: "Åtkomst nekad. E-postadressen saknas i CONTROL_ADMIN_EMAILS."
+          error: "Åtkomst nekad. E-postadressen saknas i CONTROL_ADMIN_EMAILS eller aktiva brukskonton."
         });
       }
 
@@ -395,7 +475,11 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
           email: session.email,
           name: session.name,
           picture: session.picture,
-          expiresAt: session.expiresAt
+          expiresAt: session.expiresAt,
+          isRoot: authz.isRoot,
+          status: authz.status,
+          permissions: authz.permissions,
+          roleLabels: authz.roleLabels
         }
       });
     } catch (err) {
@@ -404,7 +488,16 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
   });
 
   router.get("/api/admin/auth/me", adminAuthMiddleware, (req: FleetAuthenticatedRequest, res) => {
-    res.json({ success: true, user: req.adminUser });
+    res.json({
+      success: true,
+      user: {
+        ...req.adminUser,
+        isRoot: req.fleetAuthz?.isRoot ?? false,
+        status: req.fleetAuthz?.status ?? "active",
+        permissions: req.fleetAuthz?.permissions ?? [],
+        roleLabels: req.fleetAuthz?.roleLabels ?? []
+      }
+    });
   });
 
   router.post("/api/admin/auth/logout", adminAuthMiddleware, async (req, res) => {
@@ -417,8 +510,25 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     }
   });
 
+  mountFleetIamRoutes({
+    router,
+    adminAuthMiddleware,
+    requireIamAdmin: requireFleetPermission("fleet.iam.admin"),
+    requireIamEngine,
+    sendError: sendControlRouteError
+  });
+
   // --- Protected Fleet Admin API ---
-  router.get("/api/admin/overview", adminAuthMiddleware, async (_req, res) => {
+  router.get("/api/admin/channels", adminAuthMiddleware, requireFleetPermission("fleet.read"), async (_req, res) => {
+    try {
+      const channels = await requireEngine().listReleaseChannels();
+      res.json({ channels });
+    } catch (err) {
+      sendControlRouteError(res, err, "GET /api/admin/channels");
+    }
+  });
+
+  router.get("/api/admin/overview", adminAuthMiddleware, requireFleetPermission("fleet.read"), async (_req, res) => {
     try {
       const engine = requireEngine();
       const [instances, channels, auditEvents] = await Promise.all([
@@ -438,7 +548,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     }
   });
 
-  router.get("/api/admin/instances", adminAuthMiddleware, async (_req, res) => {
+  router.get("/api/admin/instances", adminAuthMiddleware, requireFleetPermission("fleet.read"), async (_req, res) => {
     try {
       const instances = await requireEngine().listInstances();
       res.json({ instances });
@@ -447,7 +557,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     }
   });
 
-  router.get("/api/admin/instances/:instanceId", adminAuthMiddleware, async (req, res) => {
+  router.get("/api/admin/instances/:instanceId", adminAuthMiddleware, requireFleetPermission("fleet.read"), async (req, res) => {
     try {
       const instanceId = String(req.params.instanceId || "").trim().toLowerCase();
       const engine = requireEngine();
@@ -462,7 +572,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     }
   });
 
-  router.get("/api/admin/instances/:instanceId/health", adminAuthMiddleware, async (req, res) => {
+  router.get("/api/admin/instances/:instanceId/health", adminAuthMiddleware, requireFleetPermission("fleet.read"), async (req, res) => {
     try {
       const instanceId = String(req.params.instanceId || "").trim().toLowerCase();
       const inst = await requireEngine().getInstance(instanceId);
@@ -523,6 +633,13 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
         throw new FleetValidationError("kind måste vara 'ephemeral' eller 'customer'.");
       }
       const kind: InstanceKind = kindRaw;
+      const requiredPerm = resolveInstancePermission(kind);
+      if (!hasPermission(req, requiredPerm)) {
+        return res.status(403).json({
+          success: false,
+          error: `Åtkomst nekad. Behörigheten '${requiredPerm}' krävs.`
+        });
+      }
 
       const releaseSha =
         typeof body.releaseSha === "string" && body.releaseSha.trim()
@@ -583,6 +700,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
   router.post(
     "/api/admin/instances/:instanceId/extend-ttl",
     adminAuthMiddleware,
+    requireFleetPermission("fleet.ephemeral.manage"),
     async (req: FleetAuthenticatedRequest, res) => {
       try {
         const instanceId = String(req.params.instanceId || "").trim().toLowerCase();
@@ -606,6 +724,17 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     async (req: FleetAuthenticatedRequest, res) => {
       try {
         const instanceId = String(req.params.instanceId || "").trim().toLowerCase();
+        const existing = await requireRepo().getInstance(instanceId);
+        if (!existing) {
+          return res.status(404).json({ success: false, error: `Instans '${instanceId}' hittades inte.` });
+        }
+        const requiredPerm = resolveInstancePermission(existing.kind);
+        if (!hasPermission(req, requiredPerm)) {
+          return res.status(403).json({
+            success: false,
+            error: `Åtkomst nekad. Behörigheten '${requiredPerm}' krävs.`
+          });
+        }
         const instance = await requireEngine().suspendInstance(instanceId, req.adminUser!.email);
         res.json({ success: true, instance });
       } catch (err) {
@@ -620,6 +749,17 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     async (req: FleetAuthenticatedRequest, res) => {
       try {
         const instanceId = String(req.params.instanceId || "").trim().toLowerCase();
+        const existing = await requireRepo().getInstance(instanceId);
+        if (!existing) {
+          return res.status(404).json({ success: false, error: `Instans '${instanceId}' hittades inte.` });
+        }
+        const requiredPerm = resolveInstancePermission(existing.kind);
+        if (!hasPermission(req, requiredPerm)) {
+          return res.status(403).json({
+            success: false,
+            error: `Åtkomst nekad. Behörigheten '${requiredPerm}' krävs.`
+          });
+        }
         const instance = await requireEngine().resumeInstance(instanceId, req.adminUser!.email);
         res.json({ success: true, instance });
       } catch (err) {
@@ -631,6 +771,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
   router.post(
     "/api/admin/instances/:instanceId/delete-ephemeral",
     adminAuthMiddleware,
+    requireFleetPermission("fleet.ephemeral.manage"),
     async (req: FleetAuthenticatedRequest, res) => {
       try {
         const instanceId = String(req.params.instanceId || "").trim().toLowerCase();
@@ -648,6 +789,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
   router.post(
     "/api/admin/instances/:instanceId/offboard",
     adminAuthMiddleware,
+    requireFleetPermission("fleet.customer.manage"),
     async (req: FleetAuthenticatedRequest, res) => {
       try {
         const instanceId = String(req.params.instanceId || "").trim().toLowerCase();
@@ -665,6 +807,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
   router.post(
     "/api/admin/instances/:instanceId/rehydrate",
     adminAuthMiddleware,
+    requireFleetPermission("fleet.customer.manage"),
     async (req: FleetAuthenticatedRequest, res) => {
       try {
         const instanceId = String(req.params.instanceId || "").trim().toLowerCase();
@@ -685,7 +828,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     }
   );
 
-  router.post("/api/admin/rollouts", adminAuthMiddleware, async (req: FleetAuthenticatedRequest, res) => {
+  router.post("/api/admin/rollouts", adminAuthMiddleware, requireFleetPermission("fleet.rollout.execute"), async (req: FleetAuthenticatedRequest, res) => {
     try {
       const body = (req.body || {}) as {
         channel?: unknown;
@@ -711,7 +854,7 @@ export function createFleetControlRouter(options: FleetControlRoutesOptions): Ro
     }
   });
 
-  router.post("/api/admin/reap-expired", adminAuthMiddleware, async (req: FleetAuthenticatedRequest, res) => {
+  router.post("/api/admin/reap-expired", adminAuthMiddleware, requireFleetPermission("fleet.ephemeral.manage"), async (req: FleetAuthenticatedRequest, res) => {
     try {
       const result = await requireEngine().reapExpiredInstances(req.adminUser!.email);
       res.json(result);
