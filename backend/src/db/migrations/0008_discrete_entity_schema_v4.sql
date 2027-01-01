@@ -1138,42 +1138,6 @@ WHERE n.type = 'Avvikelse'
   AND jsonb_typeof(n.props->'affectedObjectIds') = 'array'
 ON CONFLICT DO NOTHING;
 
--- Populate object_team_roles from scalar team FK columns
-INSERT INTO object_team_roles (id, object_id, object_type, team_id, role, direction)
-SELECT 'edge-' || src.id || '-owned-' || src.team_id, src.id, src.object_type, src.team_id, src.role, 'object_to_team'
-FROM (
-  SELECT id, object_type, owner_team_id AS team_id, 'OWNED_BY' AS role FROM applications WHERE owner_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, developed_by_team_id, 'DEVELOPED_BY' FROM applications WHERE developed_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, operated_by_team_id, 'OPERATED_BY' FROM applications WHERE operated_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, secured_by_team_id, 'SECURED_BY' FROM applications WHERE secured_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, integrated_by_team_id, 'INTEGRATED_BY' FROM applications WHERE integrated_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM applications WHERE supported_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM services WHERE owner_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, developed_by_team_id, 'DEVELOPED_BY' FROM services WHERE developed_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, operated_by_team_id, 'OPERATED_BY' FROM services WHERE operated_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, secured_by_team_id, 'SECURED_BY' FROM services WHERE secured_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, integrated_by_team_id, 'INTEGRATED_BY' FROM services WHERE integrated_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM services WHERE supported_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM components WHERE owner_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, developed_by_team_id, 'DEVELOPED_BY' FROM components WHERE developed_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, operated_by_team_id, 'OPERATED_BY' FROM components WHERE operated_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, secured_by_team_id, 'SECURED_BY' FROM components WHERE secured_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, integrated_by_team_id, 'INTEGRATED_BY' FROM components WHERE integrated_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM components WHERE supported_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM integrations WHERE owner_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, developed_by_team_id, 'DEVELOPED_BY' FROM integrations WHERE developed_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, operated_by_team_id, 'OPERATED_BY' FROM integrations WHERE operated_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, secured_by_team_id, 'SECURED_BY' FROM integrations WHERE secured_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, integrated_by_team_id, 'INTEGRATED_BY' FROM integrations WHERE integrated_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM integrations WHERE supported_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM capabilities WHERE owner_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM capabilities WHERE supported_by_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM products WHERE owner_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM product_domains WHERE owner_team_id IS NOT NULL
-  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM architecture_exceptions WHERE owner_team_id IS NOT NULL
-) AS src
-ON CONFLICT (object_id, team_id, role, direction) DO NOTHING;
-
 -- ============================================================================
 -- 5. Lossless migration from ea_edges -> scalar FKs & discrete relation tables
 -- ============================================================================
@@ -1345,32 +1309,61 @@ JOIN ea_nodes comp ON comp.id = arr.cid AND comp.type = 'Komponent'
 WHERE jsonb_typeof(e.via_component_ids) = 'array'
 ON CONFLICT DO NOTHING;
 
--- 5h. object_team_roles (preserve edge IDs from ea_edges)
+-- 5h. object_team_roles (preserve explicit ea_edges first, then backfill scalar team FKs without PK collisions)
 INSERT INTO object_team_roles (id, object_id, object_type, team_id, role, direction, coupling, contract, move, revision, created_at, updated_at)
-SELECT e.id, src.id, src.type, dst.id, e.type, 'object_to_team', e.coupling, e.contract, e.move, e.revision, e.created_at, e.updated_at
+SELECT DISTINCT ON (src.id, dst.id, e.type)
+  e.id, src.id, src.type, dst.id, e.type, 'object_to_team', e.coupling, e.contract, e.move, e.revision, e.created_at, e.updated_at
 FROM ea_edges e
 JOIN ea_nodes src ON src.id = e.source_id
 JOIN ea_nodes dst ON dst.id = e.target_id AND dst.type = 'Team'
 WHERE e.type IN ('OWNED_BY', 'DEVELOPED_BY', 'OPERATED_BY', 'SECURED_BY', 'INTEGRATED_BY', 'SUPPORTED_BY')
-ON CONFLICT (object_id, team_id, role, direction) DO UPDATE SET
-  id = EXCLUDED.id,
-  coupling = COALESCE(EXCLUDED.coupling, object_team_roles.coupling),
-  contract = COALESCE(EXCLUDED.contract, object_team_roles.contract),
-  move = COALESCE(EXCLUDED.move, object_team_roles.move),
-  revision = EXCLUDED.revision;
+ORDER BY src.id, dst.id, e.type, e.updated_at DESC, e.id ASC
+ON CONFLICT DO NOTHING;
 
 INSERT INTO object_team_roles (id, object_id, object_type, team_id, role, direction, coupling, contract, move, revision, created_at, updated_at)
-SELECT e.id, dst.id, dst.type, src.id, e.type, 'team_to_object', e.coupling, e.contract, e.move, e.revision, e.created_at, e.updated_at
+SELECT DISTINCT ON (dst.id, src.id, e.type)
+  e.id, dst.id, dst.type, src.id, e.type, 'team_to_object', e.coupling, e.contract, e.move, e.revision, e.created_at, e.updated_at
 FROM ea_edges e
 JOIN ea_nodes src ON src.id = e.source_id AND src.type = 'Team'
 JOIN ea_nodes dst ON dst.id = e.target_id
 WHERE e.type IN ('OWNS', 'OPERATES', 'DEVELOPS', 'SECURES', 'SUPPORTS')
-ON CONFLICT (object_id, team_id, role, direction) DO UPDATE SET
-  id = EXCLUDED.id,
-  coupling = COALESCE(EXCLUDED.coupling, object_team_roles.coupling),
-  contract = COALESCE(EXCLUDED.contract, object_team_roles.contract),
-  move = COALESCE(EXCLUDED.move, object_team_roles.move),
-  revision = EXCLUDED.revision;
+ORDER BY dst.id, src.id, e.type, e.updated_at DESC, e.id ASC
+ON CONFLICT DO NOTHING;
+
+INSERT INTO object_team_roles (id, object_id, object_type, team_id, role, direction)
+SELECT 'edge-' || src.id || '-fk-' || lower(src.role) || '-' || src.team_id, src.id, src.object_type, src.team_id, src.role, 'object_to_team'
+FROM (
+  SELECT id, object_type, owner_team_id AS team_id, 'OWNED_BY' AS role FROM applications WHERE owner_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, developed_by_team_id, 'DEVELOPED_BY' FROM applications WHERE developed_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, operated_by_team_id, 'OPERATED_BY' FROM applications WHERE operated_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, secured_by_team_id, 'SECURED_BY' FROM applications WHERE secured_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, integrated_by_team_id, 'INTEGRATED_BY' FROM applications WHERE integrated_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM applications WHERE supported_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM services WHERE owner_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, developed_by_team_id, 'DEVELOPED_BY' FROM services WHERE developed_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, operated_by_team_id, 'OPERATED_BY' FROM services WHERE operated_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, secured_by_team_id, 'SECURED_BY' FROM services WHERE secured_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, integrated_by_team_id, 'INTEGRATED_BY' FROM services WHERE integrated_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM services WHERE supported_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM components WHERE owner_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, developed_by_team_id, 'DEVELOPED_BY' FROM components WHERE developed_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, operated_by_team_id, 'OPERATED_BY' FROM components WHERE operated_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, secured_by_team_id, 'SECURED_BY' FROM components WHERE secured_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, integrated_by_team_id, 'INTEGRATED_BY' FROM components WHERE integrated_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM components WHERE supported_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM integrations WHERE owner_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, developed_by_team_id, 'DEVELOPED_BY' FROM integrations WHERE developed_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, operated_by_team_id, 'OPERATED_BY' FROM integrations WHERE operated_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, secured_by_team_id, 'SECURED_BY' FROM integrations WHERE secured_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, integrated_by_team_id, 'INTEGRATED_BY' FROM integrations WHERE integrated_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM integrations WHERE supported_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM capabilities WHERE owner_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, supported_by_team_id, 'SUPPORTED_BY' FROM capabilities WHERE supported_by_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM products WHERE owner_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM product_domains WHERE owner_team_id IS NOT NULL
+  UNION ALL SELECT id, object_type, owner_team_id, 'OWNED_BY' FROM architecture_exceptions WHERE owner_team_id IS NOT NULL
+) AS src
+ON CONFLICT DO NOTHING;
 
 -- 5i. team_memberships
 INSERT INTO team_memberships (id, person_id, team_id, relation_type, role_label, coupling, contract, move, revision, created_at, updated_at)
