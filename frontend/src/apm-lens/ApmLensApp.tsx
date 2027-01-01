@@ -3,7 +3,7 @@ import { useAuthPermissions } from "../auth/authPermissionsHook";
 import { AiExecutiveSummaryModal } from "./AiExecutiveSummaryModal";
 import { ApmGraphProvider } from "./ApmGraphContext";
 import { useApmGraph } from "./useApmGraph";
-import { ChevronRight, Network } from "./ApmIcons";
+import { ChevronRight, Network, Sparkles } from "./ApmIcons";
 import { ApmLensSidebar } from "./ApmLensSidebar";
 import { CrowdsourceEnrichmentModal } from "./CrowdsourceEnrichmentModal";
 import { QUESTIONS, type ApmLensTabId, type EAEdge, type EANode, type EAObjectType } from "./apmQuestionsCatalog";
@@ -59,6 +59,26 @@ function ApmLensWorkspace() {
   const [lifecycleViewMode, setLifecycleViewMode] = useState<"board" | "timeline">("board");
   const [currentYear, setCurrentYear] = useState<number>(2026);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isCopilotOpen, setIsCopilotOpen] = useState<boolean>(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem("apm_lens_copilot_open") === "true";
+    } catch (err) {
+      console.debug("Kunde inte läsa copilot-läge:", err);
+      return false;
+    }
+  });
+
+  const toggleCopilot = () => {
+    setIsCopilotOpen(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem("apm_lens_copilot_open", String(next));
+      } catch (err) {
+        console.debug("Kunde inte spara copilot-läge:", err);
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -75,38 +95,47 @@ function ApmLensWorkspace() {
   );
 
   return (
-    <div className="flex flex-col h-screen bg-slate-950 text-slate-100 font-sans overflow-hidden">
-      <header className="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center shadow-lg">
-        <div className="flex items-center gap-3">
-          <div className="bg-gradient-to-r from-purple-600 to-indigo-600 p-2.5 rounded-xl shadow-md shadow-purple-600/15">
-            <Network className="w-6 h-6 text-white" />
+    <div data-testid="apm-lens-root" className="flex flex-col h-full bg-slate-950 text-slate-100 font-sans overflow-hidden">
+      <header className="bg-slate-900/95 border-b border-slate-800 px-4 py-2 flex justify-between items-center gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="bg-gradient-to-r from-purple-600 to-indigo-600 p-1.5 rounded-lg shadow-sm shadow-purple-600/15 shrink-0">
+            <Network className="w-4 h-4 text-white" />
           </div>
-          <div>
-            <h1 className="text-lg font-bold tracking-tight text-white">free-apm-lens</h1>
-            <p className="text-xs text-slate-400 font-medium">Decoupled Enterprise Architecture & Seam/Shear Analytics</p>
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <h1 className="text-sm font-bold tracking-tight text-white shrink-0">free-apm-lens</h1>
+            <p className="hidden lg:block text-[11px] text-slate-400 truncate">Enterprise Architecture &amp; Portfolio Analytics</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-5 text-xs">
-          <div className="hidden md:flex gap-4 border-r border-slate-800 pr-5">
-            <div className="text-right">
-              <span className="text-[10px] text-slate-500 uppercase block font-semibold">EA-Noder</span>
+        <div className="flex items-center gap-4 text-xs shrink-0">
+          <div className="hidden md:flex items-center gap-4 border-r border-slate-800 pr-4">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[10px] text-slate-500 uppercase font-semibold">EA-Noder</span>
               <span className="text-white font-mono font-bold">{data.statsSummary.totalNodes} st</span>
             </div>
-            <div className="text-right">
-              <span className="text-[10px] text-slate-500 uppercase block font-semibold">Graf-Kanter</span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[10px] text-slate-500 uppercase font-semibold">Graf-Kanter</span>
               <span className="text-white font-mono font-bold">{data.statsSummary.totalEdges} st</span>
             </div>
-            <div className="text-right">
-              <span className="text-[10px] text-rose-500 uppercase block font-semibold">Kritiska Sömmar</span>
-              <span className="text-rose-400 font-mono font-bold animate-pulse">{data.statsSummary.criticalSeamsCount} st</span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[10px] text-rose-500 uppercase font-semibold">Kritiska Sömmar</span>
+              <span className="text-rose-400 font-mono font-bold">{data.statsSummary.criticalSeamsCount} st</span>
             </div>
           </div>
-          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="text-slate-400">Sandbox:</span>
-            <span className="text-white font-bold">EASANDBOX ({data.nodes.length})</span>
-          </div>
+          <button
+            type="button"
+            data-testid="toggle-apm-copilot-btn"
+            aria-expanded={isCopilotOpen}
+            onClick={toggleCopilot}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+              isCopilotOpen
+                ? "bg-purple-600/20 border-purple-500/40 text-purple-200"
+                : "bg-slate-950 border-slate-800 text-slate-300 hover:border-purple-500/40 hover:text-white"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+            <span>Arkitektur-Copilot</span>
+          </button>
         </div>
       </header>
 
@@ -273,12 +302,15 @@ function ApmLensWorkspace() {
           </Suspense>
         </main>
 
-        <ApmLensCopilotSidebar
-          chatHistory={data.chatHistory}
-          copilotQuery={data.copilotQuery}
-          onChangeCopilotQuery={data.setCopilotQuery}
-          onPresetQuery={data.handlePresetQuery}
-        />
+        {isCopilotOpen && (
+          <ApmLensCopilotSidebar
+            chatHistory={data.chatHistory}
+            copilotQuery={data.copilotQuery}
+            onChangeCopilotQuery={data.setCopilotQuery}
+            onPresetQuery={data.handlePresetQuery}
+            onClose={toggleCopilot}
+          />
+        )}
       </div>
 
       <CrowdsourceEnrichmentModal

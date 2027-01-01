@@ -17,7 +17,7 @@ const { nodes: SEEDED_NODES, edges: SEEDED_EDGES } = generateDecoupledLandscape(
 const INITIAL_COPILOT_HISTORY: CopilotMessage[] = [
   {
     sender: "ai",
-    text: "Hej! Välkommen till det uppgraderade free-apm-lens. Datamodellen är nu helt dekopplad och rymmer 11 objekttyper, typade kanter och en fullskalig CRUD Asset-katalog! Jag ritar och kalkylerar även skjuvning och spridningsrisk direkt i grafen."
+    text: "Hej! Välkommen till free-apm-lens (Metamodell v4). Datamodellen omfattar 13 objekttyper med diskreta typade relationer, förmågekarta och portföljanalys! Jag hjälper dig även att analysera skjuvning och spridningsrisk direkt i grafen."
   }
 ];
 

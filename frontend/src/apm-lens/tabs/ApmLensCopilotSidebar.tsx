@@ -6,24 +6,38 @@ interface ApmLensCopilotSidebarProps {
   copilotQuery: string;
   onChangeCopilotQuery: (val: string) => void;
   onPresetQuery: (prompt: string, queryStr: string) => Promise<void>;
+  onClose?: () => void;
 }
 
 export function ApmLensCopilotSidebar({
   chatHistory,
   copilotQuery,
   onChangeCopilotQuery,
-  onPresetQuery
+  onPresetQuery,
+  onClose
 }: ApmLensCopilotSidebarProps) {
   return (
-    <aside className="w-80 bg-slate-900 border-l border-slate-800 flex flex-col">
-      <div className="p-4 border-b border-slate-800 bg-slate-950 flex items-center justify-between shadow-sm">
+    <aside data-testid="apm-copilot-sidebar" className="w-80 shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col">
+      <div className="p-4 border-b border-slate-800 bg-slate-950 flex items-center justify-between shadow-sm gap-2">
         <span className="text-sm font-bold text-white flex items-center gap-1.5">
           <Sparkles className="w-4 h-4 text-purple-400" />
           Arkitektur-Copilot
         </span>
-        <span className="text-[10px] bg-purple-500/10 border border-purple-500/20 text-purple-400 px-2 py-0.5 rounded-full font-mono flex items-center gap-1">
-          <Zap className="w-2.5 h-2.5 text-yellow-400" /> Hybrid Mode
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] bg-purple-500/10 border border-purple-500/20 text-purple-400 px-2 py-0.5 rounded-full font-mono flex items-center gap-1">
+            <Zap className="w-2.5 h-2.5 text-yellow-400" /> Hybrid Mode
+          </span>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Stäng Arkitektur-Copilot"
+              className="px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              ✕
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 p-4 overflow-y-auto space-y-4 text-xs">
