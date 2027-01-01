@@ -8,8 +8,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
-  TrendingUp,
-  Zap
+  TrendingUp
 } from "./ApmIcons";
 import type { ApmLensTabId } from "./apmQuestionsCatalog";
 
@@ -228,18 +227,6 @@ export function ApmLensSidebar({ activeTab, onSelectTab }: ApmLensSidebarProps) 
         <span className="flex-1 text-left font-bold text-emerald-300">Granskningskö</span>
         <span className="bg-amber-500 text-slate-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider font-mono">Agent</span>
       </button>
-
-      <div className="mt-auto border-t border-slate-800 pt-4 px-2">
-        <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[11px] text-slate-400">
-          <span className="font-bold text-slate-200 block mb-1 flex items-center gap-1">
-            <Zap className="w-3.5 h-3.5 text-yellow-400" />
-            Renodlad Metamodell (1A/1B)
-          </span>
-          • 11 Maskinspårbara Objekttyper<br />
-          • Polymorf Skjuvning &amp; Glidlager<br />
-          • Kvalitetssigill &amp; Uppåthärledning
-        </div>
-      </div>
     </aside>
   );
 }
