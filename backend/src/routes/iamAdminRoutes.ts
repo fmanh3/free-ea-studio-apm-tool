@@ -4,6 +4,9 @@ import { normalizeIamEmail, type AccessMode, type IamRoleScope, type IamUserStat
 import { HttpDomainError, type SqlDatabase } from "../db/database";
 import { createSessionRepo } from "../db/repos/sessionRepo";
 import {
+  type BulkIamRolePatchMode,
+  type BulkIamUsersInput,
+  bulkMutateIamUsersInDb,
   createCustomIamRoleGroupInDb,
   createCustomIamRoleInDb,
   deleteCustomIamRoleGroupInDb,
@@ -172,6 +175,51 @@ export function createIamAdminRouter(ctx: IamAdminRouteContext): Router {
       res.status(201).json({ success: true, user: saved, revokedSessions });
     } catch (err: unknown) {
       sendRouteError(res, err, "POST /api/admin/iam/users");
+    }
+  });
+
+  router.post("/api/admin/iam/users/bulk", ...requireHumanInstanceAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const db = ctx.requireDb();
+      await ctx.ensureIamBootstrapped();
+      const body = (req.body || {}) as {
+        emails?: unknown;
+        action?: BulkIamUsersInput["action"];
+        rolePatchMode?: BulkIamRolePatchMode;
+        status?: "disabled" | "active";
+        groupIds?: readonly string[];
+        directRoleIds?: readonly string[];
+      };
+      const emails = Array.isArray(body.emails) ? body.emails.map(e => String(e ?? "")) : [];
+      const callerIsRoot = Boolean(req.authz?.isRoot);
+      let bulkInput: BulkIamUsersInput;
+      if (body.action === "update_roles") {
+        bulkInput = {
+          emails,
+          callerIsRoot,
+          action: "update_roles",
+          rolePatchMode: body.rolePatchMode as BulkIamRolePatchMode,
+          groupIds: Array.isArray(body.groupIds) ? body.groupIds : [],
+          directRoleIds: Array.isArray(body.directRoleIds) ? body.directRoleIds : []
+        };
+      } else if (body.action === "set_status") {
+        bulkInput = { emails, callerIsRoot, action: "set_status", status: body.status as "disabled" | "active" };
+      } else if (body.action === "delete") {
+        bulkInput = { emails, callerIsRoot, action: "delete" };
+      } else {
+        return res.status(400).json({ error: "Ogiltig bulk-åtgärd (kräver update_roles, set_status eller delete)." });
+      }
+      const result = await bulkMutateIamUsersInDb(db, bulkInput);
+      await recordIamAudit(
+        req,
+        result.action === "delete" ? "IAM_USERS_BULK_DELETED" : "IAM_USERS_BULK_UPDATED",
+        "iam_user",
+        `bulk:${result.affectedCount}`,
+        { action: result.action, affectedCount: result.affectedCount, revokedSessions: result.revokedSessions }
+      );
+      res.json({ success: true, ...result });
+    } catch (err: unknown) {
+      sendRouteError(res, err, "POST /api/admin/iam/users/bulk");
     }
   });
 

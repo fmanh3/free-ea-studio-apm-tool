@@ -19,6 +19,7 @@ import {
 } from "../../../shared";
 import { HttpDomainError, type SqlDatabase, bindTransactionAsDatabase } from "../db/database";
 import { type IamRepo, type StoredIamUserRecord, createIamRepo } from "../db/repos/iamRepo";
+import { createSessionRepo } from "../db/repos/sessionRepo";
 
 export function parseRootEmailsList(raw: string | readonly string[] | undefined): string[] {
   if (!raw) return [];
@@ -762,5 +763,123 @@ export async function duplicateIamRoleGroupInDb(
     name: newName?.trim() || `${source.name} (Kopia)`,
     description: source.description,
     roleIds: source.roleIds
+  });
+}
+
+export type BulkIamRolePatchMode = "add" | "remove" | "replace";
+
+export type BulkIamUsersInput = {
+  emails: readonly string[];
+  callerIsRoot: boolean;
+} & (
+  | { action: "update_roles"; rolePatchMode: BulkIamRolePatchMode; groupIds?: readonly string[]; directRoleIds?: readonly string[] }
+  | { action: "set_status"; status: "disabled" | "active" }
+  | { action: "delete" }
+);
+
+export interface BulkIamUsersResult {
+  action: BulkIamUsersInput["action"];
+  affectedCount: number;
+  users: IamUserDto[];
+  deletedEmails: string[];
+  revokedSessions: number;
+}
+
+export async function bulkMutateIamUsersInDb(db: SqlDatabase, input: BulkIamUsersInput): Promise<BulkIamUsersResult> {
+  if (!Array.isArray(input.emails)) throw new HttpDomainError(400, "emails måste vara en lista.");
+  const emails: string[] = [];
+  for (const raw of input.emails) {
+    const clean = normalizeIamEmail(String(raw ?? ""));
+    if (!emails.includes(clean)) emails.push(clean);
+  }
+  if (emails.length === 0) throw new HttpDomainError(400, "Minst en e-postadress krävs för massåtgärd.");
+  if (emails.length > 500) throw new HttpDomainError(400, "Max 500 konton kan hanteras per massåtgärd.");
+  if (input.action === "update_roles" && !["add", "remove", "replace"].includes(input.rolePatchMode)) {
+    throw new HttpDomainError(400, "Ogiltigt rolePatchMode (kräver add, remove eller replace).");
+  }
+  if (input.action === "set_status" && input.status !== "disabled" && input.status !== "active") {
+    throw new HttpDomainError(400, "Ogiltig bulk-status (kräver disabled eller active).");
+  }
+
+  return db.withTransaction(async tx => {
+    const txDb = bindTransactionAsDatabase(tx, db.dialect);
+    const repo = createIamRepo(txDb);
+    const sessions = createSessionRepo(txDb);
+    const activeRoots = await repo.listActiveRootEmailsForUpdate();
+    const refs =
+      input.action === "update_roles"
+        ? await assertReferencesExist(repo, input.groupIds ?? [], input.directRoleIds ?? [])
+        : null;
+
+    const targets: StoredIamUserRecord[] = [];
+    for (const email of emails) {
+      const existing = await repo.getUserByEmail(email);
+      if (!existing) throw new HttpDomainError(404, `Användaren '${email}' hittades inte.`);
+      if (!input.callerIsRoot && existing.isRoot) {
+        throw new HttpDomainError(403, "Endast ett Root-konto kan hantera Root-konton.");
+      }
+      if (existing.isEnvBootstrappedRoot) {
+        throw new HttpDomainError(409, `Root-kontot '${email}' är låst via ROOT_ADMIN_EMAILS och kan inte ändras via massåtgärd.`);
+      }
+      targets.push(existing);
+    }
+
+    const removesRootAccess = input.action === "delete" || (input.action === "set_status" && input.status === "disabled");
+    if (removesRootAccess && targets.some(t => t.isRoot && t.status !== "disabled")) {
+      const targetSet = new Set(emails);
+      if (activeRoots.filter(r => !targetSet.has(r.email)).length === 0) {
+        throw new HttpDomainError(409, "Det sista aktiva Root-kontot i miljön kan inte spärras eller tas bort.");
+      }
+    }
+
+    const [roles, groups] = await Promise.all([repo.listRoles(), repo.listRoleGroups()]);
+    const rolesById = new Map(roles.map(r => [r.id, r]));
+    const groupsById = new Map(groups.map(g => [g.id, g]));
+    const updatedUsers: IamUserDto[] = [];
+    const deletedEmails: string[] = [];
+    let revokedSessions = 0;
+
+    for (const existing of targets) {
+      if (input.action === "delete") {
+        await repo.deleteUser(existing.email);
+        deletedEmails.push(existing.email);
+        revokedSessions += await sessions.revokeSessionsForEmail(existing.email);
+        continue;
+      }
+
+      let nextGroupIds = existing.groupIds;
+      let nextDirectRoleIds = existing.directRoleIds;
+      let nextStatus = existing.status;
+
+      if (input.action === "update_roles" && refs) {
+        if (input.rolePatchMode === "add") {
+          nextGroupIds = Array.from(new Set([...existing.groupIds, ...refs.groupIds]));
+          nextDirectRoleIds = Array.from(new Set([...existing.directRoleIds, ...refs.directRoleIds]));
+        } else if (input.rolePatchMode === "remove") {
+          const dropGroups = new Set(refs.groupIds);
+          const dropRoles = new Set(refs.directRoleIds);
+          nextGroupIds = existing.groupIds.filter(id => !dropGroups.has(id));
+          nextDirectRoleIds = existing.directRoleIds.filter(id => !dropRoles.has(id));
+        } else {
+          nextGroupIds = refs.groupIds;
+          nextDirectRoleIds = refs.directRoleIds;
+        }
+      } else if (input.action === "set_status") {
+        nextStatus = input.status === "disabled" ? "disabled" : existing.lastLoginAt ? "active" : "invited";
+      }
+
+      const saved = await repo.upsertUser({
+        ...existing,
+        status: nextStatus,
+        groupIds: nextGroupIds,
+        directRoleIds: nextDirectRoleIds
+      });
+      if (nextStatus === "disabled") {
+        revokedSessions += await sessions.revokeSessionsForEmail(saved.email);
+      }
+      updatedUsers.push(hydrateUserDto(saved, rolesById, groupsById));
+    }
+
+    return { action: input.action, affectedCount: emails.length, users: updatedUsers, deletedEmails, revokedSessions };
   });
 }
