@@ -865,7 +865,7 @@ const EA_STUDIO_SPECS_V2: readonly SnapshotTableSpec[] = [
  * Topologically ordered CTI v4 domain tables for lossless PostgreSQL backup & restore (v2).
  * Excludes transient auth/WS state (`user_sessions`, `ws_tickets`, `broker_ticket_nonces`) per ADR 0021/0023.
  */
-export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
+const CTI_CORE_AND_PORTFOLIO_SPECS_V2: readonly SnapshotTableSpec[] = [
   {
     name: "ea_objects",
     orderBy: "id ASC",
@@ -1469,7 +1469,11 @@ export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
       c("rationale"),
       c("updated_at", "timestamptz")
     ]
-  },
+  }
+];
+
+export const SNAPSHOT_TABLE_SPECS: readonly SnapshotTableSpec[] = [
+  ...CTI_CORE_AND_PORTFOLIO_SPECS_V2,
   ...GOVERNANCE_SPECS,
   ...EA_STUDIO_SPECS_V2,
   ...ZONE4_SPECS_V2
@@ -1775,11 +1779,24 @@ export async function exportPortableSnapshot(
     const metaRows = await tx.query<{ key: string; value: string }>(
       "SELECT key, value FROM system_metadata ORDER BY key ASC"
     );
-    const ctiCheck = await tx.query<{ reg: string | null }>("SELECT to_regclass('ea_objects') AS reg");
-    const hasCtiSchema = Boolean(ctiCheck.rows[0]?.reg);
+    const tableRows = await tx.query<{ table_name: string }>(
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"
+    );
+    const existingTables = new Set(tableRows.rows.map((r) => r.table_name));
+    const hasCtiSchema = existingTables.has("ea_objects");
+    const hasStudioV2 = existingTables.has("board_pages");
+    const hasZone4V2 = existingTables.has("decisions");
+    const hasIamTables = existingTables.has("iam_users");
     const format: PortableSnapshotFormat = hasCtiSchema ? SNAPSHOT_FORMAT : LEGACY_SNAPSHOT_FORMAT_V1;
-    const includeIam = hasCtiSchema && options.includeIamState === true;
-    const baseSpecs = hasCtiSchema ? SNAPSHOT_TABLE_SPECS : LEGACY_SNAPSHOT_TABLE_SPECS_V1;
+    const includeIam = hasCtiSchema && hasIamTables && options.includeIamState === true;
+    const baseSpecs = hasCtiSchema
+      ? [
+          ...CTI_CORE_AND_PORTFOLIO_SPECS_V2,
+          ...GOVERNANCE_SPECS,
+          ...(hasStudioV2 ? EA_STUDIO_SPECS_V2 : EA_STUDIO_SPECS_V1),
+          ...(hasZone4V2 ? ZONE4_SPECS_V2 : LEGACY_ZONE4_SPECS_V1)
+        ]
+      : LEGACY_SNAPSHOT_TABLE_SPECS_V1;
     const specs = includeIam ? [...baseSpecs, ...IAM_SNAPSHOT_TABLE_SPECS] : baseSpecs;
 
     const systemMetadata: Record<string, string> = {};
@@ -1791,6 +1808,11 @@ export async function exportPortableSnapshot(
     const rowCounts: Record<string, number> = {};
 
     for (const spec of specs) {
+      if (!existingTables.has(spec.name)) {
+        tables[spec.name] = [];
+        rowCounts[spec.name] = 0;
+        continue;
+      }
       const colList = spec.columns.map((col) => col.name).join(", ");
       const res = await tx.query<Record<string, unknown>>(
         `SELECT ${colList} FROM ${spec.name} ORDER BY ${spec.orderBy}`
@@ -2136,6 +2158,38 @@ async function restoreLegacyV1Snapshot(
     totalRowsRestored += rows.length;
   }
 
+  totalRowsRestored += await restoreLegacyStudioV1IntoV2({
+    tx,
+    specByName,
+    tables,
+    validNodeIds,
+    nodeTypeById,
+    restoredTables,
+    rowCounts
+  });
+  totalRowsRestored += await restoreLegacyZone4V1IntoV2({
+    txDb,
+    tables,
+    validNodeIds,
+    nodeTypeById,
+    restoredTables,
+    rowCounts
+  });
+  return { restoredTables, rowCounts, totalRowsRestored };
+}
+
+async function restoreLegacyStudioV1IntoV2(ctx: {
+  tx: SqlExecutor;
+  specByName: ReadonlyMap<string, SnapshotTableSpec>;
+  tables: Record<string, Array<Record<string, unknown>>>;
+  validNodeIds: ReadonlySet<string>;
+  nodeTypeById: ReadonlyMap<string, EAObjectType>;
+  restoredTables: string[];
+  rowCounts: Record<string, number>;
+}): Promise<number> {
+  const { tx, specByName, tables, validNodeIds, nodeTypeById, restoredTables, rowCounts } = ctx;
+  let totalRowsRestored = 0;
+
   // Restore EA Studio tables into normalized v4 schema (folders -> boards -> board_pages -> board_page_elements -> page_versions -> yjs_room_updates)
   const foldersSpec = specByName.get("folders");
   const boardsSpec = specByName.get("boards");
@@ -2315,6 +2369,21 @@ async function restoreLegacyV1Snapshot(
     rowCounts.yjs_room_updates = remappedYjsRows.length;
     totalRowsRestored += remappedYjsRows.length;
   }
+
+  return totalRowsRestored;
+}
+
+async function restoreLegacyZone4V1IntoV2(ctx: {
+  txDb: SqlDatabase;
+  tables: Record<string, Array<Record<string, unknown>>>;
+  validNodeIds: ReadonlySet<string>;
+  nodeTypeById: ReadonlyMap<string, EAObjectType>;
+  restoredTables: string[];
+  rowCounts: Record<string, number>;
+}): Promise<number> {
+  const { txDb, tables, validNodeIds, nodeTypeById, restoredTables, rowCounts } = ctx;
+  const nowIso = new Date().toISOString();
+  let totalRowsRestored = 0;
 
   // Restore Zone 4 legacy v1 tables into normalized v4 tables via transformationRepo
   const transRepo = createTransformationRepo(txDb);
@@ -2605,7 +2674,7 @@ async function restoreLegacyV1Snapshot(
   rowCounts.market_soundings = restoredMsCount;
   totalRowsRestored += restoredMsCount;
 
-  return { restoredTables, rowCounts, totalRowsRestored };
+  return totalRowsRestored;
 }
 
 export async function restorePortableSnapshot(
@@ -2722,12 +2791,50 @@ export async function restorePortableSnapshot(
     const rowCounts: Record<string, number> = {};
     let totalRowsRestored = 0;
 
-    for (const spec of SNAPSHOT_TABLE_SPECS) {
+    const hasStudioV2InSnapshot = Object.hasOwn(tables, "board_pages");
+    const hasZone4V2InSnapshot = Object.hasOwn(tables, "decisions");
+    const v2DirectSpecs = [
+      ...CTI_CORE_AND_PORTFOLIO_SPECS_V2,
+      ...GOVERNANCE_SPECS,
+      ...(hasStudioV2InSnapshot ? EA_STUDIO_SPECS_V2 : []),
+      ...(hasZone4V2InSnapshot ? ZONE4_SPECS_V2 : [])
+    ];
+
+    for (const spec of v2DirectSpecs) {
       const rows = Array.isArray(tables[spec.name]) ? tables[spec.name] : [];
       await restoreTableFromRows(tx, spec, rows);
       restoredTables.push(spec.name);
       rowCounts[spec.name] = rows.length;
       totalRowsRestored += rows.length;
+    }
+
+    if (!hasStudioV2InSnapshot || !hasZone4V2InSnapshot) {
+      const rawEaObjects = Array.isArray(tables.ea_objects) ? tables.ea_objects : [];
+      const validNodeIds = new Set(rawEaObjects.map((row) => String(row.id)));
+      const nodeTypeById = new Map(
+        rawEaObjects.map((row) => [String(row.id), String(row.object_type) as EAObjectType])
+      );
+      if (!hasStudioV2InSnapshot) {
+        totalRowsRestored += await restoreLegacyStudioV1IntoV2({
+          tx,
+          specByName: new Map(SNAPSHOT_TABLE_SPECS.map((s) => [s.name, s])),
+          tables,
+          validNodeIds,
+          nodeTypeById,
+          restoredTables,
+          rowCounts
+        });
+      }
+      if (!hasZone4V2InSnapshot) {
+        totalRowsRestored += await restoreLegacyZone4V1IntoV2({
+          txDb: bindTransactionAsDatabase(tx, db.dialect),
+          tables,
+          validNodeIds,
+          nodeTypeById,
+          restoredTables,
+          rowCounts
+        });
+      }
     }
 
     if (options.restoreIamState === true) {
