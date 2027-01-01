@@ -4,6 +4,7 @@ import { getApiUrl } from "./apiClient";
 import { calculateClientPolymorphicSeams, generateDecoupledLandscape } from "./apmCoreTypes";
 import {
   FALLBACK_SCENARIOS,
+  QUESTIONS,
   type ApmLensTabId,
   type CopilotMessage,
   type EAEdge,
@@ -21,26 +22,58 @@ const INITIAL_COPILOT_HISTORY: CopilotMessage[] = [
   }
 ];
 
+const VALID_TAB_IDS = new Set<ApmLensTabId>([
+  "capabilities", "product_domains", "wardley",
+  "initiatives_zon4", "scenarios", "replacement",
+  "explorer", "catalog", "seams", "lifecycle", "obsolescence", "matrices", "classification",
+  "stewardship", "data_quality", "review_queue"
+]);
+
+function isApmLensTabId(value: string | null): value is ApmLensTabId {
+  return value !== null && VALID_TAB_IDS.has(value as ApmLensTabId);
+}
+
+function resolveInitialActiveTab(): ApmLensTabId {
+  if (typeof window === "undefined") return "capabilities";
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("question")) return "data_quality";
+  if (params.has("matrixPreset")) return "matrices";
+  const tabParam = params.get("tab");
+  if (isApmLensTabId(tabParam)) return tabParam;
+  if (params.has("type") || params.has("q") || params.has("field") || params.has("condition")) {
+    return "explorer";
+  }
+  try {
+    const saved = localStorage.getItem("apm_lens_active_tab");
+    if (isApmLensTabId(saved)) return saved;
+  } catch (err) {
+    console.debug("Kunde inte läsa sparad flik:", err);
+  }
+  return "capabilities";
+}
+
+function countPendingItems(payload: unknown): number {
+  const list = Array.isArray(payload)
+    ? payload
+    : payload &&
+        typeof payload === "object" &&
+        "proposals" in payload &&
+        Array.isArray((payload as { proposals?: unknown }).proposals)
+      ? (payload as { proposals: unknown[] }).proposals
+      : [];
+  return list.filter(
+    (item): item is { status?: unknown } =>
+      Boolean(item) && typeof item === "object" && (item as { status?: unknown }).status === "pending"
+  ).length;
+}
+
 export function ApmGraphProvider({ children }: { children: ReactNode }) {
-  const initialUrlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-  const [activeTab, setActiveTab] = useState<ApmLensTabId>(() => {
-    if (initialUrlParams?.get("question")) return "data_quality";
-    if (initialUrlParams?.has("matrixPreset")) return "matrices";
-    if (initialUrlParams?.get("tab") === "capabilities") return "capabilities";
-    if (
-      initialUrlParams?.get("tab") === "explorer" ||
-      initialUrlParams?.has("type") ||
-      initialUrlParams?.has("q") ||
-      initialUrlParams?.has("field") ||
-      initialUrlParams?.has("condition")
-    ) {
-      return "explorer";
-    }
-    return "seams";
+  const [activeTab, setActiveTab] = useState<ApmLensTabId>(resolveInitialActiveTab);
+  const [selectedQuestion, setSelectedQuestion] = useState<string>(() => {
+    const tab = resolveInitialActiveTab();
+    return QUESTIONS[tab]?.[0]?.id ?? "A4-01";
   });
-  const [selectedQuestion, setSelectedQuestion] = useState<string>(() =>
-    initialUrlParams?.get("tab") === "capabilities" ? "A4-01" : "SÖM-01"
-  );
+  const [pendingProposalsCount, setPendingProposalsCount] = useState<number>(0);
   const [chatHistory, setChatHistory] = useState<CopilotMessage[]>(INITIAL_COPILOT_HISTORY);
   const [copilotQuery, setCopilotQuery] = useState("");
 
@@ -56,6 +89,14 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
   const [seamCategoryFilter, setSeamCategoryFilter] = useState<string>("ALL");
   const [pendingRelationSourceId, setPendingRelationSourceId] = useState<string | null>(null);
   const [explorerNavigationRequest, setExplorerNavigationRequest] = useState<ExplorerNavigationRequest | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("apm_lens_active_tab", activeTab);
+    } catch (err) {
+      console.debug("Kunde inte spara aktiv flik:", err);
+    }
+  }, [activeTab]);
 
   const openInExplorer = useCallback((filter?: ExplorerDeepLinkFilter) => {
     if (filter) {
@@ -115,9 +156,11 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
     try {
       const token = localStorage.getItem("labb_token") || "";
       const headers = { Authorization: `Bearer ${token}` };
-      const [resNodes, resEdges] = await Promise.all([
+      const [resNodes, resEdges, resProp, resStruct] = await Promise.all([
         fetch(getApiUrl("/api/graph/nodes"), { headers }),
-        fetch(getApiUrl("/api/graph/edges"), { headers })
+        fetch(getApiUrl("/api/graph/edges"), { headers }),
+        fetch(getApiUrl("/api/proposals"), { headers }).catch(() => null),
+        fetch(getApiUrl("/api/structural-proposals"), { headers }).catch(() => null)
       ]);
       if (resNodes.ok && resEdges.ok) {
         const fetchedNodes = (await resNodes.json()) as EANode[];
@@ -125,6 +168,14 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
         if (fetchedNodes.length > 0) setNodes(fetchedNodes);
         if (fetchedEdges.length > 0) setEdges(fetchedEdges);
       }
+      let nextPending = 0;
+      if (resProp?.ok) {
+        nextPending += countPendingItems(await resProp.json().catch(() => null));
+      }
+      if (resStruct?.ok) {
+        nextPending += countPendingItems(await resStruct.json().catch(() => null));
+      }
+      setPendingProposalsCount(nextPending);
     } catch (err) {
       console.error("Failed to load graph data from backend, using local seeder fallback", err);
     }
@@ -311,6 +362,7 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
       setEdges,
       loadGraphData,
       statsSummary,
+      pendingProposalsCount,
       scenariosList,
       selectedScenarioId,
       setSelectedScenarioId: handleSelectScenario,
@@ -344,6 +396,7 @@ export function ApmGraphProvider({ children }: { children: ReactNode }) {
       edges,
       loadGraphData,
       statsSummary,
+      pendingProposalsCount,
       scenariosList,
       selectedScenarioId,
       handleSelectScenario,

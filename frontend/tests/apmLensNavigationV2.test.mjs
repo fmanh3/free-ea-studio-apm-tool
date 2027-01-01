@@ -126,33 +126,24 @@ async function createApmHarness({ url = "http://localhost:8080/", fetchHandler, 
 function buildMinimalCapReport() {
   const dist = {
     totalCount: 1, investCount: 1, tolerateCount: 0, migrateCount: 0, eliminateCount: 0,
-    unclassifiedCount: 0, targetCount: 1, transitionCount: 0, sunsetCount: 0, asIsCount: 1, retiredCount: 0
+    investPct: 100, toleratePct: 0, migratePct: 0, eliminatePct: 0, overriddenCount: 0
   };
   const capNode = {
     id: "cap-1", name: "Kundhantering", description: "Förmåga", level: 1, parentId: null,
-    domainId: null, domainName: null, capabilityCategory: "Verksamhet", strategicType: "Kärna",
-    strategicImportance: "Core", maturityScore: 3, targetMaturityScore: 4, maturityGap: 1,
-    criticality: "High", coverageStatus: "Covered", effectiveRealisingAppIds: ["n-1"],
-    effectiveRealisingApps: [], ownerTeamId: null, ownerTeamName: null, businessOwnerPersonId: null,
-    businessOwnerPersonName: null, processCount: 0, processNames: [], processIds: [], avvikelseCount: 0,
-    openAvvikelseCount: 0, distribution: dist, derivedPortfolioAction: "Invest",
-    manualOverridePortfolioAction: null, effectivePortfolioAction: "Invest",
-    derivedArchitectureState: "AsIs", manualOverrideArchitectureState: null,
-    effectiveArchitectureState: "AsIs", overrideMotivation: null, overrideBy: null,
-    overrideAt: null, isOverridden: false, isDraft: false, isLeaf: true, children: []
+    domainId: null, domainName: null, capabilityCategory: "Core", strategicType: "Core_Operational",
+    criticality: "High", maturityNow: 3, maturityTarget: 4, maturityGap: 1,
+    downtimeImpactPerHourSek: null, impactNote: null, businessOwnerPersonId: null, businessOwnerName: null,
+    coverageStatus: "covered", directRealiserCount: 1, inheritedRealiserCount: 0, totalRealiserCount: 1,
+    realisingAppCount: 1, consolidationCandidate: false, timeDistribution: dist,
+    realisers: [], teams: [], children: []
   };
   return {
     generatedAt: "2026-12-28T12:00:00Z",
-    summary: {
-      totalCapabilities: 1, l1Count: 1, l2Count: 0, l3Count: 0, deeperCount: 0,
-      coveredCount: 1, partiallyCoveredCount: 0, uncoveredCount: 0, overriddenCount: 0,
-      draftCount: 0, maxDepth: 1, averageMaturityGap: 1, investCount: 1,
-      tolerateCount: 0, migrateCount: 0, eliminateCount: 0, unmappedProcessesCount: 0
-    },
+    totalCapabilities: 1, coveredCount: 1, phaseOutRiskCount: 0, uncoveredCount: 0,
+    overriddenObjectsCount: 0, consolidationCandidatesCount: 0,
+    overallTimeDistribution: dist,
     roots: [capNode],
-    flatCapabilities: [capNode],
-    unmappedProcesses: [],
-    domains: []
+    flatCapabilities: [capNode]
   };
 }
 

@@ -659,7 +659,10 @@ describe("Del A3 (#308): Miljö-Admin UI & Behörighetsstyrt Gränssnitt i APM L
       await ui.click(catalogBtn);
       const createNodeBtn = await ui.wait(() => ui.findButtonByText("Skapa Ny"), "Create New button in catalog");
       assert.equal(createNodeBtn.disabled, true, "Create New must be disabled without apm.write");
-      const editNodeBtn = await ui.wait(() => ui.findButtonByText("Redigera"), "Edit node button in catalog");
+      const editNodeBtn = await ui.wait(
+        () => Array.from(ui.container.querySelectorAll("main button")).find(b => (b.textContent || "").includes("Redigera")),
+        "Edit node button in catalog"
+      );
       assert.equal(editNodeBtn.disabled, true, "Edit must be disabled without apm.write");
 
       const reviewBtn = await ui.wait(() => ui.findButtonByText("Granskningskö"), "Review Queue sidebar button");
