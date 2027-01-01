@@ -78,7 +78,11 @@ export function CapabilityMapView() {
       }
       throw new Error(msg);
     }
-    return (await res.json()) as CapabilityMapReportDto;
+    const parsed = (await res.json()) as Partial<CapabilityMapReportDto>;
+    if (!Array.isArray(parsed?.roots) || !Array.isArray(parsed?.flatCapabilities)) {
+      return null;
+    }
+    return parsed as CapabilityMapReportDto;
   }, [buildQueryString]);
 
   useEffect(() => {

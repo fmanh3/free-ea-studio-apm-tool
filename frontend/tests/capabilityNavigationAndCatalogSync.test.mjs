@@ -481,7 +481,7 @@ describe("Navigation, Frågeregister A4-01 & Katalogsynk (#304)", () => {
       await harness.render();
       const aside = await harness.wait(() => harness.container.querySelector("aside"), "sidebar");
       const catalogBtn = Array.from(aside.querySelectorAll("button")).find(b =>
-        b.textContent?.includes("EA Asset Catalog")
+        b.textContent?.includes("Registrera & Redigera")
       );
       assert.ok(catalogBtn);
       await harness.click(catalogBtn);

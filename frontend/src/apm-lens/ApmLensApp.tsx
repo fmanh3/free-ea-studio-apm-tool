@@ -142,6 +142,10 @@ function ApmLensWorkspace() {
       <div className="flex-1 flex overflow-hidden">
         <ApmLensSidebar
           activeTab={data.activeTab}
+          badgeCounts={{
+            seams: data.statsSummary.criticalSeamsCount,
+            review_queue: data.pendingProposalsCount
+          }}
           onSelectTab={(tab, defaultQuestion) => {
             data.setActiveTab(tab);
             if (defaultQuestion) data.setSelectedQuestion(defaultQuestion);

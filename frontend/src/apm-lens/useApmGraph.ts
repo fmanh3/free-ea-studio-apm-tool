@@ -39,6 +39,7 @@ export interface ApmGraphContextValue {
     totalEdges: number;
     criticalSeamsCount: number;
   };
+  pendingProposalsCount: number;
   scenariosList: ScenarioRecord[];
   selectedScenarioId: string;
   setSelectedScenarioId: Dispatch<SetStateAction<string>>;

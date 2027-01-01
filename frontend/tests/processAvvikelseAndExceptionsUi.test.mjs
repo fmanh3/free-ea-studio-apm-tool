@@ -444,7 +444,7 @@ describe("Del M1.3 (#343) UI: Process, Avvikelse & quality_exceptions", () => {
 
       // 4. AssetCatalogTab: Process and Avvikelse create/edit without technical LCM fields
       const catNavBtn = Array.from(ui.container.querySelectorAll("button")).find(b =>
-        (b.textContent || "").includes("EA Asset Catalog")
+        (b.textContent || "").includes("Registrera & Redigera")
       );
       assert.ok(catNavBtn);
       await ui.click(catNavBtn);
