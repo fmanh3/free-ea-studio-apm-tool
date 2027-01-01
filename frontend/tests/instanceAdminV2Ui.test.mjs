@@ -345,7 +345,7 @@ describe("Miljö-Admin v2 (#379 Del MA1 & #381 Del MA3)", () => {
       await ui.click(ui.container.querySelector('[data-testid="bulk-delete-btn"]'));
       const dialog = await ui.wait(() => ui.container.querySelector('[data-testid="bulk-delete-confirm-dialog"]'), "Delete confirmation dialog");
       assert.ok((dialog.textContent || "").includes("30"));
-      assert.ok((dialog.textContent || "").includes("partner-xyz.example.org"));
+      assert.equal(dialog.querySelector("strong")?.textContent?.trim(), "partner-xyz.example.org (30)");
       await ui.click(ui.container.querySelector('[data-testid="bulk-delete-confirm-btn"]'));
       await ui.wait(
         () => api.requests.some(r => r.path === "/api/admin/iam/users/bulk" && r.body?.action === "delete"),
