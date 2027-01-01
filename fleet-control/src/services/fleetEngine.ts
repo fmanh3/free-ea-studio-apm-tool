@@ -2,6 +2,7 @@ import crypto from "crypto";
 import type { FleetRepo } from "../db/fleetRepo";
 import {
   getInstanceSecretIds,
+  isValidLinearEmail,
   type ArchiveStoragePort,
   type ComputeProvisionerPort,
   type DatabaseProvisionerPort,
@@ -51,12 +52,10 @@ export function isValidCommitSha(raw: string): boolean {
   return true;
 }
 
-const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 function normalizeEmailOrNull(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const normalized = raw.trim().toLowerCase();
-  if (!normalized || !SIMPLE_EMAIL_REGEX.test(normalized)) return null;
+  if (!normalized || !isValidLinearEmail(normalized)) return null;
   return normalized;
 }
 
