@@ -8,12 +8,17 @@ interface BackendDbModule {
   createPgDatabase: (opts: { connectionString: string }) => SqlDatabase;
   runPendingMigrations: (db: SqlDatabase) => Promise<{ appliedVersions: string[] }>;
   seedDatabase: (db: SqlDatabase, options?: { appEnv?: string }) => Promise<unknown>;
-  exportPortableSnapshot: (db: SqlDatabase, opts: { sourceInstanceId?: string | null }) => Promise<unknown>;
+  createIamRepo: (db: SqlDatabase) => { syncSystemDefaults: () => Promise<void> };
+  seedInitialTargetRootInDb: (db: SqlDatabase, rootEmail: string) => Promise<unknown>;
+  exportPortableSnapshot: (
+    db: SqlDatabase,
+    opts: { sourceInstanceId?: string | null; includeIamState?: boolean }
+  ) => Promise<unknown>;
   encodeSnapshotGzip: (snapshot: unknown) => Buffer;
   restorePortableSnapshot: (
     db: SqlDatabase,
     gzBuffer: Buffer,
-    opts?: { mode?: "empty-only" | "replace"; appEnv?: string | null }
+    opts?: { mode?: "empty-only" | "replace"; appEnv?: string | null; restoreIamState?: boolean }
   ) => Promise<unknown>;
 }
 
@@ -72,8 +77,13 @@ export function createTargetInstanceDbOperator(
           }
           await dbMod.restorePortableSnapshot(sqlDb, input.snapshotGzBuffer, {
             mode: "empty-only",
-            appEnv: input.appEnv
+            appEnv: input.appEnv,
+            restoreIamState: true
           });
+          await dbMod.createIamRepo(sqlDb).syncSystemDefaults();
+        }
+        if (input.rootAdminEmail && input.rootAdminEmail.trim()) {
+          await dbMod.seedInitialTargetRootInDb(sqlDb, input.rootAdminEmail.trim().toLowerCase());
         }
         return { appliedMigrations: mig.appliedVersions };
       });
@@ -82,7 +92,8 @@ export function createTargetInstanceDbOperator(
     async exportSnapshotGzip(input) {
       return withTargetDb(input.unpooledUrl, async (dbMod, sqlDb) => {
         const snapshot = await dbMod.exportPortableSnapshot(sqlDb, {
-          sourceInstanceId: input.sourceInstanceId
+          sourceInstanceId: input.sourceInstanceId,
+          includeIamState: input.includeIamState ?? true
         });
         const gzBuffer = dbMod.encodeSnapshotGzip(snapshot);
         const sha256 = crypto.createHash("sha256").update(gzBuffer).digest("hex");

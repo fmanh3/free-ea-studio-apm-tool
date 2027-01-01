@@ -5,6 +5,7 @@ import {
   FLEET_PERMISSIONS,
   FLEET_PERMISSION_CATALOG,
   FleetIamError,
+  isValidLinearEmail,
   type FleetEffectiveAuthz,
   type FleetIamRoleGroupRecord,
   type FleetIamRoleRecord,
@@ -14,7 +15,6 @@ import {
   type FleetPermission
 } from "../ports/fleetIamTypes";
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_PERMISSION_SET = new Set<string>(FLEET_PERMISSIONS);
 
 function normalizeStringArray(raw: unknown, fieldName: string): string[] {
@@ -70,7 +70,7 @@ function normalizeEmail(raw: unknown): string {
     throw new FleetIamError("E-postadress saknas.");
   }
   const normalized = raw.trim().toLowerCase();
-  if (!EMAIL_REGEX.test(normalized)) {
+  if (!isValidLinearEmail(normalized)) {
     throw new FleetIamError("Ogiltig e-postadress.");
   }
   return normalized;

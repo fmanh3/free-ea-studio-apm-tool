@@ -103,3 +103,18 @@ export class FleetIamError extends Error {
     this.statusCode = statusCode;
   }
 }
+
+export function isValidLinearEmail(normalized: string): boolean {
+  if (normalized.length < 3 || normalized.length > 320) return false;
+  for (let i = 0; i < normalized.length; i += 1) {
+    if (normalized.charCodeAt(i) <= 32) return false;
+  }
+  const atIdx = normalized.indexOf("@");
+  if (atIdx <= 0 || atIdx !== normalized.lastIndexOf("@")) return false;
+  const domain = normalized.slice(atIdx + 1);
+  const dotIdx = domain.indexOf(".");
+  if (dotIdx <= 0 || domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) {
+    return false;
+  }
+  return true;
+}

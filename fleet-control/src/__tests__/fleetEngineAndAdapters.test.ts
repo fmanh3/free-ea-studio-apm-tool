@@ -458,28 +458,36 @@ describe("Del 2 (#281): Fleet Control Engine, Lifecycle & Adapters", () => {
     });
 
     try {
-      const custNord = await engine.provisionInstance({
+      const custNordInput: Parameters<typeof engine.provisionInstance>[0] & {
+        rootAdminEmail?: string;
+      } = {
         instanceId: "cust-nord",
         kind: "customer",
         displayName: "Kund Nord",
         allowedDomains: ["example.org"],
         releaseChannel: "stable",
         releaseSha: SHA_1,
-        actorEmail: "admin@example.org"
-      });
+        actorEmail: "admin@example.org",
+        rootAdminEmail: "kund-root@example.org"
+      };
+      const custNord = await engine.provisionInstance(custNordInput);
       assert.equal(custNord.instance.appEnv, "production");
       assert.equal(adapters.deployedServices.get("cust-nord")?.hasSharedPasswordSecret, false);
       adapters.snapshotContentByUrl.set("postgresql://direct/cust-nord?sslmode=require", "kund-nord-important-data");
 
-      await engine.provisionInstance({
+      const custSydInput: Parameters<typeof engine.provisionInstance>[0] & {
+        rootAdminEmail?: string;
+      } = {
         instanceId: "cust-syd",
         kind: "customer",
         displayName: "Kund Syd",
         allowedDomains: ["example.org"],
         releaseChannel: "stable",
         releaseSha: SHA_1,
-        actorEmail: "admin@example.org"
-      });
+        actorEmail: "admin@example.org",
+        rootAdminEmail: "kund-root@example.org"
+      };
+      await engine.provisionInstance(custSydInput);
 
       // Suspend & resume toggles public Cloud Run invoker access cleanly
       const suspended = await engine.suspendInstance("cust-nord", "admin@example.org");

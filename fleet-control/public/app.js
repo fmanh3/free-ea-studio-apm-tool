@@ -36,6 +36,8 @@
   const channelSelect = document.getElementById("channel-select");
   const releaseShaInput = document.getElementById("release-sha-input");
   const rolloutShaInput = document.getElementById("rollout-sha");
+  const rootEmailInput = document.getElementById("root-email-input");
+  const rootEmailLabel = document.getElementById("root-email-label");
 
   function showNotice(message, kind) {
     if (!message) {
@@ -120,6 +122,18 @@
     } else if (isEphem) {
       channelSelect.value = "pinned";
     }
+    if (rootEmailLabel) {
+      rootEmailLabel.textContent = isEphem
+        ? "Root-konto i målinstansen (förifyllt med skapare)"
+        : "Root-konto i målinstansen (obligatorisk kund-Root)";
+    }
+    if (isEphem && currentUser && (!rootEmailInput.value || rootEmailInput.dataset.autoFilled === "true")) {
+      rootEmailInput.value = currentUser.email || "";
+      rootEmailInput.dataset.autoFilled = "true";
+    } else if (!isEphem && rootEmailInput.dataset.autoFilled === "true") {
+      rootEmailInput.value = "";
+      rootEmailInput.dataset.autoFilled = "false";
+    }
   }
 
   function syncSeedField() {
@@ -176,6 +190,7 @@
       if (!canIam && activeTab === "iam") {
         setActiveTab("fleet");
       }
+      syncFormKind();
     } else {
       loginView.classList.remove("hidden");
       adminView.classList.add("hidden");
@@ -459,6 +474,7 @@
         kind: kind,
         displayName: document.getElementById("display-name-input").value.trim(),
         allowedDomains: document.getElementById("domains-input").value.trim(),
+        rootAdminEmail: rootEmailInput.value.trim(),
         releaseSha: releaseShaInput.value.trim(),
         releaseChannel: channelSelect.value,
         ttlHours: kind === "ephemeral" ? Number(document.getElementById("ttl-input").value) : undefined,
@@ -568,6 +584,9 @@
 
   kindSelect.addEventListener("change", syncFormKind);
   seedSelect.addEventListener("change", syncSeedField);
+  rootEmailInput.addEventListener("input", () => {
+    rootEmailInput.dataset.autoFilled = "false";
+  });
   syncFormKind();
   syncSeedField();
 

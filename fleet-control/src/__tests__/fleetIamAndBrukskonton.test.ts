@@ -473,7 +473,8 @@ describe("Del B1 (#310): Fleet IAM, brukskonton, rollunion & omedelbar sessions√
             displayName: "Kund Demo 1",
             allowedDomains: ["example.org"],
             releaseChannel: "canary",
-            releaseSha: SHA_1
+            releaseSha: SHA_1,
+            rootAdminEmail: "kund-root@example.org"
           }
         }
       );
@@ -569,7 +570,8 @@ describe("Del B1 (#310): Fleet IAM, brukskonton, rollunion & omedelbar sessions√
             displayName: "Nekad Kund",
             allowedDomains: ["example.org"],
             releaseChannel: "canary",
-            releaseSha: SHA_1
+            releaseSha: SHA_1,
+            rootAdminEmail: "kund-root@example.org"
           }
         }
       );
@@ -653,7 +655,8 @@ describe("Del B1 (#310): Fleet IAM, brukskonton, rollunion & omedelbar sessions√
             displayName: "Kund Lead 1",
             allowedDomains: ["example.org"],
             releaseChannel: "canary",
-            releaseSha: SHA_1
+            releaseSha: SHA_1,
+            rootAdminEmail: "kund-root@example.org"
           }
         }
       );

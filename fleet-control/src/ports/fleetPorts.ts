@@ -112,6 +112,7 @@ export interface ComputeProvisionerPort {
     minInstances?: number;
     maxInstances?: number;
     allowPublicAccess: boolean;
+    rootAdminEmail?: string;
   }): Promise<DeployedServiceInfo>;
   setPublicInvokerAccess(instanceId: string, enabled: boolean): Promise<void>;
   deleteService(instanceId: string): Promise<void>;
@@ -135,10 +136,12 @@ export interface TargetInstanceDbOperatorPort {
     appEnv: InstanceAppEnv;
     seedMode: SeedMode;
     snapshotGzBuffer?: Buffer;
+    rootAdminEmail?: string;
   }): Promise<{ appliedMigrations: string[] }>;
   exportSnapshotGzip(input: {
     unpooledUrl: string;
     sourceInstanceId: string;
+    includeIamState?: boolean;
   }): Promise<{ gzBuffer: Buffer; sha256: string }>;
   runMigrations(input: { unpooledUrl: string }): Promise<{ appliedMigrations: string[] }>;
 }
