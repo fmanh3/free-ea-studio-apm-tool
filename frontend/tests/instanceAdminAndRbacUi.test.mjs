@@ -732,9 +732,16 @@ describe("Del A3 (#308): Miljö-Admin UI & Behörighetsstyrt Gränssnitt i APM L
       assert.ok(disableRootBtn);
       assert.equal(disableRootBtn.disabled, true, "Env-bootstrapped Root account cannot be disabled");
 
-      // Switch policy to domain_open
-      const domainOpenBtn = ui.container.querySelector('[data-testid="policy-mode-domain_open"]');
-      assert.ok(domainOpenBtn);
+      // Unfold AccessPolicyCard from header status badge and switch policy to domain_open
+      const togglePolicyBtn = await ui.wait(
+        () => ui.container.querySelector('[data-testid="toggle-access-policy-btn"]'),
+        "Toggle AccessPolicyCard button"
+      );
+      await ui.click(togglePolicyBtn);
+      const domainOpenBtn = await ui.wait(
+        () => ui.container.querySelector('[data-testid="policy-mode-domain_open"]'),
+        "policy-mode-domain_open button"
+      );
       await ui.click(domainOpenBtn);
       const savePolicyBtn = ui.findButtonByText("Spara åtkomstpolicy");
       await ui.click(savePolicyBtn);
@@ -746,9 +753,16 @@ describe("Del A3 (#308): Miljö-Admin UI & Behörighetsstyrt Gränssnitt i APM L
       assert.equal(policyReq.body.accessMode, "domain_open");
       assert.equal(policyReq.body.defaultGroupId, "sys-grp-readers");
 
-      // Invite external partner with group + optional direct role
-      const emailInput = ui.container.querySelector('input[aria-label="Inbjuden e-postadress"]');
-      assert.ok(emailInput);
+      // Expand invite drawer form and invite external partner with group + optional direct role
+      const toggleInviteBtn = await ui.wait(
+        () => ui.container.querySelector('[data-testid="toggle-invite-form-btn"]'),
+        "Toggle invite drawer button"
+      );
+      await ui.click(toggleInviteBtn);
+      const emailInput = await ui.wait(
+        () => ui.container.querySelector('input[aria-label="Inbjuden e-postadress"]'),
+        "Invite email input"
+      );
       await ui.setInputValue(emailInput, "consultant@partner.example.org");
 
       const readerGrpCheckbox = ui.container.querySelector('[data-testid="invite-group-sys-grp-readers"]');
@@ -821,6 +835,12 @@ describe("Del A3 (#308): Miljö-Admin UI & Behörighetsstyrt Gränssnitt i APM L
         "Miljö-Admin nav button"
       );
       await ui.click(adminBtn);
+
+      const rolesTabBtn = await ui.wait(
+        () => ui.container.querySelector('[data-testid="admin-tab-roles"]'),
+        "Roller & Rollgrupper tab button"
+      );
+      await ui.click(rolesTabBtn);
 
       await ui.wait(
         () => ui.container.textContent.includes("Systemstandard — uppdateras vid release"),
