@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import ReactFlow, {
   Background,
+  ConnectionMode,
   Controls,
   MiniMap,
   ReactFlowProvider,
@@ -151,6 +152,7 @@ function EaStudioAppContent() {
           <ReactFlow
             nodes={lenses.renderedNodes}
             edges={edges}
+            connectionMode={ConnectionMode.Loose}
             nodesDraggable={!isCanvasReadOnly}
             nodesConnectable={!isCanvasReadOnly}
             edgesUpdatable={!isCanvasReadOnly}

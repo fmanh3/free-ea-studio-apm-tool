@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { resolveCanvasNodeApmObjectId } from "@shared";
 import { Handle, NodeResizer, Position, useViewport } from "reactflow";
 import { apmLinkable } from "../architectureModel";
@@ -107,43 +108,46 @@ export const ApmStatusBadge = ({ data, kind }: { data?: EaNodeData; kind?: strin
   );
 };
 
-// ==================== MULTI-SIDE ANCHOR HANDLES (Both Source & Target on all 4 sides) ====================
+// ==================== MULTI-SIDE ANCHOR HANDLES (Target before Source on all 4 sides) ====================
+const MULTI_SIDE_ANCHORS = [
+  { id: "top", position: Position.Top, style: { left: "50%" } },
+  { id: "top:0.25", position: Position.Top, style: { left: "25%" } },
+  { id: "top:0.75", position: Position.Top, style: { left: "75%" } },
+  { id: "right", position: Position.Right, style: { top: "50%" } },
+  { id: "right:0.25", position: Position.Right, style: { top: "25%" } },
+  { id: "right:0.75", position: Position.Right, style: { top: "75%" } },
+  { id: "bottom", position: Position.Bottom, style: { left: "50%" } },
+  { id: "bottom:0.25", position: Position.Bottom, style: { left: "25%" } },
+  { id: "bottom:0.75", position: Position.Bottom, style: { left: "75%" } },
+  { id: "left", position: Position.Left, style: { top: "50%" } },
+  { id: "left:0.25", position: Position.Left, style: { top: "25%" } },
+  { id: "left:0.75", position: Position.Left, style: { top: "75%" } }
+] as const;
+
 export const MultiSideHandles = ({ handleColor = "!bg-slate-400" }: { handleColor?: string }) => {
   const handleBase = `${handleColor} !w-2.5 !h-2.5 border border-slate-900 transition-all cursor-crosshair`;
 
   return (
     <>
-      {/* ==================== TOP SIDE (Target & Source) ==================== */}
-      <Handle id="top" type="target" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
-      <Handle id="top" type="source" position={Position.Top} style={{ left: "50%" }} className={handleBase} />
-      <Handle id="top:0.25" type="target" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
-      <Handle id="top:0.25" type="source" position={Position.Top} style={{ left: "25%" }} className={handleBase} />
-      <Handle id="top:0.75" type="target" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
-      <Handle id="top:0.75" type="source" position={Position.Top} style={{ left: "75%" }} className={handleBase} />
-
-      {/* ==================== RIGHT SIDE (Source & Target) ==================== */}
-      <Handle id="right" type="source" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="right" type="target" position={Position.Right} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="right:0.25" type="source" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
-      <Handle id="right:0.25" type="target" position={Position.Right} style={{ top: "25%" }} className={handleBase} />
-      <Handle id="right:0.75" type="source" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
-      <Handle id="right:0.75" type="target" position={Position.Right} style={{ top: "75%" }} className={handleBase} />
-
-      {/* ==================== BOTTOM SIDE (Source & Target) ==================== */}
-      <Handle id="bottom" type="source" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
-      <Handle id="bottom" type="target" position={Position.Bottom} style={{ left: "50%" }} className={handleBase} />
-      <Handle id="bottom:0.25" type="source" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
-      <Handle id="bottom:0.25" type="target" position={Position.Bottom} style={{ left: "25%" }} className={handleBase} />
-      <Handle id="bottom:0.75" type="source" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
-      <Handle id="bottom:0.75" type="target" position={Position.Bottom} style={{ left: "75%" }} className={handleBase} />
-
-      {/* ==================== LEFT SIDE (Target & Source) ==================== */}
-      <Handle id="left" type="target" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="left" type="source" position={Position.Left} style={{ top: "50%" }} className={handleBase} />
-      <Handle id="left:0.25" type="target" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
-      <Handle id="left:0.25" type="source" position={Position.Left} style={{ top: "25%" }} className={handleBase} />
-      <Handle id="left:0.75" type="target" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
-      <Handle id="left:0.75" type="source" position={Position.Left} style={{ top: "75%" }} className={handleBase} />
+      {MULTI_SIDE_ANCHORS.map(anchor => (
+        <Fragment key={anchor.id}>
+          <Handle
+            id={anchor.id}
+            type="target"
+            position={anchor.position}
+            style={anchor.style}
+            className={handleBase}
+            isConnectableStart={false}
+          />
+          <Handle
+            id={anchor.id}
+            type="source"
+            position={anchor.position}
+            style={anchor.style}
+            className={handleBase}
+          />
+        </Fragment>
+      ))}
     </>
   );
 };
