@@ -123,26 +123,65 @@ async function createApmHarness({ url = "http://localhost:8080/", fetchHandler, 
   return { win, container, wait, render, click, cleanup };
 }
 
-function defaultFetchHandler(urlInput) {
+function buildMinimalCapReport() {
+  const dist = {
+    totalCount: 1, investCount: 1, tolerateCount: 0, migrateCount: 0, eliminateCount: 0,
+    unclassifiedCount: 0, targetCount: 1, transitionCount: 0, sunsetCount: 0, asIsCount: 1, retiredCount: 0
+  };
+  const capNode = {
+    id: "cap-1", name: "Kundhantering", description: "Förmåga", level: 1, parentId: null,
+    domainId: null, domainName: null, capabilityCategory: "Verksamhet", strategicType: "Kärna",
+    strategicImportance: "Core", maturityScore: 3, targetMaturityScore: 4, maturityGap: 1,
+    criticality: "High", coverageStatus: "Covered", effectiveRealisingAppIds: ["n-1"],
+    effectiveRealisingApps: [], ownerTeamId: null, ownerTeamName: null, businessOwnerPersonId: null,
+    businessOwnerPersonName: null, processCount: 0, processNames: [], processIds: [], avvikelseCount: 0,
+    openAvvikelseCount: 0, distribution: dist, derivedPortfolioAction: "Invest",
+    manualOverridePortfolioAction: null, effectivePortfolioAction: "Invest",
+    derivedArchitectureState: "AsIs", manualOverrideArchitectureState: null,
+    effectiveArchitectureState: "AsIs", overrideMotivation: null, overrideBy: null,
+    overrideAt: null, isOverridden: false, isDraft: false, isLeaf: true, children: []
+  };
+  return {
+    generatedAt: "2026-12-28T12:00:00Z",
+    summary: {
+      totalCapabilities: 1, l1Count: 1, l2Count: 0, l3Count: 0, deeperCount: 0,
+      coveredCount: 1, partiallyCoveredCount: 0, uncoveredCount: 0, overriddenCount: 0,
+      draftCount: 0, maxDepth: 1, averageMaturityGap: 1, investCount: 1,
+      tolerateCount: 0, migrateCount: 0, eliminateCount: 0, unmappedProcessesCount: 0
+    },
+    roots: [capNode],
+    flatCapabilities: [capNode],
+    unmappedProcesses: [],
+    domains: []
+  };
+}
+
+function defaultFetchHandler(urlInput, { criticalSeam = false, pendingProposals = 0 } = {}) {
   const parsed = new URL(String(urlInput), "http://localhost:8080");
   if (parsed.pathname === "/api/graph/nodes") {
     return Promise.resolve(jsonResponse([
-      { id: "n-1", type: "Applikation", name: "App Alpha", description: "", tempo: 6, criticality: "High" },
-      { id: "n-2", type: "Komponent", name: "Core DB", description: "", tempo: 6, criticality: "Critical" }
+      { id: "n-1", type: "Applikation", name: "App Alpha", description: "", tempo: criticalSeam ? 1 : 6, criticality: "High" },
+      { id: "n-2", type: "Komponent", name: "Core DB", description: "", tempo: criticalSeam ? 100 : 6, criticality: "Critical" }
     ]));
   }
   if (parsed.pathname === "/api/graph/edges") {
     return Promise.resolve(jsonResponse([
-      { id: "e-1", sourceId: "n-1", targetId: "n-2", type: "INTEGRATES", coupling: 0.4 }
+      { id: "e-1", sourceId: "n-1", targetId: "n-2", type: "INTEGRATES", coupling: criticalSeam ? 0.9 : 0.4 }
     ]));
   }
+  if (parsed.pathname === "/api/capabilities/map") return Promise.resolve(jsonResponse(buildMinimalCapReport()));
+  if (parsed.pathname === "/api/proposals") {
+    const items = Array.from({ length: pendingProposals }, (_, idx) => ({ id: `prop-${idx}`, status: "pending" }));
+    return Promise.resolve(jsonResponse({ proposals: items }));
+  }
+  if (parsed.pathname === "/api/structural-proposals") return Promise.resolve(jsonResponse({ proposals: [] }));
   if (parsed.pathname === "/api/scenarios") return Promise.resolve(jsonResponse([]));
   return Promise.resolve(jsonResponse({}));
 }
 
-describe("APM Lens Navigation v2 (#384 Del AL2)", () => {
+describe("APM Lens Navigation v2 (#384 Del AL2 & #383 Del AL1)", () => {
   it("uses h-full root, slims header without EASANDBOX, removes v3 footer and keeps Copilot closed by default with v4 copy", async () => {
-    const ui = await createApmHarness({ fetchHandler: defaultFetchHandler });
+    const ui = await createApmHarness({ fetchHandler: u => defaultFetchHandler(u) });
     try {
       await ui.render();
       const rootEl = await ui.wait(
@@ -180,6 +219,86 @@ describe("APM Lens Navigation v2 (#384 Del AL2)", () => {
       assert.equal(ui.win.localStorage.getItem("apm_lens_copilot_open"), "false");
     } finally {
       await ui.cleanup();
+    }
+  });
+
+  it("opens Förmågekarta (A4) by default, renders 4 accordion zones, collapses rail to 56 px, hides static pills and shows live counter badges only when > 0", async () => {
+    const uiZero = await createApmHarness({
+      fetchHandler: u => defaultFetchHandler(u, { criticalSeam: false, pendingProposals: 0 })
+    });
+    try {
+      await uiZero.render();
+      await uiZero.wait(
+        () => (uiZero.container.textContent || "").includes("A4-01") && (uiZero.container.textContent || "").includes("Kundhantering"),
+        "default view opens Förmågekarta (A4)"
+      );
+
+      const sidebar = uiZero.container.querySelector('[data-testid="apm-lens-sidebar"]');
+      assert.ok(sidebar);
+      assert.ok(sidebar.className.includes("w-[228px]"));
+      const sidebarText = sidebar.textContent || "";
+      for (const zone of ["Verksamhet & Förmågor", "Förändring & Initiativ", "Portfölj, Katalog & Risk", "Förvaltning & Kvalitet"]) {
+        assert.ok(sidebarText.includes(zone), `Missing zone: ${zone}`);
+      }
+      assert.ok(sidebarText.includes("Registrera & Redigera"));
+      assert.equal(sidebarText.includes("EA Asset Catalog"), false);
+      const badgeTexts = Array.from(sidebar.querySelectorAll("span")).map(s => (s.textContent || "").trim());
+      for (const staticPill of ["Söm", "Sök", "CRUD", "Map", "TCO", "GDPR", "Brister", "A4", "Domän", "Matris", "24m", "Sigill", "P25", "Agent"]) {
+        assert.equal(badgeTexts.includes(staticPill), false, `Static pill '${staticPill}' must be removed`);
+      }
+      assert.equal(uiZero.container.querySelector('[data-testid="nav-badge-seams"]'), null);
+      assert.equal(uiZero.container.querySelector('[data-testid="nav-badge-review_queue"]'), null);
+
+      const portfolioZoneToggle = uiZero.container.querySelector('[data-testid="zone-toggle-portfolio"]');
+      assert.ok(portfolioZoneToggle);
+      await uiZero.click(portfolioZoneToggle);
+      assert.equal((sidebar.textContent || "").includes("Objekt-Explorer"), false);
+      assert.equal(JSON.parse(uiZero.win.localStorage.getItem("apm_lens_open_zones") || "{}").portfolio, false);
+
+      const railToggle = uiZero.container.querySelector('[data-testid="toggle-apm-sidebar-rail"]');
+      assert.ok(railToggle);
+      await uiZero.click(railToggle);
+      assert.ok(sidebar.className.includes("w-14"));
+      assert.equal(uiZero.win.localStorage.getItem("apm_lens_rail_collapsed"), "true");
+      assert.ok(sidebar.querySelector('button[aria-label="Objekt-Explorer"][title*="Objekt-Explorer"]'));
+    } finally {
+      await uiZero.cleanup();
+    }
+
+    const uiActive = await createApmHarness({
+      url: "http://localhost:8080/?tab=wardley",
+      fetchHandler: u => defaultFetchHandler(u, { criticalSeam: true, pendingProposals: 3 })
+    });
+    try {
+      await uiActive.render();
+      await uiActive.wait(() => (uiActive.container.textContent || "").includes("Wardley"), "generic ?tab=wardley deep-link");
+      const seamsBadge = await uiActive.wait(
+        () => uiActive.container.querySelector('[data-testid="nav-badge-seams"]'),
+        "live seams badge when > 0"
+      );
+      const reviewBadge = await uiActive.wait(
+        () => uiActive.container.querySelector('[data-testid="nav-badge-review_queue"]'),
+        "live review_queue badge when > 0"
+      );
+      assert.equal(seamsBadge.textContent?.trim(), "1");
+      assert.equal(reviewBadge.textContent?.trim(), "3");
+      assert.equal(uiActive.win.localStorage.getItem("apm_lens_active_tab"), "wardley");
+    } finally {
+      await uiActive.cleanup();
+    }
+
+    const uiPersisted = await createApmHarness({
+      fetchHandler: u => defaultFetchHandler(u),
+      seedStorage: storage => storage.setItem("apm_lens_active_tab", "matrices")
+    });
+    try {
+      await uiPersisted.render();
+      await uiPersisted.wait(
+        () => (uiPersisted.container.textContent || "").includes("Matrismotor"),
+        "restores saved activeTab from localStorage when ?tab= is absent"
+      );
+    } finally {
+      await uiPersisted.cleanup();
     }
   });
 });

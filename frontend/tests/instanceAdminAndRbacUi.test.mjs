@@ -655,7 +655,7 @@ describe("Del A3 (#308): Miljö-Admin UI & Behörighetsstyrt Gränssnitt i APM L
       assert.equal(ui.findButtonByText("Miljö-Admin"), undefined);
       assert.equal(ui.findButtonByText("MCP-token (1h)"), undefined);
 
-      const catalogBtn = await ui.wait(() => ui.findButtonByText("EA Asset Catalog"), "Catalog sidebar button");
+      const catalogBtn = await ui.wait(() => ui.findButtonByText("Registrera & Redigera"), "Catalog sidebar button");
       await ui.click(catalogBtn);
       const createNodeBtn = await ui.wait(() => ui.findButtonByText("Skapa Ny"), "Create New button in catalog");
       assert.equal(createNodeBtn.disabled, true, "Create New must be disabled without apm.write");
