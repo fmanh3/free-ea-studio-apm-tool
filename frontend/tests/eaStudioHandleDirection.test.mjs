@@ -682,9 +682,19 @@ describe("EA Studio Handle Direction (#357)", () => {
         assert.equal(addedEdge.markerStart, undefined);
       }
 
-      // Redan sparad pil får inte ändras
+      // Redan sparad pil får inte ändras (ignorera explicita undefined-nycklar från sanitizeEdgeForYjs)
       const savedAfter = yEdges.get("saved-edge-existing");
-      assert.deepEqual(savedAfter, savedEdgeSnapshot, "Befintlig sparad pil måste förbli helt oförändrad");
+      assert.ok(savedAfter, "Befintlig sparad pil ska finnas kvar");
+      assert.equal(savedAfter.source, "node-dest");
+      assert.equal(savedAfter.target, "node-origin");
+      assert.equal(savedAfter.sourceHandle, "left");
+      assert.equal(savedAfter.targetHandle, "right");
+      assert.equal(savedAfter.markerStart, undefined);
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(savedAfter)),
+        JSON.parse(JSON.stringify(savedEdgeSnapshot)),
+        "Befintlig sparad pil måste förbli helt oförändrad"
+      );
     } finally {
       await harness.cleanup();
     }
