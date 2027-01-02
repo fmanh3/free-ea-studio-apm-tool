@@ -1,8 +1,21 @@
 import { Router } from "express";
-import { DomainRouteContext, requirePermission, resolveRouteErrorStatus } from "./routeContext";
+import {
+  AuthenticatedRequest,
+  DomainRouteContext,
+  requireAnyPermission,
+  requirePermission,
+  resolveRouteErrorStatus
+} from "./routeContext";
 import { createApiRateLimiter } from "../services/securityEngine";
 import { createGraphRepo } from "../db/repos/graphRepo";
 import { createGovernanceRepo } from "../db/repos/governanceRepo";
+import {
+  clearAllDomainDataPreservingIamInTx,
+  inspectDomainVsIamCounts
+} from "../db/portableSnapshot";
+import { executeLandscapeWorkbookIngestInDb } from "../services/landscapeWorkbookIngestEngine";
+import type { LandscapeWorkbookProfile } from "../services/landscapeWorkbookTypes";
+import { parseXlsxWorkbook, type ParsedXlsxWorkbook } from "../services/xlsxGridReader";
 import {
   buildEntraSsoOverview,
   ingestEntraApplications,
@@ -54,6 +67,66 @@ export function createDomainIngestAndQualityRouter(ctx: DomainRouteContext): Rou
         sqlDb: db
       });
       res.json(result);
+    } catch (err: unknown) {
+      res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post(
+    "/api/ingest/landscape-workbook",
+    requireAnyPermission(["apm.write", "instance.admin"]),
+    async (req, res) => {
+    try {
+      const db = ctx.requireDb();
+      const authReq = req as AuthenticatedRequest;
+      const body = (req.body || {}) as {
+        xlsxBase64?: unknown;
+        workbook?: ParsedXlsxWorkbook;
+        profile?: LandscapeWorkbookProfile;
+        dryRun?: unknown;
+        mode?: unknown;
+        confirmProductionReplace?: unknown;
+        batchTitle?: unknown;
+      };
+
+      const dryRun = body.dryRun !== undefined ? Boolean(body.dryRun) : true;
+      const mode = body.mode === "replace_domain_keep_iam" ? "replace_domain_keep_iam" : "merge";
+
+      if (mode === "replace_domain_keep_iam" && !dryRun) {
+        const isAdmin = Boolean(authReq.authz?.isRoot || authReq.authz?.permissions.has("instance.admin"));
+        if (!isAdmin || !authReq.user || authReq.user.scope === "mcp") {
+          return res.status(403).json({
+            error: "Åtkomst nekad: behörigheten 'instance.admin' (mänsklig session) krävs för att ersätta domändata."
+          });
+        }
+      }
+
+      if (!body.profile || typeof body.profile !== "object" || !body.profile.profileName) {
+        return res.status(400).json({ error: "En giltig mappningsprofil ('profile') krävs." });
+      }
+
+      let workbook: ParsedXlsxWorkbook;
+      if (typeof body.xlsxBase64 === "string" && body.xlsxBase64.trim().length > 0) {
+        workbook = parseXlsxWorkbook(Buffer.from(body.xlsxBase64, "base64"));
+      } else if (body.workbook && Array.isArray(body.workbook.sheetOrder) && body.workbook.sheets) {
+        workbook = body.workbook;
+      } else {
+        return res.status(400).json({ error: "Ange antingen 'xlsxBase64' eller ett parsat 'workbook'-objekt." });
+      }
+
+      const appEnv = process.env.APP_ENV || ctx.nodeEnv;
+      const report = await executeLandscapeWorkbookIngestInDb(db, workbook, body.profile, {
+        dryRun,
+        mode,
+        appEnv,
+        confirmProductionReplace: Boolean(body.confirmProductionReplace),
+        batchTitle: typeof body.batchTitle === "string" ? body.batchTitle : undefined,
+        agentSource: authReq.user?.email ? `Landskapsimport (${authReq.user.email})` : "Landskapsimport API",
+        inspectBeforeCounts: inspectDomainVsIamCounts,
+        clearDomainInTx: clearAllDomainDataPreservingIamInTx
+      });
+
+      res.json(report);
     } catch (err: unknown) {
       res.status(resolveRouteErrorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
     }
