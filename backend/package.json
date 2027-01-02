@@ -20,7 +20,8 @@
     "dev": "tsc -b ../shared && tsx watch src/index.ts",
     "db:seed": "tsc -b ../shared && tsx src/db/seedCli.ts",
     "db:backup": "tsc -b ../shared && tsx src/db/snapshotCli.ts backup",
-    "db:restore": "tsc -b ../shared && tsx src/db/snapshotCli.ts restore"
+    "db:restore": "tsc -b ../shared && tsx src/db/snapshotCli.ts restore",
+    "ingest:workbook": "tsc -b ../shared && tsx src/cli/landscapeWorkbookCli.ts"
   },
   "dependencies": {
     "@google-cloud/vertexai": "^1.12.0",

@@ -23,6 +23,7 @@ import {
   resolveCanvasNodeApmObjectId
 } from "../../../shared";
 import {
+  HttpDomainError,
   type SqlDatabase,
   type SqlExecutor,
   bindTransactionAsDatabase,
@@ -2675,6 +2676,52 @@ async function restoreLegacyZone4V1IntoV2(ctx: {
   totalRowsRestored += restoredMsCount;
 
   return totalRowsRestored;
+}
+
+export function getDomainSnapshotTableNames(): string[] {
+  return SNAPSHOT_TABLE_SPECS.map((spec) => spec.name);
+}
+
+export async function clearAllDomainDataPreservingIamInTx(
+  tx: SqlExecutor,
+  options: { appEnv?: string | null; confirmProductionReplace?: boolean } = {}
+): Promise<{ clearedTables: string[] }> {
+  const rawAppEnv = (options.appEnv ?? "").trim().toLowerCase();
+  if ((rawAppEnv === "production" || rawAppEnv === "prod") && !options.confirmProductionReplace) {
+    throw new HttpDomainError(
+      400,
+      "Rensning med mode='replace_domain_keep_iam' i produktionsmiljö kräver uttrycklig confirmProductionReplace=true (ADR 0023)."
+    );
+  }
+  const clearedTables = getDomainSnapshotTableNames();
+  await tx.exec(`TRUNCATE TABLE ${clearedTables.join(", ")} RESTART IDENTITY CASCADE`);
+  return { clearedTables };
+}
+
+export async function inspectDomainVsIamCounts(db: SqlDatabase): Promise<{
+  graphNodes: number;
+  graphEdges: number;
+  proposals: number;
+  preservedIamUsers: number;
+  preservedIamRoles: number;
+  preservedIamRoleGroups: number;
+}> {
+  const [nRes, eRes, pRes, uRes, rRes, gRes] = await Promise.all([
+    db.query<{ cnt: number }>("SELECT COUNT(*)::int AS cnt FROM ea_objects"),
+    db.query<{ cnt: number }>("SELECT COUNT(*)::int AS cnt FROM v_ea_edges"),
+    db.query<{ cnt: number }>("SELECT COUNT(*)::int AS cnt FROM proposals"),
+    db.query<{ cnt: number }>("SELECT COUNT(*)::int AS cnt FROM iam_users"),
+    db.query<{ cnt: number }>("SELECT COUNT(*)::int AS cnt FROM iam_roles"),
+    db.query<{ cnt: number }>("SELECT COUNT(*)::int AS cnt FROM iam_role_groups")
+  ]);
+  return {
+    graphNodes: Number(nRes.rows[0]?.cnt ?? 0),
+    graphEdges: Number(eRes.rows[0]?.cnt ?? 0),
+    proposals: Number(pRes.rows[0]?.cnt ?? 0),
+    preservedIamUsers: Number(uRes.rows[0]?.cnt ?? 0),
+    preservedIamRoles: Number(rRes.rows[0]?.cnt ?? 0),
+    preservedIamRoleGroups: Number(gRes.rows[0]?.cnt ?? 0)
+  };
 }
 
 export async function restorePortableSnapshot(

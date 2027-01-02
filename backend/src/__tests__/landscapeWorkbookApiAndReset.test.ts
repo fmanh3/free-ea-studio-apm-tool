@@ -319,12 +319,19 @@ test("POST /api/ingest/landscape-workbook enforces admin gate for replace_domain
     assert.equal(policyAfter.accessMode, "invite_only");
     assert.equal(policyAfter.defaultGroupId, "custom-grp-partners");
 
-    // Existing admin session still authenticates immediately after domain reset
+    // Existing admin & architect sessions still authenticate immediately after domain reset
+    const verifyAdminRes = await apiJson<{ users?: Array<{ email: string }> }>(
+      baseUrl,
+      "GET",
+      "/api/admin/iam/summary",
+      { Authorization: `Bearer ${adminToken}` }
+    );
+    assert.equal(verifyAdminRes.status, 200);
     const verifySessionRes = await apiJson<Array<{ id: string }>>(
       baseUrl,
       "GET",
       "/api/graph/nodes",
-      { Authorization: `Bearer ${adminToken}` }
+      { Authorization: `Bearer ${architectToken}` }
     );
     assert.equal(verifySessionRes.status, 200);
     assert.equal(verifySessionRes.data.length, 2);
